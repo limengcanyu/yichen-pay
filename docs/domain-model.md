@@ -1,0 +1,73 @@
+# 领域模型
+
+## 总览
+
+| 聚合 | 职责 | 状态 |
+|---|---|---|
+| `PaymentOrder` 支付单 | 一笔收款的生命周期 | M0 已定义 |
+| `RefundOrder` 退款单 | 针对支付单的单次退款 | M0 已定义 |
+| `JournalEntry` 账本凭证 | 复式记账的原子单位 | M0 已定义 |
+| `Subscription` 订阅 | 周期计费关系 | M1 建模 |
+| `Invoice` 账单 | 一次应收与发票 | M1 建模 |
+
+## PaymentOrder 支付单
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 支付单号，系统生成 |
+| `merchantOrderNo` | 商户订单号，商户侧唯一 |
+| `idempotencyKey` | 幂等键，与商户号组合唯一 |
+| `amount` | 应收金额，最小货币单位为整数 |
+| `status` | 见状态机 |
+| `provider` | 实际使用的渠道，如 `stripe` |
+| `channelTradeNo` | 渠道侧交易号，成功后写入 |
+| `refundedAmount` | 已退款金额，初始为 0 |
+| `failureReason` | 失败原因，仅 `FAILED` 时有值 |
+
+不变量：
+
+1. `amount` 与 `refundedAmount` 必须同币种，且 `refundedAmount <= amount`
+2. 状态只能按 [状态机](state-machine.md) 白名单迁移
+3. `SUCCEEDED` 之后 `channelTradeNo` 不可为空
+4. 终态（`FAILED` / `CLOSED` / `REFUNDED`）不可再迁移
+
+## RefundOrder 退款单
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 退款单号 |
+| `paymentOrderId` | 关联支付单，不可变 |
+| `idempotencyKey` | 幂等键 |
+| `amount` | 本次退款金额 |
+| `status` | `CREATED` → `PROCESSING` → `SUCCEEDED` / `FAILED` |
+| `channelRefundNo` | 渠道侧退款号，成功后写入 |
+
+不变量：同一支付单下所有 `SUCCEEDED` 退款单金额之和不得超过支付金额。
+
+## JournalEntry 账本凭证
+
+一张凭证由至少两条分录组成，借贷合计必须相等。
+
+| 字段 | 说明 |
+|---|---|
+| `entryNo` | 凭证号，全局唯一 |
+| `lines` | 分录列表，`accountCode` + `DEBIT`/`CREDIT` + `amount` |
+| `occurredAt` | 业务发生时间 |
+
+构造时即校验平衡，不平衡的凭证无法进入账本。
+
+## 幂等规则
+
+| 入口 | 幂等键 | 冲突行为 |
+|---|---|---|
+| 创建支付 | `merchantOrderNo` + `idempotencyKey` | 返回已存在支付单，不重复下单 |
+| 渠道回调 | 渠道交易号 + 状态 | 重复回调直接返回成功 |
+| 发起退款 | `idempotencyKey` | 返回已存在退款单 |
+
+幂等键最终由数据库唯一索引兜底，应用层判断只是优化。
+
+## 金额规则
+
+- 全部使用 `long` 最小货币单位，禁止 `double` / `float`
+- 运算使用 `Math.addExact` / `Math.subtractExact`，溢出直接失败
+- 币种随金额一起传递，跨币种运算抛异常

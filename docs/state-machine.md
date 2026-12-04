@@ -1,0 +1,59 @@
+# 状态机
+
+所有状态迁移以代码中的白名单为准（`PaymentStatus` / `RefundStatus`），
+文档与代码不一致时以代码为准，并立即修正文档。
+
+## 支付单
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `CREATED` | `PAYING` | 用户发起支付 |
+| `CREATED` | `CLOSED` | 超时关单或商户主动关单 |
+| `CREATED` | `FAILED` | 预下单失败 |
+| `PAYING` | `SUCCEEDED` | 渠道回调成功，或主动查询确认成功 |
+| `PAYING` | `FAILED` | 渠道回调失败，或查询确认失败 |
+| `PAYING` | `CLOSED` | 支付超时关单 |
+| `SUCCEEDED` | `REFUNDING` | 商户发起退款 |
+| `REFUNDING` | `SUCCEEDED` | 退款失败，回到原状态 |
+| `REFUNDING` | `PARTIALLY_REFUNDED` | 本次退款成功且仍有余额 |
+| `REFUNDING` | `REFUNDED` | 本次退款后已全额退完 |
+| `PARTIALLY_REFUNDED` | `REFUNDING` | 再次发起退款 |
+
+终态：`FAILED`、`CLOSED`、`REFUNDED`。
+
+```
+CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─→ PARTIALLY_REFUNDED ─┐
+         │           ├─→ FAILED                    ├─→ REFUNDED            │
+         ├─→ CLOSED  └─→ CLOSED                    └─→ SUCCEEDED           │
+         └─→ FAILED                                                        │
+                        PARTIALLY_REFUNDED ──→ REFUNDING ←─────────────────┘
+```
+
+## 退款单
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `CREATED` | `PROCESSING` | 提交渠道 |
+| `CREATED` | `FAILED` | 本地校验失败 |
+| `PROCESSING` | `SUCCEEDED` | 渠道退款成功 |
+| `PROCESSING` | `FAILED` | 渠道退款失败 |
+
+终态：`SUCCEEDED`、`FAILED`。
+
+## 订阅（M1）
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `TRIALING` | `ACTIVE` | 试用结束并扣款成功 |
+| `TRIALING` | `CANCELED` | 试用期内取消 |
+| `ACTIVE` | `PAST_DUE` | 扣款失败 |
+| `PAST_DUE` | `ACTIVE` | 重试扣款成功 |
+| `PAST_DUE` | `CANCELED` | 重试耗尽或用户取消 |
+| `ACTIVE` | `CANCELED` | 用户取消，到期后生效 |
+| `CANCELED` | — | 终态 |
+
+## 迁移规则
+
+1. 未列入白名单的迁移一律抛 `IllegalStateTransitionException`
+2. 回调处理必须先查询当前状态，再判断是否可迁移，重复回调按幂等返回成功
+3. 状态变更与账本凭证写入必须在同一数据库事务内，或通过 Outbox 保证最终一致

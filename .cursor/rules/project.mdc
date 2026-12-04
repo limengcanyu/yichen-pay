@@ -1,0 +1,11 @@
+---
+description: 易宸支付项目协作规范
+alwaysApply: true
+---
+
+遵循仓库根目录的 AGENTS.md。
+
+- 金额用 `long` 最小货币单位，禁止浮点
+- 状态迁移走白名单，先校验后赋值
+- `yichen-pay-core` 保持纯 Java，不引入框架
+- 改状态机需同步 `docs/state-machine.md` 与测试
