@@ -1,0 +1,15 @@
+# 架构决策记录
+
+记录影响架构走向的关键决策及取舍。新增决策使用 `docs/adr/NNNN-短标题.md` 命名。
+
+| 编号 | 标题 | 状态 |
+|---|---|---|
+| [0001](0001-tech-stack.md) | 技术栈选择 Java 21 + Spring Boot 3 | 已采纳 |
+| [0002](0002-m3-routing-fallback-webhook.md) | M3 多渠道路由、失败降级与出站 Webhook | 已采纳 |
+| [0003](0003-m4-refund-two-phase-and-outbox-recovery.md) | 退款两阶段事务与 Outbox 卡单回收 | 已采纳 |
+
+## 约定
+
+- 只记录「需要解释为什么」的决策，日常实现细节写进代码注释或 README
+- 决策被推翻时保留原文档，新增 ADR 说明替代关系
+- 状态取值：提议 / 已采纳 / 已废弃 / 被替代

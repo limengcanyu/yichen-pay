@@ -40,7 +40,7 @@
 | M2 | 复式账本、日终对账、差错处理 | ✅ 已完成 |
 | M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
 | M4 | 可观测性、压测、安全审计、一键部署 | ✅ 已完成（遗留安全项见 `docs/security-audit.md`） |
-| M5 | 文档站、SDK、社区治理 | 未开始 |
+| M5 | 文档站、SDK、社区治理 | 进行中（API 契约、文档站与 SDK 已交付） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -159,6 +159,34 @@ M4-4 安全审计已交付：
 
 M4 完成。M4-0/M4-1 决策见 `docs/adr/0003-m4-refund-two-phase-and-outbox-recovery.md`。
 
+M5 进展：
+
+M5-1 API 契约已交付：
+
+- `docs/openapi.yaml`（OpenAPI 3.0.3）覆盖支付、退款、通知、对账与调试端点，是文档站与 SDK 的
+  唯一契约来源
+- `OpenApiContractTest`：解析并校验文档，同时反射控制器映射（路径 + HTTP 方法），不一致即失败，防契约漂移
+- 测试依赖 `io.swagger.parser.v3:swagger-parser`（test scope）
+
+M5-2 文档站已交付：
+
+- `mkdocs.yml` + `requirements-docs.txt`（MkDocs Material 9.8.2），入口 `docs/index.md`
+- 新增 `docs/quickstart.md`、`docs/api.md`、`docs/adr/index.md`，并把领域模型、状态机、安全审计、
+  ADR 纳入导航
+- `.github/workflows/docs.yml`：推送 `master` 时 `mkdocs build --strict` 并发布 GitHub Pages
+- 本地验证：`mkdocs build --strict` 通过；`site/` 与 `.venv-docs/` 已加入 `.gitignore`
+
+M5-3 Java SDK 已交付：
+
+- 新增 `yichen-pay-sdk` 模块：`YichenPayClient` 封装创建支付、查询、退款，
+  网络异常与 5xx 默认重试 2 次，4xx 抛 `YichenPayException`（含状态码与服务端 message）
+- `WebhookSignatureVerifier` 校验出站 Webhook 签名（HMAC-SHA256 + 时间窗口 + 常量时间比较）
+- 仅依赖 JDK `HttpClient` 与 Jackson（`jackson.version` 固定在根 pom）
+- 测试 10 个：本地 `HttpServer` 桩验证请求/解析/重试/错误映射，验签覆盖合法、篡改、过期、错密钥
+- 真实联调：对本地服务完成创建 → 回调 → 查询 → 部分退款全链路
+
+M5 剩余：社区治理。
+
 ## 合规红线（不可突破）
 
 - 本项目是技术中间件，不做资金存管、清算、备付金
@@ -185,6 +213,8 @@ M4 完成。M4-0/M4-1 决策见 `docs/adr/0003-m4-refund-two-phase-and-outbox-re
 yichen-pay-core  ←  yichen-pay-ledger
                  ←  yichen-pay-app
                  ←  yichen-pay-adapter-stripe
+
+yichen-pay-sdk（独立模块，无内部依赖）
 ```
 
 - `yichen-pay-core`：领域模型、状态机、端口接口，**禁止依赖任何框架**
@@ -262,6 +292,7 @@ mvn -pl yichen-pay-core -Dtest=PaymentOrderTest test        # 单个测试类
 mvn package -DskipTests                                     # 打包
 docker compose up -d                                        # 启动本地 PostgreSQL
 mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
+.venv-docs/bin/mkdocs build --strict                        # 构建文档站（需先 pip install -r requirements-docs.txt）
 ```
 
 > 本机 Docker 为 29，已不支持 Docker API 1.32。surefire 里固定 `api.version=1.44`，
@@ -272,6 +303,7 @@ mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
 - `README.md`：定位、合规声明、Roadmap
 - `docs/domain-model.md`：聚合、字段、不变量、幂等规则
 - `docs/state-machine.md`：支付、退款、订阅三张状态机
+- `docs/openapi.yaml`：HTTP API 唯一契约（OpenAPI 3）
 - `docs/security-audit.md`：M4 安全审计结论与部署约束
 - `docs/adr/`：架构决策记录
 

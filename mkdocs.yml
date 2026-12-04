@@ -1,0 +1,62 @@
+site_name: 易宸 Yichen Pay
+site_description: 开源支付编排与账务内核，让「钱对得上」成为默认行为
+site_url: https://rock.github.io/yichen-pay/
+repo_url: https://github.com/rock/yichen-pay
+repo_name: rock/yichen-pay
+edit_uri: edit/master/docs/
+copyright: Apache-2.0 · 技术中间件，不涉及资金存管
+
+theme:
+  name: material
+  language: zh
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: 切换到深色
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: 切换到浅色
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.instant
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+nav:
+  - 概览: index.md
+  - 快速开始: quickstart.md
+  - API 参考: api.md
+  - Java SDK: sdk.md
+  - 领域模型: domain-model.md
+  - 状态机: state-machine.md
+  - 安全审计: security-audit.md
+  - 架构决策:
+      - 索引: adr/index.md
+      - ADR 0001 技术栈: adr/0001-tech-stack.md
+      - ADR 0002 路由与 Webhook: adr/0002-m3-routing-fallback-webhook.md
+      - ADR 0003 退款两阶段事务: adr/0003-m4-refund-two-phase-and-outbox-recovery.md
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.details
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search:
+      lang: zh

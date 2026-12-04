@@ -36,6 +36,7 @@
 | `yichen-pay-ledger` | 复式记账模型 | core |
 | `yichen-pay-app` | 应用服务（用例编排） | core |
 | `yichen-pay-adapter-stripe` | Stripe 渠道适配器 | core |
+| `yichen-pay-sdk` | Java 客户端与 Webhook 验签工具 | 无 |
 
 ## 当前状态
 
@@ -51,6 +52,9 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 退款两阶段事务、Outbox `SENDING` 自动回收、Docker Compose 一键部署、k6 压测基线与安全审计。
 遗留安全项与部署约束见 [安全审计](docs/security-audit.md)。
 
+**M5 进行中**：已交付 [OpenAPI 3 契约](docs/openapi.yaml)（含契约漂移测试）、
+MkDocs Material 文档站（GitHub Pages 发布流程）与 Java SDK；社区治理待后续交付。
+
 ## Roadmap
 
 - [x] M0 规划与骨架
@@ -64,6 +68,53 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 压测（k6 全链路基线）
   - [x] 安全审计（`docs/security-audit.md`）
 - [ ] M5 文档站、SDK、社区治理
+  - [x] API 契约（OpenAPI 3）
+  - [x] 文档站（MkDocs Material + GitHub Pages）
+  - [x] Java SDK
+  - [ ] 社区治理
+
+## API 契约
+
+HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，覆盖支付、退款、通知、对账与
+调试端点，可直接导入 Swagger Editor、Postman 或 Apifox 调试。`OpenApiContractTest` 会校验契约的
+路径与 HTTP 方法同控制器映射一致，接口改动未同步文档时测试会失败。
+
+- 金额一律为最小货币单位（分）的整数，字段名以 `Minor` 结尾
+- 错误响应统一为 `{"message": "..."}`：参数错误 400、资源不存在 404、并发冲突 409、渠道错误 502
+- 当前不内置认证，生产必须置于带鉴权的网关之后
+
+## Java SDK
+
+`yichen-pay-sdk` 是基于 JDK `HttpClient` 的轻量客户端，只额外依赖 Jackson：
+
+```java
+YichenPayClient client = YichenPayClient.builder()
+        .baseUrl("http://localhost:8080")
+        .build();
+
+String paymentId = client.createPayment(
+        new CreatePaymentRequest("M-1001", 9900, "CNY", "Pro 订阅", "idem-1001"));
+PaymentDetail detail = client.getPayment(paymentId);
+String refundId = client.refund(paymentId,
+        new RefundRequest(9900, "CNY", "refund-1", "取消"));
+```
+
+- 网络异常与 5xx 默认重试 2 次；4xx 直接抛 `YichenPayException`（含 HTTP 状态码与服务端 message）
+- `WebhookSignatureVerifier` 校验出站 Webhook 的 `X-Yichen-Signature`（HMAC + 时间窗口）
+- 安装到本地仓库：`mvn -pl yichen-pay-sdk install`；尚未发布到中央仓库
+
+## 文档站
+
+文档站基于 MkDocs Material，入口为 [docs/index.md](docs/index.md)：
+
+```bash
+python3 -m venv .venv-docs
+.venv-docs/bin/pip install -r requirements-docs.txt
+.venv-docs/bin/mkdocs serve        # 本地预览 http://127.0.0.1:8000
+.venv-docs/bin/mkdocs build --strict
+```
+
+推送 `master` 后由 [.github/workflows/docs.yml](.github/workflows/docs.yml) 构建并发布到 GitHub Pages。
 
 ## 开发
 
