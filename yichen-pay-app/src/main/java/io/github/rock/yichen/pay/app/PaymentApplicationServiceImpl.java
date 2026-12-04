@@ -8,6 +8,7 @@ import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
+import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,18 +24,18 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     private final PaymentOrderRepository paymentOrders;
     private final RefundOrderRepository refundOrders;
-    private final PaymentGateway gateway;
+    private final GatewayRegistry gateways;
     private final LedgerPort ledger;
     private final Clock clock;
 
     public PaymentApplicationServiceImpl(PaymentOrderRepository paymentOrders,
                                          RefundOrderRepository refundOrders,
-                                         PaymentGateway gateway,
+                                         GatewayRegistry gateways,
                                          LedgerPort ledger,
                                          Clock clock) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
-        this.gateway = gateway;
+        this.gateways = gateways;
         this.ledger = ledger;
         this.clock = clock;
     }
@@ -54,6 +55,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
         PaymentOrder order = PaymentOrder.create(
                 orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), now);
+
+        PaymentGateway gateway = gateways.routingOrder().get(0);
         order.bindProvider(gateway.provider());
 
         PaymentGateway.ChannelOrder channelOrder = gateway.create(new PaymentGateway.CreateRequest(
@@ -93,6 +96,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         order.startRefund(now);
         paymentOrders.update(order);
 
+        // 退款必须回到支付单实际使用的渠道，不能按当前默认渠道重新路由
+        PaymentGateway gateway = gateways.require(order.provider());
         PaymentGateway.ChannelRefund channelRefund = gateway.refund(new PaymentGateway.RefundRequest(
                 order.id(), refundNo, command.amount(), command.reason()));
 
@@ -119,9 +124,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     @Override
     @Transactional
     public void handleNotification(String provider, String rawBody, Map<String, String> headers) {
-        if (!gateway.provider().equals(provider)) {
-            throw new IllegalArgumentException("不支持的渠道: " + provider);
-        }
+        PaymentGateway gateway = gateways.require(provider);
         PaymentGateway.ChannelNotification notification =
                 gateway.verifyAndParseNotification(rawBody, headers);
 

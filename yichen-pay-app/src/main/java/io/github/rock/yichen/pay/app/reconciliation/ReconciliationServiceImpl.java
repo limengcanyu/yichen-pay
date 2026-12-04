@@ -42,11 +42,15 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     private final ZoneId zone;
 
     public ReconciliationServiceImpl(JdbcReconciliationRepository repository,
-                                     ChannelStatementPort statements,
+                                     List<ChannelStatementPort> statements,
                                      Clock clock,
-                                     @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone) {
+                                     @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone,
+                                     @Value("${yichen.reconciliation.provider:${yichen.gateway:fake}}") String provider) {
         this.repository = repository;
-        this.statements = statements;
+        this.statements = statements.stream()
+                .filter(port -> port.provider().equals(provider))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("未找到对账流水渠道: " + provider));
         this.clock = clock;
         this.zone = ZoneId.of(zone);
     }

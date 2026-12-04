@@ -2,7 +2,11 @@ package io.github.rock.yichen.pay.app.config;
 
 import io.github.rock.yichen.pay.app.gateway.FakeChannelStatementProvider;
 import io.github.rock.yichen.pay.app.gateway.FakePaymentGateway;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import io.github.rock.yichen.pay.core.port.PaymentGateway;
+import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -17,14 +21,24 @@ public class AppConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "yichen.gateway", havingValue = "fake", matchIfMissing = true)
+    @ConditionalOnExpression("#{'${yichen.gateways:fake}'.contains('fake')}")
     public FakeChannelStatementProvider fakeChannelStatementProvider() {
         return new FakeChannelStatementProvider();
     }
 
     @Bean
-    @ConditionalOnProperty(name = "yichen.gateway", havingValue = "fake", matchIfMissing = true)
+    @ConditionalOnExpression("#{'${yichen.gateways:fake}'.contains('fake')}")
     public FakePaymentGateway fakePaymentGateway(FakeChannelStatementProvider statements) {
         return new FakePaymentGateway(statements);
+    }
+
+    /**
+     * 收集所有渠道适配器。默认渠道由 {@code yichen.gateway} 指定，启用的渠道由
+     * {@code yichen.gateways} 控制；缺省时二者都回退到 {@code fake}。
+     */
+    @Bean
+    public GatewayRegistry gatewayRegistry(ObjectProvider<PaymentGateway> gateways,
+                                           @Value("${yichen.gateway:fake}") String preferredProvider) {
+        return new GatewayRegistry(preferredProvider, gateways.orderedStream().toList());
     }
 }

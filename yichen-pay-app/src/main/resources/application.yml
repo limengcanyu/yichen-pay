@@ -12,9 +12,25 @@ spring:
     enabled: true
 
 yichen:
+  # 默认路由渠道
   gateway: ${YICHEN_GATEWAY:fake}
+  # 启用的渠道集合，逗号分隔；未配置时回退到默认渠道，兼容旧配置
+  gateways: ${YICHEN_GATEWAYS:${YICHEN_GATEWAY:fake}}
   reconciliation:
     zone: ${YICHEN_RECON_ZONE:Asia/Shanghai}
+    # 对账使用的流水渠道，缺省与默认路由渠道一致
+    provider: ${YICHEN_RECON_PROVIDER:${YICHEN_GATEWAY:fake}}
+  webhook:
+    enabled: ${YICHEN_WEBHOOK_ENABLED:false}
+    endpoint: ${YICHEN_WEBHOOK_ENDPOINT:}
+    secret: ${YICHEN_WEBHOOK_SECRET:}
+    poll-interval-ms: ${YICHEN_WEBHOOK_POLL_INTERVAL_MS:2000}
+    initial-delay-ms: ${YICHEN_WEBHOOK_INITIAL_DELAY_MS:2000}
+    max-attempts: ${YICHEN_WEBHOOK_MAX_ATTEMPTS:5}
+    batch-size: ${YICHEN_WEBHOOK_BATCH_SIZE:20}
+    timeout-seconds: ${YICHEN_WEBHOOK_TIMEOUT_SECONDS:5}
+    base-backoff-seconds: ${YICHEN_WEBHOOK_BASE_BACKOFF_SECONDS:30}
+    max-backoff-seconds: ${YICHEN_WEBHOOK_MAX_BACKOFF_SECONDS:3600}
   stripe:
     secret-key: ${STRIPE_SECRET_KEY:}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}

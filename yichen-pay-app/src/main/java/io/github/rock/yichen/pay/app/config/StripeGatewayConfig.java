@@ -2,12 +2,12 @@ package io.github.rock.yichen.pay.app.config;
 
 import io.github.rock.yichen.pay.adapter.stripe.StripePaymentGateway;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@ConditionalOnProperty(name = "yichen.gateway", havingValue = "stripe")
+@ConditionalOnExpression("#{'${yichen.gateways:fake}'.contains('stripe')}")
 public class StripeGatewayConfig {
 
     @Bean
