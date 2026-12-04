@@ -36,8 +36,8 @@
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | M0 | Maven 骨架、领域模型、状态机、文档 | ✅ 已完成 |
-| M1 | 单渠道端到端：Spring Boot + PostgreSQL + Stripe 测试模式 | 🚧 进行中 |
-| M2 | 复式账本、日终对账、差错处理 | 未开始 |
+| M1 | 单渠道端到端：Spring Boot + PostgreSQL + Stripe 测试模式 | ✅ 已完成 |
+| M2 | 复式账本、日终对账、差错处理 | 🚧 进行中 |
 | M3 | 多渠道路由、重试降级、出站 Webhook | 未开始 |
 | M4 | 可观测性、压测、安全审计、一键部署 | 未开始 |
 | M5 | 文档站、SDK、社区治理 | 未开始 |
@@ -65,10 +65,22 @@ M2 待办（按顺序）：
 
 1. [x] 乐观锁与退款余额原子校验
 2. [x] 支付成功/退款时写入复式记账凭证（1101 渠道应收 / 2201 商户待结算）
-3. [ ] 日终对账与差错处理
+3. [x] 日终对账与差错处理
 4. [ ] 订阅与账单建模
 
-已知限制：退款在单个事务内调用渠道，行锁会持有到渠道返回；高并发下需拆成两阶段事务。
+M2-3 已交付：
+
+- Flyway `V3__add_reconciliation.sql`：`recon_batch` / `recon_item` / `recon_diff_ticket`
+- `ChannelStatementPort` 渠道路流水端口；`FakeChannelStatementProvider` 内存实现，Stripe 适配器留桩
+- `ReconciliationService` 按业务日比对本地成功支付/退款与渠道流水，分类
+  `MATCHED` / `LOCAL_ONLY` / `CHANNEL_ONLY` / `AMOUNT_MISMATCH` / `STATUS_MISMATCH`
+- 批次以 `(biz_date, provider)` 唯一，重复触发返回既有批次；差异自动生成 OPEN 工单
+- REST：`POST /api/reconciliation/batches?bizDate=YYYY-MM-DD`、`GET /api/reconciliation/batches/{id}`、
+  `POST /api/reconciliation/tickets/{id}/resolve`
+
+已知限制：渠道流水按业务日归集，当前取每日零点到次日零点（`yichen.reconciliation.zone`，默认
+Asia/Shanghai）；假渠道流水仅存于内存，重启后会全部变成 LOCAL_ONLY，正式对账需接入渠道账单文件。
+退款在单个事务内调用渠道，行锁会持有到渠道返回；高并发下需拆成两阶段事务。
 
 ## 合规红线（不可突破）
 

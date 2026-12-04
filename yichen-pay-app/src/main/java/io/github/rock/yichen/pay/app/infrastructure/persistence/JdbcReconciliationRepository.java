@@ -1,0 +1,246 @@
+package io.github.rock.yichen.pay.app.infrastructure.persistence;
+
+import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
+import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 对账数据访问：读取本地成功流水，持久化批次、明细与差错工单。
+ */
+@Repository
+public class JdbcReconciliationRepository {
+
+    private final JdbcClient jdbc;
+
+    public JdbcReconciliationRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public List<LocalRecord> loadLocalRecords(Instant fromInclusive, Instant toExclusive) {
+        List<LocalRecord> records = new ArrayList<>();
+        records.addAll(jdbc.sql("""
+                        SELECT channel_trade_no AS biz_no, amount_minor, currency, status
+                        FROM payment_order
+                        WHERE created_at >= :fromInclusive AND created_at < :toExclusive
+                          AND channel_trade_no IS NOT NULL
+                          AND status IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')
+                        """)
+                .param("fromInclusive", Timestamp.from(fromInclusive))
+                .param("toExclusive", Timestamp.from(toExclusive))
+                .query((rs, rowNum) -> new LocalRecord(
+                        ChannelStatementPort.Kind.PAYMENT,
+                        rs.getString("biz_no"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status")))
+                .list());
+        records.addAll(jdbc.sql("""
+                        SELECT channel_refund_no AS biz_no, amount_minor, currency, status
+                        FROM refund_order
+                        WHERE created_at >= :fromInclusive AND created_at < :toExclusive
+                          AND channel_refund_no IS NOT NULL
+                          AND status = 'SUCCEEDED'
+                        """)
+                .param("fromInclusive", Timestamp.from(fromInclusive))
+                .param("toExclusive", Timestamp.from(toExclusive))
+                .query((rs, rowNum) -> new LocalRecord(
+                        ChannelStatementPort.Kind.REFUND,
+                        rs.getString("biz_no"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status")))
+                .list());
+        return records;
+    }
+
+    public Optional<ReconciliationService.BatchSummary> findBatch(LocalDate bizDate, String provider) {
+        return jdbc.sql("""
+                        SELECT id, biz_date, provider, status, total_count, matched_count, diff_count,
+                               created_at, completed_at
+                        FROM recon_batch
+                        WHERE biz_date = :bizDate AND provider = :provider
+                        """)
+                .param("bizDate", Date.valueOf(bizDate))
+                .param("provider", provider)
+                .query((rs, rowNum) -> mapBatch(rs))
+                .optional();
+    }
+
+    public Optional<ReconciliationService.BatchSummary> findBatchById(String batchId) {
+        return jdbc.sql("""
+                        SELECT id, biz_date, provider, status, total_count, matched_count, diff_count,
+                               created_at, completed_at
+                        FROM recon_batch
+                        WHERE id = :id
+                        """)
+                .param("id", batchId)
+                .query((rs, rowNum) -> mapBatch(rs))
+                .optional();
+    }
+
+    /** 批次以 (biz_date, provider) 唯一，冲突时返回 false。 */
+    public boolean insertBatch(ReconciliationService.BatchSummary batch) {
+        int rows = jdbc.sql("""
+                        INSERT INTO recon_batch (
+                            id, biz_date, provider, status, total_count, matched_count, diff_count,
+                            created_at, completed_at)
+                        VALUES (
+                            :id, :bizDate, :provider, :status, :totalCount, :matchedCount, :diffCount,
+                            :createdAt, :completedAt)
+                        ON CONFLICT (biz_date, provider) DO NOTHING
+                        """)
+                .param("id", batch.id())
+                .param("bizDate", Date.valueOf(batch.bizDate()))
+                .param("provider", batch.provider())
+                .param("status", batch.status())
+                .param("totalCount", batch.totalCount())
+                .param("matchedCount", batch.matchedCount())
+                .param("diffCount", batch.diffCount())
+                .param("createdAt", Timestamp.from(batch.createdAt()))
+                .param("completedAt", batch.completedAt() == null ? null : Timestamp.from(batch.completedAt()))
+                .update();
+        return rows > 0;
+    }
+
+    /** 插入对账明细，返回自增主键。 */
+    public long insertItem(String batchId, ReconciliationService.ReconItem item, Instant now) {
+        return jdbc.sql("""
+                        INSERT INTO recon_item (
+                            batch_id, kind, biz_no, local_amount_minor, channel_amount_minor,
+                            local_status, channel_status, currency, diff_type, created_at)
+                        VALUES (
+                            :batchId, :kind, :bizNo, :localAmountMinor, :channelAmountMinor,
+                            :localStatus, :channelStatus, :currency, :diffType, :createdAt)
+                        RETURNING id
+                        """)
+                .param("batchId", batchId)
+                .param("kind", item.kind())
+                .param("bizNo", item.bizNo())
+                .param("localAmountMinor", item.localAmountMinor())
+                .param("channelAmountMinor", item.channelAmountMinor())
+                .param("localStatus", item.localStatus())
+                .param("channelStatus", item.channelStatus())
+                .param("currency", item.currency())
+                .param("diffType", item.diffType())
+                .param("createdAt", Timestamp.from(now))
+                .query(Long.class)
+                .single();
+    }
+
+    public void insertTicket(ReconciliationService.ReconTicket ticket) {
+        jdbc.sql("""
+                        INSERT INTO recon_diff_ticket (
+                            id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at)
+                        VALUES (
+                            :id, :batchId, :reconItemId, :diffType, :status, :remark, :createdAt, :updatedAt)
+                        """)
+                .param("id", ticket.id())
+                .param("batchId", ticket.batchId())
+                .param("reconItemId", ticket.reconItemId())
+                .param("diffType", ticket.diffType())
+                .param("status", ticket.status())
+                .param("remark", ticket.remark())
+                .param("createdAt", Timestamp.from(ticket.createdAt()))
+                .param("updatedAt", Timestamp.from(ticket.updatedAt()))
+                .update();
+    }
+
+    public List<ReconciliationService.ReconItem> findItems(String batchId) {
+        return jdbc.sql("""
+                        SELECT id, kind, biz_no, local_amount_minor, channel_amount_minor,
+                               local_status, channel_status, currency, diff_type
+                        FROM recon_item
+                        WHERE batch_id = :batchId
+                        ORDER BY kind, biz_no
+                        """)
+                .param("batchId", batchId)
+                .query((rs, rowNum) -> new ReconciliationService.ReconItem(
+                        rs.getLong("id"),
+                        rs.getString("kind"),
+                        rs.getString("biz_no"),
+                        rs.getObject("local_amount_minor", Long.class),
+                        rs.getObject("channel_amount_minor", Long.class),
+                        rs.getString("local_status"),
+                        rs.getString("channel_status"),
+                        rs.getString("currency"),
+                        rs.getString("diff_type")))
+                .list();
+    }
+
+    public List<ReconciliationService.ReconTicket> findTickets(String batchId) {
+        return jdbc.sql("""
+                        SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at
+                        FROM recon_diff_ticket
+                        WHERE batch_id = :batchId
+                        ORDER BY id
+                        """)
+                .param("batchId", batchId)
+                .query((rs, rowNum) -> mapTicket(rs))
+                .list();
+    }
+
+    public Optional<ReconciliationService.ReconTicket> findTicket(String ticketId) {
+        return jdbc.sql("""
+                        SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at
+                        FROM recon_diff_ticket
+                        WHERE id = :id
+                        """)
+                .param("id", ticketId)
+                .query((rs, rowNum) -> mapTicket(rs))
+                .optional();
+    }
+
+    public void resolveTicket(String ticketId, String remark, Instant now) {
+        jdbc.sql("""
+                        UPDATE recon_diff_ticket
+                        SET status = 'RESOLVED', remark = :remark, updated_at = :updatedAt
+                        WHERE id = :id AND status = 'OPEN'
+                        """)
+                .param("id", ticketId)
+                .param("remark", remark)
+                .param("updatedAt", Timestamp.from(now))
+                .update();
+    }
+
+    private ReconciliationService.BatchSummary mapBatch(ResultSet rs) throws SQLException {
+        Timestamp completedAt = rs.getTimestamp("completed_at");
+        return new ReconciliationService.BatchSummary(
+                rs.getString("id"),
+                rs.getDate("biz_date").toLocalDate(),
+                rs.getString("provider"),
+                rs.getString("status"),
+                rs.getInt("total_count"),
+                rs.getInt("matched_count"),
+                rs.getInt("diff_count"),
+                rs.getTimestamp("created_at").toInstant(),
+                completedAt == null ? null : completedAt.toInstant());
+    }
+
+    private ReconciliationService.ReconTicket mapTicket(ResultSet rs) throws SQLException {
+        return new ReconciliationService.ReconTicket(
+                rs.getString("id"),
+                rs.getString("batch_id"),
+                rs.getLong("recon_item_id"),
+                rs.getString("diff_type"),
+                rs.getString("status"),
+                rs.getString("remark"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    /** 本地成功流水，{@code bizNo} 为渠道交易号。 */
+    public record LocalRecord(ChannelStatementPort.Kind kind, String bizNo, long amountMinor,
+                              String currency, String status) {
+    }
+}

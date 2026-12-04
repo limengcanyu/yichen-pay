@@ -1,0 +1,206 @@
+package io.github.rock.yichen.pay.app.reconciliation;
+
+import io.github.rock.yichen.pay.app.PaymentApplicationService;
+import io.github.rock.yichen.pay.app.gateway.FakeChannelStatementProvider;
+import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
+import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Currency;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@SpringBootTest
+@Testcontainers
+class ReconciliationIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    private static final Currency CNY = Currency.getInstance("CNY");
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
+    @DynamicPropertySource
+    static void datasource(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Autowired
+    private PaymentApplicationService payments;
+
+    @Autowired
+    private ReconciliationService reconciliation;
+
+    @Autowired
+    private FakeChannelStatementProvider statements;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @BeforeEach
+    void clean() {
+        jdbc.sql("""
+                        TRUNCATE TABLE recon_diff_ticket, recon_item, recon_batch,
+                                       journal_line, journal_entry, refund_order, payment_order
+                        RESTART IDENTITY CASCADE
+                        """)
+                .update();
+        statements.clear();
+    }
+
+    @Test
+    @DisplayName("当日支付与退款与渠道流水一致时全部匹配，不生成差错工单")
+    void matchesLocalPaymentAndRefund() {
+        String paymentId = createPaid(10_000);
+        payments.refund(new PaymentApplicationService.RefundCommand(
+                paymentId, Money.ofMinor(4_000, CNY), unique("RIDEM"), "部分退款"));
+
+        ReconciliationService.BatchSummary batch = reconciliation.reconcile(bizDate());
+
+        assertEquals(2, batch.totalCount());
+        assertEquals(2, batch.matchedCount());
+        assertEquals(0, batch.diffCount());
+        ReconciliationService.BatchDetail detail = reconciliation.queryBatch(batch.id());
+        assertEquals(2, detail.items().size());
+        assertTrue(detail.tickets().isEmpty());
+    }
+
+    @Test
+    @DisplayName("本地与渠道金额不一致时标记 AMOUNT_MISMATCH 并生成工单")
+    void reportsAmountMismatch() {
+        String paymentId = createPaid(10_000);
+        String tradeNo = "fake-" + paymentId;
+        statements.clear();
+        statements.record(statement(ChannelStatementPort.Kind.PAYMENT, tradeNo, 9_000, "SUCCEEDED"));
+
+        ReconciliationService.BatchDetail detail = reconciliation.queryBatch(
+                reconciliation.reconcile(bizDate()).id());
+
+        assertEquals(1, detail.items().size());
+        assertEquals("AMOUNT_MISMATCH", detail.items().get(0).diffType());
+        assertEquals(9_000L, detail.items().get(0).channelAmountMinor());
+        assertEquals(1, detail.tickets().size());
+        assertEquals("AMOUNT_MISMATCH", detail.tickets().get(0).diffType());
+        assertEquals("OPEN", detail.tickets().get(0).status());
+    }
+
+    @Test
+    @DisplayName("本地成功但渠道流水非成功时标记 STATUS_MISMATCH")
+    void reportsStatusMismatch() {
+        String paymentId = createPaid(10_000);
+        String tradeNo = "fake-" + paymentId;
+        statements.clear();
+        statements.record(statement(ChannelStatementPort.Kind.PAYMENT, tradeNo, 10_000, "FAILED"));
+
+        ReconciliationService.BatchDetail detail = reconciliation.queryBatch(
+                reconciliation.reconcile(bizDate()).id());
+
+        assertEquals(1, detail.items().size());
+        assertEquals("STATUS_MISMATCH", detail.items().get(0).diffType());
+        assertEquals(1, detail.tickets().size());
+    }
+
+    @Test
+    @DisplayName("本地有单、渠道无流水时标记 LOCAL_ONLY")
+    void reportsLocalOnly() {
+        createPaid(10_000);
+        statements.clear();
+
+        ReconciliationService.BatchDetail detail = reconciliation.queryBatch(
+                reconciliation.reconcile(bizDate()).id());
+
+        assertEquals(1, detail.items().size());
+        assertEquals("LOCAL_ONLY", detail.items().get(0).diffType());
+        assertEquals(1, detail.tickets().size());
+    }
+
+    @Test
+    @DisplayName("渠道有流水、本地无单时标记 CHANNEL_ONLY")
+    void reportsChannelOnly() {
+        statements.record(statement(ChannelStatementPort.Kind.PAYMENT, "fake-ext-1", 8_800, "SUCCEEDED"));
+
+        ReconciliationService.BatchSummary batch = reconciliation.reconcile(bizDate());
+
+        assertEquals(1, batch.totalCount());
+        assertEquals(0, batch.matchedCount());
+        assertEquals(1, batch.diffCount());
+        ReconciliationService.BatchDetail detail = reconciliation.queryBatch(batch.id());
+        assertEquals("CHANNEL_ONLY", detail.items().get(0).diffType());
+        assertEquals(1, detail.tickets().size());
+    }
+
+    @Test
+    @DisplayName("同一业务日重复触发返回同一批次，不重复落库")
+    void reconcileIsIdempotentPerBusinessDay() {
+        createPaid(10_000);
+
+        ReconciliationService.BatchSummary first = reconciliation.reconcile(bizDate());
+        statements.record(statement(ChannelStatementPort.Kind.PAYMENT, "fake-ext-2", 5_000, "SUCCEEDED"));
+        ReconciliationService.BatchSummary second = reconciliation.reconcile(bizDate());
+
+        assertEquals(first.id(), second.id());
+        assertEquals(first.totalCount(), second.totalCount());
+        assertEquals(0, second.diffCount());
+        Integer batches = jdbc.sql("SELECT COUNT(*) FROM recon_batch")
+                .query(Integer.class)
+                .single();
+        assertEquals(1, batches);
+    }
+
+    @Test
+    @DisplayName("差错工单可标记为已处理，重复处理保持幂等")
+    void resolvesTicketIdempotently() {
+        statements.record(statement(ChannelStatementPort.Kind.REFUND, "fake-ext-3", 2_000, "SUCCEEDED"));
+        ReconciliationService.BatchSummary batch = reconciliation.reconcile(bizDate());
+        ReconciliationService.ReconTicket ticket = reconciliation.queryBatch(batch.id()).tickets().get(0);
+
+        ReconciliationService.ReconTicket resolved = reconciliation.resolveTicket(ticket.id(), "已核对渠道账单");
+        assertEquals("RESOLVED", resolved.status());
+        assertEquals("已核对渠道账单", resolved.remark());
+        assertNotNull(resolved.updatedAt());
+
+        ReconciliationService.ReconTicket again = reconciliation.resolveTicket(ticket.id(), "重复处理");
+        assertEquals("RESOLVED", again.status());
+        assertEquals("已核对渠道账单", again.remark());
+    }
+
+    private String createPaid(long amountMinor) {
+        String id = payments.createPayment(new PaymentApplicationService.CreatePaymentCommand(
+                unique("M"), Money.ofMinor(amountMinor, CNY), "对账测试", unique("IDEM")));
+        payments.handleNotification("fake", "orderNo=" + id + "&status=SUCCEEDED", Map.of());
+        return id;
+    }
+
+    private ChannelStatementRecord statement(ChannelStatementPort.Kind kind, String bizNo,
+                                             long amountMinor, String status) {
+        return new ChannelStatementRecord(kind, bizNo, amountMinor, "CNY", status, Instant.now());
+    }
+
+    private LocalDate bizDate() {
+        return LocalDate.now(ZONE);
+    }
+
+    private String unique(String prefix) {
+        return prefix + "-" + UUID.randomUUID();
+    }
+}

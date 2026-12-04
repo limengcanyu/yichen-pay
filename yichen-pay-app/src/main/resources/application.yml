@@ -13,6 +13,8 @@ spring:
 
 yichen:
   gateway: ${YICHEN_GATEWAY:fake}
+  reconciliation:
+    zone: ${YICHEN_RECON_ZONE:Asia/Shanghai}
   stripe:
     secret-key: ${STRIPE_SECRET_KEY:}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}

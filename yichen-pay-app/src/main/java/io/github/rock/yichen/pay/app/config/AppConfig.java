@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.config;
 
+import io.github.rock.yichen.pay.app.gateway.FakeChannelStatementProvider;
 import io.github.rock.yichen.pay.app.gateway.FakePaymentGateway;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -17,7 +18,13 @@ public class AppConfig {
 
     @Bean
     @ConditionalOnProperty(name = "yichen.gateway", havingValue = "fake", matchIfMissing = true)
-    public FakePaymentGateway fakePaymentGateway() {
-        return new FakePaymentGateway();
+    public FakeChannelStatementProvider fakeChannelStatementProvider() {
+        return new FakeChannelStatementProvider();
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "yichen.gateway", havingValue = "fake", matchIfMissing = true)
+    public FakePaymentGateway fakePaymentGateway(FakeChannelStatementProvider statements) {
+        return new FakePaymentGateway(statements);
     }
 }

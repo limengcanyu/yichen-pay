@@ -1,7 +1,9 @@
 package io.github.rock.yichen.pay.app.gateway;
 
+import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -12,7 +14,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class FakePaymentGateway implements PaymentGateway {
 
+    private final FakeChannelStatementProvider statements;
     private final Map<String, ChannelOrder> orders = new ConcurrentHashMap<>();
+    private final Map<String, CreateRequest> requests = new ConcurrentHashMap<>();
+
+    public FakePaymentGateway(FakeChannelStatementProvider statements) {
+        this.statements = statements;
+    }
 
     @Override
     public String provider() {
@@ -26,6 +34,7 @@ public class FakePaymentGateway implements PaymentGateway {
                 "fake-" + request.orderNo(),
                 "PENDING",
                 "{}");
+        requests.put(request.orderNo(), request);
         orders.put(request.orderNo(), order);
         return order;
     }
@@ -40,11 +49,19 @@ public class FakePaymentGateway implements PaymentGateway {
 
     @Override
     public ChannelRefund refund(RefundRequest request) {
-        return new ChannelRefund(
+        ChannelRefund refund = new ChannelRefund(
                 request.refundNo(),
                 "fake-re-" + request.refundNo(),
                 "SUCCEEDED",
                 "{}");
+        statements.record(new ChannelStatementPort.ChannelStatementRecord(
+                ChannelStatementPort.Kind.REFUND,
+                refund.channelRefundNo(),
+                request.amount().minorUnits(),
+                request.amount().currency().getCurrencyCode(),
+                refund.status(),
+                Instant.now()));
+        return refund;
     }
 
     @Override
@@ -61,8 +78,9 @@ public class FakePaymentGateway implements PaymentGateway {
             throw new IllegalArgumentException("通知缺少 orderNo");
         }
         ChannelOrder order = orders.get(orderNo);
-        if (succeeded && order != null) {
+        if (succeeded && order != null && !"SUCCEEDED".equals(order.status())) {
             orders.put(orderNo, new ChannelOrder(order.orderNo(), order.channelTradeNo(), "SUCCEEDED", "{}"));
+            recordPaymentSuccess(orderNo);
         }
         return new ChannelNotification(
                 orderNo,
@@ -77,7 +95,25 @@ public class FakePaymentGateway implements PaymentGateway {
         if (order == null) {
             throw new IllegalArgumentException("渠道订单不存在: " + orderNo);
         }
-        orders.put(orderNo, new ChannelOrder(order.orderNo(), order.channelTradeNo(), "SUCCEEDED", "{}"));
+        if (!"SUCCEEDED".equals(order.status())) {
+            orders.put(orderNo, new ChannelOrder(order.orderNo(), order.channelTradeNo(), "SUCCEEDED", "{}"));
+            recordPaymentSuccess(orderNo);
+        }
+    }
+
+    private void recordPaymentSuccess(String orderNo) {
+        ChannelOrder order = orders.get(orderNo);
+        CreateRequest request = requests.get(orderNo);
+        if (order == null || request == null) {
+            return;
+        }
+        statements.record(new ChannelStatementPort.ChannelStatementRecord(
+                ChannelStatementPort.Kind.PAYMENT,
+                order.channelTradeNo(),
+                request.amount().minorUnits(),
+                request.amount().currency().getCurrencyCode(),
+                "SUCCEEDED",
+                Instant.now()));
     }
 
     private Map<String, String> parse(String rawBody) {

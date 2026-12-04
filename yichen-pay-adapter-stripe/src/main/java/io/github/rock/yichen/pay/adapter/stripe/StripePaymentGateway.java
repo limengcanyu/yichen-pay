@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.adapter.stripe;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 
 import java.io.IOException;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -21,7 +23,7 @@ import java.util.stream.Collectors;
 /**
  * Stripe 渠道适配器。直接调用 Stripe REST API，不依赖官方 SDK。
  */
-public class StripePaymentGateway implements PaymentGateway {
+public class StripePaymentGateway implements PaymentGateway, ChannelStatementPort {
 
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
 
@@ -124,6 +126,14 @@ public class StripePaymentGateway implements PaymentGateway {
                 object.path("id").asText(null),
                 "payment_intent.succeeded".equals(type),
                 rawBody);
+    }
+
+    /**
+     * Stripe 对账流水留桩。正式实现应调用 Balance Transactions / Payouts API 拉取结算流水。
+     */
+    @Override
+    public List<ChannelStatementRecord> fetch(Instant fromInclusive, Instant toExclusive) {
+        throw new UnsupportedOperationException("Stripe 对账流水尚未接入");
     }
 
     private JsonNode postForm(String path, Map<String, String> form) {
