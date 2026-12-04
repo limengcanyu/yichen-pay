@@ -39,12 +39,42 @@ public final class PaymentOrder {
         return new PaymentOrder(id, merchantOrderNo, idempotencyKey, amount, now);
     }
 
+    /**
+     * 从持久化数据恢复聚合，不做状态迁移校验。仅供仓储层使用。
+     */
+    public static PaymentOrder restore(String id, String merchantOrderNo, String idempotencyKey,
+                                       Money amount, PaymentStatus status, String provider,
+                                       String channelTradeNo, Money refundedAmount,
+                                       String failureReason, Instant createdAt, Instant updatedAt) {
+        PaymentOrder order = new PaymentOrder(id, merchantOrderNo, idempotencyKey, amount, createdAt);
+        order.status = Objects.requireNonNull(status, "状态不能为空");
+        order.provider = provider;
+        order.channelTradeNo = channelTradeNo;
+        order.refundedAmount = Objects.requireNonNull(refundedAmount, "已退款金额不能为空");
+        order.failureReason = failureReason;
+        order.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
+        return order;
+    }
+
     public void bindProvider(String provider) {
         this.provider = requireText(provider, "渠道标识");
     }
 
     public void markPaying(Instant now) {
         transitionTo(PaymentStatus.PAYING, now);
+    }
+
+    /** 已提交渠道，记录渠道交易号并进入支付中。 */
+    public void markSubmitted(String channelTradeNo, Instant now) {
+        String tradeNo = requireText(channelTradeNo, "渠道交易号");
+        ensureTransition(PaymentStatus.PAYING);
+        this.channelTradeNo = tradeNo;
+        transitionTo(PaymentStatus.PAYING, now);
+    }
+
+    /** 退款失败，支付单回到支付成功状态。 */
+    public void cancelRefund(Instant now) {
+        transitionTo(PaymentStatus.SUCCEEDED, now);
     }
 
     public void markSucceeded(String channelTradeNo, Instant now) {

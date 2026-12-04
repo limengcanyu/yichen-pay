@@ -1,0 +1,160 @@
+package io.github.rock.yichen.pay.app;
+
+import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.PaymentOrder;
+import io.github.rock.yichen.pay.core.payment.PaymentStatus;
+import io.github.rock.yichen.pay.core.payment.RefundOrder;
+import io.github.rock.yichen.pay.core.port.PaymentGateway;
+import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
+import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+
+@Service
+public class PaymentApplicationServiceImpl implements PaymentApplicationService {
+
+    private final PaymentOrderRepository paymentOrders;
+    private final RefundOrderRepository refundOrders;
+    private final PaymentGateway gateway;
+    private final Clock clock;
+
+    public PaymentApplicationServiceImpl(PaymentOrderRepository paymentOrders,
+                                         RefundOrderRepository refundOrders,
+                                         PaymentGateway gateway,
+                                         Clock clock) {
+        this.paymentOrders = paymentOrders;
+        this.refundOrders = refundOrders;
+        this.gateway = gateway;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional
+    public String createPayment(CreatePaymentCommand command) {
+        return paymentOrders
+                .findByMerchantOrderNoAndIdempotencyKey(command.merchantOrderNo(), command.idempotencyKey())
+                .map(PaymentOrder::id)
+                .orElseGet(() -> doCreatePayment(command));
+    }
+
+    private String doCreatePayment(CreatePaymentCommand command) {
+        Instant now = clock.instant();
+        String orderNo = newId("PO");
+
+        PaymentOrder order = PaymentOrder.create(
+                orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), now);
+        order.bindProvider(gateway.provider());
+
+        PaymentGateway.ChannelOrder channelOrder = gateway.create(new PaymentGateway.CreateRequest(
+                orderNo, command.amount(), command.subject(), null, null));
+        order.markSubmitted(channelOrder.channelTradeNo(), now);
+
+        if (!paymentOrders.insert(order)) {
+            // 并发下幂等键冲突：以库中已存在的单为准
+            return paymentOrders
+                    .findByMerchantOrderNoAndIdempotencyKey(command.merchantOrderNo(), command.idempotencyKey())
+                    .map(PaymentOrder::id)
+                    .orElseThrow(() -> new IllegalStateException("幂等冲突后未找到支付单"));
+        }
+        return orderNo;
+    }
+
+    @Override
+    @Transactional
+    public String refund(RefundCommand command) {
+        return refundOrders
+                .findByPaymentOrderIdAndIdempotencyKey(command.paymentOrderId(), command.idempotencyKey())
+                .map(RefundOrder::id)
+                .orElseGet(() -> doRefund(command));
+    }
+
+    private String doRefund(RefundCommand command) {
+        PaymentOrder order = requirePaymentOrder(command.paymentOrderId());
+        Money remaining = order.amount().minus(order.refundedAmount());
+        if (remaining.isLessThan(command.amount())) {
+            throw new IllegalArgumentException("退款金额超过可退余额: " + remaining.minorUnits());
+        }
+
+        Instant now = clock.instant();
+        String refundNo = newId("RF");
+
+        RefundOrder refund = RefundOrder.create(
+                refundNo, order.id(), command.idempotencyKey(), command.amount(), now);
+        order.startRefund(now);
+        refund.markProcessing(now);
+
+        PaymentGateway.ChannelRefund channelRefund = gateway.refund(new PaymentGateway.RefundRequest(
+                order.id(), refundNo, command.amount(), command.reason()));
+
+        if ("SUCCEEDED".equals(channelRefund.status())) {
+            refund.markSucceeded(channelRefund.channelRefundNo(), now);
+            order.applyRefund(command.amount(), now);
+        } else {
+            refund.markFailed("渠道退款失败: " + channelRefund.status(), now);
+            order.cancelRefund(now);
+        }
+
+        refundOrders.insert(refund);
+        paymentOrders.update(order);
+        return refundNo;
+    }
+
+    @Override
+    @Transactional
+    public void handleNotification(String provider, String rawBody, Map<String, String> headers) {
+        if (!gateway.provider().equals(provider)) {
+            throw new IllegalArgumentException("不支持的渠道: " + provider);
+        }
+        PaymentGateway.ChannelNotification notification =
+                gateway.verifyAndParseNotification(rawBody, headers);
+
+        PaymentOrder order = requirePaymentOrder(notification.orderNo());
+
+        // 重复通知幂等：只有支付中的单才允许推进状态
+        if (order.status() != PaymentStatus.PAYING) {
+            return;
+        }
+
+        Instant now = clock.instant();
+        if (notification.succeeded()) {
+            String tradeNo = notification.channelTradeNo() != null
+                    ? notification.channelTradeNo()
+                    : order.channelTradeNo();
+            order.markSucceeded(tradeNo, now);
+        } else {
+            order.markFailed("渠道通知支付失败", now);
+        }
+        paymentOrders.update(order);
+    }
+
+    @Override
+    public PaymentDetail queryPayment(String paymentOrderId) {
+        PaymentOrder order = requirePaymentOrder(paymentOrderId);
+        return new PaymentDetail(
+                order.id(),
+                order.merchantOrderNo(),
+                order.amount().minorUnits(),
+                order.amount().currency().getCurrencyCode(),
+                order.status().name(),
+                order.provider(),
+                order.channelTradeNo(),
+                order.refundedAmount().minorUnits(),
+                order.createdAt(),
+                order.updatedAt());
+    }
+
+    private PaymentOrder requirePaymentOrder(String id) {
+        return paymentOrders.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
+    }
+
+    private String newId(String prefix) {
+        return prefix + "-" + UUID.randomUUID().toString().replace("-", "");
+    }
+}

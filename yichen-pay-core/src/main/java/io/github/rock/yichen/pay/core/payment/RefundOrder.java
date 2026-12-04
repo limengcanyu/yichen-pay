@@ -39,6 +39,20 @@ public final class RefundOrder {
         return new RefundOrder(id, paymentOrderId, idempotencyKey, amount, now);
     }
 
+    /**
+     * 从持久化数据恢复聚合，不做状态迁移校验。仅供仓储层使用。
+     */
+    public static RefundOrder restore(String id, String paymentOrderId, String idempotencyKey,
+                                      Money amount, RefundStatus status, String channelRefundNo,
+                                      String failureReason, Instant createdAt, Instant updatedAt) {
+        RefundOrder order = new RefundOrder(id, paymentOrderId, idempotencyKey, amount, createdAt);
+        order.status = Objects.requireNonNull(status, "状态不能为空");
+        order.channelRefundNo = channelRefundNo;
+        order.failureReason = failureReason;
+        order.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
+        return order;
+    }
+
     public void markProcessing(Instant now) {
         transitionTo(RefundStatus.PROCESSING, now);
     }

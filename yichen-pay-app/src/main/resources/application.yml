@@ -1,0 +1,19 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: yichen-pay
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/yichen}
+    username: ${DB_USER:yichen}
+    password: ${DB_PASSWORD:yichen}
+  flyway:
+    enabled: true
+
+yichen:
+  gateway: ${YICHEN_GATEWAY:fake}
+  stripe:
+    secret-key: ${STRIPE_SECRET_KEY:}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    base-url: ${STRIPE_BASE_URL:https://api.stripe.com}

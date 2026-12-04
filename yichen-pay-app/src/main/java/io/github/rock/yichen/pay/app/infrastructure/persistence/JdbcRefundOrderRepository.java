@@ -1,0 +1,102 @@
+package io.github.rock.yichen.pay.app.infrastructure.persistence;
+
+import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.RefundOrder;
+import io.github.rock.yichen.pay.core.payment.RefundStatus;
+import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.Currency;
+import java.util.Optional;
+
+@Repository
+public class JdbcRefundOrderRepository implements RefundOrderRepository {
+
+    private final JdbcClient jdbc;
+
+    public JdbcRefundOrderRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public Optional<RefundOrder> findById(String id) {
+        return jdbc.sql("SELECT * FROM refund_order WHERE id = :id")
+                .param("id", id)
+                .query((rs, rowNum) -> map(rs))
+                .optional();
+    }
+
+    @Override
+    public Optional<RefundOrder> findByPaymentOrderIdAndIdempotencyKey(String paymentOrderId,
+                                                                       String idempotencyKey) {
+        return jdbc.sql("""
+                        SELECT * FROM refund_order
+                        WHERE payment_order_id = :paymentOrderId AND idempotency_key = :idempotencyKey
+                        """)
+                .param("paymentOrderId", paymentOrderId)
+                .param("idempotencyKey", idempotencyKey)
+                .query((rs, rowNum) -> map(rs))
+                .optional();
+    }
+
+    @Override
+    public boolean insert(RefundOrder order) {
+        int rows = jdbc.sql("""
+                        INSERT INTO refund_order (
+                            id, payment_order_id, idempotency_key, amount_minor, currency,
+                            status, channel_refund_no, failure_reason, created_at, updated_at)
+                        VALUES (
+                            :id, :paymentOrderId, :idempotencyKey, :amountMinor, :currency,
+                            :status, :channelRefundNo, :failureReason, :createdAt, :updatedAt)
+                        ON CONFLICT (payment_order_id, idempotency_key) DO NOTHING
+                        """)
+                .param("id", order.id())
+                .param("paymentOrderId", order.paymentOrderId())
+                .param("idempotencyKey", order.idempotencyKey())
+                .param("amountMinor", order.amount().minorUnits())
+                .param("currency", order.amount().currency().getCurrencyCode())
+                .param("status", order.status().name())
+                .param("channelRefundNo", order.channelRefundNo())
+                .param("failureReason", order.failureReason())
+                .param("createdAt", Timestamp.from(order.createdAt()))
+                .param("updatedAt", Timestamp.from(order.updatedAt()))
+                .update();
+        return rows > 0;
+    }
+
+    @Override
+    public void update(RefundOrder order) {
+        jdbc.sql("""
+                        UPDATE refund_order
+                        SET status = :status,
+                            channel_refund_no = :channelRefundNo,
+                            failure_reason = :failureReason,
+                            updated_at = :updatedAt
+                        WHERE id = :id
+                        """)
+                .param("id", order.id())
+                .param("status", order.status().name())
+                .param("channelRefundNo", order.channelRefundNo())
+                .param("failureReason", order.failureReason())
+                .param("updatedAt", Timestamp.from(order.updatedAt()))
+                .update();
+    }
+
+    private RefundOrder map(ResultSet rs) throws SQLException {
+        Currency currency = Currency.getInstance(rs.getString("currency"));
+        return RefundOrder.restore(
+                rs.getString("id"),
+                rs.getString("payment_order_id"),
+                rs.getString("idempotency_key"),
+                Money.ofMinor(rs.getLong("amount_minor"), currency),
+                RefundStatus.valueOf(rs.getString("status")),
+                rs.getString("channel_refund_no"),
+                rs.getString("failure_reason"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+}

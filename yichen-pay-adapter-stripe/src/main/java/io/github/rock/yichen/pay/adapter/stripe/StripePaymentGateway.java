@@ -1,19 +1,47 @@
 package io.github.rock.yichen.pay.adapter.stripe;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
- * Stripe 渠道适配器。M0 仅保留接口骨架，M1 用测试模式实现。
+ * Stripe 渠道适配器。直接调用 Stripe REST API，不依赖官方 SDK。
  */
 public class StripePaymentGateway implements PaymentGateway {
 
-    private final String secretKey;
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
 
-    public StripePaymentGateway(String secretKey) {
+    private final String secretKey;
+    private final String baseUrl;
+    private final HttpClient http;
+    private final ObjectMapper json = new ObjectMapper();
+    private final StripeSignatureVerifier signatureVerifier;
+
+    public StripePaymentGateway(String secretKey, String webhookSecret, String baseUrl) {
+        this(secretKey, webhookSecret, baseUrl, HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build());
+    }
+
+    StripePaymentGateway(String secretKey, String webhookSecret, String baseUrl, HttpClient http) {
         this.secretKey = Objects.requireNonNull(secretKey, "secretKey");
+        this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl");
+        this.http = Objects.requireNonNull(http, "http");
+        this.signatureVerifier = new StripeSignatureVerifier(webhookSecret, Duration.ofSeconds(300));
     }
 
     @Override
@@ -23,30 +51,127 @@ public class StripePaymentGateway implements PaymentGateway {
 
     @Override
     public ChannelOrder create(CreateRequest request) {
-        throw notImplemented();
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("amount", String.valueOf(request.amount().minorUnits()));
+        form.put("currency", request.amount().currency().getCurrencyCode().toLowerCase());
+        form.put("automatic_payment_methods[enabled]", "true");
+        form.put("metadata[orderNo]", request.orderNo());
+        if (request.subject() != null) {
+            form.put("description", request.subject());
+        }
+
+        JsonNode response = postForm("/v1/payment_intents", form);
+        return new ChannelOrder(
+                request.orderNo(),
+                response.path("id").asText(),
+                response.path("status").asText(),
+                response.toString());
     }
 
     @Override
     public ChannelOrder query(String channelTradeNo) {
-        throw notImplemented();
+        JsonNode response = get("/v1/payment_intents/" + channelTradeNo);
+        return new ChannelOrder(
+                response.path("metadata").path("orderNo").asText(null),
+                response.path("id").asText(),
+                response.path("status").asText(),
+                response.toString());
     }
 
     @Override
     public ChannelRefund refund(RefundRequest request) {
-        throw notImplemented();
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("payment_intent", request.paymentOrderNo());
+        form.put("amount", String.valueOf(request.amount().minorUnits()));
+        form.put("metadata[refundNo]", request.refundNo());
+        if (request.reason() != null) {
+            form.put("metadata[reason]", request.reason());
+        }
+
+        JsonNode response = postForm("/v1/refunds", form);
+        return new ChannelRefund(
+                request.refundNo(),
+                response.path("id").asText(),
+                response.path("status").asText().toUpperCase(),
+                response.toString());
     }
 
     @Override
     public void close(String channelTradeNo) {
-        throw notImplemented();
+        postForm("/v1/payment_intents/" + channelTradeNo + "/cancel", Map.of());
     }
 
     @Override
     public ChannelNotification verifyAndParseNotification(String rawBody, Map<String, String> headers) {
-        throw notImplemented();
+        String signature = headers.entrySet().stream()
+                .filter(entry -> "Stripe-Signature".equalsIgnoreCase(entry.getKey()))
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElse(null);
+
+        signatureVerifier.verify(rawBody, signature, Instant.now());
+
+        JsonNode event = readTree(rawBody);
+        String type = event.path("type").asText();
+        JsonNode object = event.path("data").path("object");
+        String orderNo = object.path("metadata").path("orderNo").asText(null);
+        if (orderNo == null || orderNo.isBlank()) {
+            throw new IllegalArgumentException("Stripe 通知缺少 metadata.orderNo");
+        }
+
+        return new ChannelNotification(
+                orderNo,
+                object.path("id").asText(null),
+                "payment_intent.succeeded".equals(type),
+                rawBody);
     }
 
-    private UnsupportedOperationException notImplemented() {
-        return new UnsupportedOperationException("M0 骨架：Stripe 适配器将在 M1 实现");
+    private JsonNode postForm(String path, Map<String, String> form) {
+        HttpRequest request = requestBuilder(path)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(encode(form)))
+                .build();
+        return send(request);
+    }
+
+    private JsonNode get(String path) {
+        return send(requestBuilder(path).GET().build());
+    }
+
+    private HttpRequest.Builder requestBuilder(String path) {
+        return HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .header("Authorization", "Bearer " + secretKey)
+                .timeout(REQUEST_TIMEOUT);
+    }
+
+    private JsonNode send(HttpRequest request) {
+        try {
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 300) {
+                throw new IllegalStateException(
+                        "Stripe 调用失败: " + response.statusCode() + " " + response.body());
+            }
+            return readTree(response.body());
+        } catch (IOException ex) {
+            throw new IllegalStateException("Stripe 调用异常", ex);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Stripe 调用被中断", ex);
+        }
+    }
+
+    private JsonNode readTree(String body) {
+        try {
+            return json.readTree(body);
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("Stripe 响应不是合法 JSON", ex);
+        }
+    }
+
+    private String encode(Map<String, String> form) {
+        return form.entrySet().stream()
+                .map(entry -> URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8)
+                        + "=" + URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
     }
 }

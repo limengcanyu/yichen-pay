@@ -39,13 +39,13 @@
 
 ## 当前状态
 
-**M0 骨架**：领域模型与状态机已定义，业务实现待 M1。
-当前可编译通过，但渠道调用为占位实现。
+**M1 完成**：支付单创建、查询、退款、渠道回调全链路可跑，支持 `fake` 与 `stripe` 两种渠道。
+Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`，前端收银台属于后续阶段。
 
 ## Roadmap
 
 - [x] M0 规划与骨架
-- [ ] M1 单渠道端到端（Stripe 测试模式）：创建 → 支付 → 回调 → 查询 → 退款
+- [x] M1 单渠道端到端（Stripe 测试模式）：创建 → 支付 → 回调 → 查询 → 退款
 - [ ] M2 复式账本与日终对账
 - [ ] M3 多渠道路由与出站 Webhook
 - [ ] M4 可观测性、压测、一键部署
@@ -56,9 +56,49 @@
 需要 JDK 21 + Maven 3.9+。
 
 ```bash
-mvn test          # 运行单元测试
+mvn test          # 运行单元测试与集成测试
 mvn package       # 编译打包
 ```
+
+### 本地运行
+
+```bash
+docker compose up -d
+mvn -DskipTests install
+mvn -pl yichen-pay-app spring-boot:run
+```
+
+演示流程（fake 渠道，不涉及真实资金）：
+
+```bash
+# 1. 创建支付
+curl -s -X POST localhost:8080/api/payments \
+  -H 'Content-Type: application/json' \
+  -d '{"merchantOrderNo":"M-1001","amountMinor":9900,"currency":"CNY","subject":"Pro 订阅","idempotencyKey":"idem-1001"}'
+
+# 2. 查询支付单
+curl -s localhost:8080/api/payments/<id>
+
+# 3. 模拟渠道回调成功
+curl -s -X POST localhost:8080/api/dev/payments/<id>/pay
+
+# 4. 全额退款
+curl -s -X POST localhost:8080/api/payments/<id>/refunds \
+  -H 'Content-Type: application/json' \
+  -d '{"amountMinor":9900,"currency":"CNY","idempotencyKey":"refund-1","reason":"取消"}'
+```
+
+### 切换到 Stripe 渠道
+
+```bash
+export YICHEN_GATEWAY=stripe
+export STRIPE_SECRET_KEY=sk_test_xxx
+export STRIPE_WEBHOOK_SECRET=whsec_xxx
+mvn -pl yichen-pay-app spring-boot:run
+```
+
+Webhook 地址填 `https://你的域名/api/notifications/stripe`。
+适配器会用 `Stripe-Signature` 验签，超过 5 分钟的通知会被拒绝。
 
 ## 设计约定
 

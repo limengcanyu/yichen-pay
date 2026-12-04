@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app;
 
 import io.github.rock.yichen.pay.core.money.Money;
 
+import java.time.Instant;
 import java.util.Map;
 
 /**
@@ -18,9 +19,17 @@ public interface PaymentApplicationService {
     /** 处理渠道异步通知，重复通知需幂等。 */
     void handleNotification(String provider, String rawBody, Map<String, String> headers);
 
+    /** 查询支付单详情。 */
+    PaymentDetail queryPayment(String paymentOrderId);
+
     record CreatePaymentCommand(String merchantOrderNo, Money amount, String subject, String idempotencyKey) {
     }
 
     record RefundCommand(String paymentOrderId, Money amount, String idempotencyKey, String reason) {
+    }
+
+    record PaymentDetail(String id, String merchantOrderNo, long amountMinor, String currency,
+                         String status, String provider, String channelTradeNo, long refundedMinor,
+                         Instant createdAt, Instant updatedAt) {
     }
 }

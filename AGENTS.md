@@ -4,13 +4,64 @@
 
 ## 项目是什么
 
-易宸（Yichen Pay，仓库 `yichen-pay`）是一个开源支付编排与账务内核，面向 SaaS 收款场景。
+易宸（Yichen Pay，仓库 `yichen-pay`）是一个开源支付编排与账务内核，面向自建 SaaS 收款能力的中小团队。
 
 - **支付编排**：多渠道统一接入、路由、重试与降级
 - **账务内核**：复式记账，每笔资金变动借贷必须平衡
 - **对账**：业务单、渠道单、资金流水三方核对
 
 一句话：本项目解决的是「钱不能算错」，不是「把支付接口调通」。
+
+## 功能范围
+
+**要做**
+
+- 支付单：创建、查询、关单
+- 退款：部分退款、全额退款、退款重试
+- 渠道适配：统一端口 + 可插拔适配器（Stripe 优先）
+- 账务：复式记账凭证、账户余额
+- 一致性：幂等键、状态机、审计日志、Outbox
+- 对账：日终对账与差错处理
+
+**不做（至少 M5 前不做）**
+
+- 订阅计费引擎的扣款实现（M1 仅建模）
+- 收银台 UI（只提供最小 Demo 页面）
+- 分账结算给第三方商户（涉及二清）
+- 多租户、权限体系、后台管理（规划为企业版）
+- 风控决策引擎（只保留扩展点）
+
+## 项目规划
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| M0 | Maven 骨架、领域模型、状态机、文档 | ✅ 已完成 |
+| M1 | 单渠道端到端：Spring Boot + PostgreSQL + Stripe 测试模式 | 🚧 进行中 |
+| M2 | 复式账本、日终对账、差错处理 | 未开始 |
+| M3 | 多渠道路由、重试降级、出站 Webhook | 未开始 |
+| M4 | 可观测性、压测、安全审计、一键部署 | 未开始 |
+| M5 | 文档站、SDK、社区治理 | 未开始 |
+
+> README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
+
+## 当前进度与下一步
+
+M0 已交付：4 个 Maven 模块、`Money` / `PaymentOrder` / `RefundOrder` / `JournalEntry`、白名单状态机、20 个单元测试。
+
+M1 已完成：
+
+- [x] app 模块接入 Spring Boot 3，补 `docker-compose.yml`（PostgreSQL）
+- [x] Flyway 建表：`payment_order`、`refund_order`、`journal_entry`、`journal_line`
+- [x] 仓储层用 `JdbcClient` 手写 SQL，幂等由唯一索引兜底
+- [x] `PaymentApplicationService` 实现（创建、查询、退款、回调）
+- [x] `FakePaymentGateway` + REST Demo
+- [x] Testcontainers 集成测试（5 个）
+- [x] Stripe 适配器（HTTP 直连 + Webhook 验签，7 个单元测试）
+
+M1 剩余：无。真实 Stripe 联调需要 `STRIPE_SECRET_KEY` 与 `STRIPE_WEBHOOK_SECRET`，代码路径已就绪。
+已知限制：当前不向外暴露 PaymentIntent 的 `client_secret`，前端收银台属于后续阶段。
+
+M2 待办：支付成功/退款时写入复式记账凭证，补齐日终对账。
 
 ## 合规红线（不可突破）
 
@@ -26,9 +77,10 @@
 | 语言 | Java 21 |
 | 构建 | Maven 3.9+，多模块 |
 | 框架 | Spring Boot 3（M1 引入，领域层保持纯 Java） |
-| 数据库 | PostgreSQL |
+| 数据库 | PostgreSQL，迁移用 Flyway |
+| 数据访问 | Spring `JdbcClient` 手写 SQL，不用 JPA |
 | 缓存与锁 | Redis |
-| 测试 | JUnit 5 |
+| 测试 | JUnit 5 + Testcontainers |
 | 许可证 | Apache-2.0 |
 
 ## 模块与依赖方向
@@ -59,8 +111,8 @@ io.github.rock.yichen.pay.<module>.<layer>
 | `PaymentOrder` 支付单 | 已实现 |
 | `RefundOrder` 退款单 | 已实现 |
 | `JournalEntry` 记账凭证 | 已实现 |
-| `Subscription` 订阅 | M1 |
-| `Invoice` 账单 | M1 |
+| `Subscription` 订阅 | M1 建模 |
+| `Invoice` 账单 | M1 建模 |
 
 详见 `docs/domain-model.md`。
 
@@ -72,19 +124,51 @@ io.github.rock.yichen.pay.<module>.<layer>
 4. **幂等**：所有写入口必须带幂等键，最终由数据库唯一索引兜底
 5. **领域层纯净**：core 模块不得引入 Spring、JPA、Jackson 等
 6. **语言**：注释和文档用中文，标识符用英文
-7. **测试**：JUnit 5，测行为不测实现；新增状态迁移必须配套用例
-8. **提交物**：不提交 `target/`、`.idea/`、`*.iml`
-9. **架构决策**：新决策写入 `docs/adr/NNNN-*.md`
-10. **状态机变更**：必须同时改代码、`docs/state-machine.md` 和测试
+7. **提交物**：不提交 `target/`、`.idea/`、`*.iml`
+8. **架构决策**：新决策写入 `docs/adr/NNNN-*.md`
+9. **状态机变更**：必须同时改代码、`docs/state-machine.md` 和测试
+10. **最小改动**：不做未被要求的重构，不提前抽象
+
+## 测试规范
+
+**分层**
+
+- `core`：纯单元测试，不启动 Spring，不连数据库
+- `app` / `adapter`：集成测试，用 Testcontainers 起 PostgreSQL，禁止依赖本机数据库
+- 外部渠道：只有在无法本地化时才 mock，领域对象禁止 mock
+
+**写法**
+
+- 类名 `<被测对象>Test`，方法名用英文，`@DisplayName` 用中文描述行为
+- 结构按 Given / When / Then，一个用例只验证一个行为
+- 断言具体值（`assertEquals(Money.ofMinor(100, CNY), ...)`），不用 `assertNotNull` 糊弄
+- 异常用 `assertThrows` 并断言异常类型，必要时断言异常信息
+- 时间用固定 `Instant`，禁止依赖 `Instant.now()` 造成不可重复
+- 每个状态迁移至少覆盖一个合法用例和一个非法用例
+- 测试必须可重复、可并行、不依赖执行顺序和网络
+
+**排错**
+
+- 失败先读第一条错误和 surefire 报告，不要盲目重跑
+- 修复后必须重跑整个模块，确认没有连带失败
 
 ## 常用命令
 
+本机默认 JDK 为 25，编译与测试必须使用 JDK 21：
+
 ```bash
-mvn test                                                    # 全部测试
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+
+mvn test                                                    # 全部测试（含 Testcontainers 集成测试）
 mvn -pl yichen-pay-core test                                # 单模块测试
 mvn -pl yichen-pay-core -Dtest=PaymentOrderTest test        # 单个测试类
 mvn package -DskipTests                                     # 打包
+docker compose up -d                                        # 启动本地 PostgreSQL
+mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
 ```
+
+> 本机 Docker 为 29，已不支持 Docker API 1.32。surefire 里固定 `api.version=1.44`，
+> 如换到旧版 Docker 需下调该值。
 
 ## 文档索引
 
@@ -93,14 +177,10 @@ mvn package -DskipTests                                     # 打包
 - `docs/state-machine.md`：支付、退款、订阅三张状态机
 - `docs/adr/`：架构决策记录
 
-## 当前进度
-
-- **M0 完成**：Maven 骨架、领域模型、状态机、20 个单元测试
-- **M1 进行中**：Spring Boot 接入、PostgreSQL 表结构与仓储、Stripe 测试模式端到端、Demo 接口
-
 ## 与 AI 协作的约定
 
 - 改代码前先读相关 docs 和既有实现，不要凭空新增抽象
 - 保持改动最小，不做未被要求的重构
 - 每个新能力配套测试；测试失败先读第一条错误
 - 不确定的架构选择先提出来，写 ADR 再实施
+- 完成一个里程碑就更新本文件的「当前进度与下一步」
