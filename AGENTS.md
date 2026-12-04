@@ -61,7 +61,12 @@ M1 已完成：
 M1 剩余：无。真实 Stripe 联调需要 `STRIPE_SECRET_KEY` 与 `STRIPE_WEBHOOK_SECRET`，代码路径已就绪。
 已知限制：当前不向外暴露 PaymentIntent 的 `client_secret`，前端收银台属于后续阶段。
 
-M2 待办：支付成功/退款时写入复式记账凭证，补齐日终对账。
+M2 待办（按顺序）：
+
+1. 乐观锁与退款余额原子校验
+2. 支付成功/退款时写入复式记账凭证
+3. 日终对账与差错处理
+4. 订阅与账单建模
 
 ## 合规红线（不可突破）
 
@@ -111,8 +116,8 @@ io.github.rock.yichen.pay.<module>.<layer>
 | `PaymentOrder` 支付单 | 已实现 |
 | `RefundOrder` 退款单 | 已实现 |
 | `JournalEntry` 记账凭证 | 已实现 |
-| `Subscription` 订阅 | M1 建模 |
-| `Invoice` 账单 | M1 建模 |
+| `Subscription` 订阅 | M2 建模 |
+| `Invoice` 账单 | M2 建模 |
 
 详见 `docs/domain-model.md`。
 
