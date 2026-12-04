@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -43,6 +44,9 @@ class PaymentFlowIntegrationTest {
 
     @Autowired
     private PaymentApplicationService service;
+
+    @Autowired
+    private JdbcClient jdbc;
 
     @Test
     @DisplayName("创建支付单后处于 PAYING，并已拿到渠道交易号")
@@ -133,6 +137,51 @@ class PaymentFlowIntegrationTest {
 
         assertEquals(1, successes);
         assertEquals(10_000, service.queryPayment(id).refundedMinor());
+    }
+
+    @Test
+    @DisplayName("支付与退款各生成一张平衡凭证，重复回调不重复记账")
+    void postsBalancedLedgerEntries() {
+        String id = paidPayment(10_000);
+        service.handleNotification("fake", notifyBody(id), Map.of());
+
+        Integer paymentLines = jdbc.sql("SELECT COUNT(*) FROM journal_line WHERE entry_no = :entryNo")
+                .param("entryNo", "JE-PAY-" + id)
+                .query(Integer.class)
+                .single();
+        assertEquals(2, paymentLines);
+
+        String refundId = service.refund(new PaymentApplicationService.RefundCommand(
+                id, Money.ofMinor(4_000, CNY), unique("RIDEM"), "部分退款"));
+
+        Integer refundLines = jdbc.sql("SELECT COUNT(*) FROM journal_line WHERE entry_no = :entryNo")
+                .param("entryNo", "JE-REFUND-" + refundId)
+                .query(Integer.class)
+                .single();
+        assertEquals(2, refundLines);
+
+        Integer unbalanced = jdbc.sql("""
+                        SELECT COUNT(*) FROM (
+                            SELECT entry_no,
+                                   SUM(CASE WHEN direction = 'DEBIT' THEN amount_minor ELSE -amount_minor END) AS diff
+                            FROM journal_line
+                            GROUP BY entry_no
+                        ) t WHERE diff <> 0
+                        """)
+                .query(Integer.class)
+                .single();
+        assertEquals(0, unbalanced);
+
+        Long netReceivable = jdbc.sql("""
+                        SELECT COALESCE(SUM(CASE WHEN direction = 'DEBIT' THEN amount_minor ELSE -amount_minor END), 0)
+                        FROM journal_line
+                        WHERE account_code = '1101' AND entry_no IN (:pay, :refund)
+                        """)
+                .param("pay", "JE-PAY-" + id)
+                .param("refund", "JE-REFUND-" + refundId)
+                .query(Long.class)
+                .single();
+        assertEquals(6_000L, netReceivable);
     }
 
     private String paidPayment(long amountMinor) {

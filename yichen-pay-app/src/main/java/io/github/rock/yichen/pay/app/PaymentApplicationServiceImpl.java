@@ -4,9 +4,11 @@ import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
+import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
+import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,15 +24,18 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final PaymentOrderRepository paymentOrders;
     private final RefundOrderRepository refundOrders;
     private final PaymentGateway gateway;
+    private final LedgerPort ledger;
     private final Clock clock;
 
     public PaymentApplicationServiceImpl(PaymentOrderRepository paymentOrders,
                                          RefundOrderRepository refundOrders,
                                          PaymentGateway gateway,
+                                         LedgerPort ledger,
                                          Clock clock) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
         this.gateway = gateway;
+        this.ledger = ledger;
         this.clock = clock;
     }
 
@@ -100,6 +105,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         if ("SUCCEEDED".equals(channelRefund.status())) {
             refund.markSucceeded(channelRefund.channelRefundNo(), now);
             current.applyRefund(command.amount(), now);
+            ledger.post(PaymentPosting.refundSucceeded(refundNo, command.amount(), now));
         } else {
             refund.markFailed("渠道退款失败: " + channelRefund.status(), now);
             current.cancelRefund(now);
@@ -132,6 +138,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                     ? notification.channelTradeNo()
                     : order.channelTradeNo();
             order.markSucceeded(tradeNo, now);
+            ledger.post(PaymentPosting.paymentSucceeded(order.id(), order.amount(), now));
         } else {
             order.markFailed("渠道通知支付失败", now);
         }
