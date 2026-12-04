@@ -130,6 +130,95 @@ class SubscriptionTest {
                 "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, NOW, NOW));
     }
 
+    @Test
+    @DisplayName("逾期状态取消立即进入 CANCELED")
+    void pastDueCancellationIsImmediate() {
+        Subscription subscription = activeSubscription();
+        subscription.markPastDue(PERIOD_END);
+
+        subscription.cancel(PERIOD_END);
+
+        assertEquals(SubscriptionStatus.CANCELED, subscription.status());
+    }
+
+    @Test
+    @DisplayName("终态 CANCELED 拒绝任何后续迁移")
+    void canceledRejectsFurtherTransitions() {
+        Subscription subscription = newSubscription();
+        subscription.cancel(NOW);
+
+        assertThrows(IllegalStateTransitionException.class, () -> subscription.activate(NOW));
+        assertThrows(IllegalStateTransitionException.class, () -> subscription.markPastDue(NOW));
+        assertThrows(IllegalStateTransitionException.class, () -> subscription.cancel(NOW));
+    }
+
+    @Test
+    @DisplayName("未激活的订阅不能推进账期")
+    void rejectsAdvancePeriodBeforeActive() {
+        Subscription subscription = newSubscription();
+        Instant next = PERIOD_END;
+
+        assertThrows(IllegalStateException.class,
+                () -> subscription.advancePeriod(next, next.plus(Duration.ofDays(30)), next));
+
+        subscription.activate(TRIAL_END);
+        subscription.markPastDue(PERIOD_END);
+        assertThrows(IllegalStateException.class,
+                () -> subscription.advancePeriod(next, next.plus(Duration.ofDays(30)), next));
+    }
+
+    @Test
+    @DisplayName("新账期非法时拒绝推进且保留原账期")
+    void rejectsInvalidNextPeriod() {
+        Subscription subscription = activeSubscription();
+        Instant next = PERIOD_END;
+
+        assertThrows(IllegalArgumentException.class,
+                () -> subscription.advancePeriod(next, next, next));
+
+        assertEquals(PERIOD_START, subscription.currentPeriodStart());
+        assertEquals(PERIOD_END, subscription.currentPeriodEnd());
+    }
+
+    @Test
+    @DisplayName("到期取消后推进账期不更新账期")
+    void scheduledCancellationKeepsPeriod() {
+        Subscription subscription = activeSubscription();
+        subscription.cancel(PERIOD_END);
+
+        Instant next = PERIOD_END;
+        subscription.advancePeriod(next, next.plus(Duration.ofDays(30)), next);
+
+        assertEquals(SubscriptionStatus.CANCELED, subscription.status());
+        assertEquals(PERIOD_START, subscription.currentPeriodStart());
+        assertEquals(PERIOD_END, subscription.currentPeriodEnd());
+    }
+
+    @Test
+    @DisplayName("ACTIVE 重复取消保持幂等")
+    void repeatedActiveCancellationIsIdempotent() {
+        Subscription subscription = activeSubscription();
+
+        subscription.cancel(PERIOD_END);
+        subscription.cancel(PERIOD_END);
+
+        assertEquals(SubscriptionStatus.ACTIVE, subscription.status());
+        assertTrue(subscription.isCancelAtPeriodEnd());
+    }
+
+    @Test
+    @DisplayName("订阅标识不能为空")
+    void rejectsBlankIdentifiers() {
+        Money amount = Money.ofMinor(9_900, CNY);
+
+        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
+                " ", "C-1", "PRO", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
+        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
+                "SUB-1", " ", "PRO", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
+        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
+                "SUB-1", "C-1", " ", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
+    }
+
     private Subscription newSubscription() {
         return Subscription.create("SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY),
                 PERIOD_START, PERIOD_END, TRIAL_END, NOW);

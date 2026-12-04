@@ -102,6 +102,65 @@ class InvoiceTest {
         assertEquals(InvoiceStatus.OPEN, invoice.status());
     }
 
+    @Test
+    @DisplayName("草稿账单可以直接作废")
+    void voidsDraftInvoice() {
+        Invoice invoice = newInvoice();
+
+        invoice.voidInvoice("重复创建", NOW);
+
+        assertEquals(InvoiceStatus.VOID, invoice.status());
+        assertEquals("重复创建", invoice.voidReason());
+    }
+
+    @Test
+    @DisplayName("已支付账单拒绝出账、重复支付与作废")
+    void paidInvoiceRejectsFurtherTransitions() {
+        Invoice invoice = issuedInvoice();
+        invoice.markPaid("PO-1", DUE_AT);
+
+        assertThrows(IllegalStateTransitionException.class, () -> invoice.issue(DUE_AT));
+        assertThrows(IllegalStateTransitionException.class, () -> invoice.markPaid("PO-2", DUE_AT));
+        assertThrows(IllegalStateTransitionException.class, () -> invoice.voidInvoice("作废", DUE_AT));
+    }
+
+    @Test
+    @DisplayName("已作废账单不能支付")
+    void voidedInvoiceRejectsPayment() {
+        Invoice invoice = issuedInvoice();
+        invoice.voidInvoice("重复出账", DUE_AT);
+
+        assertThrows(IllegalStateTransitionException.class, () -> invoice.markPaid("PO-1", DUE_AT));
+    }
+
+    @Test
+    @DisplayName("重复出账被拒绝且保留首次出账时间")
+    void rejectsIssuingTwice() {
+        Invoice invoice = issuedInvoice();
+        Instant firstIssuedAt = invoice.issuedAt();
+
+        assertThrows(IllegalStateTransitionException.class, () -> invoice.issue(DUE_AT));
+
+        assertEquals(firstIssuedAt, invoice.issuedAt());
+        assertEquals(InvoiceStatus.OPEN, invoice.status());
+    }
+
+    @Test
+    @DisplayName("作废原因不能为空")
+    void rejectsBlankVoidReason() {
+        Invoice invoice = issuedInvoice();
+
+        assertThrows(IllegalArgumentException.class, () -> invoice.voidInvoice(" ", DUE_AT));
+        assertEquals(InvoiceStatus.OPEN, invoice.status());
+    }
+
+    @Test
+    @DisplayName("账单必须关联订阅")
+    void rejectsBlankSubscriptionId() {
+        assertThrows(IllegalArgumentException.class, () -> Invoice.create(
+                "INV-1", " ", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, DUE_AT, NOW));
+    }
+
     private Invoice newInvoice() {
         return Invoice.create("INV-1", "SUB-1", Money.ofMinor(9_900, CNY),
                 PERIOD_START, PERIOD_END, DUE_AT, NOW);
