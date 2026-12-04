@@ -38,7 +38,7 @@
 | M0 | Maven 骨架、领域模型、状态机、文档 | ✅ 已完成 |
 | M1 | 单渠道端到端：Spring Boot + PostgreSQL + Stripe 测试模式 | ✅ 已完成 |
 | M2 | 复式账本、日终对账、差错处理 | ✅ 已完成 |
-| M3 | 多渠道路由、重试降级、出站 Webhook | 未开始 |
+| M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
 | M4 | 可观测性、压测、安全审计、一键部署 | 未开始 |
 | M5 | 文档站、SDK、社区治理 | 未开始 |
 
@@ -88,6 +88,25 @@ M2-4 已交付：
 已知限制：渠道流水按业务日归集，当前取每日零点到次日零点（`yichen.reconciliation.zone`，默认
 Asia/Shanghai）；假渠道流水仅存于内存，重启后会全部变成 LOCAL_ONLY，正式对账需接入渠道账单文件。
 退款在单个事务内调用渠道，行锁会持有到渠道返回；高并发下需拆成两阶段事务。
+
+M3 已交付：
+
+- 多渠道注册与路由：`core.routing.GatewayRegistry` 收集所有 `PaymentGateway` Bean，
+  `yichen.gateway` 指定默认渠道，`yichen.gateways` 指定启用渠道（逗号分隔，兼容旧配置）；
+  创建支付走默认渠道优先的路由顺序，退款与回调按支付单记录的 `provider` 精确回到原渠道
+- 失败重试与降级：`ChannelException.retryable` 区分临时故障；仅在下单阶段、渠道未受理时
+  切换下一个渠道，非可重试错误立即失败；create 不捕获资金，降级不会重复扣款
+- 出站 Webhook：Flyway `V4__add_outbox.sql` 新增 `outbox_event`，支付/退款状态变更与事件
+  写入同一事务；后台投递器按 `X-Yichen-Signature: v1=HMAC-SHA256(secret, timestamp.body)`
+  签名，失败指数退避，超过 `maxAttempts` 置 `DEAD`
+- 事件类型：`payment.succeeded`、`payment.failed`、`refund.succeeded`、`refund.failed`
+- 配置：`yichen.webhook.enabled`（默认关闭）、`endpoint`、`secret`、`max-attempts`、
+  `batch-size`、`base-backoff-seconds`、`max-backoff-seconds`
+
+M3 已知限制：Webhook 为全局单端点，尚无商户级配置；进程崩溃时 `SENDING` 事件需要人工回收；
+渠道下单失败没有独立的 attempts 审计表，失败原因只体现在异常与日志中。
+
+M3 架构决策见 `docs/adr/0002-m3-routing-fallback-webhook.md`。
 
 ## 合规红线（不可突破）
 

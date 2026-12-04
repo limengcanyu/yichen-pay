@@ -6,6 +6,7 @@ import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
 import io.github.rock.yichen.pay.core.port.ChannelException;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
+import io.github.rock.yichen.pay.core.port.OutboxPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -33,17 +35,20 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final RefundOrderRepository refundOrders;
     private final GatewayRegistry gateways;
     private final LedgerPort ledger;
+    private final OutboxPort outbox;
     private final Clock clock;
 
     public PaymentApplicationServiceImpl(PaymentOrderRepository paymentOrders,
                                          RefundOrderRepository refundOrders,
                                          GatewayRegistry gateways,
                                          LedgerPort ledger,
+                                         OutboxPort outbox,
                                          Clock clock) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
         this.gateways = gateways;
         this.ledger = ledger;
+        this.outbox = outbox;
         this.clock = clock;
     }
 
@@ -139,9 +144,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             refund.markSucceeded(channelRefund.channelRefundNo(), now);
             current.applyRefund(command.amount(), now);
             ledger.post(PaymentPosting.refundSucceeded(refundNo, command.amount(), now));
+            outbox.append(refundEvent(refund, current, "refund.succeeded", now));
         } else {
             refund.markFailed("渠道退款失败: " + channelRefund.status(), now);
             current.cancelRefund(now);
+            outbox.append(refundEvent(refund, current, "refund.failed", now));
         }
 
         refundOrders.insert(refund);
@@ -170,8 +177,10 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                     : order.channelTradeNo();
             order.markSucceeded(tradeNo, now);
             ledger.post(PaymentPosting.paymentSucceeded(order.id(), order.amount(), now));
+            outbox.append(paymentEvent(order, "payment.succeeded", now));
         } else {
             order.markFailed("渠道通知支付失败", now);
+            outbox.append(paymentEvent(order, "payment.failed", now));
         }
         paymentOrders.update(order);
     }
@@ -190,6 +199,40 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                 order.refundedAmount().minorUnits(),
                 order.createdAt(),
                 order.updatedAt());
+    }
+
+    private OutboxPort.OutboxMessage paymentEvent(PaymentOrder order, String eventType, Instant now) {
+        String eventId = newId("EV");
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("eventId", eventId);
+        payload.put("eventType", eventType);
+        payload.put("paymentOrderId", order.id());
+        payload.put("merchantOrderNo", order.merchantOrderNo());
+        payload.put("provider", order.provider());
+        payload.put("amountMinor", order.amount().minorUnits());
+        payload.put("currency", order.amount().currency().getCurrencyCode());
+        payload.put("status", order.status().name());
+        payload.put("channelTradeNo", order.channelTradeNo());
+        payload.put("occurredAt", now.toString());
+        return new OutboxPort.OutboxMessage(eventId, "PAYMENT", order.id(), eventType, payload, now);
+    }
+
+    private OutboxPort.OutboxMessage refundEvent(RefundOrder refund, PaymentOrder payment,
+                                                 String eventType, Instant now) {
+        String eventId = newId("EV");
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("eventId", eventId);
+        payload.put("eventType", eventType);
+        payload.put("refundOrderId", refund.id());
+        payload.put("paymentOrderId", payment.id());
+        payload.put("merchantOrderNo", payment.merchantOrderNo());
+        payload.put("provider", payment.provider());
+        payload.put("amountMinor", refund.amount().minorUnits());
+        payload.put("currency", refund.amount().currency().getCurrencyCode());
+        payload.put("status", refund.status().name());
+        payload.put("channelRefundNo", refund.channelRefundNo());
+        payload.put("occurredAt", now.toString());
+        return new OutboxPort.OutboxMessage(eventId, "REFUND", refund.id(), eventType, payload, now);
     }
 
     private PaymentOrder requirePaymentOrder(String id) {

@@ -44,12 +44,15 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 
 **M2 完成**：复式记账凭证、乐观锁与并发退款保护、日终对账与差错工单，以及订阅与账单领域建模。
 
+**M3 完成**：多渠道注册与首选路由、下单失败重试降级、基于 Outbox 的出站 Webhook
+（HMAC-SHA256 签名、指数退避与 DEAD 状态）。
+
 ## Roadmap
 
 - [x] M0 规划与骨架
 - [x] M1 单渠道端到端（Stripe 测试模式）：创建 → 支付 → 回调 → 查询 → 退款
 - [x] M2 复式账本与日终对账
-- [ ] M3 多渠道路由与出站 Webhook
+- [x] M3 多渠道路由、重试降级与出站 Webhook
 - [ ] M4 可观测性、压测、一键部署
 - [ ] M5 文档站、SDK、社区治理
 
@@ -101,6 +104,38 @@ mvn -pl yichen-pay-app spring-boot:run
 
 Webhook 地址填 `https://你的域名/api/notifications/stripe`。
 适配器会用 `Stripe-Signature` 验签，超过 5 分钟的通知会被拒绝。
+
+### 多渠道路由与降级
+
+```bash
+# 同时启用 fake 与 stripe，默认走 fake
+export YICHEN_GATEWAYS=fake,stripe
+export YICHEN_GATEWAY=fake
+```
+
+- `YICHEN_GATEWAYS`：启用的渠道集合，逗号分隔。
+- `YICHEN_GATEWAY`：默认路由渠道，必须包含在启用集合中。
+- 创建支付时按「默认渠道优先」的顺序尝试；渠道返回可重试错误时自动降级到下一个渠道。
+- 退款与回调按支付单记录的 `provider` 精确回到原渠道，不会重新路由。
+
+### 出站 Webhook
+
+```bash
+export YICHEN_WEBHOOK_ENABLED=true
+export YICHEN_WEBHOOK_ENDPOINT=https://your-app.example.com/yichen/webhook
+export YICHEN_WEBHOOK_SECRET=whsec_your_signing_secret
+```
+
+支付/退款事件先写入 `outbox_event`，再由后台投递器异步发送。请求头：
+
+| Header | 含义 |
+|---|---|
+| `X-Yichen-Event-Id` | 事件号，接收方用于幂等 |
+| `X-Yichen-Event-Type` | 事件类型，如 `payment.succeeded` |
+| `X-Yichen-Timestamp` | Unix 秒级时间戳 |
+| `X-Yichen-Signature` | `v1=<hex(HMAC-SHA256(secret, timestamp + "." + body))>` |
+
+接收方应校验签名与时间戳窗口，并对非 2xx 响应返回失败以触发指数退避重试。
 
 ## 设计约定
 

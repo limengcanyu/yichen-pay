@@ -85,6 +85,26 @@
 2. 只有 `OPEN` 账单可以支付成功，且必须记录支付单号
 3. `PAID` / `VOID` 为终态
 
+## OutboxEvent 出站事件
+
+支付/退款状态变更时，在同一数据库事务内写入 `outbox_event`，由后台投递器异步推送给商户。
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 事件号，作为 `X-Yichen-Event-Id` 发送 |
+| `aggregateType` / `aggregateId` | 聚合类型（`PAYMENT` / `REFUND`）与聚合标识 |
+| `eventType` | `payment.succeeded` / `payment.failed` / `refund.succeeded` / `refund.failed` |
+| `payloadJson` | 事件载荷，包含业务单号、渠道、金额、币种、状态、发生时间 |
+| `status` | `PENDING` → `SENDING` → `SENT` / `DEAD` |
+| `attempts` | 已投递次数 |
+| `nextAttemptAt` | 下次可投递时间，用于指数退避 |
+
+不变量：
+
+1. `(aggregateType, aggregateId, eventType)` 唯一，重复回调不会重复入队
+2. 只有 `PENDING` 事件可以被抢占为 `SENDING`，避免多实例重复发送
+3. 超过 `maxAttempts` 后置为 `DEAD`，保留最后一次错误信息
+
 ## JournalEntry 账本凭证
 
 一张凭证由至少两条分录组成，借贷合计必须相等。
