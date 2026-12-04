@@ -52,8 +52,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 退款两阶段事务、Outbox `SENDING` 自动回收、Docker Compose 一键部署、k6 压测基线与安全审计。
 遗留安全项与部署约束见 [安全审计](docs/security-audit.md)。
 
-**M5 进行中**：已交付 [OpenAPI 3 契约](docs/openapi.yaml)（含契约漂移测试）、
-MkDocs Material 文档站（GitHub Pages 发布流程）与 Java SDK；社区治理待后续交付。
+**M5 完成**：API 契约（OpenAPI 3）、MkDocs Material 文档站（GitHub Pages）、Java SDK
+与社区治理（CI、贡献指南、行为准则、安全策略、Issue/PR 模板）已交付。
 
 ## Roadmap
 
@@ -67,11 +67,11 @@ MkDocs Material 文档站（GitHub Pages 发布流程）与 Java SDK；社区治
   - [x] 一键部署（多阶段 Dockerfile + Docker Compose）
   - [x] 压测（k6 全链路基线）
   - [x] 安全审计（`docs/security-audit.md`）
-- [ ] M5 文档站、SDK、社区治理
+- [x] M5 文档站、SDK、社区治理
   - [x] API 契约（OpenAPI 3）
   - [x] 文档站（MkDocs Material + GitHub Pages）
   - [x] Java SDK
-  - [ ] 社区治理
+  - [x] 社区治理（CI、贡献指南、行为准则、安全策略）
 
 ## API 契约
 
@@ -278,6 +278,13 @@ export YICHEN_REFUND_RECOVERY_INTERVAL_MS=60000      # 补偿扫描间隔
 4. 所有金额变动必须落复式记账凭证
 
 详见 [领域模型](docs/domain-model.md) 与 [状态机](docs/state-machine.md)。
+
+## 参与贡献
+
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)（开发环境、提交规范、测试要求）
+- 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- 安全问题：[SECURITY.md](SECURITY.md)（请通过 GitHub 私密报告，勿公开 Issue）
+- CI 覆盖全量测试、Docker 镜像构建与文档站构建，见 `.github/workflows/ci.yml`
 
 ## License
 

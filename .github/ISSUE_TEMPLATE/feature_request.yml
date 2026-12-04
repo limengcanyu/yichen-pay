@@ -1,0 +1,32 @@
+name: 功能建议
+description: 提出新能力或改进建议
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请说明要解决的问题，而不是只描述实现方案；先确认该能力是否在
+        [AGENTS.md](../AGENTS.md) 的「不做」清单内。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 当前遇到什么困难？影响哪些场景？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 如果你有实现思路，请一并说明取舍
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案
+      description: 考虑过的其他做法与未采用的原因

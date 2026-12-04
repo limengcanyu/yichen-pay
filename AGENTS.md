@@ -40,7 +40,7 @@
 | M2 | 复式账本、日终对账、差错处理 | ✅ 已完成 |
 | M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
 | M4 | 可观测性、压测、安全审计、一键部署 | ✅ 已完成（遗留安全项见 `docs/security-audit.md`） |
-| M5 | 文档站、SDK、社区治理 | 进行中（API 契约、文档站与 SDK 已交付） |
+| M5 | 文档站、SDK、社区治理 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -185,7 +185,16 @@ M5-3 Java SDK 已交付：
 - 测试 10 个：本地 `HttpServer` 桩验证请求/解析/重试/错误映射，验签覆盖合法、篡改、过期、错密钥
 - 真实联调：对本地服务完成创建 → 回调 → 查询 → 部分退款全链路
 
-M5 剩余：社区治理。
+M5-4 社区治理已交付：
+
+- `.github/workflows/ci.yml`：PR / push 触发全量测试（含 Testcontainers）、Docker 镜像构建、
+  文档站严格构建
+- `CONTRIBUTING.md`：开发环境、提交流程、测试要求与硬性编码规则摘要
+- `CODE_OF_CONDUCT.md`（Contributor Covenant 2.1 改编）、`SECURITY.md`（私密报告流程与部署假设）
+- Issue 模板（Bug / 功能建议 / 联系入口）与 PR 模板
+- README 增加「参与贡献」入口
+
+M5 完成。后续规划见 README Roadmap。
 
 ## 合规红线（不可突破）
 
@@ -306,6 +315,7 @@ mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
 - `docs/openapi.yaml`：HTTP API 唯一契约（OpenAPI 3）
 - `docs/security-audit.md`：M4 安全审计结论与部署约束
 - `docs/adr/`：架构决策记录
+- 根目录：`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`
 
 ## 与 AI 协作的约定
 

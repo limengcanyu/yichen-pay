@@ -1,0 +1,49 @@
+name: Bug 报告
+description: 报告可复现的问题
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请先搜索已有 Issue，并在报告中提供最小复现步骤。
+        安全漏洞请勿在此提交，见 [SECURITY.md](../SECURITY.md)。
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+      placeholder: 0.1.0-SNAPSHOT @ 043a69c
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请提供最小可复现步骤，包括请求方法与关键参数（不要粘贴真实密钥）
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 请附状态码、响应体与相关日志
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      placeholder: JDK 21 / PostgreSQL 16 / Docker 29 / macOS
+    validations:
+      required: true

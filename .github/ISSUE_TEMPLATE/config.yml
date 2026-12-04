@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 报告安全漏洞
+    url: https://github.com/rock/yichen-pay/security/advisories/new
+    about: 请勿公开提交安全漏洞，使用 GitHub 私密报告
+  - name: 使用与部署文档
+    url: https://rock.github.io/yichen-pay/
+    about: 先查阅文档站，包括快速开始、API 与部署说明
