@@ -20,6 +20,7 @@ public final class RefundOrder {
     private String channelRefundNo;
     private String failureReason;
     private Instant updatedAt;
+    private long version;
 
     private RefundOrder(String id, String paymentOrderId, String idempotencyKey, Money amount, Instant createdAt) {
         this.id = requireText(id, "退款单号");
@@ -44,12 +45,14 @@ public final class RefundOrder {
      */
     public static RefundOrder restore(String id, String paymentOrderId, String idempotencyKey,
                                       Money amount, RefundStatus status, String channelRefundNo,
-                                      String failureReason, Instant createdAt, Instant updatedAt) {
+                                      String failureReason, Instant createdAt, Instant updatedAt,
+                                      long version) {
         RefundOrder order = new RefundOrder(id, paymentOrderId, idempotencyKey, amount, createdAt);
         order.status = Objects.requireNonNull(status, "状态不能为空");
         order.channelRefundNo = channelRefundNo;
         order.failureReason = failureReason;
         order.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
+        order.version = version;
         return order;
     }
 
@@ -123,5 +126,9 @@ public final class RefundOrder {
 
     public Instant updatedAt() {
         return updatedAt;
+    }
+
+    public long version() {
+        return version;
     }
 }

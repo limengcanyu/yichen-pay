@@ -84,24 +84,29 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         Instant now = clock.instant();
         String refundNo = newId("RF");
 
-        RefundOrder refund = RefundOrder.create(
-                refundNo, order.id(), command.idempotencyKey(), command.amount(), now);
+        // 先落库进入 REFUNDING：乐观锁保证并发退款只有一个能继续，失败方不会调用渠道
         order.startRefund(now);
-        refund.markProcessing(now);
+        paymentOrders.update(order);
 
         PaymentGateway.ChannelRefund channelRefund = gateway.refund(new PaymentGateway.RefundRequest(
                 order.id(), refundNo, command.amount(), command.reason()));
 
+        // 同一事务内重新读取，拿到已递增的 version
+        PaymentOrder current = requirePaymentOrder(order.id());
+        RefundOrder refund = RefundOrder.create(
+                refundNo, current.id(), command.idempotencyKey(), command.amount(), now);
+        refund.markProcessing(now);
+
         if ("SUCCEEDED".equals(channelRefund.status())) {
             refund.markSucceeded(channelRefund.channelRefundNo(), now);
-            order.applyRefund(command.amount(), now);
+            current.applyRefund(command.amount(), now);
         } else {
             refund.markFailed("渠道退款失败: " + channelRefund.status(), now);
-            order.cancelRefund(now);
+            current.cancelRefund(now);
         }
 
         refundOrders.insert(refund);
-        paymentOrders.update(order);
+        paymentOrders.update(current);
         return refundNo;
     }
 

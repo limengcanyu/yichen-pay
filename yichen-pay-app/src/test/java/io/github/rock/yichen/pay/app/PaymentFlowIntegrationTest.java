@@ -14,6 +14,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.Currency;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -97,6 +103,36 @@ class PaymentFlowIntegrationTest {
         String second = create(merchantOrderNo, 10_000, idempotencyKey);
 
         assertEquals(first, second);
+    }
+
+    @Test
+    @DisplayName("并发全额退款只有一个成功，不会超退")
+    void concurrentRefundsDoNotOverRefund() throws Exception {
+        String id = paidPayment(10_000);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        Callable<Boolean> refundTask = () -> {
+            start.await();
+            try {
+                service.refund(new PaymentApplicationService.RefundCommand(
+                        id, Money.ofMinor(10_000, CNY), unique("RIDEM"), "并发退款"));
+                return true;
+            } catch (RuntimeException ex) {
+                return false;
+            }
+        };
+
+        Future<Boolean> first = pool.submit(refundTask);
+        Future<Boolean> second = pool.submit(refundTask);
+        start.countDown();
+
+        int successes = (first.get(10, TimeUnit.SECONDS) ? 1 : 0)
+                + (second.get(10, TimeUnit.SECONDS) ? 1 : 0);
+        pool.shutdown();
+
+        assertEquals(1, successes);
+        assertEquals(10_000, service.queryPayment(id).refundedMinor());
     }
 
     private String paidPayment(long amountMinor) {

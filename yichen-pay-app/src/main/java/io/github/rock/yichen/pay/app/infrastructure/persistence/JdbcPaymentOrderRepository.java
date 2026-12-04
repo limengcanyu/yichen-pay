@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
 import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
@@ -74,15 +75,16 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
 
     @Override
     public void update(PaymentOrder order) {
-        jdbc.sql("""
+        int rows = jdbc.sql("""
                         UPDATE payment_order
                         SET status = :status,
                             provider = :provider,
                             channel_trade_no = :channelTradeNo,
                             refunded_minor = :refundedMinor,
                             failure_reason = :failureReason,
-                            updated_at = :updatedAt
-                        WHERE id = :id
+                            updated_at = :updatedAt,
+                            version = version + 1
+                        WHERE id = :id AND version = :version
                         """)
                 .param("id", order.id())
                 .param("status", order.status().name())
@@ -91,7 +93,11 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
                 .param("refundedMinor", order.refundedAmount().minorUnits())
                 .param("failureReason", order.failureReason())
                 .param("updatedAt", Timestamp.from(order.updatedAt()))
+                .param("version", order.version())
                 .update();
+        if (rows == 0) {
+            throw new OptimisticLockConflictException("支付单并发冲突，请重试: " + order.id());
+        }
     }
 
     private PaymentOrder map(ResultSet rs) throws SQLException {
@@ -107,6 +113,7 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
                 Money.ofMinor(rs.getLong("refunded_minor"), currency),
                 rs.getString("failure_reason"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getLong("version"));
     }
 }

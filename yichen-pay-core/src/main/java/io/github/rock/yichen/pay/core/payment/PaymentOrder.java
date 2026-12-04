@@ -22,6 +22,7 @@ public final class PaymentOrder {
     private Money refundedAmount;
     private String failureReason;
     private Instant updatedAt;
+    private long version;
 
     private PaymentOrder(String id, String merchantOrderNo, String idempotencyKey, Money amount, Instant createdAt) {
         this.id = requireText(id, "支付单号");
@@ -45,7 +46,8 @@ public final class PaymentOrder {
     public static PaymentOrder restore(String id, String merchantOrderNo, String idempotencyKey,
                                        Money amount, PaymentStatus status, String provider,
                                        String channelTradeNo, Money refundedAmount,
-                                       String failureReason, Instant createdAt, Instant updatedAt) {
+                                       String failureReason, Instant createdAt, Instant updatedAt,
+                                       long version) {
         PaymentOrder order = new PaymentOrder(id, merchantOrderNo, idempotencyKey, amount, createdAt);
         order.status = Objects.requireNonNull(status, "状态不能为空");
         order.provider = provider;
@@ -53,6 +55,7 @@ public final class PaymentOrder {
         order.refundedAmount = Objects.requireNonNull(refundedAmount, "已退款金额不能为空");
         order.failureReason = failureReason;
         order.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
+        order.version = version;
         return order;
     }
 
@@ -177,5 +180,9 @@ public final class PaymentOrder {
 
     public Instant updatedAt() {
         return updatedAt;
+    }
+
+    public long version() {
+        return version;
     }
 }

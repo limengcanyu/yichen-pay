@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
 import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
 import io.github.rock.yichen.pay.core.payment.RefundStatus;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
@@ -70,20 +71,25 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
 
     @Override
     public void update(RefundOrder order) {
-        jdbc.sql("""
+        int rows = jdbc.sql("""
                         UPDATE refund_order
                         SET status = :status,
                             channel_refund_no = :channelRefundNo,
                             failure_reason = :failureReason,
-                            updated_at = :updatedAt
-                        WHERE id = :id
+                            updated_at = :updatedAt,
+                            version = version + 1
+                        WHERE id = :id AND version = :version
                         """)
                 .param("id", order.id())
                 .param("status", order.status().name())
                 .param("channelRefundNo", order.channelRefundNo())
                 .param("failureReason", order.failureReason())
                 .param("updatedAt", Timestamp.from(order.updatedAt()))
+                .param("version", order.version())
                 .update();
+        if (rows == 0) {
+            throw new OptimisticLockConflictException("退款单并发冲突，请重试: " + order.id());
+        }
     }
 
     private RefundOrder map(ResultSet rs) throws SQLException {
@@ -97,6 +103,7 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
                 rs.getString("channel_refund_no"),
                 rs.getString("failure_reason"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getLong("version"));
     }
 }
