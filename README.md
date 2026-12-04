@@ -55,7 +55,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 **M5 完成**：API 契约（OpenAPI 3）、MkDocs Material 文档站（GitHub Pages）、Java SDK
 与社区治理（CI、贡献指南、行为准则、安全策略、Issue/PR 模板）已交付。
 
-**M6 进行中**：M6-1 可选 API Key 鉴权、M6-2 单实例限流与请求体大小限制已交付。
+**M6 进行中**：M6-1 可选 API Key 鉴权、M6-2 单实例限流与请求体大小限制、M6-3 Actuator
+运维密钥保护与 CI 镜像漏洞扫描已交付。
 
 ## Roadmap
 
@@ -77,7 +78,7 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [ ] M6 生产加固与发布
   - [x] 最小 API Key 鉴权
   - [x] 限流与请求体大小限制
-  - [ ] Actuator 保护与依赖漏洞扫描
+  - [x] Actuator 保护与依赖漏洞扫描
   - [ ] 发布工程（CHANGELOG、Release 与镜像发布）
 
 ## API 契约
@@ -160,8 +161,8 @@ YICHEN_GATEWAY=stripe STRIPE_SECRET_KEY=sk_test_xxx docker compose up --build -d
 
 > 这套 Compose 面向本地演示：默认使用 `fake` 渠道并开启 `/api/dev` 模拟回调端点，
 > 8080 直接对外暴露。生产部署请设置 `YICHEN_DEV_ENDPOINTS_ENABLED=false`、配置高强度
-> `YICHEN_API_KEY`、开启 `YICHEN_RATE_LIMIT_ENABLED=true`、改用真实渠道，并置于带全局限流与 TLS 的
-> API 网关 / 反向代理之后。
+> `YICHEN_API_KEY` 与独立的 `YICHEN_ACTUATOR_API_KEY`、开启 `YICHEN_RATE_LIMIT_ENABLED=true`、
+> 改用真实渠道，并置于带全局限流与 TLS 的 API 网关 / 反向代理之后。
 > 详细结论见 [安全审计](docs/security-audit.md)。
 
 演示流程（fake 渠道，不涉及真实资金）：
@@ -257,9 +258,16 @@ export YICHEN_MAX_REQUEST_BODY_BYTES=1048576      # 默认 1 MiB，<=0 关闭
 ### 可观测性
 
 ```bash
-curl -s localhost:8080/actuator/health      # 健康检查（含数据库组件）
-curl -s localhost:8080/actuator/prometheus  # Prometheus 指标
+export YICHEN_ACTUATOR_API_KEY=replace-with-a-separate-ops-secret
+curl -s localhost:8080/actuator/health      # 健康检查保持公开
+curl -s localhost:8080/actuator/prometheus \
+  -H "X-Actuator-Key: $YICHEN_ACTUATOR_API_KEY"
 ```
+
+- `YICHEN_ACTUATOR_API_KEY` 非空时保护除健康检查外的 Actuator 端点；缺失或错误密钥返回 401
+- 运维密钥与业务 API Key 独立；未配置时保持本地开发兼容，生产必须配置并建议仅内网暴露
+- CI 在构建 Docker 镜像后使用 Trivy 扫描实际运行镜像，有修复版本的 HIGH / CRITICAL 漏洞会阻断构建
+- 详细取舍见 [ADR 0006](docs/adr/0006-m6-actuator-security-and-trivy.md)
 
 - 支付：`yichen_payments_total{result="created|succeeded|failed"}`
 - 退款：`yichen_refunds_total{result="succeeded|failed"}`
@@ -321,7 +329,7 @@ export YICHEN_REFUND_RECOVERY_INTERVAL_MS=60000      # 补偿扫描间隔
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)（开发环境、提交规范、测试要求）
 - 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - 安全问题：[SECURITY.md](SECURITY.md)（请通过 GitHub 私密报告，勿公开 Issue）
-- CI 覆盖全量测试、Docker 镜像构建与文档站构建，见 `.github/workflows/ci.yml`
+- CI 覆盖全量测试、Docker 镜像构建、Trivy 镜像扫描与文档站构建，见 `.github/workflows/ci.yml`
 
 ## License
 

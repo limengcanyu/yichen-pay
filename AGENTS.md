@@ -41,7 +41,7 @@
 | M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
 | M4 | 可观测性、压测、安全审计、一键部署 | ✅ 已完成（遗留安全项见 `docs/security-audit.md`） |
 | M5 | 文档站、SDK、社区治理 | ✅ 已完成 |
-| M6 | 生产加固与发布 | 进行中（M6-1 鉴权、M6-2 限流与请求体上限已交付） |
+| M6 | 生产加固与发布 | 进行中（M6-1 鉴权、M6-2 限流、M6-3 Actuator 保护与镜像扫描已交付） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -215,7 +215,16 @@ M6-2 限流与请求体限制已交付：
 - 请求体超限返回 413；普通非法 JSON 仍返回 400；新增限流与请求体集成测试
 - 多实例与代理后的全局限流仍由网关负责；设计取舍见 `docs/adr/0005-m6-rate-limit-and-body-limit.md`
 
-M6 后续：Actuator 保护与依赖漏洞扫描、发布工程。
+M6-3 Actuator 保护与依赖漏洞扫描已交付：
+
+- `ActuatorSecurityFilter`：独立 `YICHEN_ACTUATOR_API_KEY` / `X-Actuator-Key` 保护非健康检查端点，
+  密钥与业务 API Key 分离，常量时间比较，失败返回 401；默认空配置保持本地兼容
+- 新增 `ActuatorSecurityIntegrationTest` 覆盖健康检查公开、缺失/错误密钥 401、正确密钥读取指标
+- CI Docker 任务设置 `load: true`，构建后运行固定到提交 SHA 的 Trivy Action 扫描实际镜像
+- Trivy 仅阻断存在修复版本的 HIGH / CRITICAL 漏洞，未修复漏洞报告但不阻断
+- 设计取舍见 `docs/adr/0006-m6-actuator-security-and-trivy.md`
+
+M6 后续：发布工程（CHANGELOG、Release 与镜像发布）。
 
 ## 合规红线（不可突破）
 
