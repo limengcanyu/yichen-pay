@@ -41,6 +41,7 @@
 | M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
 | M4 | 可观测性、压测、安全审计、一键部署 | ✅ 已完成（遗留安全项见 `docs/security-audit.md`） |
 | M5 | 文档站、SDK、社区治理 | ✅ 已完成 |
+| M6 | 生产加固与发布 | 进行中（M6-1 API Key 鉴权已交付） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -194,7 +195,18 @@ M5-4 社区治理已交付：
 - Issue 模板（Bug / 功能建议 / 联系入口）与 PR 模板
 - README 增加「参与贡献」入口
 
-M5 完成。后续规划见 README Roadmap。
+M5 完成。
+
+M6-1 API Key 鉴权已交付：
+
+- `yichen.security.api-key` / `YICHEN_API_KEY` 非空时，通过 `X-API-Key` 保护支付、退款、对账与调试接口
+- 缺失或错误密钥统一返回 401；使用 `MessageDigest.isEqual` 常量时间比较，不记录密钥
+- 渠道通知保持公开并由适配器验签，健康检查保持公开；Actuator 其他端点保护留给 M6-3
+- Java SDK `YichenPayClient.Builder.apiKey(...)` 支持同一请求头
+- 新增 `ApiKeyIntegrationTest` 与 SDK 请求头测试；OpenAPI、Compose 与文档站同步更新
+- 设计取舍见 `docs/adr/0004-m6-api-key-authentication.md`，不引入 RBAC 或多租户权限体系
+
+M6 后续：限流与请求体大小限制、Actuator 保护与依赖漏洞扫描、发布工程。
 
 ## 合规红线（不可突破）
 

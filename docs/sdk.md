@@ -22,6 +22,7 @@ mvn -pl yichen-pay-sdk install   # 当前从源码安装，尚未发布到中央
 ```java
 YichenPayClient client = YichenPayClient.builder()
         .baseUrl("http://localhost:8080")
+        .apiKey("your-secret") // 服务端配置 YICHEN_API_KEY 时设置
         .build();
 
 String paymentId = client.createPayment(

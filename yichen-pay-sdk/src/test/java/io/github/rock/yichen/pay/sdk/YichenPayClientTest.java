@@ -127,6 +127,28 @@ class YichenPayClientTest {
         assertEquals(2, attempts.get());
     }
 
+    @Test
+    @DisplayName("配置 API Key 后所有请求携带 X-API-Key")
+    void configuredApiKeyIsSent() throws IOException {
+        AtomicReference<String> apiKey = new AtomicReference<>();
+        start("/api/payments/PO-1", exchange -> {
+            apiKey.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
+            respond(exchange, 200, """
+                    {"id":"PO-1","merchantOrderNo":"M-1","amountMinor":100,"currency":"CNY",
+                     "status":"PAYING","provider":"fake","channelTradeNo":"fake-1","refundedMinor":0,
+                     "createdAt":"2026-12-04T00:00:00Z","updatedAt":"2026-12-04T00:00:00Z"}
+                    """);
+        });
+
+        YichenPayClient client = YichenPayClient.builder()
+                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                .apiKey("test-secret")
+                .build();
+        client.getPayment("PO-1");
+
+        assertEquals("test-secret", apiKey.get());
+    }
+
     private YichenPayClient client(int maxRetries) {
         return YichenPayClient.builder()
                 .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())

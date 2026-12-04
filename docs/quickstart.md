@@ -55,6 +55,9 @@ curl -s -X POST localhost:8080/api/payments/<id>/refunds \
   -d '{"amountMinor":9900,"currency":"CNY","idempotencyKey":"refund-1","reason":"取消"}'
 ```
 
+若配置了 `YICHEN_API_KEY`，支付、退款、对账与调试请求需额外携带
+`-H "X-API-Key: $YICHEN_API_KEY"`；渠道通知与健康检查不需要该请求头。
+
 ## 常用配置
 
 | 环境变量 | 默认值 | 说明 |
@@ -62,6 +65,7 @@ curl -s -X POST localhost:8080/api/payments/<id>/refunds \
 | `YICHEN_GATEWAY` | `fake` | 默认路由渠道 |
 | `YICHEN_GATEWAYS` | 同 `YICHEN_GATEWAY` | 启用的渠道集合，逗号分隔 |
 | `YICHEN_DEV_ENDPOINTS_ENABLED` | `false` | 是否开放 `/api/dev` 演示端点 |
+| `YICHEN_API_KEY` | 空 | 非空时业务接口要求请求头 `X-API-Key`，生产必须配置 |
 | `YICHEN_WEBHOOK_ENABLED` | `false` | 是否投递出站 Webhook |
 | `STRIPE_SECRET_KEY` | 空 | Stripe 测试密钥 |
 | `STRIPE_WEBHOOK_SECRET` | 空 | Stripe 回调验签密钥 |

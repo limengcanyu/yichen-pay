@@ -30,6 +30,9 @@ yichen:
   gateways: ${YICHEN_GATEWAYS:${YICHEN_GATEWAY:fake}}
   # 是否开放 /api/dev 演示端点（仅 fake 渠道下生效），生产必须关闭
   dev-endpoints-enabled: ${YICHEN_DEV_ENDPOINTS_ENABLED:false}
+  security:
+    # 非空时保护支付、退款、对账与调试接口；渠道回调仍由适配器验签
+    api-key: ${YICHEN_API_KEY:}
   reconciliation:
     zone: ${YICHEN_RECON_ZONE:Asia/Shanghai}
     # 对账使用的流水渠道，缺省与默认路由渠道一致

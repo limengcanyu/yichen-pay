@@ -7,6 +7,7 @@
 | [0001](0001-tech-stack.md) | 技术栈选择 Java 21 + Spring Boot 3 | 已采纳 |
 | [0002](0002-m3-routing-fallback-webhook.md) | M3 多渠道路由、失败降级与出站 Webhook | 已采纳 |
 | [0003](0003-m4-refund-two-phase-and-outbox-recovery.md) | 退款两阶段事务与 Outbox 卡单回收 | 已采纳 |
+| [0004](0004-m6-api-key-authentication.md) | M6 可选 API Key 鉴权 | 已采纳 |
 
 ## 约定
 

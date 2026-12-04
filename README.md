@@ -55,6 +55,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 **M5 完成**：API 契约（OpenAPI 3）、MkDocs Material 文档站（GitHub Pages）、Java SDK
 与社区治理（CI、贡献指南、行为准则、安全策略、Issue/PR 模板）已交付。
 
+**M6 进行中**：M6-1 可选 API Key 鉴权已交付，支持业务接口保护与 Java SDK 鉴权请求头。
+
 ## Roadmap
 
 - [x] M0 规划与骨架
@@ -72,6 +74,11 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 文档站（MkDocs Material + GitHub Pages）
   - [x] Java SDK
   - [x] 社区治理（CI、贡献指南、行为准则、安全策略）
+- [ ] M6 生产加固与发布
+  - [x] 最小 API Key 鉴权
+  - [ ] 限流与请求体大小限制
+  - [ ] Actuator 保护与依赖漏洞扫描
+  - [ ] 发布工程（CHANGELOG、Release 与镜像发布）
 
 ## API 契约
 
@@ -80,8 +87,8 @@ HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，�
 路径与 HTTP 方法同控制器映射一致，接口改动未同步文档时测试会失败。
 
 - 金额一律为最小货币单位（分）的整数，字段名以 `Minor` 结尾
-- 错误响应统一为 `{"message": "..."}`：参数错误 400、资源不存在 404、并发冲突 409、渠道错误 502
-- 当前不内置认证，生产必须置于带鉴权的网关之后
+- 错误响应统一为 `{"message": "..."}`：鉴权失败 401、参数错误 400、资源不存在 404、并发冲突 409、渠道错误 502
+- 可选 API Key：配置 `YICHEN_API_KEY` 后业务接口要求 `X-API-Key`；未配置时仅适合本地开发
 
 ## Java SDK
 
@@ -90,6 +97,7 @@ HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，�
 ```java
 YichenPayClient client = YichenPayClient.builder()
         .baseUrl("http://localhost:8080")
+        .apiKey("your-secret") // 服务端配置 YICHEN_API_KEY 时设置
         .build();
 
 String paymentId = client.createPayment(
@@ -151,8 +159,9 @@ YICHEN_GATEWAY=stripe STRIPE_SECRET_KEY=sk_test_xxx docker compose up --build -d
 停止服务用 `docker compose down`，加 `-v` 会同时删除数据库数据卷。
 
 > 这套 Compose 面向本地演示：默认使用 `fake` 渠道并开启 `/api/dev` 模拟回调端点，
-> 8080 直接对外暴露。生产部署请设置 `YICHEN_DEV_ENDPOINTS_ENABLED=false`、改用真实渠道，
-> 并置于带鉴权的 API 网关 / 反向代理之后。详细结论见 [安全审计](docs/security-audit.md)。
+> 8080 直接对外暴露。生产部署请设置 `YICHEN_DEV_ENDPOINTS_ENABLED=false`、配置高强度
+> `YICHEN_API_KEY`、改用真实渠道，并置于带限流与 TLS 的 API 网关 / 反向代理之后。
+> 详细结论见 [安全审计](docs/security-audit.md)。
 
 演示流程（fake 渠道，不涉及真实资金）：
 
@@ -217,6 +226,18 @@ export YICHEN_WEBHOOK_SECRET=whsec_your_signing_secret
 | `X-Yichen-Signature` | `v1=<hex(HMAC-SHA256(secret, timestamp + "." + body))>` |
 
 接收方应校验签名与时间戳窗口，并对非 2xx 响应返回失败以触发指数退避重试。
+
+### API Key 鉴权（M6）
+
+```bash
+export YICHEN_API_KEY=replace-with-a-long-random-secret
+curl -s localhost:8080/api/payments/PO-xxx -H "X-API-Key: $YICHEN_API_KEY"
+```
+
+- 配置非空时保护 `/api/payments`、`/api/reconciliation`、`/api/dev`；缺失或错误密钥返回 401
+- 渠道通知 `/api/notifications/{provider}` 保持公开，由适配器验签；`/actuator/health` 保持公开
+- 密钥比较使用常量时间算法；未配置时关闭鉴权以保持本地开发兼容，生产必须显式配置
+- 这是单一共享密钥，不包含用户、商户或 RBAC；设计取舍见 [ADR 0004](docs/adr/0004-m6-api-key-authentication.md)
 
 ### 可观测性
 

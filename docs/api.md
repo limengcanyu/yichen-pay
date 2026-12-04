@@ -3,8 +3,9 @@
 HTTP 契约以 [openapi.yaml](openapi.yaml) 为唯一事实来源（OpenAPI 3.0.3），可直接导入
 Swagger Editor、Postman 或 Apifox 调试。
 
-!!! warning "未内置认证"
-    当前版本不包含认证与授权，生产部署必须置于带鉴权的 API 网关或反向代理之后。
+!!! warning "生产鉴权"
+    未配置 `YICHEN_API_KEY` 时业务接口默认无认证，生产部署必须配置该密钥，并置于带限流与 TLS 的网关之后。
+    配置后，支付、退款、对账与调试接口要求请求头 `X-API-Key`；渠道通知仍由适配器验签。
     调试端点 `/api/dev/**` 默认关闭，仅本地演示时通过 `YICHEN_DEV_ENDPOINTS_ENABLED=true` 开启。
 
 ## 端点
@@ -31,6 +32,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 
 | HTTP | 含义 | 示例 |
 |---|---|---|
+| `401` | 已启用 API Key，但请求头缺失或密钥错误 | `{"message":"API Key 缺失或无效"}` |
 | `400` | 参数非法、状态迁移不允许、超额退款 | `{"message":"退款金额超过可退余额: 0"}` |
 | `404` | 支付单、批次或工单不存在 | `{"message":"支付单不存在: PO-xxx"}` |
 | `409` | 并发退款冲突（乐观锁） | `{"message":"支付单已被并发修改"}` |

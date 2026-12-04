@@ -5,7 +5,8 @@ info:
   description: |
     支付编排与复式账务内核的 HTTP 契约。金额一律为最小货币单位（分）的整数。
 
-    当前版本不内置认证与授权，生产部署必须置于带鉴权的 API 网关或反向代理之后；
+    未配置 `YICHEN_API_KEY` 时接口默认无认证；配置后业务接口要求请求头 `X-API-Key`。
+    生产部署仍必须置于带限流与 TLS 的 API 网关或反向代理之后；
     调试端点 `/api/dev/**` 默认关闭（`yichen.dev-endpoints-enabled=true` 才开启）。
   license:
     name: Apache-2.0
@@ -13,6 +14,11 @@ info:
 servers:
   - url: http://localhost:8080
     description: 本地开发
+
+# 配置 YICHEN_API_KEY 后生效；通知接口在 operation 中显式关闭此要求。
+security:
+  - ApiKeyAuth: []
+
 tags:
   - name: 支付
     description: 支付单创建、查询与退款
@@ -108,6 +114,7 @@ paths:
         Stripe 使用 `Stripe-Signature` 头，签名时间戳超出容忍窗口的请求会被拒绝。
         重复通知幂等，只有 `PAYING` 状态的支付单会推进状态。
       operationId: receiveNotification
+      security: []
       parameters:
         - name: provider
           in: path
@@ -231,6 +238,12 @@ paths:
         '404':
           description: 调试端点未开启（路由不存在）
 components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: 服务端配置 YICHEN_API_KEY 后必填；渠道通知接口除外
   parameters:
     PaymentId:
       name: id

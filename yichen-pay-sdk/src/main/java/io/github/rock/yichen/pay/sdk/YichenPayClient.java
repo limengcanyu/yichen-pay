@@ -29,6 +29,7 @@ import java.util.Objects;
 public final class YichenPayClient {
 
     private static final String JSON_CONTENT_TYPE = "application/json";
+    private static final String API_KEY_HEADER = "X-API-Key";
 
     private final URI baseUri;
     private final HttpClient http;
@@ -36,6 +37,7 @@ public final class YichenPayClient {
     private final Duration requestTimeout;
     private final int maxRetries;
     private final Duration retryBackoff;
+    private final String apiKey;
 
     private YichenPayClient(Builder builder) {
         this.baseUri = URI.create(stripTrailingSlash(builder.baseUrl));
@@ -49,6 +51,7 @@ public final class YichenPayClient {
         this.requestTimeout = builder.requestTimeout;
         this.maxRetries = Math.max(builder.maxRetries, 0);
         this.retryBackoff = builder.retryBackoff;
+        this.apiKey = builder.apiKey;
     }
 
     public static Builder builder() {
@@ -88,6 +91,9 @@ public final class YichenPayClient {
                 HttpRequest.Builder request = HttpRequest.newBuilder(baseUri.resolve(path))
                         .timeout(requestTimeout)
                         .header("Accept", JSON_CONTENT_TYPE);
+                if (apiKey != null && !apiKey.isBlank()) {
+                    request.header(API_KEY_HEADER, apiKey);
+                }
                 if (body == null) {
                     request.method(method, HttpRequest.BodyPublishers.noBody());
                 } else {
@@ -175,6 +181,7 @@ public final class YichenPayClient {
         private Duration requestTimeout = Duration.ofSeconds(10);
         private int maxRetries = 2;
         private Duration retryBackoff = Duration.ofMillis(200);
+        private String apiKey;
 
         private Builder() {
         }
@@ -186,6 +193,12 @@ public final class YichenPayClient {
 
         public Builder httpClient(HttpClient http) {
             this.http = http;
+            return this;
+        }
+
+        /** 服务端配置 YICHEN_API_KEY 时设置同一密钥；留空则不发送鉴权头。 */
+        public Builder apiKey(String apiKey) {
+            this.apiKey = apiKey;
             return this;
         }
 
