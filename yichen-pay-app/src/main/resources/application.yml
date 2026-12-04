@@ -28,6 +28,8 @@ yichen:
   gateway: ${YICHEN_GATEWAY:fake}
   # 启用的渠道集合，逗号分隔；未配置时回退到默认渠道，兼容旧配置
   gateways: ${YICHEN_GATEWAYS:${YICHEN_GATEWAY:fake}}
+  # 是否开放 /api/dev 演示端点（仅 fake 渠道下生效），生产必须关闭
+  dev-endpoints-enabled: ${YICHEN_DEV_ENDPOINTS_ENABLED:false}
   reconciliation:
     zone: ${YICHEN_RECON_ZONE:Asia/Shanghai}
     # 对账使用的流水渠道，缺省与默认路由渠道一致

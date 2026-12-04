@@ -39,7 +39,7 @@
 | M1 | 单渠道端到端：Spring Boot + PostgreSQL + Stripe 测试模式 | ✅ 已完成 |
 | M2 | 复式账本、日终对账、差错处理 | ✅ 已完成 |
 | M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
-| M4 | 可观测性、压测、安全审计、一键部署 | 进行中（可观测性与技术债已交付） |
+| M4 | 可观测性、压测、安全审计、一键部署 | ✅ 已完成（遗留安全项见 `docs/security-audit.md`） |
 | M5 | 文档站、SDK、社区治理 | 未开始 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
@@ -131,8 +131,33 @@ M4-1 可观测性已交付：
 - 结构化日志：以 `json-logs` profile 启动时输出 JSON（`logback-spring.xml`）
 - 测试中需 `@AutoConfigureObservability` 才会打开指标导出
 
-M4 剩余：压测、安全审计、一键部署。M4-0/M4-1 决策见
-`docs/adr/0003-m4-refund-two-phase-and-outbox-recovery.md`。
+M4-2 一键部署已交付：
+
+- 根目录新增多阶段 `Dockerfile`：`maven:3.9-eclipse-temurin-21` 打包，`eclipse-temurin:21-jre`
+  运行，容器以非 root 用户（uid 1001）启动，支持 `JAVA_OPTS`
+- `docker-compose.yml` 增加 `app` 服务：`depends_on` 等待 PostgreSQL 健康，`DB_URL` 指向
+  `postgres:5432`，暴露 8080，并配置 `/actuator/health` 健康检查
+- 新增 `.dockerignore`，避免把 `target/`、IDE 配置、日志打进构建上下文
+- 验收：`docker compose up --build -d` 后 `/actuator/health` 为 `UP`，e2e 脚本 12 项全部通过
+
+M4-3 压测已交付：
+
+- 新增 `scripts/load-test.js`（k6）：创建支付 → 模拟渠道回调 → 查询 → 全额退款完整链路，
+  阈值 `http_req_failed < 1%`、`p(95) < 800ms`
+- 本机基线（macOS + Docker Desktop，fake 渠道，20 VU × 30s）：约 2,000 req/s、
+  约 520 单/s、p95 18 ms、失败率 0%
+- 已知限制：Webhook 默认关闭时 Outbox 事件会长期堆积在 `PENDING`，压测数据可用
+  `docker compose down -v` 重置
+
+M4-4 安全审计已交付：
+
+- 报告 `docs/security-audit.md`：审计范围、已修复项、接受风险与验证方式
+- 修复：`/api/dev/payments/{orderNo}/pay` 增加 `yichen.dev-endpoints-enabled` 开关（默认 `false`），
+  仅 `fake` 渠道且显式开启时才注册；本地 compose 显式开启用于演示
+- 修复：本地 PostgreSQL 端口改为仅绑定 `127.0.0.1`
+- 记录待办：业务 API 鉴权（M5 前不做）、网关限流、Actuator 端点隔离、依赖漏洞扫描
+
+M4 完成。M4-0/M4-1 决策见 `docs/adr/0003-m4-refund-two-phase-and-outbox-recovery.md`。
 
 ## 合规红线（不可突破）
 
@@ -247,6 +272,7 @@ mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
 - `README.md`：定位、合规声明、Roadmap
 - `docs/domain-model.md`：聚合、字段、不变量、幂等规则
 - `docs/state-machine.md`：支付、退款、订阅三张状态机
+- `docs/security-audit.md`：M4 安全审计结论与部署约束
 - `docs/adr/`：架构决策记录
 
 ## 与 AI 协作的约定

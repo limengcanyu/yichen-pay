@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: yichen
       POSTGRES_PASSWORD: yichen
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - yichen-pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -14,6 +14,35 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  app:
+    build:
+      context: .
+    image: yichen-pay:local
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/yichen
+      DB_USER: yichen
+      DB_PASSWORD: yichen
+      YICHEN_GATEWAYS: ${YICHEN_GATEWAYS:-fake}
+      YICHEN_GATEWAY: ${YICHEN_GATEWAY:-fake}
+      # 本地演示需要 /api/dev 模拟渠道回调；生产部署必须设为 false
+      YICHEN_DEV_ENDPOINTS_ENABLED: ${YICHEN_DEV_ENDPOINTS_ENABLED:-true}
+      YICHEN_WEBHOOK_ENABLED: ${YICHEN_WEBHOOK_ENABLED:-false}
+      YICHEN_WEBHOOK_ENDPOINT: ${YICHEN_WEBHOOK_ENDPOINT:-}
+      YICHEN_WEBHOOK_SECRET: ${YICHEN_WEBHOOK_SECRET:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
 
 volumes:
   yichen-pgdata:

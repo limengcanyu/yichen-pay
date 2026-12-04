@@ -47,8 +47,9 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 **M3 完成**：多渠道注册与首选路由、下单失败重试降级、基于 Outbox 的出站 Webhook
 （HMAC-SHA256 签名、指数退避与 DEAD 状态）。
 
-**M4 进行中**：已完成可观测性（Actuator + Micrometer/Prometheus、健康检查、结构化日志）
-与退款两阶段事务、Outbox `SENDING` 自动回收；压测、安全审计与一键部署待后续交付。
+**M4 完成**：可观测性（Actuator + Micrometer/Prometheus、健康检查、结构化日志）、
+退款两阶段事务、Outbox `SENDING` 自动回收、Docker Compose 一键部署、k6 压测基线与安全审计。
+遗留安全项与部署约束见 [安全审计](docs/security-audit.md)。
 
 ## Roadmap
 
@@ -56,10 +57,12 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [x] M1 单渠道端到端（Stripe 测试模式）：创建 → 支付 → 回调 → 查询 → 退款
 - [x] M2 复式账本与日终对账
 - [x] M3 多渠道路由、重试降级与出站 Webhook
-- [ ] M4 可观测性、压测、安全审计、一键部署
+- [x] M4 可观测性、压测、安全审计、一键部署
   - [x] 可观测性（Actuator / Micrometer / Prometheus / 结构化日志）
   - [x] 技术债：退款两阶段事务、Outbox 卡单回收
-  - [ ] 压测、安全审计、一键部署
+  - [x] 一键部署（多阶段 Dockerfile + Docker Compose）
+  - [x] 压测（k6 全链路基线）
+  - [x] 安全审计（`docs/security-audit.md`）
 - [ ] M5 文档站、SDK、社区治理
 
 ## 开发
@@ -75,9 +78,30 @@ mvn package       # 编译打包
 
 ```bash
 docker compose up -d
+export YICHEN_DEV_ENDPOINTS_ENABLED=true   # 演示接口 /api/dev/... 默认关闭
 mvn -DskipTests install
 mvn -pl yichen-pay-app spring-boot:run
 ```
+
+### 一键部署（Docker Compose）
+
+```bash
+docker compose up --build -d
+curl -s localhost:8080/actuator/health   # 等到 status 为 UP
+```
+
+镜像分两阶段构建（Maven 打包 → JRE 21 运行），容器以非 root 用户启动；
+`app` 服务会等 PostgreSQL 健康检查通过后再启动。需要替换渠道密钥时直接在 shell 覆盖环境变量：
+
+```bash
+YICHEN_GATEWAY=stripe STRIPE_SECRET_KEY=sk_test_xxx docker compose up --build -d
+```
+
+停止服务用 `docker compose down`，加 `-v` 会同时删除数据库数据卷。
+
+> 这套 Compose 面向本地演示：默认使用 `fake` 渠道并开启 `/api/dev` 模拟回调端点，
+> 8080 直接对外暴露。生产部署请设置 `YICHEN_DEV_ENDPOINTS_ENABLED=false`、改用真实渠道，
+> 并置于带鉴权的 API 网关 / 反向代理之后。详细结论见 [安全审计](docs/security-audit.md)。
 
 演示流程（fake 渠道，不涉及真实资金）：
 
@@ -156,6 +180,31 @@ curl -s localhost:8080/actuator/prometheus  # Prometheus 指标
 - Outbox 积压：`yichen_outbox_events{status}`、`yichen_outbox_oldest_pending_seconds`
 
 以 `--spring.profiles.active=json-logs` 启动时输出 JSON 结构化日志。
+
+### 压测
+
+```bash
+docker run --rm -i \
+  -e BASE_URL=http://host.docker.internal:8080 \
+  -e VUS=20 -e DURATION=30s \
+  grafana/k6 run - < scripts/load-test.js
+```
+
+脚本跑完整链路：创建支付 → 模拟渠道回调 → 查询 → 全额退款，
+阈值要求失败率低于 1%、p95 低于 800 ms。Docker Desktop 用 `host.docker.internal`
+指回宿主机；Linux 可加 `--network host` 并把 `BASE_URL` 改为 `http://localhost:8080`。
+
+本机基线（macOS + Docker Desktop，fake 渠道，服务与 PostgreSQL 同机容器，20 VU × 30s）：
+
+| 指标 | 值 |
+|---|---|
+| HTTP 吞吐 | 约 2,000 req/s |
+| 完整支付链路 | 约 520 单/s |
+| p95 延迟 | 18 ms |
+| 失败率 | 0% |
+
+结果只用于本机回归对比，不代表生产容量。注意 `YICHEN_WEBHOOK_ENABLED=false` 时事件会一直停留在
+`outbox_event` 的 `PENDING`；压测后可用 `docker compose down -v` 重置数据，或开启 Webhook 让投递器消费。
 
 ### 退款卡单补偿
 
