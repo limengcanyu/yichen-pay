@@ -5,6 +5,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -17,6 +19,7 @@ import java.util.List;
  * 可选 API Key 鉴权。配置非空时保护业务接口；渠道回调与健康检查保持公开。
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 30)
 public class ApiKeyFilter extends OncePerRequestFilter {
 
     public static final String HEADER_NAME = "X-API-Key";

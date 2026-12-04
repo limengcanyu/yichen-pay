@@ -36,7 +36,16 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `400` | 参数非法、状态迁移不允许、超额退款 | `{"message":"退款金额超过可退余额: 0"}` |
 | `404` | 支付单、批次或工单不存在 | `{"message":"支付单不存在: PO-xxx"}` |
 | `409` | 并发退款冲突（乐观锁） | `{"message":"支付单已被并发修改"}` |
+| `413` | 请求体超过配置上限 | `{"message":"请求体超过允许大小"}` |
+| `429` | 业务接口超过来源 IP 的限流额度 | `{"message":"请求过于频繁，请稍后重试"}` |
 | `502` | 渠道返回错误 | `{"message":"所有渠道下单失败: ..."}` |
+
+## 限流与请求体
+
+- 生产设置 `YICHEN_RATE_LIMIT_ENABLED=true` 开启业务接口限流，默认每来源 IP 120 次/分钟
+- 单实例内存实现，多实例与代理后的全局限流由网关负责；渠道通知不在应用内限流
+- 请求体默认最大 1 MiB，可用 `YICHEN_MAX_REQUEST_BODY_BYTES` 调整；chunked 请求同样受限
+- 429 响应包含 `Retry-After`，限流拒绝数通过 `yichen_rate_limit_rejected_total` 暴露
 
 ## 支付状态
 

@@ -33,6 +33,13 @@ yichen:
   security:
     # 非空时保护支付、退款、对账与调试接口；渠道回调仍由适配器验签
     api-key: ${YICHEN_API_KEY:}
+    # 所有接口的请求体上限，包括 chunked / 未知长度请求；<=0 表示关闭
+    max-request-body-bytes: ${YICHEN_MAX_REQUEST_BODY_BYTES:1048576}
+  rate-limit:
+    # 单实例、按直接来源 IP 限流；生产建议开启，多实例全局限流仍由网关负责
+    enabled: ${YICHEN_RATE_LIMIT_ENABLED:false}
+    requests-per-minute: ${YICHEN_RATE_LIMIT_REQUESTS_PER_MINUTE:120}
+    max-clients: ${YICHEN_RATE_LIMIT_MAX_CLIENTS:10000}
   reconciliation:
     zone: ${YICHEN_RECON_ZONE:Asia/Shanghai}
     # 对账使用的流水渠道，缺省与默认路由渠道一致

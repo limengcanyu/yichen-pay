@@ -41,7 +41,7 @@
 | M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
 | M4 | 可观测性、压测、安全审计、一键部署 | ✅ 已完成（遗留安全项见 `docs/security-audit.md`） |
 | M5 | 文档站、SDK、社区治理 | ✅ 已完成 |
-| M6 | 生产加固与发布 | 进行中（M6-1 API Key 鉴权已交付） |
+| M6 | 生产加固与发布 | 进行中（M6-1 鉴权、M6-2 限流与请求体上限已交付） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -206,7 +206,16 @@ M6-1 API Key 鉴权已交付：
 - 新增 `ApiKeyIntegrationTest` 与 SDK 请求头测试；OpenAPI、Compose 与文档站同步更新
 - 设计取舍见 `docs/adr/0004-m6-api-key-authentication.md`，不引入 RBAC 或多租户权限体系
 
-M6 后续：限流与请求体大小限制、Actuator 保护与依赖漏洞扫描、发布工程。
+M6-2 限流与请求体限制已交付：
+
+- `RateLimitFilter`：可选的单实例内存令牌桶，按直接来源 IP 限制支付、退款、对账与调试接口，
+  默认 120 次/分钟，客户端表有容量上限并清理空闲桶；默认关闭，生产显式开启
+- 超限返回 429、`Retry-After` 与固定错误体；`yichen.rate_limit.rejected` 指标记录拒绝数
+- `RequestBodyLimitFilter`：默认 1 MiB，已知 Content-Length 立即拒绝，chunked 请求按实际读取量限制
+- 请求体超限返回 413；普通非法 JSON 仍返回 400；新增限流与请求体集成测试
+- 多实例与代理后的全局限流仍由网关负责；设计取舍见 `docs/adr/0005-m6-rate-limit-and-body-limit.md`
+
+M6 后续：Actuator 保护与依赖漏洞扫描、发布工程。
 
 ## 合规红线（不可突破）
 

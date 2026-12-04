@@ -38,6 +38,7 @@ String refundId = client.refund(paymentId,
 
 - 网络异常与 `5xx` 按 `maxRetries`（默认 2）重试，退避为 `200ms × 次数`
 - `4xx` 不重试，直接抛 `YichenPayException`，包含 `statusCode()` 与服务端 `message`
+- 鉴权失败为 `401`，请求体过大为 `413`，触发限流为 `429`；均由调用方降速或修正请求后重试
 - 所有写接口都由调用方提供幂等键，服务端以数据库唯一索引兜底
 
 ```java

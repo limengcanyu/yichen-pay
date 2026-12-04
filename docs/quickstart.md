@@ -66,6 +66,10 @@ curl -s -X POST localhost:8080/api/payments/<id>/refunds \
 | `YICHEN_GATEWAYS` | 同 `YICHEN_GATEWAY` | 启用的渠道集合，逗号分隔 |
 | `YICHEN_DEV_ENDPOINTS_ENABLED` | `false` | 是否开放 `/api/dev` 演示端点 |
 | `YICHEN_API_KEY` | 空 | 非空时业务接口要求请求头 `X-API-Key`，生产必须配置 |
+| `YICHEN_MAX_REQUEST_BODY_BYTES` | `1048576` | 请求体上限，覆盖 chunked 请求；`<=0` 关闭 |
+| `YICHEN_RATE_LIMIT_ENABLED` | `false` | 是否开启单实例、按来源 IP 的业务接口限流 |
+| `YICHEN_RATE_LIMIT_REQUESTS_PER_MINUTE` | `120` | 每来源 IP 的分钟额度与令牌桶容量 |
+| `YICHEN_RATE_LIMIT_MAX_CLIENTS` | `10000` | 限流客户端表最大容量 |
 | `YICHEN_WEBHOOK_ENABLED` | `false` | 是否投递出站 Webhook |
 | `STRIPE_SECRET_KEY` | 空 | Stripe 测试密钥 |
 | `STRIPE_WEBHOOK_SECRET` | 空 | Stripe 回调验签密钥 |

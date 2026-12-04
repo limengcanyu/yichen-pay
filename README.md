@@ -55,7 +55,7 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 **M5 完成**：API 契约（OpenAPI 3）、MkDocs Material 文档站（GitHub Pages）、Java SDK
 与社区治理（CI、贡献指南、行为准则、安全策略、Issue/PR 模板）已交付。
 
-**M6 进行中**：M6-1 可选 API Key 鉴权已交付，支持业务接口保护与 Java SDK 鉴权请求头。
+**M6 进行中**：M6-1 可选 API Key 鉴权、M6-2 单实例限流与请求体大小限制已交付。
 
 ## Roadmap
 
@@ -76,7 +76,7 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 社区治理（CI、贡献指南、行为准则、安全策略）
 - [ ] M6 生产加固与发布
   - [x] 最小 API Key 鉴权
-  - [ ] 限流与请求体大小限制
+  - [x] 限流与请求体大小限制
   - [ ] Actuator 保护与依赖漏洞扫描
   - [ ] 发布工程（CHANGELOG、Release 与镜像发布）
 
@@ -87,7 +87,7 @@ HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，�
 路径与 HTTP 方法同控制器映射一致，接口改动未同步文档时测试会失败。
 
 - 金额一律为最小货币单位（分）的整数，字段名以 `Minor` 结尾
-- 错误响应统一为 `{"message": "..."}`：鉴权失败 401、参数错误 400、资源不存在 404、并发冲突 409、渠道错误 502
+- 错误响应统一为 `{"message": "..."}`：参数错误 400、鉴权失败 401、资源不存在 404、并发冲突 409、请求体过大 413、限流 429、渠道错误 502
 - 可选 API Key：配置 `YICHEN_API_KEY` 后业务接口要求 `X-API-Key`；未配置时仅适合本地开发
 
 ## Java SDK
@@ -160,7 +160,8 @@ YICHEN_GATEWAY=stripe STRIPE_SECRET_KEY=sk_test_xxx docker compose up --build -d
 
 > 这套 Compose 面向本地演示：默认使用 `fake` 渠道并开启 `/api/dev` 模拟回调端点，
 > 8080 直接对外暴露。生产部署请设置 `YICHEN_DEV_ENDPOINTS_ENABLED=false`、配置高强度
-> `YICHEN_API_KEY`、改用真实渠道，并置于带限流与 TLS 的 API 网关 / 反向代理之后。
+> `YICHEN_API_KEY`、开启 `YICHEN_RATE_LIMIT_ENABLED=true`、改用真实渠道，并置于带全局限流与 TLS 的
+> API 网关 / 反向代理之后。
 > 详细结论见 [安全审计](docs/security-audit.md)。
 
 演示流程（fake 渠道，不涉及真实资金）：
@@ -239,6 +240,20 @@ curl -s localhost:8080/api/payments/PO-xxx -H "X-API-Key: $YICHEN_API_KEY"
 - 密钥比较使用常量时间算法；未配置时关闭鉴权以保持本地开发兼容，生产必须显式配置
 - 这是单一共享密钥，不包含用户、商户或 RBAC；设计取舍见 [ADR 0004](docs/adr/0004-m6-api-key-authentication.md)
 
+### 限流与请求体限制（M6）
+
+```bash
+export YICHEN_RATE_LIMIT_ENABLED=true
+export YICHEN_RATE_LIMIT_REQUESTS_PER_MINUTE=120  # 单实例、每来源 IP 的额度
+export YICHEN_RATE_LIMIT_MAX_CLIENTS=10000       # 客户端表上限，空闲桶自动清理
+export YICHEN_MAX_REQUEST_BODY_BYTES=1048576      # 默认 1 MiB，<=0 关闭
+```
+
+- 限流默认关闭，仅作用于支付、退款、对账与调试接口；超限返回 `429`、`Retry-After` 与固定错误体
+- 使用单实例内存令牌桶，多实例总额度会随副本数放大；生产全局限流仍应在网关实施
+- 所有接口的请求体默认限制 1 MiB，同时覆盖 `Content-Length` 与 chunked 请求，超限返回 `413`
+- 限流指标：`yichen_rate_limit_rejected_total`；详细取舍见 [ADR 0005](docs/adr/0005-m6-rate-limit-and-body-limit.md)
+
 ### 可观测性
 
 ```bash
@@ -265,6 +280,7 @@ docker run --rm -i \
 脚本跑完整链路：创建支付 → 模拟渠道回调 → 查询 → 全额退款，
 阈值要求失败率低于 1%、p95 低于 800 ms。Docker Desktop 用 `host.docker.internal`
 指回宿主机；Linux 可加 `--network host` 并把 `BASE_URL` 改为 `http://localhost:8080`。
+服务端开启 API Key 时追加 `-e YICHEN_API_KEY=你的密钥`；开启低额度限流时压测会按预期出现 429。
 
 本机基线（macOS + Docker Desktop，fake 渠道，服务与 PostgreSQL 同机容器，20 VU × 30s）：
 
