@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.adapter.stripe;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.rock.yichen.pay.core.port.ChannelException;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 
@@ -158,15 +159,17 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
         try {
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() >= 300) {
-                throw new IllegalStateException(
-                        "Stripe 调用失败: " + response.statusCode() + " " + response.body());
+                // 5xx 与 429 视为临时故障，可换渠道重试；4xx 多为参数或鉴权错误，不降级
+                boolean retryable = response.statusCode() >= 500 || response.statusCode() == 429;
+                throw new ChannelException(
+                        "Stripe 调用失败: " + response.statusCode() + " " + response.body(), retryable);
             }
             return readTree(response.body());
         } catch (IOException ex) {
-            throw new IllegalStateException("Stripe 调用异常", ex);
+            throw new ChannelException("Stripe 调用异常", true, ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Stripe 调用被中断", ex);
+            throw new ChannelException("Stripe 调用被中断", true, ex);
         }
     }
 

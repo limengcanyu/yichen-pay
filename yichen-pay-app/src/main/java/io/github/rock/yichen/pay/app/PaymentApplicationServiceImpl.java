@@ -4,23 +4,30 @@ import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
+import io.github.rock.yichen.pay.core.port.ChannelException;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
 import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
 @Service
 public class PaymentApplicationServiceImpl implements PaymentApplicationService {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentApplicationServiceImpl.class);
 
     private final PaymentOrderRepository paymentOrders;
     private final RefundOrderRepository refundOrders;
@@ -56,11 +63,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         PaymentOrder order = PaymentOrder.create(
                 orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), now);
 
-        PaymentGateway gateway = gateways.routingOrder().get(0);
-        order.bindProvider(gateway.provider());
-
-        PaymentGateway.ChannelOrder channelOrder = gateway.create(new PaymentGateway.CreateRequest(
-                orderNo, command.amount(), command.subject(), null, null));
+        PaymentGateway.ChannelOrder channelOrder = createOnChannel(command, orderNo, order);
         order.markSubmitted(channelOrder.channelTradeNo(), now);
 
         if (!paymentOrders.insert(order)) {
@@ -71,6 +74,31 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                     .orElseThrow(() -> new IllegalStateException("幂等冲突后未找到支付单"));
         }
         return orderNo;
+    }
+
+    /**
+     * 按路由顺序尝试下单。只有渠道未受理（未返回交易号）时才换下一个渠道，
+     * 一旦渠道受理就立即返回，避免重复下单；create 阶段不捕获资金，降级不会重复扣款。
+     */
+    private PaymentGateway.ChannelOrder createOnChannel(CreatePaymentCommand command, String orderNo,
+                                                        PaymentOrder order) {
+        List<String> failures = new ArrayList<>();
+        for (PaymentGateway gateway : gateways.routingOrder()) {
+            try {
+                PaymentGateway.ChannelOrder channelOrder = gateway.create(new PaymentGateway.CreateRequest(
+                        orderNo, command.amount(), command.subject(), null, null));
+                order.bindProvider(gateway.provider());
+                return channelOrder;
+            } catch (ChannelException ex) {
+                failures.add(gateway.provider() + ": " + ex.getMessage());
+                if (!ex.retryable()) {
+                    throw ex;
+                }
+                log.warn("渠道下单失败，准备降级: orderNo={}, provider={}, reason={}",
+                        orderNo, gateway.provider(), ex.getMessage());
+            }
+        }
+        throw new ChannelException("所有渠道下单失败: " + String.join("; ", failures), true);
     }
 
     @Override
