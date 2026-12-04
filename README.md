@@ -47,13 +47,19 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 **M3 完成**：多渠道注册与首选路由、下单失败重试降级、基于 Outbox 的出站 Webhook
 （HMAC-SHA256 签名、指数退避与 DEAD 状态）。
 
+**M4 进行中**：已完成可观测性（Actuator + Micrometer/Prometheus、健康检查、结构化日志）
+与退款两阶段事务、Outbox `SENDING` 自动回收；压测、安全审计与一键部署待后续交付。
+
 ## Roadmap
 
 - [x] M0 规划与骨架
 - [x] M1 单渠道端到端（Stripe 测试模式）：创建 → 支付 → 回调 → 查询 → 退款
 - [x] M2 复式账本与日终对账
 - [x] M3 多渠道路由、重试降级与出站 Webhook
-- [ ] M4 可观测性、压测、一键部署
+- [ ] M4 可观测性、压测、安全审计、一键部署
+  - [x] 可观测性（Actuator / Micrometer / Prometheus / 结构化日志）
+  - [x] 技术债：退款两阶段事务、Outbox 卡单回收
+  - [ ] 压测、安全审计、一键部署
 - [ ] M5 文档站、SDK、社区治理
 
 ## 开发
@@ -136,6 +142,33 @@ export YICHEN_WEBHOOK_SECRET=whsec_your_signing_secret
 | `X-Yichen-Signature` | `v1=<hex(HMAC-SHA256(secret, timestamp + "." + body))>` |
 
 接收方应校验签名与时间戳窗口，并对非 2xx 响应返回失败以触发指数退避重试。
+
+### 可观测性
+
+```bash
+curl -s localhost:8080/actuator/health      # 健康检查（含数据库组件）
+curl -s localhost:8080/actuator/prometheus  # Prometheus 指标
+```
+
+- 支付：`yichen_payments_total{result="created|succeeded|failed"}`
+- 退款：`yichen_refunds_total{result="succeeded|failed"}`
+- 渠道异常：`yichen_channel_errors_total{provider,retryable}`
+- Outbox 积压：`yichen_outbox_events{status}`、`yichen_outbox_oldest_pending_seconds`
+
+以 `--spring.profiles.active=json-logs` 启动时输出 JSON 结构化日志。
+
+### 退款卡单补偿
+
+退款先落库为 `PROCESSING`，再在事务外调用渠道，最后写结果、账本与 Outbox。
+进程在两步之间崩溃时，后台任务会扫描超时的 `PROCESSING` 退款单并以同一退款单号重放：
+
+```bash
+export YICHEN_REFUND_PROCESSING_TIMEOUT_SECONDS=60   # 超过该秒数视为卡单
+export YICHEN_REFUND_RECOVERY_INTERVAL_MS=60000      # 补偿扫描间隔
+```
+
+渠道必须按退款单号幂等：Stripe 适配器发送 `Idempotency-Key`，假渠道按退款单号缓存结果，
+因此重复补偿不会重复退款。
 
 ## 设计约定
 

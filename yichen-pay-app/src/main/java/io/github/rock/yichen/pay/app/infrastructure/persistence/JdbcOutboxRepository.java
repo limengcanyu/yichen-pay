@@ -61,20 +61,40 @@ public class JdbcOutboxRepository implements OutboxPort {
     }
 
     /** 抢占事件：只有仍为 PENDING 的事件能成功置为 SENDING，避免多实例重复发送。 */
-    public boolean claim(String id) {
+    public boolean claim(String id, Instant now) {
         return jdbc.sql("""
                         UPDATE outbox_event
-                        SET status = 'SENDING', attempts = attempts + 1
+                        SET status = 'SENDING', attempts = attempts + 1, claimed_at = :now
                         WHERE id = :id AND status = 'PENDING'
                         """)
                 .param("id", id)
+                .param("now", Timestamp.from(now))
                 .update() == 1;
+    }
+
+    /**
+     * 回收崩溃后卡在 SENDING 的事件。只回收抢占时间早于阈值的记录，避免误伤正在投递的事件；
+     * V5 之前的遗留事件没有 claimed_at，一并视为超时。
+     */
+    public int reclaimStaleSending(Instant claimedBefore, Instant now) {
+        return jdbc.sql("""
+                        UPDATE outbox_event
+                        SET status = 'PENDING',
+                            next_attempt_at = :now,
+                            claimed_at = NULL,
+                            last_error = 'SENDING 超时，已回收重试'
+                        WHERE status = 'SENDING'
+                          AND (claimed_at IS NULL OR claimed_at < :claimedBefore)
+                        """)
+                .param("now", Timestamp.from(now))
+                .param("claimedBefore", Timestamp.from(claimedBefore))
+                .update();
     }
 
     public void markSent(String id, Instant now) {
         jdbc.sql("""
                         UPDATE outbox_event
-                        SET status = 'SENT', sent_at = :now, last_error = NULL
+                        SET status = 'SENT', sent_at = :now, claimed_at = NULL, last_error = NULL
                         WHERE id = :id
                         """)
                 .param("id", id)
@@ -85,7 +105,8 @@ public class JdbcOutboxRepository implements OutboxPort {
     public void markRetry(String id, Instant nextAttemptAt, String error) {
         jdbc.sql("""
                         UPDATE outbox_event
-                        SET status = 'PENDING', next_attempt_at = :nextAttemptAt, last_error = :error
+                        SET status = 'PENDING', next_attempt_at = :nextAttemptAt,
+                            claimed_at = NULL, last_error = :error
                         WHERE id = :id
                         """)
                 .param("id", id)
@@ -97,12 +118,32 @@ public class JdbcOutboxRepository implements OutboxPort {
     public void markDead(String id, String error) {
         jdbc.sql("""
                         UPDATE outbox_event
-                        SET status = 'DEAD', last_error = :error
+                        SET status = 'DEAD', claimed_at = NULL, last_error = :error
                         WHERE id = :id
                         """)
                 .param("id", id)
                 .param("error", error)
                 .update();
+    }
+
+    /** 指定状态的事件数量，供指标采集使用。 */
+    public long countByStatus(String status) {
+        return jdbc.sql("SELECT COUNT(*) FROM outbox_event WHERE status = :status")
+                .param("status", status)
+                .query(Long.class)
+                .single();
+    }
+
+    /** 最老 PENDING 事件的创建时间；没有 PENDING 事件时为空。 */
+    public Optional<Instant> oldestPendingCreatedAt() {
+        return jdbc.sql("""
+                        SELECT created_at FROM outbox_event
+                        WHERE status = 'PENDING'
+                        ORDER BY created_at
+                        LIMIT 1
+                        """)
+                .query((rs, rowNum) -> rs.getTimestamp("created_at").toInstant())
+                .optional();
     }
 
     public Optional<OutboxRecord> findById(String id) {

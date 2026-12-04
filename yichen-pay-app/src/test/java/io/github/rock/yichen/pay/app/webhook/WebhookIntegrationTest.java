@@ -165,6 +165,26 @@ class WebhookIntegrationTest {
         assertEquals(1, count);
     }
 
+    @Test
+    @DisplayName("进程崩溃遗留的 SENDING 事件会被回收并重新投递")
+    void reclaimsStaleSendingEvent() {
+        String paymentId = paidPayment();
+        jdbc.sql("""
+                        UPDATE outbox_event
+                        SET status = 'SENDING', attempts = 1, claimed_at = :claimedAt
+                        WHERE aggregate_type = 'PAYMENT' AND aggregate_id = :id
+                          AND event_type = 'payment.succeeded'
+                        """)
+                .param("claimedAt", java.sql.Timestamp.from(
+                        java.time.Instant.now().minusSeconds(600)))
+                .param("id", paymentId)
+                .update();
+
+        assertEquals(1, dispatcher.dispatchOnce());
+        assertEquals("SENT", outboxStatus(paymentId));
+        assertEquals(2, outboxAttempts(paymentId));
+    }
+
     private String paidPayment() {
         String id = service.createPayment(new PaymentApplicationService.CreatePaymentCommand(
                 unique("M"), Money.ofMinor(1_000, CNY), "测试订单", unique("IDEM")));

@@ -42,6 +42,10 @@
 | `status` | `CREATED` → `PROCESSING` → `SUCCEEDED` / `FAILED` |
 | `channelRefundNo` | 渠道侧退款号，成功后写入 |
 
+退款采用两阶段事务：先在事务内落 `PROCESSING` 并提交，事务外调用渠道，再在第二个事务写入
+结果、账本与 Outbox。停滞超过阈值的 `PROCESSING` 退款单由补偿任务以同一退款单号重放，
+因此渠道必须按退款单号幂等。
+
 不变量：同一支付单下所有 `SUCCEEDED` 退款单金额之和不得超过支付金额。
 
 ## Subscription 订阅
@@ -98,12 +102,14 @@
 | `status` | `PENDING` → `SENDING` → `SENT` / `DEAD` |
 | `attempts` | 已投递次数 |
 | `nextAttemptAt` | 下次可投递时间，用于指数退避 |
+| `claimedAt` | 抢占为 `SENDING` 的时间，用于回收崩溃遗留事件 |
 
 不变量：
 
 1. `(aggregateType, aggregateId, eventType)` 唯一，重复回调不会重复入队
 2. 只有 `PENDING` 事件可以被抢占为 `SENDING`，避免多实例重复发送
 3. 超过 `maxAttempts` 后置为 `DEAD`，保留最后一次错误信息
+4. `claimedAt` 超过 `yichen.webhook.sending-timeout-seconds` 的 `SENDING` 事件会被回收为 `PENDING` 重试
 
 ## JournalEntry 账本凭证
 

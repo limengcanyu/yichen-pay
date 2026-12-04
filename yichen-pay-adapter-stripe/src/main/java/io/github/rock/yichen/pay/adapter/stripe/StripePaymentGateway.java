@@ -91,7 +91,8 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
             form.put("metadata[reason]", request.reason());
         }
 
-        JsonNode response = postForm("/v1/refunds", form);
+        // 以退款单号作为幂等键，崩溃补偿重复调用时渠道返回同一退款结果
+        JsonNode response = postForm("/v1/refunds", form, Map.of("Idempotency-Key", request.refundNo()));
         return new ChannelRefund(
                 request.refundNo(),
                 response.path("id").asText(),
@@ -138,8 +139,14 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
     }
 
     private JsonNode postForm(String path, Map<String, String> form) {
-        HttpRequest request = requestBuilder(path)
-                .header("Content-Type", "application/x-www-form-urlencoded")
+        return postForm(path, form, Map.of());
+    }
+
+    private JsonNode postForm(String path, Map<String, String> form, Map<String, String> headers) {
+        HttpRequest.Builder builder = requestBuilder(path)
+                .header("Content-Type", "application/x-www-form-urlencoded");
+        headers.forEach(builder::header);
+        HttpRequest request = builder
                 .POST(HttpRequest.BodyPublishers.ofString(encode(form)))
                 .build();
         return send(request);

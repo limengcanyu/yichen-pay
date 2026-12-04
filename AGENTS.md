@@ -39,7 +39,7 @@
 | M1 | 单渠道端到端：Spring Boot + PostgreSQL + Stripe 测试模式 | ✅ 已完成 |
 | M2 | 复式账本、日终对账、差错处理 | ✅ 已完成 |
 | M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
-| M4 | 可观测性、压测、安全审计、一键部署 | 未开始 |
+| M4 | 可观测性、压测、安全审计、一键部署 | 进行中（可观测性与技术债已交付） |
 | M5 | 文档站、SDK、社区治理 | 未开始 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
@@ -87,7 +87,6 @@ M2-4 已交付：
 
 已知限制：渠道流水按业务日归集，当前取每日零点到次日零点（`yichen.reconciliation.zone`，默认
 Asia/Shanghai）；假渠道流水仅存于内存，重启后会全部变成 LOCAL_ONLY，正式对账需接入渠道账单文件。
-退款在单个事务内调用渠道，行锁会持有到渠道返回；高并发下需拆成两阶段事务。
 
 M3 已交付：
 
@@ -103,10 +102,37 @@ M3 已交付：
 - 配置：`yichen.webhook.enabled`（默认关闭）、`endpoint`、`secret`、`max-attempts`、
   `batch-size`、`base-backoff-seconds`、`max-backoff-seconds`
 
-M3 已知限制：Webhook 为全局单端点，尚无商户级配置；进程崩溃时 `SENDING` 事件需要人工回收；
-渠道下单失败没有独立的 attempts 审计表，失败原因只体现在异常与日志中。
+M3 已知限制：Webhook 为全局单端点，尚无商户级配置；渠道下单失败没有独立的 attempts 审计表，
+失败原因只体现在异常与日志中。
 
 M3 架构决策见 `docs/adr/0002-m3-routing-fallback-webhook.md`。
+
+M4 进展：
+
+M4-0 技术债已交付：
+
+- 退款拆成两阶段事务：阶段一在事务内落 `REFUNDING` / `PROCESSING` 并提交，事务外调用渠道，
+  阶段二再写退款结果、账本与 Outbox，行锁不再跨越外部 HTTP 调用
+- 退款单 `PROCESSING` 卡单由后台补偿任务定期重放；渠道按退款单号幂等
+  （Stripe `Idempotency-Key`、假渠道按 `refundNo` 去重）
+- Outbox 新增 `claimed_at`（Flyway `V5`），投递前回收超过 `sending-timeout-seconds` 的
+  `SENDING` 事件，进程崩溃不再导致事件永久卡住
+- 仓储新增 Outbox 状态计数与最老 `PENDING` 事件时间查询，供指标采集
+- 配置：`yichen.refund.processing-timeout-seconds`（默认 60）、`recovery-batch-size`（默认 20）、
+  `recovery-interval-ms`（默认 60000）、`yichen.webhook.sending-timeout-seconds`（默认 300）
+
+M4-1 可观测性已交付：
+
+- 引入 `spring-boot-starter-actuator` 与 `micrometer-registry-prometheus`
+- `/actuator/health` 暴露数据库健康；`/actuator/prometheus` 暴露指标
+- 业务指标：`yichen.payments`（created/succeeded/failed）、`yichen.refunds`（succeeded/failed）、
+  `yichen.channel.errors`（provider/retryable）、`yichen.outbox.events`（按状态）、
+  `yichen.outbox.oldest.pending.seconds`
+- 结构化日志：以 `json-logs` profile 启动时输出 JSON（`logback-spring.xml`）
+- 测试中需 `@AutoConfigureObservability` 才会打开指标导出
+
+M4 剩余：压测、安全审计、一键部署。M4-0/M4-1 决策见
+`docs/adr/0003-m4-refund-two-phase-and-outbox-recovery.md`。
 
 ## 合规红线（不可突破）
 

@@ -59,10 +59,16 @@ public class WebhookDispatcher {
         }
 
         Instant now = clock.instant();
+        int reclaimed = outbox.reclaimStaleSending(
+                now.minusSeconds(Math.max(properties.getSendingTimeoutSeconds(), 0)), now);
+        if (reclaimed > 0) {
+            log.warn("回收 SENDING 超时事件: count={}", reclaimed);
+        }
+
         List<OutboxRecord> due = outbox.findDue(now, Math.max(properties.getBatchSize(), 1));
         int delivered = 0;
         for (OutboxRecord record : due) {
-            if (!outbox.claim(record.id())) {
+            if (!outbox.claim(record.id(), now)) {
                 continue;
             }
             try {

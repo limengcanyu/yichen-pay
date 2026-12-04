@@ -19,6 +19,8 @@ public class WebhookProperties {
     private int maxAttempts = 5;
     private int batchSize = 20;
     private int timeoutSeconds = 5;
+    /** SENDING 超过该秒数视为进程崩溃遗留，回收为 PENDING 重新投递。 */
+    private long sendingTimeoutSeconds = 300;
     private long baseBackoffSeconds = 30;
     private long maxBackoffSeconds = 3600;
 
@@ -70,8 +72,15 @@ public class WebhookProperties {
         this.timeoutSeconds = timeoutSeconds;
     }
 
-    public long getBaseBackoffSeconds() {
-        return baseBackoffSeconds;
+    public long getSendingTimeoutSeconds() {
+        return sendingTimeoutSeconds;
+    }
+
+    public void setSendingTimeoutSeconds(long sendingTimeoutSeconds) {
+        this.sendingTimeoutSeconds = sendingTimeoutSeconds;
+    }
+
+    public long getBaseBackoffSeconds() {        return baseBackoffSeconds;
     }
 
     public void setBaseBackoffSeconds(long baseBackoffSeconds) {

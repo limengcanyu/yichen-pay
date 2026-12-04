@@ -17,6 +17,7 @@ public class FakePaymentGateway implements PaymentGateway {
     private final FakeChannelStatementProvider statements;
     private final Map<String, ChannelOrder> orders = new ConcurrentHashMap<>();
     private final Map<String, CreateRequest> requests = new ConcurrentHashMap<>();
+    private final Map<String, ChannelRefund> refunds = new ConcurrentHashMap<>();
 
     public FakePaymentGateway(FakeChannelStatementProvider statements) {
         this.statements = statements;
@@ -49,19 +50,22 @@ public class FakePaymentGateway implements PaymentGateway {
 
     @Override
     public ChannelRefund refund(RefundRequest request) {
-        ChannelRefund refund = new ChannelRefund(
-                request.refundNo(),
-                "fake-re-" + request.refundNo(),
-                "SUCCEEDED",
-                "{}");
-        statements.record(new ChannelStatementPort.ChannelStatementRecord(
-                ChannelStatementPort.Kind.REFUND,
-                refund.channelRefundNo(),
-                request.amount().minorUnits(),
-                request.amount().currency().getCurrencyCode(),
-                refund.status(),
-                Instant.now()));
-        return refund;
+        // 按退款单号幂等，补偿任务重复调用不会产生新的退款流水
+        return refunds.computeIfAbsent(request.refundNo(), key -> {
+            ChannelRefund refund = new ChannelRefund(
+                    request.refundNo(),
+                    "fake-re-" + request.refundNo(),
+                    "SUCCEEDED",
+                    "{}");
+            statements.record(new ChannelStatementPort.ChannelStatementRecord(
+                    ChannelStatementPort.Kind.REFUND,
+                    refund.channelRefundNo(),
+                    request.amount().minorUnits(),
+                    request.amount().currency().getCurrencyCode(),
+                    refund.status(),
+                    Instant.now()));
+            return refund;
+        });
     }
 
     @Override

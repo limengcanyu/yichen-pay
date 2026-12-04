@@ -11,7 +11,9 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Currency;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -92,8 +94,21 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
         }
     }
 
-    private RefundOrder map(ResultSet rs) throws SQLException {
-        Currency currency = Currency.getInstance(rs.getString("currency"));
+    @Override
+    public List<RefundOrder> findStaleProcessing(Instant updatedBefore, int limit) {
+        return jdbc.sql("""
+                        SELECT * FROM refund_order
+                        WHERE status = 'PROCESSING' AND updated_at < :before
+                        ORDER BY updated_at
+                        LIMIT :limit
+                        """)
+                .param("before", Timestamp.from(updatedBefore))
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    private RefundOrder map(ResultSet rs) throws SQLException {        Currency currency = Currency.getInstance(rs.getString("currency"));
         return RefundOrder.restore(
                 rs.getString("id"),
                 rs.getString("payment_order_id"),

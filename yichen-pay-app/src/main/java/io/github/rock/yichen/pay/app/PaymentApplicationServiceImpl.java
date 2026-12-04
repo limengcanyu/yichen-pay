@@ -1,9 +1,12 @@
 package io.github.rock.yichen.pay.app;
 
+import io.github.rock.yichen.pay.app.metrics.PayMetrics;
+import io.github.rock.yichen.pay.app.refund.RefundProperties;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
+import io.github.rock.yichen.pay.core.payment.RefundStatus;
 import io.github.rock.yichen.pay.core.port.ChannelException;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.OutboxPort;
@@ -15,7 +18,9 @@ import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -24,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -37,19 +43,28 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final LedgerPort ledger;
     private final OutboxPort outbox;
     private final Clock clock;
+    private final RefundProperties refundProperties;
+    private final PayMetrics metrics;
+    private final TransactionTemplate transactions;
 
     public PaymentApplicationServiceImpl(PaymentOrderRepository paymentOrders,
                                          RefundOrderRepository refundOrders,
                                          GatewayRegistry gateways,
                                          LedgerPort ledger,
                                          OutboxPort outbox,
-                                         Clock clock) {
+                                         Clock clock,
+                                         RefundProperties refundProperties,
+                                         PayMetrics metrics,
+                                         PlatformTransactionManager transactionManager) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
         this.gateways = gateways;
         this.ledger = ledger;
         this.outbox = outbox;
         this.clock = clock;
+        this.refundProperties = refundProperties;
+        this.metrics = metrics;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @Override
@@ -78,6 +93,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                     .map(PaymentOrder::id)
                     .orElseThrow(() -> new IllegalStateException("幂等冲突后未找到支付单"));
         }
+        metrics.paymentCreated();
         return orderNo;
     }
 
@@ -96,6 +112,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                 return channelOrder;
             } catch (ChannelException ex) {
                 failures.add(gateway.provider() + ": " + ex.getMessage());
+                metrics.channelError(gateway.provider(), ex.retryable());
                 if (!ex.retryable()) {
                     throw ex;
                 }
@@ -107,15 +124,19 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     }
 
     @Override
-    @Transactional
     public String refund(RefundCommand command) {
-        return refundOrders
-                .findByPaymentOrderIdAndIdempotencyKey(command.paymentOrderId(), command.idempotencyKey())
-                .map(RefundOrder::id)
-                .orElseGet(() -> doRefund(command));
+        Optional<RefundOrder> existing = refundOrders
+                .findByPaymentOrderIdAndIdempotencyKey(command.paymentOrderId(), command.idempotencyKey());
+        if (existing.isPresent()) {
+            return existing.get().id();
+        }
+
+        // 阶段一：本地落库为 REFUNDING / PROCESSING 并提交，行锁在调用渠道前释放
+        RefundTicket ticket = transactions.execute(status -> beginRefund(command));
+        return executeRefund(ticket);
     }
 
-    private String doRefund(RefundCommand command) {
+    private RefundTicket beginRefund(RefundCommand command) {
         PaymentOrder order = requirePaymentOrder(command.paymentOrderId());
         Money remaining = order.amount().minus(order.refundedAmount());
         if (remaining.isLessThan(command.amount())) {
@@ -125,35 +146,114 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         Instant now = clock.instant();
         String refundNo = newId("RF");
 
-        // 先落库进入 REFUNDING：乐观锁保证并发退款只有一个能继续，失败方不会调用渠道
+        // 乐观锁保证并发退款只有一个能继续，失败方在阶段一即失败，不会调用渠道
         order.startRefund(now);
         paymentOrders.update(order);
 
-        // 退款必须回到支付单实际使用的渠道，不能按当前默认渠道重新路由
-        PaymentGateway gateway = gateways.require(order.provider());
-        PaymentGateway.ChannelRefund channelRefund = gateway.refund(new PaymentGateway.RefundRequest(
-                order.id(), refundNo, command.amount(), command.reason()));
-
-        // 同一事务内重新读取，拿到已递增的 version
-        PaymentOrder current = requirePaymentOrder(order.id());
         RefundOrder refund = RefundOrder.create(
-                refundNo, current.id(), command.idempotencyKey(), command.amount(), now);
+                refundNo, order.id(), command.idempotencyKey(), command.amount(), now);
         refund.markProcessing(now);
+        if (!refundOrders.insert(refund)) {
+            throw new IllegalStateException("退款幂等冲突: " + refundNo);
+        }
+        return new RefundTicket(refundNo, order.id(), order.provider(), command.amount(), command.reason());
+    }
 
-        if ("SUCCEEDED".equals(channelRefund.status())) {
-            refund.markSucceeded(channelRefund.channelRefundNo(), now);
-            current.applyRefund(command.amount(), now);
-            ledger.post(PaymentPosting.refundSucceeded(refundNo, command.amount(), now));
-            outbox.append(refundEvent(refund, current, "refund.succeeded", now));
-        } else {
-            refund.markFailed("渠道退款失败: " + channelRefund.status(), now);
-            current.cancelRefund(now);
-            outbox.append(refundEvent(refund, current, "refund.failed", now));
+    /**
+     * 阶段外调用渠道，再进入阶段二提交结果。可重试异常表示渠道结果未知，
+     * 保留 PROCESSING 交给补偿任务以同一退款单号幂等重放。
+     */
+    private String executeRefund(RefundTicket ticket) {
+        PaymentGateway gateway = gateways.require(ticket.provider());
+        PaymentGateway.ChannelRefund channelRefund;
+        try {
+            channelRefund = gateway.refund(new PaymentGateway.RefundRequest(
+                    ticket.paymentOrderId(), ticket.refundNo(), ticket.amount(), ticket.reason()));
+        } catch (ChannelException ex) {
+            metrics.channelError(ticket.provider(), ex.retryable());
+            if (ex.retryable()) {
+                log.warn("渠道退款结果未知，保留待补偿: refundNo={}, provider={}, reason={}",
+                        ticket.refundNo(), ticket.provider(), ex.getMessage());
+                return ticket.refundNo();
+            }
+            completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage());
+            throw ex;
         }
 
-        refundOrders.insert(refund);
-        paymentOrders.update(current);
-        return refundNo;
+        boolean succeeded = "SUCCEEDED".equals(channelRefund.status());
+        completeRefund(ticket, succeeded, channelRefund.channelRefundNo(),
+                succeeded ? null : "渠道退款失败: " + channelRefund.status());
+        return ticket.refundNo();
+    }
+
+    /** 阶段二：写退款结果、账本与 Outbox。已终态的退款单直接返回，保证幂等。 */
+    private void completeRefund(RefundTicket ticket, boolean succeeded,
+                                String channelRefundNo, String failureReason) {
+        transactions.executeWithoutResult(status ->
+                doCompleteRefund(ticket, succeeded, channelRefundNo, failureReason));
+    }
+
+    private void doCompleteRefund(RefundTicket ticket, boolean succeeded,
+                                  String channelRefundNo, String failureReason) {
+        RefundOrder refund = refundOrders.findById(ticket.refundNo())
+                .orElseThrow(() -> new IllegalStateException("退款单不存在: " + ticket.refundNo()));
+        if (refund.status() != RefundStatus.PROCESSING) {
+            return;
+        }
+
+        PaymentOrder payment = requirePaymentOrder(ticket.paymentOrderId());
+        Instant now = clock.instant();
+        if (succeeded) {
+            refund.markSucceeded(channelRefundNo, now);
+            payment.applyRefund(refund.amount(), now);
+            ledger.post(PaymentPosting.refundSucceeded(refund.id(), refund.amount(), now));
+            outbox.append(refundEvent(refund, payment, "refund.succeeded", now));
+            metrics.refundSucceeded();
+        } else {
+            refund.markFailed(failureReason == null ? "渠道退款失败" : failureReason, now);
+            payment.cancelRefund(now);
+            outbox.append(refundEvent(refund, payment, "refund.failed", now));
+            metrics.refundFailed();
+        }
+        refundOrders.update(refund);
+        paymentOrders.update(payment);
+    }
+
+    /**
+     * 扫描长时间停留在 PROCESSING 的退款单并重放渠道。返回本轮收敛的数量。
+     * 供后台调度器调用；渠道必须按退款单号幂等，重复调用不会重复退款。
+     */
+    public int recoverStaleRefunds() {
+        Instant before = clock.instant()
+                .minusSeconds(Math.max(refundProperties.getProcessingTimeoutSeconds(), 0));
+        List<RefundOrder> stale = refundOrders.findStaleProcessing(
+                before, Math.max(refundProperties.getRecoveryBatchSize(), 1));
+
+        int recovered = 0;
+        for (RefundOrder refund : stale) {
+            RefundTicket ticket = new RefundTicket(
+                    refund.id(), refund.paymentOrderId(), null, refund.amount(), null);
+            try {
+                PaymentOrder payment = requirePaymentOrder(refund.paymentOrderId());
+                PaymentGateway gateway = gateways.require(payment.provider());
+                PaymentGateway.ChannelRefund result = gateway.refund(new PaymentGateway.RefundRequest(
+                        payment.id(), refund.id(), refund.amount(), null));
+                boolean succeeded = "SUCCEEDED".equals(result.status());
+                completeRefund(ticket, succeeded, result.channelRefundNo(),
+                        succeeded ? null : "渠道退款失败: " + result.status());
+                recovered++;
+            } catch (ChannelException ex) {
+                if (!ex.retryable()) {
+                    completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage());
+                }
+                log.warn("退款补偿未完成，留待下次重试: refundNo={}, retryable={}, reason={}",
+                        refund.id(), ex.retryable(), ex.getMessage());
+            } catch (RuntimeException ex) {
+                log.warn("退款补偿异常，留待下次重试: refundNo={}, reason={}",
+                        refund.id(), ex.getMessage());
+            }
+        }
+        return recovered;
     }
 
     @Override
@@ -178,9 +278,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             order.markSucceeded(tradeNo, now);
             ledger.post(PaymentPosting.paymentSucceeded(order.id(), order.amount(), now));
             outbox.append(paymentEvent(order, "payment.succeeded", now));
+            metrics.paymentSucceeded();
         } else {
             order.markFailed("渠道通知支付失败", now);
             outbox.append(paymentEvent(order, "payment.failed", now));
+            metrics.paymentFailed();
         }
         paymentOrders.update(order);
     }
@@ -242,5 +344,10 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     private String newId(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** 两阶段退款在事务之间传递的上下文，不包含可变聚合。 */
+    private record RefundTicket(String refundNo, String paymentOrderId, String provider,
+                                Money amount, String reason) {
     }
 }
