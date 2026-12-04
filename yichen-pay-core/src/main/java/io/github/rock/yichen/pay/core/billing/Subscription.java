@@ -1,0 +1,170 @@
+package io.github.rock.yichen.pay.core.billing;
+
+import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
+
+import java.time.Instant;
+import java.util.Objects;
+
+/**
+ * 订阅聚合根。描述一段周期性计费关系，不负责实际扣款。
+ * <p>
+ * 所有状态变更必须经过状态机校验；ACTIVE 状态下的取消在账期结束时生效。
+ */
+public final class Subscription {
+
+    private final String id;
+    private final String customerId;
+    private final String planCode;
+    private final Money amount;
+    private final Instant trialEnd;
+    private final Instant createdAt;
+
+    private SubscriptionStatus status;
+    private Instant currentPeriodStart;
+    private Instant currentPeriodEnd;
+    private boolean cancelAtPeriodEnd;
+    private Instant updatedAt;
+    private long version;
+
+    private Subscription(String id, String customerId, String planCode, Money amount,
+                         Instant currentPeriodStart, Instant currentPeriodEnd,
+                         Instant trialEnd, Instant createdAt) {
+        this.id = requireText(id, "订阅号");
+        this.customerId = requireText(customerId, "客户号");
+        this.planCode = requireText(planCode, "套餐编码");
+        this.amount = Objects.requireNonNull(amount, "金额不能为空");
+        if (amount.isZero()) {
+            throw new IllegalArgumentException("订阅金额必须大于 0");
+        }
+        this.currentPeriodStart = requirePeriodStart(currentPeriodStart, currentPeriodEnd);
+        this.currentPeriodEnd = currentPeriodEnd;
+        this.trialEnd = Objects.requireNonNull(trialEnd, "试用结束时间不能为空");
+        this.createdAt = Objects.requireNonNull(createdAt, "创建时间不能为空");
+        if (!trialEnd.isAfter(createdAt)) {
+            throw new IllegalArgumentException("试用结束时间必须晚于创建时间");
+        }
+        this.status = SubscriptionStatus.TRIALING;
+        this.updatedAt = createdAt;
+    }
+
+    public static Subscription create(String id, String customerId, String planCode, Money amount,
+                                      Instant currentPeriodStart, Instant currentPeriodEnd,
+                                      Instant trialEnd, Instant now) {
+        return new Subscription(id, customerId, planCode, amount,
+                currentPeriodStart, currentPeriodEnd, trialEnd, now);
+    }
+
+    /** 试用结束扣款成功，或逾期重试扣款成功。 */
+    public void activate(Instant now) {
+        transitionTo(SubscriptionStatus.ACTIVE, now);
+    }
+
+    /** 当期扣款失败。 */
+    public void markPastDue(Instant now) {
+        transitionTo(SubscriptionStatus.PAST_DUE, now);
+    }
+
+    /**
+     * 取消订阅。试用中或逾期状态立即取消；正常计费状态登记为到期取消。
+     */
+    public void cancel(Instant now) {
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (status == SubscriptionStatus.ACTIVE) {
+            this.cancelAtPeriodEnd = true;
+            this.updatedAt = now;
+            return;
+        }
+        transitionTo(SubscriptionStatus.CANCELED, now);
+    }
+
+    /**
+     * 推进到下一账期。已登记到期取消的订阅在此转为 CANCELED。
+     */
+    public void advancePeriod(Instant periodStart, Instant periodEnd, Instant now) {
+        if (status != SubscriptionStatus.ACTIVE) {
+            throw new IllegalStateException("仅 ACTIVE 订阅可以推进账期，当前: " + status);
+        }
+        requirePeriodStart(periodStart, periodEnd);
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (cancelAtPeriodEnd) {
+            transitionTo(SubscriptionStatus.CANCELED, now);
+            return;
+        }
+        this.currentPeriodStart = periodStart;
+        this.currentPeriodEnd = periodEnd;
+        this.updatedAt = now;
+    }
+
+    private void transitionTo(SubscriptionStatus next, Instant now) {
+        if (!status.canTransitionTo(next)) {
+            throw new IllegalStateTransitionException(id, status, next);
+        }
+        this.status = next;
+        this.updatedAt = Objects.requireNonNull(now, "变更时间不能为空");
+    }
+
+    private static Instant requirePeriodStart(Instant start, Instant end) {
+        Objects.requireNonNull(start, "账期开始时间不能为空");
+        Objects.requireNonNull(end, "账期结束时间不能为空");
+        if (!end.isAfter(start)) {
+            throw new IllegalArgumentException("账期结束时间必须晚于开始时间");
+        }
+        return start;
+    }
+
+    private static String requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + "不能为空");
+        }
+        return value;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    public String customerId() {
+        return customerId;
+    }
+
+    public String planCode() {
+        return planCode;
+    }
+
+    public Money amount() {
+        return amount;
+    }
+
+    public Instant trialEnd() {
+        return trialEnd;
+    }
+
+    public Instant createdAt() {
+        return createdAt;
+    }
+
+    public SubscriptionStatus status() {
+        return status;
+    }
+
+    public Instant currentPeriodStart() {
+        return currentPeriodStart;
+    }
+
+    public Instant currentPeriodEnd() {
+        return currentPeriodEnd;
+    }
+
+    public boolean isCancelAtPeriodEnd() {
+        return cancelAtPeriodEnd;
+    }
+
+    public Instant updatedAt() {
+        return updatedAt;
+    }
+
+    public long version() {
+        return version;
+    }
+}

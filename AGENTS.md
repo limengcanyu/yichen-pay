@@ -37,7 +37,7 @@
 |---|---|---|
 | M0 | Maven 骨架、领域模型、状态机、文档 | ✅ 已完成 |
 | M1 | 单渠道端到端：Spring Boot + PostgreSQL + Stripe 测试模式 | ✅ 已完成 |
-| M2 | 复式账本、日终对账、差错处理 | 🚧 进行中 |
+| M2 | 复式账本、日终对账、差错处理 | ✅ 已完成 |
 | M3 | 多渠道路由、重试降级、出站 Webhook | 未开始 |
 | M4 | 可观测性、压测、安全审计、一键部署 | 未开始 |
 | M5 | 文档站、SDK、社区治理 | 未开始 |
@@ -61,12 +61,12 @@ M1 已完成：
 M1 剩余：无。真实 Stripe 联调需要 `STRIPE_SECRET_KEY` 与 `STRIPE_WEBHOOK_SECRET`，代码路径已就绪。
 已知限制：当前不向外暴露 PaymentIntent 的 `client_secret`，前端收银台属于后续阶段。
 
-M2 待办（按顺序）：
+M2 进展（按顺序）：
 
 1. [x] 乐观锁与退款余额原子校验
 2. [x] 支付成功/退款时写入复式记账凭证（1101 渠道应收 / 2201 商户待结算）
 3. [x] 日终对账与差错处理
-4. [ ] 订阅与账单建模
+4. [x] 订阅与账单建模
 
 M2-3 已交付：
 
@@ -77,6 +77,13 @@ M2-3 已交付：
 - 批次以 `(biz_date, provider)` 唯一，重复触发返回既有批次；差异自动生成 OPEN 工单
 - REST：`POST /api/reconciliation/batches?bizDate=YYYY-MM-DD`、`GET /api/reconciliation/batches/{id}`、
   `POST /api/reconciliation/tickets/{id}/resolve`
+
+M2-4 已交付：
+
+- `core.billing.Subscription` / `SubscriptionStatus`：试用、正常、逾期、取消四态白名单迁移
+- `core.billing.Invoice` / `InvoiceStatus`：草稿、待支付、已支付、作废四态白名单迁移
+- `ACTIVE` 订阅取消登记为到期取消，推进账期时才转为 `CANCELED`
+- 仅领域建模，不含订阅计费引擎与扣款实现（按规划 M5 前不做）
 
 已知限制：渠道流水按业务日归集，当前取每日零点到次日零点（`yichen.reconciliation.zone`，默认
 Asia/Shanghai）；假渠道流水仅存于内存，重启后会全部变成 LOCAL_ONLY，正式对账需接入渠道账单文件。
@@ -130,8 +137,8 @@ io.github.rock.yichen.pay.<module>.<layer>
 | `PaymentOrder` 支付单 | 已实现 |
 | `RefundOrder` 退款单 | 已实现 |
 | `JournalEntry` 记账凭证 | 已实现 |
-| `Subscription` 订阅 | M2 建模 |
-| `Invoice` 账单 | M2 建模 |
+| `Subscription` 订阅 | 已实现 |
+| `Invoice` 账单 | 已实现 |
 
 详见 `docs/domain-model.md`。
 

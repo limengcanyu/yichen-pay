@@ -7,8 +7,8 @@
 | `PaymentOrder` 支付单 | 一笔收款的生命周期 | M0 已定义 |
 | `RefundOrder` 退款单 | 针对支付单的单次退款 | M0 已定义 |
 | `JournalEntry` 账本凭证 | 复式记账的原子单位 | M0 已定义 |
-| `Subscription` 订阅 | 周期计费关系 | M1 建模 |
-| `Invoice` 账单 | 一次应收与发票 | M1 建模 |
+| `Subscription` 订阅 | 周期计费关系 | M2 已建模 |
+| `Invoice` 账单 | 一次应收与发票 | M2 已建模 |
 
 ## PaymentOrder 支付单
 
@@ -43,6 +43,47 @@
 | `channelRefundNo` | 渠道侧退款号，成功后写入 |
 
 不变量：同一支付单下所有 `SUCCEEDED` 退款单金额之和不得超过支付金额。
+
+## Subscription 订阅
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 订阅号 |
+| `customerId` | 客户标识，对应商户侧客户 |
+| `planCode` | 套餐编码 |
+| `amount` | 每期金额，最小货币单位为整数 |
+| `trialEnd` | 试用结束时间 |
+| `currentPeriodStart` / `currentPeriodEnd` | 当前账期 |
+| `status` | 见状态机 |
+| `cancelAtPeriodEnd` | 是否已登记到期取消 |
+
+不变量：
+
+1. `amount` 必须大于 0
+2. 账期结束时间必须晚于开始时间，试用结束时间必须晚于创建时间
+3. 状态只能按 [状态机](state-machine.md) 白名单迁移
+4. `ACTIVE` 取消仅登记 `cancelAtPeriodEnd`，推进账期时才转为 `CANCELED`
+
+## Invoice 账单
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 账单号 |
+| `subscriptionId` | 关联订阅，不可变 |
+| `amount` | 本期应收金额 |
+| `periodStart` / `periodEnd` | 账单覆盖的账期 |
+| `dueAt` | 应付款截止时间 |
+| `status` | `DRAFT` → `OPEN` → `PAID` / `VOID` |
+| `issuedAt` | 出账时间 |
+| `paidAt` | 支付成功时间 |
+| `paymentOrderId` | 支付成功后回写的支付单号 |
+| `voidReason` | 作废原因，仅 `VOID` 时有值 |
+
+不变量：
+
+1. `amount` 必须大于 0，账期结束时间必须晚于开始时间
+2. 只有 `OPEN` 账单可以支付成功，且必须记录支付单号
+3. `PAID` / `VOID` 为终态
 
 ## JournalEntry 账本凭证
 

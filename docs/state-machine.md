@@ -1,6 +1,6 @@
 # 状态机
 
-所有状态迁移以代码中的白名单为准（`PaymentStatus` / `RefundStatus`），
+所有状态迁移以代码中的白名单为准（`PaymentStatus` / `RefundStatus` / `SubscriptionStatus` / `InvoiceStatus`），
 文档与代码不一致时以代码为准，并立即修正文档。
 
 ## 支付单
@@ -40,7 +40,7 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 
 终态：`SUCCEEDED`、`FAILED`。
 
-## 订阅（M1）
+## 订阅（M2 已建模）
 
 | 当前状态 | 目标状态 | 触发 |
 |---|---|---|
@@ -49,8 +49,20 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 | `ACTIVE` | `PAST_DUE` | 扣款失败 |
 | `PAST_DUE` | `ACTIVE` | 重试扣款成功 |
 | `PAST_DUE` | `CANCELED` | 重试耗尽或用户取消 |
-| `ACTIVE` | `CANCELED` | 用户取消，到期后生效 |
-| `CANCELED` | — | 终态 |
+| `ACTIVE` | `CANCELED` | 已登记到期取消，推进账期时生效 |
+
+终态：`CANCELED`。
+
+## 账单（M2 已建模）
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `DRAFT` | `OPEN` | 出账 |
+| `DRAFT` | `VOID` | 草稿作废 |
+| `OPEN` | `PAID` | 关联支付单支付成功 |
+| `OPEN` | `VOID` | 账单作废 |
+
+终态：`PAID`、`VOID`。
 
 ## 迁移规则
 

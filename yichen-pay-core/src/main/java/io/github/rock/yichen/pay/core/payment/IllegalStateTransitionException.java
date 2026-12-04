@@ -1,7 +1,7 @@
 package io.github.rock.yichen.pay.core.payment;
 
 /**
- * 非法的状态迁移。支付单、退款单共用。
+ * 非法的状态迁移。所有带状态机的单据共用。
  */
 public class IllegalStateTransitionException extends RuntimeException {
 
