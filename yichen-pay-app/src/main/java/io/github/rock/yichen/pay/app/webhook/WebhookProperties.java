@@ -23,6 +23,12 @@ public class WebhookProperties {
     private long sendingTimeoutSeconds = 300;
     private long baseBackoffSeconds = 30;
     private long maxBackoffSeconds = 3600;
+    /** SENT 事件保留天数，到期删除；<=0 表示不清理。 */
+    private long sentRetentionDays = 7;
+    /** DEAD 事件保留天数，到期删除；<=0 表示不清理。 */
+    private long deadRetentionDays = 30;
+    /** PENDING 事件保留天数，避免 Webhook 长期关闭时事件无限堆积；<=0 表示不清理。 */
+    private long pendingRetentionDays = 30;
 
     public boolean isEnabled() {
         return enabled;
@@ -93,5 +99,29 @@ public class WebhookProperties {
 
     public void setMaxBackoffSeconds(long maxBackoffSeconds) {
         this.maxBackoffSeconds = maxBackoffSeconds;
+    }
+
+    public long getSentRetentionDays() {
+        return sentRetentionDays;
+    }
+
+    public void setSentRetentionDays(long sentRetentionDays) {
+        this.sentRetentionDays = sentRetentionDays;
+    }
+
+    public long getDeadRetentionDays() {
+        return deadRetentionDays;
+    }
+
+    public void setDeadRetentionDays(long deadRetentionDays) {
+        this.deadRetentionDays = deadRetentionDays;
+    }
+
+    public long getPendingRetentionDays() {
+        return pendingRetentionDays;
+    }
+
+    public void setPendingRetentionDays(long pendingRetentionDays) {
+        this.pendingRetentionDays = pendingRetentionDays;
     }
 }

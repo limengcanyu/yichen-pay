@@ -21,13 +21,13 @@ public class AppConfig {
     }
 
     @Bean
-    @ConditionalOnExpression("#{'${yichen.gateways:fake}'.contains('fake')}")
+    @ConditionalOnExpression("T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
     public FakeChannelStatementProvider fakeChannelStatementProvider() {
         return new FakeChannelStatementProvider();
     }
 
     @Bean
-    @ConditionalOnExpression("#{'${yichen.gateways:fake}'.contains('fake')}")
+    @ConditionalOnExpression("T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
     public FakePaymentGateway fakePaymentGateway(FakeChannelStatementProvider statements) {
         return new FakePaymentGateway(statements);
     }

@@ -64,6 +64,13 @@ yichen:
     sending-timeout-seconds: ${YICHEN_WEBHOOK_SENDING_TIMEOUT_SECONDS:300}
     base-backoff-seconds: ${YICHEN_WEBHOOK_BASE_BACKOFF_SECONDS:30}
     max-backoff-seconds: ${YICHEN_WEBHOOK_MAX_BACKOFF_SECONDS:3600}
+    # Outbox 保留策略：超过保留天数的事件被定时清理，<=0 表示不清理该状态
+    sent-retention-days: ${YICHEN_WEBHOOK_SENT_RETENTION_DAYS:7}
+    dead-retention-days: ${YICHEN_WEBHOOK_DEAD_RETENTION_DAYS:30}
+    # PENDING 也设保留期，防止 Webhook 长期关闭时无限堆积；需要长期保留可调大或设为 0
+    pending-retention-days: ${YICHEN_WEBHOOK_PENDING_RETENTION_DAYS:30}
+    cleanup-interval-ms: ${YICHEN_WEBHOOK_CLEANUP_INTERVAL_MS:3600000}
+    cleanup-initial-delay-ms: ${YICHEN_WEBHOOK_CLEANUP_INITIAL_DELAY_MS:600000}
   stripe:
     secret-key: ${STRIPE_SECRET_KEY:}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}

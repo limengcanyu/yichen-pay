@@ -15,7 +15,7 @@ import java.util.Map;
  * 生产环境必须保持 {@code yichen.dev-endpoints-enabled=false}。
  */
 @RestController
-@ConditionalOnExpression("#{'${yichen.gateways:fake}'.contains('fake')}")
+@ConditionalOnExpression("T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
 @ConditionalOnProperty(name = "yichen.dev-endpoints-enabled", havingValue = "true")
 public class DevPaymentController {
 

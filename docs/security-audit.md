@@ -38,6 +38,36 @@ M6-3 已新增独立 Actuator 运维密钥，并在 CI 中对实际运行镜像�
 CI 的 Docker 任务在构建后使用固定到提交 SHA 的 Trivy Action 扫描实际镜像，存在修复版本的
 HIGH / CRITICAL 漏洞会使任务失败，未修复漏洞仅报告。
 
+### L-1 渠道启用使用子串匹配
+
+`yichen.gateways` 原先通过 `contains('fake')` / `contains('stripe')` 判断，配置
+`skip-fake`、`fake-old` 等值会误启用对应渠道。现改为按逗号分词后精确匹配
+（`ChannelSelection#includes`），仅当存在完全一致的渠道项时注册该渠道 Bean 与调试端点。
+验证：`ChannelSelectionTest` 覆盖子串、空白与空配置等场景；app 模块 46 个测试通过。
+
+### L-2 Outbox 事件无保留策略
+
+Webhook 关闭或持续投递时 `outbox_event` 会无限增长。新增 `OutboxCleanupScheduler`，
+默认每小时清理一次超过保留天数的事件：SENT 7 天、DEAD 30 天、PENDING 30 天，
+分别由 `YICHEN_WEBHOOK_SENT_RETENTION_DAYS` / `YICHEN_WEBHOOK_DEAD_RETENTION_DAYS` /
+`YICHEN_WEBHOOK_PENDING_RETENTION_DAYS` 控制，设为 0 可关闭对应状态的清理。
+PENDING 纳入保留期后，长期未投递的事件最终会被删除，需要更长可追溯期请调大该值。
+验证：`OutboxCleanupIntegrationTest` 覆盖过期清理、近期保留、0 关闭与重复清理幂等。
+
+### L-5 错误响应回显渠道异常信息
+
+`ChannelException` 携带渠道响应原文（如 Stripe 错误体），原先被 `ApiExceptionHandler`
+直接返回给调用方。现对外统一返回「支付渠道暂时不可用，请稍后重试」，渠道细节只写入
+服务端日志。验证：`ApiExceptionHandlerTest` 断言响应不含渠道名与原始错误字段。
+TLS 仍由反向代理终止，见下表保留项。
+
+### L-3 基础镜像使用浮动 tag
+
+`Dockerfile` 的 `maven:3.9-eclipse-temurin-21`、`eclipse-temurin:21-jre` 与
+`docker-compose.yml` 的 `postgres:16-alpine` 均已固定到 digest，保证构建与部署可重复。
+固定后不会自动获得上游安全更新，需定期重建并同步更新 digest。
+验证：本地以固定 digest 构建临时镜像成功；compose `config` 校验通过。
+
 ## 接受 / 待办风险
 
 | 编号 | 等级 | 风险 | 处理建议 |
@@ -45,10 +75,8 @@ HIGH / CRITICAL 漏洞会使任务失败，未修复漏洞仅报告。
 | M-1 | 中 | 未配置密钥时业务 API（支付、退款、对账）无认证 | M6 已提供可选 `YICHEN_API_KEY` / `X-API-Key`；生产必须启用，仍建议网关鉴权与来源 IP 限制 |
 | M-2 | 中 | 未开启限流时业务接口可被刷单 | M6 已提供单实例限流与默认 1 MiB 请求体上限（含 chunked）；生产开启限流，并在网关配置全局限流与更早的大小限制 |
 | M-4 | 中 | 未配置运维密钥时 Actuator 指标端点无鉴权 | M6 已提供独立 `YICHEN_ACTUATOR_API_KEY`；生产必须配置，并建议仅内网暴露管理端点 |
-| L-1 | 低 | 渠道启用判断使用子串匹配 `contains('fake')` / `contains('stripe')` | 改为按逗号分词精确匹配，避免配置拼写异常时误启用渠道 |
-| L-2 | 低 | Webhook 关闭时 Outbox 事件长期停留在 `PENDING`，无保留策略 | 增加归档 / 清理任务；压测数据可用 `docker compose down -v` 重置 |
-| L-3 | 低 | 基础镜像使用浮动 tag（`maven:3.9`、`eclipse-temurin:21`、`postgres:16-alpine`） | 生产固定到 digest，并定期重建 |
-| L-5 | 低 | 无 TLS；错误响应会回显渠道异常信息 | 反向代理终止 TLS；对外错误信息做脱敏 |
+| L-3 | 低 | 固定 digest 后不会自动获取基础镜像安全更新 | 定期重建并同步更新 digest；CI 镜像扫描仍会拦截已知漏洞 |
+| L-5 | 低 | 无 TLS，明文 HTTP 暴露 | 由反向代理 / 网关终止 TLS；错误响应脱敏已完成，见上方「已修复」 |
 
 ## 已验证的良好实践
 

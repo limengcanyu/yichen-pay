@@ -126,6 +126,17 @@ public class JdbcOutboxRepository implements OutboxPort {
                 .update();
     }
 
+    /** 删除指定状态且创建时间早于阈值的事件，返回删除条数，供保留策略清理使用。 */
+    public int deleteOlderThan(String status, Instant createdBefore) {
+        return jdbc.sql("""
+                        DELETE FROM outbox_event
+                        WHERE status = :status AND created_at < :createdBefore
+                        """)
+                .param("status", status)
+                .param("createdBefore", Timestamp.from(createdBefore))
+                .update();
+    }
+
     /** 指定状态的事件数量，供指标采集使用。 */
     public long countByStatus(String status) {
         return jdbc.sql("SELECT COUNT(*) FROM outbox_event WHERE status = :status")

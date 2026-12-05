@@ -1,6 +1,7 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    # 固定 digest（已验证为多架构索引）；升级 PostgreSQL 时同步更新 tag 与 digest
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       POSTGRES_DB: yichen
       POSTGRES_USER: yichen

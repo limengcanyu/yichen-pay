@@ -7,7 +7,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@ConditionalOnExpression("#{'${yichen.gateways:fake}'.contains('stripe')}")
+@ConditionalOnExpression("T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'stripe')")
 public class StripeGatewayConfig {
 
     @Bean
