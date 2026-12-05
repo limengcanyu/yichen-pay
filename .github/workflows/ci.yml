@@ -59,12 +59,13 @@ jobs:
             echo "未生成漏洞报告，视为无 HIGH/CRITICAL 漏洞"
             exit 0
           fi
-          HITS=$(grep -cE '\| (HIGH|CRITICAL) \|' "$REPORT" || true)
+          MATCHES=$(grep -E '[[:space:]](HIGH|CRITICAL)[[:space:]]' "$REPORT" || true)
+          HITS=$(printf '%s\n' "$MATCHES" | grep -c . || true)
           echo "HIGH/CRITICAL 漏洞数量: $HITS"
-          grep -E '\| (HIGH|CRITICAL) \|' "$REPORT" | head -10 | while IFS= read -r line; do
-            echo "::error::$(echo "$line" | tr -s ' ')"
-          done
           if [ "$HITS" -gt 0 ]; then
+            printf '%s\n' "$MATCHES" | head -10 | while IFS= read -r line; do
+              echo "::error::$(echo "$line" | tr -s ' ')"
+            done
             echo "::error::镜像存在 $HITS 条 HIGH/CRITICAL 漏洞，已阻断"
             exit 1
           fi

@@ -30,6 +30,17 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 状态只能按白名单迁移，非法迁移返回 `400`
 - 错误响应统一为 `{"message": "..."}`
 
+## 对账流水
+
+对账以 `channel_statement` 中的渠道流水为准。真实账单或人工核对结果通过
+`POST /api/reconciliation/statements?provider=fake` 导入，按 `(provider, kind, bizNo)` 幂等，
+重复导入不会产生重复记录；缺省渠道取 `yichen.reconciliation.provider`。
+
+补录或修正流水后，用 `POST /api/reconciliation/batches/{batchId}/rerun` 删除旧批次并对同一业务日复算，
+差异工单随之闭合。日终自动对账默认关闭，设置 `YICHEN_RECON_SCHEDULER_ENABLED=true` 后按
+`YICHEN_RECON_CRON`（默认上海时区 01:30）对前一业务日执行。
+
+
 ## 错误码
 
 | HTTP | 含义 | 示例 |
