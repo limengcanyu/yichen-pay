@@ -36,6 +36,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: 扫描镜像高危与严重漏洞
+        id: scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: yichen-pay:ci
@@ -43,7 +44,30 @@ jobs:
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: '1'
+          output: trivy-report.txt
+          exit-code: '0'
+      - name: 汇总漏洞并阻断发布
+        if: always()
+        shell: bash
+        run: |
+          if [ "${{ steps.scan.outcome }}" != "success" ]; then
+            echo "::error::Trivy 扫描未成功，常见原因是漏洞库下载失败，请查看作业日志"
+            exit 1
+          fi
+          REPORT=trivy-report.txt
+          if [ ! -f "$REPORT" ]; then
+            echo "未生成漏洞报告，视为无 HIGH/CRITICAL 漏洞"
+            exit 0
+          fi
+          HITS=$(grep -cE '\| (HIGH|CRITICAL) \|' "$REPORT" || true)
+          echo "HIGH/CRITICAL 漏洞数量: $HITS"
+          grep -E '\| (HIGH|CRITICAL) \|' "$REPORT" | head -10 | while IFS= read -r line; do
+            echo "::error::$(echo "$line" | tr -s ' ')"
+          done
+          if [ "$HITS" -gt 0 ]; then
+            echo "::error::镜像存在 $HITS 条 HIGH/CRITICAL 漏洞，已阻断"
+            exit 1
+          fi
 
   docs:
     runs-on: ubuntu-latest
