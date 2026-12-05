@@ -17,6 +17,9 @@
 - 标签驱动的 GHCR 镜像与 GitHub Release 发布流程
 - Outbox 保留策略：按状态配置保留天数并定时清理，避免事件表无限增长
 - 渠道流水持久化（`channel_statement`）与导入接口 `POST /api/reconciliation/statements`，假渠道流水不再随重启丢失
+- Stripe 对账接入余额流水（Balance Transactions），映射支付与退款并分页拉取
+- 新增 `POST /api/reconciliation/batches/{batchId}/rerun` 重跑批次，补录流水后可闭合差异
+- 新增日终对账自动调度 `ReconciliationScheduler`，默认关闭，可配置 cron
 
 ### 修复
 

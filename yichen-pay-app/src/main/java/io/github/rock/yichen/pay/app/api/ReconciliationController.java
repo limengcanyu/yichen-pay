@@ -51,6 +51,14 @@ public class ReconciliationController {
         return service.queryBatch(batchId);
     }
 
+    /**
+     * 删除已有批次并对同一业务日重新对账。补录或修正渠道流水后，用它复算以闭合差错。
+     */
+    @PostMapping("/batches/{batchId}/rerun")
+    public ReconciliationService.BatchSummary rerun(@PathVariable String batchId) {
+        return service.rerunBatch(batchId);
+    }
+
     @PostMapping("/tickets/{ticketId}/resolve")
     public ReconciliationService.ReconTicket resolve(@PathVariable String ticketId,
                                                      @RequestBody ResolveRequest request) {

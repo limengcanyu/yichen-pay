@@ -18,6 +18,9 @@ public interface ReconciliationService {
     /** 处理差错工单，幂等：已处理的不再变更。 */
     ReconTicket resolveTicket(String ticketId, String remark);
 
+    /** 删除已有批次并对同一业务日重新对账，用于补录流水或修正数据后复算。 */
+    BatchSummary rerunBatch(String batchId);
+
     record BatchSummary(String id, LocalDate bizDate, String provider, String status,
                         int totalCount, int matchedCount, int diffCount,
                         Instant createdAt, Instant completedAt) {

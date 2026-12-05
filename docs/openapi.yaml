@@ -188,6 +188,28 @@ paths:
                 $ref: '#/components/schemas/BatchDetail'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/reconciliation/batches/{batchId}/rerun:
+    post:
+      tags: [对账]
+      summary: 重跑对账批次
+      description: 删除已有批次并对同一业务日重新对账，用于补录或修正流水后闭合差异。
+      operationId: rerunReconciliationBatch
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: RB-0123456789abcdef
+      responses:
+        '200':
+          description: 重新生成的批次摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchSummary'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/reconciliation/tickets/{ticketId}/resolve:
     post:
       tags: [对账]

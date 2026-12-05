@@ -245,7 +245,19 @@ M7-C1 渠道流水持久化与导入已交付：
 - `POST /api/reconciliation/statements?provider=fake` 导入真实账单或人工核对结果，重复导入幂等跳过
 - 对账读取持久化流水；契约 `docs/openapi.yaml`、`docs/api.md` 已同步
 - 测试：`ChannelStatementImportIntegrationTest` 覆盖幂等、区间过滤与 CHANNEL_ONLY 联动
-- 待办：Stripe Balance Transactions 接入、对账自动调度与差错闭环
+
+M7-C2 Stripe 余额流水接入已交付：
+
+- `StripePaymentGateway.fetch` 调用 `/v1/balance_transactions`，按 `created` 区间与 `starting_after` 翻页
+- 仅保留 `charge`/`refund`：charge 映射到 `source.payment_intent`（pi_…），refund 映射到 `source.id`（re_…）
+- 测试：`StripeBalanceTransactionsTest` 用桩 HTTP 验证分页、映射与无关类型过滤；不依赖真实 Stripe 凭据
+
+M7-C3 自动调度与差错闭环已交付：
+
+- `ReconciliationService.rerunBatch`：删除旧批次（tickets→items→batch 顺序，FK 无级联）后对同一业务日复算
+- 接口 `POST /api/reconciliation/batches/{batchId}/rerun`；契约与文档已同步
+- `ReconciliationScheduler`：`@Scheduled(cron=...)` 默认上海时区 01:30 跑前一业务日；`yichen.reconciliation.scheduler-enabled` 默认关闭，异常只记日志
+- 测试：`ReconciliationIntegrationTest` 验证补录后重跑差异闭合；`ReconciliationSchedulerTest` 验证业务日计算与异常吞掉
 
 ## 合规红线（不可突破）
 

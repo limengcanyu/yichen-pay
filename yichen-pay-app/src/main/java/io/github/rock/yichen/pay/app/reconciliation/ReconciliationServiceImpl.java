@@ -114,6 +114,18 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                 .orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
     }
 
+    @Override
+    @Transactional
+    public BatchSummary rerunBatch(String batchId) {
+        BatchSummary existing = repository.findBatchById(batchId)
+                .orElseThrow(() -> new NoSuchElementException("对账批次不存在: " + batchId));
+        // 外键无级联，按依赖顺序删除旧批次，再对同一业务日复算
+        repository.deleteTicketsByBatch(batchId);
+        repository.deleteItemsByBatch(batchId);
+        repository.deleteBatch(batchId);
+        return reconcile(existing.bizDate());
+    }
+
     private List<ReconItem> classify(List<LocalRecord> locals, List<ChannelStatementRecord> channels) {
         Map<String, LocalRecord> localByKey = new TreeMap<>();
         for (LocalRecord local : locals) {

@@ -213,6 +213,25 @@ public class JdbcReconciliationRepository {
                 .update();
     }
 
+    /** 重跑批次前清理：按 tickets → items → batch 顺序删除（外键无级联）。 */
+    public void deleteTicketsByBatch(String batchId) {
+        jdbc.sql("DELETE FROM recon_diff_ticket WHERE batch_id = :batchId")
+                .param("batchId", batchId)
+                .update();
+    }
+
+    public void deleteItemsByBatch(String batchId) {
+        jdbc.sql("DELETE FROM recon_item WHERE batch_id = :batchId")
+                .param("batchId", batchId)
+                .update();
+    }
+
+    public boolean deleteBatch(String batchId) {
+        return jdbc.sql("DELETE FROM recon_batch WHERE id = :batchId")
+                .param("batchId", batchId)
+                .update() > 0;
+    }
+
     private ReconciliationService.BatchSummary mapBatch(ResultSet rs) throws SQLException {
         Timestamp completedAt = rs.getTimestamp("completed_at");
         return new ReconciliationService.BatchSummary(

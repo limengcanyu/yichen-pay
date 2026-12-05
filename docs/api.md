@@ -18,6 +18,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/notifications/{provider}` | 接收渠道异步通知（适配器验签） |
 | `POST` | `/api/reconciliation/batches?bizDate=YYYY-MM-DD` | 触发日终对账 |
 | `GET` | `/api/reconciliation/batches/{batchId}` | 查询批次明细与差错工单 |
+| `POST` | `/api/reconciliation/batches/{batchId}/rerun` | 重跑批次（补录流水后闭合差异） |
 | `POST` | `/api/reconciliation/statements?provider=fake` | 导入渠道流水（按流水号幂等） |
 | `POST` | `/api/reconciliation/tickets/{ticketId}/resolve` | 处理差错工单 |
 | `POST` | `/api/dev/payments/{orderNo}/pay` | 模拟渠道支付成功（仅调试） |

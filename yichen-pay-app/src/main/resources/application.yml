@@ -46,6 +46,9 @@ yichen:
     zone: ${YICHEN_RECON_ZONE:Asia/Shanghai}
     # 对账使用的流水渠道，缺省与默认路由渠道一致
     provider: ${YICHEN_RECON_PROVIDER:${YICHEN_GATEWAY:fake}}
+    # 自动调度：默认关闭；开启后按 cron 对前一业务日对账
+    scheduler-enabled: ${YICHEN_RECON_SCHEDULER_ENABLED:false}
+    cron: ${YICHEN_RECON_CRON:0 30 1 * * ?}
   refund:
     # PROCESSING 超过该秒数视为卡单，由补偿任务重放渠道
     processing-timeout-seconds: ${YICHEN_REFUND_PROCESSING_TIMEOUT_SECONDS:60}

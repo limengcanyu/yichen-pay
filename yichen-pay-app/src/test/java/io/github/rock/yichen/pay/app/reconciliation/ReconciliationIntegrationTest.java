@@ -22,10 +22,12 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
@@ -182,6 +184,38 @@ class ReconciliationIntegrationTest {
         ReconciliationService.ReconTicket again = reconciliation.resolveTicket(ticket.id(), "重复处理");
         assertEquals("RESOLVED", again.status());
         assertEquals("已核对渠道账单", again.remark());
+    }
+
+    @Test
+    @DisplayName("补录缺失渠道流水后重跑批次，差异闭合且工单清零")
+    void rerunBatchClosesDiffAfterImportingStatement() {
+        String paymentId = createPaid(10_000);
+        statements.clear();
+
+        ReconciliationService.BatchSummary first = reconciliation.reconcile(bizDate());
+        ReconciliationService.BatchDetail firstDetail = reconciliation.queryBatch(first.id());
+        assertEquals(1, firstDetail.tickets().size());
+        assertEquals("LOCAL_ONLY", firstDetail.items().get(0).diffType());
+
+        statements.record(statement(ChannelStatementPort.Kind.PAYMENT, "fake-" + paymentId, 10_000, "SUCCEEDED"));
+
+        ReconciliationService.BatchSummary rerun = reconciliation.rerunBatch(first.id());
+        ReconciliationService.BatchDetail rerunDetail = reconciliation.queryBatch(rerun.id());
+
+        // 旧批次被删除后复算，生成新批次；差异闭合
+        assertThrows(NoSuchElementException.class, () -> reconciliation.queryBatch(first.id()));
+        assertEquals(1, rerun.totalCount());
+        assertEquals(1, rerun.matchedCount());
+        assertEquals(0, rerun.diffCount());
+        assertTrue(rerunDetail.tickets().isEmpty());
+        assertEquals("MATCHED", rerunDetail.items().get(0).diffType());
+    }
+
+    @Test
+    @DisplayName("重跑不存在的批次抛 NoSuchElementException")
+    void rerunUnknownBatchThrows() {
+        assertThrows(NoSuchElementException.class,
+                () -> reconciliation.rerunBatch("RB-not-exists"));
     }
 
     private String createPaid(long amountMinor) {

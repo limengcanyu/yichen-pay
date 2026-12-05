@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -131,11 +132,71 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
     }
 
     /**
-     * Stripe 对账流水留桩。正式实现应调用 Balance Transactions / Payouts API 拉取结算流水。
+     * 拉取 Stripe 余额流水（Balance Transactions），仅保留支付与退款两类，映射为对账记录。
+     * <p>
+     * 支付流水的 source 为 Charge，其 payment_intent 对本地 channel_trade_no；
+     * 退款流水的 source 为 Refund，其 id 对本地 channel_refund_no。
      */
     @Override
     public List<ChannelStatementRecord> fetch(Instant fromInclusive, Instant toExclusive) {
-        throw new UnsupportedOperationException("Stripe 对账流水尚未接入");
+        List<ChannelStatementRecord> records = new ArrayList<>();
+        String startingAfter = null;
+        do {
+            Map<String, String> params = new LinkedHashMap<>();
+            params.put("created[gte]", String.valueOf(fromInclusive.getEpochSecond()));
+            params.put("created[lt]", String.valueOf(toExclusive.getEpochSecond()));
+            params.put("limit", "100");
+            params.put("expand[]", "data.source");
+            if (startingAfter != null) {
+                params.put("starting_after", startingAfter);
+            }
+            JsonNode page = get("/v1/balance_transactions", params);
+            JsonNode data = page.path("data");
+            for (JsonNode item : data) {
+                ChannelStatementRecord record = mapBalanceTransaction(item);
+                if (record != null) {
+                    records.add(record);
+                }
+            }
+            boolean hasMore = page.path("has_more").asBoolean(false);
+            startingAfter = hasMore && data.size() > 0
+                    ? data.get(data.size() - 1).path("id").asText(null) : null;
+        } while (startingAfter != null);
+        return records;
+    }
+
+    private ChannelStatementRecord mapBalanceTransaction(JsonNode item) {
+        String type = item.path("type").asText();
+        JsonNode source = item.path("source");
+        String bizNo;
+        ChannelStatementPort.Kind kind;
+        switch (type) {
+            case "charge" -> {
+                bizNo = source.path("payment_intent").asText(null);
+                kind = ChannelStatementPort.Kind.PAYMENT;
+            }
+            case "refund" -> {
+                bizNo = source.path("id").asText(null);
+                kind = ChannelStatementPort.Kind.REFUND;
+            }
+            default -> {
+                return null;
+            }
+        }
+        if (bizNo == null || bizNo.isBlank()) {
+            return null;
+        }
+        long amount = Math.abs(item.path("amount").asLong());
+        if (amount <= 0) {
+            return null;
+        }
+        String currency = item.path("currency").asText(null);
+        if (currency == null || currency.isBlank()) {
+            return null;
+        }
+        long created = item.path("created").asLong();
+        return new ChannelStatementRecord(
+                kind, bizNo, amount, currency.toUpperCase(), "SUCCEEDED", Instant.ofEpochSecond(created));
     }
 
     private JsonNode postForm(String path, Map<String, String> form) {
@@ -154,6 +215,10 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
 
     private JsonNode get(String path) {
         return send(requestBuilder(path).GET().build());
+    }
+
+    private JsonNode get(String path, Map<String, String> query) {
+        return send(requestBuilder(path + "?" + encode(query)).GET().build());
     }
 
     private HttpRequest.Builder requestBuilder(String path) {
