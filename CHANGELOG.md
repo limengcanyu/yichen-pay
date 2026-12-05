@@ -28,6 +28,12 @@
 - 渠道启用配置改为逗号分词精确匹配，`skip-fake` 等值不再误启用渠道
 - 渠道异常对外返回通用提示，不再回显渠道响应原文，细节仅记录在服务端日志
 
+### 变更
+
+- 升级 Spring Boot 4.1.3（Spring Framework 7.0.11、Tomcat 11.0.27、Jackson 2.21.8），
+  清除镜像扫描中的 spring-webmvc、tomcat-embed-core 与 jackson-core 高危漏洞；
+  Testcontainers 保持 1.21.4
+
 ### 安全
 
 - 调试支付端点默认关闭，需显式开启

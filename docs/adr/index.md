@@ -11,6 +11,7 @@
 | [0005](0005-m6-rate-limit-and-body-limit.md) | M6 单实例限流与请求体上限 | 已采纳 |
 | [0006](0006-m6-actuator-security-and-trivy.md) | M6 Actuator 运维鉴权与镜像漏洞扫描 | 已采纳 |
 | [0007](0007-m6-tag-release-channels.md) | M6 标签驱动的版本与发布渠道 | 已采纳 |
+| [0008](0008-upgrade-spring-boot-4.md) | 升级 Spring Boot 4 以清除高危依赖漏洞 | 已采纳 |
 
 ## 约定
 

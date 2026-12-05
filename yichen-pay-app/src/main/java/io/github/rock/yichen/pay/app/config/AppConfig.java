@@ -21,6 +21,16 @@ public class AppConfig {
         return Clock.systemUTC();
     }
 
+    /**
+     * Boot 4 默认注册 Jackson 3 的 ObjectMapper，而 outbox 负载沿用 Jackson 2 序列化，
+     * 这里显式提供 Jackson 2 实例供仓储注入。
+     */
+    @Bean
+    public com.fasterxml.jackson.databind.ObjectMapper jackson2ObjectMapper() {
+        return new com.fasterxml.jackson.databind.ObjectMapper()
+                .findAndRegisterModules();
+    }
+
     @Bean
     @ConditionalOnExpression("T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
     public FakeChannelStatementProvider fakeChannelStatementProvider(JdbcChannelStatementRepository repository) {

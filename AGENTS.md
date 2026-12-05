@@ -272,7 +272,7 @@ M7-C3 自动调度与差错闭环已交付：
 |---|---|
 | 语言 | Java 21 |
 | 构建 | Maven 3.9+，多模块 |
-| 框架 | Spring Boot 3（M1 引入，领域层保持纯 Java） |
+| 框架 | Spring Boot 4（M1 引入，领域层保持纯 Java；M7 后升级以修复依赖漏洞） |
 | 数据库 | PostgreSQL，迁移用 Flyway |
 | 数据访问 | Spring `JdbcClient` 手写 SQL，不用 JPA |
 | 缓存与锁 | Redis |

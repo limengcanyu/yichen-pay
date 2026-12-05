@@ -4,9 +4,10 @@ import io.github.rock.yichen.pay.core.money.Money;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -22,13 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Spring Boot 测试默认关闭指标导出，{@link AutoConfigureObservability} 打开后才能验证 Prometheus 端点。
+ * Spring Boot 测试默认关闭指标导出，{@link AutoConfigureMetrics} 打开后才能验证 Prometheus 端点。
  */
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "yichen.webhook.enabled=false",
         "yichen.refund.recovery-initial-delay-ms=3600000"
 })
-@AutoConfigureObservability
+@AutoConfigureMetrics
 @Testcontainers
 class ObservabilityIntegrationTest {
 
