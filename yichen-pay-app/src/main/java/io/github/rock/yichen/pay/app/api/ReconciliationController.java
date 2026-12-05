@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.api;
 
+import io.github.rock.yichen.pay.app.reconciliation.ChannelStatementImportService;
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 对账接口：手工触发日终对账、查询批次明细、处理差错工单。
@@ -20,9 +22,22 @@ import java.time.LocalDate;
 public class ReconciliationController {
 
     private final ReconciliationService service;
+    private final ChannelStatementImportService statementImportService;
 
-    public ReconciliationController(ReconciliationService service) {
+    public ReconciliationController(ReconciliationService service,
+                                    ChannelStatementImportService statementImportService) {
         this.service = service;
+        this.statementImportService = statementImportService;
+    }
+
+    /**
+     * 导入渠道流水，供真实账单或人工核对结果落库。相同流水幂等跳过。
+     */
+    @PostMapping("/statements")
+    public ChannelStatementImportService.ImportResult importStatements(
+            @RequestParam(value = "provider", required = false) String provider,
+            @RequestBody List<ChannelStatementImportService.StatementInput> statements) {
+        return statementImportService.importStatements(provider, statements);
     }
 
     @PostMapping("/batches")

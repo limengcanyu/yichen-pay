@@ -216,6 +216,39 @@ paths:
                 $ref: '#/components/schemas/ReconTicket'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/reconciliation/statements:
+    post:
+      tags: [对账]
+      summary: 导入渠道资金流水
+      description: >-
+        将真实渠道账单或人工核对结果落库，随后参与日终对账。以 (provider, kind, bizNo) 幂等，
+        重复导入同一笔流水会跳过。
+      operationId: importChannelStatements
+      parameters:
+        - name: provider
+          in: query
+          required: false
+          description: 渠道标识；缺省使用 yichen.reconciliation.provider
+          schema:
+            type: string
+            example: fake
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/ChannelStatementInput'
+      responses:
+        '200':
+          description: 导入结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementImportResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /api/dev/payments/{orderNo}/pay:
     post:
       tags: [开发调试]
@@ -392,6 +425,49 @@ components:
           type: string
           nullable: true
           description: 处理备注
+    ChannelStatementInput:
+      type: object
+      required: [kind, bizNo, amountMinor, currency, status, occurredAt]
+      properties:
+        kind:
+          type: string
+          description: 流水类型
+          enum: [PAYMENT, REFUND]
+        bizNo:
+          type: string
+          description: 渠道侧交易号，对应本地 channel_trade_no / channel_refund_no
+          example: fake-PO-0123456789abcdef
+        amountMinor:
+          type: integer
+          format: int64
+          description: 金额，最小货币单位的整数
+          example: 9900
+        currency:
+          type: string
+          example: CNY
+        status:
+          type: string
+          description: 渠道流水状态，SUCCEEDED 视为成功
+          example: SUCCEEDED
+        occurredAt:
+          type: string
+          format: date-time
+          example: '2026-12-04T10:00:00Z'
+    StatementImportResult:
+      type: object
+      required: [provider, imported, skipped]
+      properties:
+        provider:
+          type: string
+          example: fake
+        imported:
+          type: integer
+          description: 新增条数
+          example: 2
+        skipped:
+          type: integer
+          description: 因重复而跳过的条数
+          example: 0
     BatchSummary:
       type: object
       required: [id, bizDate, provider, status, totalCount, matchedCount, diffCount, createdAt]

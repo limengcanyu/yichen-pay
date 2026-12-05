@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.config;
 
 import io.github.rock.yichen.pay.app.gateway.FakeChannelStatementProvider;
 import io.github.rock.yichen.pay.app.gateway.FakePaymentGateway;
+import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcChannelStatementRepository;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
 import org.springframework.beans.factory.ObjectProvider;
@@ -22,8 +23,8 @@ public class AppConfig {
 
     @Bean
     @ConditionalOnExpression("T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
-    public FakeChannelStatementProvider fakeChannelStatementProvider() {
-        return new FakeChannelStatementProvider();
+    public FakeChannelStatementProvider fakeChannelStatementProvider(JdbcChannelStatementRepository repository) {
+        return new FakeChannelStatementProvider(repository);
     }
 
     @Bean

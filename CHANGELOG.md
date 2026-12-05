@@ -16,6 +16,7 @@
 - 可选业务 API Key、独立 Actuator 运维密钥、单实例限流与请求体大小限制
 - 标签驱动的 GHCR 镜像与 GitHub Release 发布流程
 - Outbox 保留策略：按状态配置保留天数并定时清理，避免事件表无限增长
+- 渠道流水持久化（`channel_statement`）与导入接口 `POST /api/reconciliation/statements`，假渠道流水不再随重启丢失
 
 ### 修复
 

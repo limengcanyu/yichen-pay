@@ -80,6 +80,10 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 限流与请求体大小限制
   - [x] Actuator 保护与依赖漏洞扫描
   - [x] 发布工程（CHANGELOG、Release 与镜像发布）
+- [ ] M7 对账真实化
+  - [x] 渠道流水持久化与导入接口
+  - [ ] Stripe Balance Transactions 流水接入
+  - [ ] 对账自动调度与差错闭环
 
 ## API 契约
 

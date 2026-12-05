@@ -42,6 +42,7 @@
 | M4 | 可观测性、压测、安全审计、一键部署 | ✅ 已完成（遗留安全项见 `docs/security-audit.md`） |
 | M5 | 文档站、SDK、社区治理 | ✅ 已完成 |
 | M6 | 生产加固与发布 | ✅ 已完成 |
+| M7 | 对账真实化 | 进行中（C1 渠道流水持久化与导入已交付） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -234,6 +235,17 @@ M6-4 发布工程已交付：
 - 远端 GHCR 权限、Release 创建与 Trivy 扫描需在首次推送标签时验证
 
 M0-M6 均已完成。
+
+M7 对账真实化进行中：
+
+M7-C1 渠道流水持久化与导入已交付：
+
+- Flyway `V6__add_channel_statement.sql`：新增 `channel_statement`，以 `(provider, kind, biz_no)` 唯一
+- `JdbcChannelStatementRepository` 读写流水；`FakeChannelStatementProvider` 改为落库，重启不再丢失
+- `POST /api/reconciliation/statements?provider=fake` 导入真实账单或人工核对结果，重复导入幂等跳过
+- 对账读取持久化流水；契约 `docs/openapi.yaml`、`docs/api.md` 已同步
+- 测试：`ChannelStatementImportIntegrationTest` 覆盖幂等、区间过滤与 CHANNEL_ONLY 联动
+- 待办：Stripe Balance Transactions 接入、对账自动调度与差错闭环
 
 ## 合规红线（不可突破）
 

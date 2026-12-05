@@ -60,7 +60,7 @@ class ReconciliationIntegrationTest {
     @BeforeEach
     void clean() {
         jdbc.sql("""
-                        TRUNCATE TABLE recon_diff_ticket, recon_item, recon_batch,
+                        TRUNCATE TABLE recon_diff_ticket, recon_item, recon_batch, channel_statement,
                                        journal_line, journal_entry, refund_order, payment_order
                         RESTART IDENTITY CASCADE
                         """)
