@@ -123,7 +123,7 @@ python3 -m venv .venv-docs
 .venv-docs/bin/mkdocs build --strict
 ```
 
-推送 `master` 后由 [.github/workflows/docs.yml](.github/workflows/docs.yml) 构建并发布到 GitHub Pages。
+推送 `main` 后由 [.github/workflows/docs.yml](.github/workflows/docs.yml) 构建并发布到 GitHub Pages。
 
 ## 开发
 
@@ -317,7 +317,7 @@ export YICHEN_REFUND_RECOVERY_INTERVAL_MS=60000      # 补偿扫描间隔
 
 ## 发布（维护者）
 
-1. 将 [CHANGELOG.md](CHANGELOG.md) 的 `Unreleased` 内容整理到目标版本，并合入 `master`
+1. 将 [CHANGELOG.md](CHANGELOG.md) 的 `Unreleased` 内容整理到目标版本，并合入 `main`
 2. 创建并推送语义化版本标签：
 
 ```bash

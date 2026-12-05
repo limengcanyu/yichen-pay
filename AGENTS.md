@@ -174,7 +174,7 @@ M5-2 文档站已交付：
 - `mkdocs.yml` + `requirements-docs.txt`（MkDocs Material 9.8.2），入口 `docs/index.md`
 - 新增 `docs/quickstart.md`、`docs/api.md`、`docs/adr/index.md`，并把领域模型、状态机、安全审计、
   ADR 纳入导航
-- `.github/workflows/docs.yml`：推送 `master` 时 `mkdocs build --strict` 并发布 GitHub Pages
+- `.github/workflows/docs.yml`：推送 `main` 时 `mkdocs build --strict` 并发布 GitHub Pages
 - 本地验证：`mkdocs build --strict` 通过；`site/` 与 `.venv-docs/` 已加入 `.gitignore`
 
 M5-3 Java SDK 已交付：
