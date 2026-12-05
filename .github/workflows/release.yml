@@ -34,10 +34,17 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: 设置本次发布版本
-        run: >-
-          mvn -B org.codehaus.mojo:versions-maven-plugin:2.18.0:set
-          -DnewVersion="${{ steps.version.outputs.version }}"
-          -DprocessAllModules=true -DgenerateBackupPoms=false
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! mvn -B org.codehaus.mojo:versions-maven-plugin:2.18.0:set \
+              -DnewVersion="${{ steps.version.outputs.version }}" \
+              -DprocessAllModules=true -DgenerateBackupPoms=false 2>&1 | tee mvn-set-version.log; then
+            grep -E "^\[ERROR\]|BUILD FAILURE" mvn-set-version.log | head -10 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
       - name: 发布前全量验证
         run: mvn -B verify
