@@ -6,8 +6,11 @@
 ## 安装
 
 ```bash
-mvn -pl yichen-pay-sdk install   # 当前从源码安装，尚未发布到中央仓库
+mvn -pl yichen-pay-sdk install   # 从源码安装
 ```
+
+标签发布后，GitHub Release 也提供 `yichen-pay-sdk-<版本>.jar` 与 `SHA256SUMS`。
+当前尚未发布 Maven Central；直接使用 JAR 时需同时提供 Jackson 依赖。
 
 ```xml
 <dependency>

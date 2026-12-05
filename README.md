@@ -55,8 +55,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 **M5 完成**：API 契约（OpenAPI 3）、MkDocs Material 文档站（GitHub Pages）、Java SDK
 与社区治理（CI、贡献指南、行为准则、安全策略、Issue/PR 模板）已交付。
 
-**M6 进行中**：M6-1 可选 API Key 鉴权、M6-2 单实例限流与请求体大小限制、M6-3 Actuator
-运维密钥保护与 CI 镜像漏洞扫描已交付。
+**M6 完成**：API Key 鉴权、单实例限流与请求体限制、Actuator 运维密钥保护、CI 镜像扫描，
+以及标签驱动的 GHCR 镜像与 GitHub Release 发布流程已交付。
 
 ## Roadmap
 
@@ -75,11 +75,11 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 文档站（MkDocs Material + GitHub Pages）
   - [x] Java SDK
   - [x] 社区治理（CI、贡献指南、行为准则、安全策略）
-- [ ] M6 生产加固与发布
+- [x] M6 生产加固与发布
   - [x] 最小 API Key 鉴权
   - [x] 限流与请求体大小限制
   - [x] Actuator 保护与依赖漏洞扫描
-  - [ ] 发布工程（CHANGELOG、Release 与镜像发布）
+  - [x] 发布工程（CHANGELOG、Release 与镜像发布）
 
 ## API 契约
 
@@ -314,6 +314,26 @@ export YICHEN_REFUND_RECOVERY_INTERVAL_MS=60000      # 补偿扫描间隔
 
 渠道必须按退款单号幂等：Stripe 适配器发送 `Idempotency-Key`，假渠道按退款单号缓存结果，
 因此重复补偿不会重复退款。
+
+## 发布（维护者）
+
+1. 将 [CHANGELOG.md](CHANGELOG.md) 的 `Unreleased` 内容整理到目标版本，并合入 `master`
+2. 创建并推送语义化版本标签：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+[release.yml](.github/workflows/release.yml) 会校验标签、临时设置 Maven 版本、执行全量测试，
+扫描镜像后发布：
+
+- GHCR：`ghcr.io/rock/yichen-pay:<版本>`（不自动更新 `latest`）
+- GitHub Release：自动变更说明、`yichen-pay-sdk-<版本>.jar` 与 `SHA256SUMS`
+- 预发布标签（如 `v0.2.0-rc.1`）会标记为 prerelease
+
+主分支 Maven 版本保持 `SNAPSHOT`；SDK 尚未发布 Maven Central。发布渠道取舍见
+[ADR 0007](docs/adr/0007-m6-tag-release-channels.md)。远端 GHCR 权限与 Release 创建需在首次推送标签时验证。
 
 ## 设计约定
 

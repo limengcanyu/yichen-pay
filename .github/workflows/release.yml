@@ -1,0 +1,102 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 校验语义化版本标签
+        id: version
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "标签必须为 vX.Y.Z 或 vX.Y.Z-rc.N: $TAG" >&2
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 设置本次发布版本
+        run: >-
+          mvn -B org.codehaus.mojo:versions-maven-plugin:2.18.0:set
+          -DnewVersion="${{ steps.version.outputs.version }}"
+          -DprocessAllModules=true -DgenerateBackupPoms=false
+
+      - name: 发布前全量验证
+        run: mvn -B verify
+
+      - name: 生成 SDK 校验和
+        shell: bash
+        run: |
+          cd yichen-pay-sdk/target
+          shasum -a 256 "yichen-pay-sdk-${{ steps.version.outputs.version }}.jar" > SHA256SUMS
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建发布镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: yichen-pay:release
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: 发布前扫描镜像漏洞
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: yichen-pay:release
+          scan-type: image
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: 推送精确版本镜像
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag yichen-pay:release "$IMAGE:$VERSION"
+          docker push "$IMAGE:$VERSION"
+          echo "已发布 $IMAGE:$VERSION"
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Yichen Pay ${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
+          files: |
+            yichen-pay-sdk/target/yichen-pay-sdk-${{ steps.version.outputs.version }}.jar
+            yichen-pay-sdk/target/SHA256SUMS

@@ -1,0 +1,23 @@
+# 更新日志
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本。
+发布时先将 `Unreleased` 中的内容整理到对应版本，再创建 `vX.Y.Z` 标签。
+
+## [Unreleased]
+
+### 新增
+
+- 支付单创建、查询、全额 / 部分退款与渠道回调，支持 Stripe 测试模式和本地 fake 渠道
+- 复式记账、并发退款保护、日终对账与差错工单
+- 多渠道路由、可重试失败降级、Outbox 出站 Webhook 与崩溃卡单恢复
+- Actuator / Micrometer / Prometheus 指标、JSON 结构化日志、Docker Compose 一键部署
+- OpenAPI 3 契约、MkDocs 文档站、Java SDK 与 Webhook 验签工具
+- GitHub Actions 持续集成、贡献指南、行为准则与安全报告流程
+- 可选业务 API Key、独立 Actuator 运维密钥、单实例限流与请求体大小限制
+- 标签驱动的 GHCR 镜像与 GitHub Release 发布流程
+
+### 安全
+
+- 调试支付端点默认关闭，需显式开启
+- PostgreSQL 本地端口仅绑定回环地址，应用容器使用非 root 用户
+- CI 与发布流程扫描实际运行镜像；存在修复版本的 HIGH / CRITICAL 漏洞会阻断发布

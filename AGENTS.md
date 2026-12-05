@@ -41,7 +41,7 @@
 | M3 | 多渠道路由、重试降级、出站 Webhook | ✅ 已完成 |
 | M4 | 可观测性、压测、安全审计、一键部署 | ✅ 已完成（遗留安全项见 `docs/security-audit.md`） |
 | M5 | 文档站、SDK、社区治理 | ✅ 已完成 |
-| M6 | 生产加固与发布 | 进行中（M6-1 鉴权、M6-2 限流、M6-3 Actuator 保护与镜像扫描已交付） |
+| M6 | 生产加固与发布 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -224,7 +224,16 @@ M6-3 Actuator 保护与依赖漏洞扫描已交付：
 - Trivy 仅阻断存在修复版本的 HIGH / CRITICAL 漏洞，未修复漏洞报告但不阻断
 - 设计取舍见 `docs/adr/0006-m6-actuator-security-and-trivy.md`
 
-M6 后续：发布工程（CHANGELOG、Release 与镜像发布）。
+M6-4 发布工程已交付：
+
+- `.github/workflows/release.yml`：校验 `vX.Y.Z` / 预发布标签，在 runner 临时设置 Maven 版本并全量测试
+- 发布前再次运行 Trivy，通过后推送 `ghcr.io/<owner>/yichen-pay:<版本>`，不自动移动 `latest`
+- GitHub Release 自动生成说明，并附带 SDK 二进制 JAR 与 `SHA256SUMS`
+- 新增 `CHANGELOG.md`；主分支保持 `SNAPSHOT`，SDK 尚未发布 Maven Central
+- 设计取舍见 `docs/adr/0007-m6-tag-release-channels.md`
+- 远端 GHCR 权限、Release 创建与 Trivy 扫描需在首次推送标签时验证
+
+M0-M6 均已完成。
 
 ## 合规红线（不可突破）
 

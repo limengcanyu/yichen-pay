@@ -9,6 +9,7 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 # 运行阶段：仅保留 JRE 与 jar，并以非 root 用户运行
 FROM eclipse-temurin:21-jre
+ARG APP_VERSION=0.1.0-SNAPSHOT
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
@@ -17,7 +18,7 @@ RUN apt-get update \
     && useradd --system --uid 1001 --gid yichen --create-home yichen
 
 WORKDIR /app
-COPY --from=build /workspace/yichen-pay-app/target/yichen-pay-app-0.1.0-SNAPSHOT.jar app.jar
+COPY --from=build /workspace/yichen-pay-app/target/yichen-pay-app-${APP_VERSION}.jar app.jar
 
 USER yichen
 EXPOSE 8080
