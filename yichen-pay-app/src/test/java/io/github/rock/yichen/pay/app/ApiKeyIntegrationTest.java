@@ -12,6 +12,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -49,6 +50,9 @@ class ApiKeyIntegrationTest {
     @Autowired
     private PaymentApplicationService service;
 
+    @Autowired
+    private JdbcClient jdbc;
+
     @Test
     @DisplayName("真实 HTTP 请求缺少 API Key 时被过滤器拦截")
     void protectedEndpointRejectsMissingKey() {
@@ -69,13 +73,20 @@ class ApiKeyIntegrationTest {
 
         assertEquals(201, response.getStatusCode().value());
         assertTrue(response.getBody().contains("\"id\":\"PO-"));
+
+        String paymentId = response.getBody().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String merchantId = jdbc.sql("SELECT merchant_id FROM payment_order WHERE id = :id")
+                .param("id", paymentId)
+                .query(String.class)
+                .single();
+        assertEquals("MRC-DEFAULT", merchantId);
     }
 
     @Test
     @DisplayName("渠道通知不携带 API Key 也能正常推进支付状态")
     void notificationRemainsPublic() {
         String id = service.createPayment(new PaymentApplicationService.CreatePaymentCommand(
-                unique("M"), Money.ofMinor(1_000, Currency.getInstance("CNY")), "测试", unique("IDEM")));
+                null, unique("M"), Money.ofMinor(1_000, Currency.getInstance("CNY")), "测试", unique("IDEM")));
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
 

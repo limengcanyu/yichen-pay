@@ -49,7 +49,7 @@ class RefundRecoveryIntegrationTest {
     void recoversStuckRefundWithoutDoublePosting() {
         long amountMinor = 10_000;
         String paymentId = service.createPayment(new PaymentApplicationService.CreatePaymentCommand(
-                unique("M"), Money.ofMinor(amountMinor, CNY), "测试订单", unique("IDEM")));
+                null, unique("M"), Money.ofMinor(amountMinor, CNY), "测试订单", unique("IDEM")));
         String refundId = "RF-" + UUID.randomUUID().toString().replace("-", "");
 
         // 模拟进程在阶段一提交后、阶段二之前崩溃：支付单 REFUNDING、退款单 PROCESSING 且已超时

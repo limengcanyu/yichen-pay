@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
+import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -24,6 +25,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
@@ -40,21 +43,27 @@ public class ConsoleController {
     private final SecurityContextRepository securityContextRepository;
     private final ConsoleQueryRepository queryRepository;
     private final ConsoleAdminRepository adminRepository;
+    private final MerchantApiKeyRepository merchantApiKeyRepository;
     private final PasswordEncoder passwordEncoder;
     private final ReconciliationService reconciliationService;
+    private final Clock clock;
 
     public ConsoleController(AuthenticationManager authenticationManager,
                              SecurityContextRepository securityContextRepository,
                              ConsoleQueryRepository queryRepository,
                              ConsoleAdminRepository adminRepository,
+                             MerchantApiKeyRepository merchantApiKeyRepository,
                              PasswordEncoder passwordEncoder,
-                             ReconciliationService reconciliationService) {
+                             ReconciliationService reconciliationService,
+                             Clock clock) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.queryRepository = queryRepository;
         this.adminRepository = adminRepository;
+        this.merchantApiKeyRepository = merchantApiKeyRepository;
         this.passwordEncoder = passwordEncoder;
         this.reconciliationService = reconciliationService;
+        this.clock = clock;
     }
 
     @PostMapping("/auth/login")
@@ -129,6 +138,42 @@ public class ConsoleController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "商户编码已存在");
         }
         return new ConsoleViews.MerchantRow(id, code, name, "ACTIVE");
+    }
+
+    @GetMapping("/merchants/{merchantId}/api-keys")
+    public List<ConsoleViews.ApiKeyRow> listApiKeys(@PathVariable String merchantId) {
+        if (!adminRepository.merchantExists(merchantId)) {
+            throw new NoSuchElementException("商户不存在: " + merchantId);
+        }
+        return merchantApiKeyRepository.listByMerchant(merchantId).stream()
+                .map(key -> new ConsoleViews.ApiKeyRow(key.id(), key.merchantId(), key.name(),
+                        key.keyPrefix(), key.status(), key.createdAt(), key.revokedAt()))
+                .toList();
+    }
+
+    /** 创建后明文只在本响应中返回一次，服务端仅保存摘要。 */
+    @PostMapping("/merchants/{merchantId}/api-keys")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConsoleViews.CreateApiKeyResponse createApiKey(
+            @PathVariable String merchantId, @RequestBody ConsoleViews.CreateApiKeyRequest request) {
+        if (!adminRepository.merchantExists(merchantId)) {
+            throw new IllegalArgumentException("商户不存在: " + merchantId);
+        }
+        String name = requireText(request.name(), "密钥名称不能为空");
+        String plaintext = ApiKeyHasher.generate();
+        String keyPrefix = ApiKeyHasher.prefix(plaintext);
+        String id = "KEY-" + UUID.randomUUID().toString().replace("-", "");
+        Instant now = clock.instant();
+        merchantApiKeyRepository.insert(id, merchantId, name, keyPrefix, ApiKeyHasher.sha256Hex(plaintext), now);
+        return new ConsoleViews.CreateApiKeyResponse(id, merchantId, name, keyPrefix, "ACTIVE", now, plaintext);
+    }
+
+    @PostMapping("/api-keys/{id}/revoke")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeApiKey(@PathVariable String id) {
+        if (!merchantApiKeyRepository.revoke(id, clock.instant())) {
+            throw new NoSuchElementException("API Key 不存在或已吊销: " + id);
+        }
     }
 
     @PostMapping("/users")

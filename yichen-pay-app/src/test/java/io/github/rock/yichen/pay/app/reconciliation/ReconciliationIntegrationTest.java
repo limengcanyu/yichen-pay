@@ -75,7 +75,7 @@ class ReconciliationIntegrationTest {
     void matchesLocalPaymentAndRefund() {
         String paymentId = createPaid(10_000);
         payments.refund(new PaymentApplicationService.RefundCommand(
-                paymentId, Money.ofMinor(4_000, CNY), unique("RIDEM"), "部分退款"));
+                null, paymentId, Money.ofMinor(4_000, CNY), unique("RIDEM"), "部分退款"));
 
         ReconciliationService.BatchSummary batch = reconciliation.reconcile(bizDate());
 
@@ -220,7 +220,7 @@ class ReconciliationIntegrationTest {
 
     private String createPaid(long amountMinor) {
         String id = payments.createPayment(new PaymentApplicationService.CreatePaymentCommand(
-                unique("M"), Money.ofMinor(amountMinor, CNY), "对账测试", unique("IDEM")));
+                null, unique("M"), Money.ofMinor(amountMinor, CNY), "对账测试", unique("IDEM")));
         payments.handleNotification("fake", "orderNo=" + id + "&status=SUCCEEDED", Map.of());
         return id;
     }

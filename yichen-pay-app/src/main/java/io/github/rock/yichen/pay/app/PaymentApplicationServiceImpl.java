@@ -17,6 +17,7 @@ import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final RefundProperties refundProperties;
     private final PayMetrics metrics;
     private final TransactionTemplate transactions;
+    private final String defaultMerchantId;
 
     public PaymentApplicationServiceImpl(PaymentOrderRepository paymentOrders,
                                          RefundOrderRepository refundOrders,
@@ -55,7 +57,9 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                                          Clock clock,
                                          RefundProperties refundProperties,
                                          PayMetrics metrics,
-                                         PlatformTransactionManager transactionManager) {
+                                         PlatformTransactionManager transactionManager,
+                                         @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}")
+                                         String defaultMerchantId) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
         this.gateways = gateways;
@@ -65,18 +69,21 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         this.refundProperties = refundProperties;
         this.metrics = metrics;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.defaultMerchantId = defaultMerchantId;
     }
 
     @Override
     @Transactional
     public String createPayment(CreatePaymentCommand command) {
+        String merchantId = resolveMerchantId(command.merchantId());
         return paymentOrders
-                .findByMerchantOrderNoAndIdempotencyKey(command.merchantOrderNo(), command.idempotencyKey())
+                .findByMerchantOrderNoAndIdempotencyKey(merchantId, command.merchantOrderNo(),
+                        command.idempotencyKey())
                 .map(PaymentOrder::id)
-                .orElseGet(() -> doCreatePayment(command));
+                .orElseGet(() -> doCreatePayment(command, merchantId));
     }
 
-    private String doCreatePayment(CreatePaymentCommand command) {
+    private String doCreatePayment(CreatePaymentCommand command, String merchantId) {
         Instant now = clock.instant();
         String orderNo = newId("PO");
 
@@ -86,10 +93,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         PaymentGateway.ChannelOrder channelOrder = createOnChannel(command, orderNo, order);
         order.markSubmitted(channelOrder.channelTradeNo(), now);
 
-        if (!paymentOrders.insert(order)) {
+        if (!paymentOrders.insert(order, merchantId)) {
             // 并发下幂等键冲突：以库中已存在的单为准
             return paymentOrders
-                    .findByMerchantOrderNoAndIdempotencyKey(command.merchantOrderNo(), command.idempotencyKey())
+                    .findByMerchantOrderNoAndIdempotencyKey(merchantId, command.merchantOrderNo(),
+                            command.idempotencyKey())
                     .map(PaymentOrder::id)
                     .orElseThrow(() -> new IllegalStateException("幂等冲突后未找到支付单"));
         }
@@ -125,6 +133,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     @Override
     public String refund(RefundCommand command) {
+        requirePaymentOwnership(command.merchantId(), command.paymentOrderId());
         Optional<RefundOrder> existing = refundOrders
                 .findByPaymentOrderIdAndIdempotencyKey(command.paymentOrderId(), command.idempotencyKey());
         if (existing.isPresent()) {
@@ -289,7 +298,16 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     @Override
     public PaymentDetail queryPayment(String paymentOrderId) {
-        PaymentOrder order = requirePaymentOrder(paymentOrderId);
+        return toDetail(requirePaymentOrder(paymentOrderId));
+    }
+
+    @Override
+    public PaymentDetail queryPayment(String merchantId, String paymentOrderId) {
+        requirePaymentOwnership(merchantId, paymentOrderId);
+        return toDetail(requirePaymentOrder(paymentOrderId));
+    }
+
+    private PaymentDetail toDetail(PaymentOrder order) {
         return new PaymentDetail(
                 order.id(),
                 order.merchantOrderNo(),
@@ -340,6 +358,22 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private PaymentOrder requirePaymentOrder(String id) {
         return paymentOrders.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
+    }
+
+    /** merchantId 为空表示未开启多商户（开放模式），不做归属限制。 */
+    private void requirePaymentOwnership(String merchantId, String paymentOrderId) {
+        if (merchantId == null || merchantId.isBlank()) {
+            return;
+        }
+        String owner = paymentOrders.findMerchantId(paymentOrderId)
+                .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + paymentOrderId));
+        if (!merchantId.equals(owner)) {
+            throw new NoSuchElementException("支付单不存在: " + paymentOrderId);
+        }
+    }
+
+    private String resolveMerchantId(String merchantId) {
+        return merchantId == null || merchantId.isBlank() ? defaultMerchantId : merchantId;
     }
 
     private String newId(String prefix) {

@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.security;
 
+import io.github.rock.yichen.pay.app.console.MerchantApiKeyRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,29 +15,42 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * 可选 API Key 鉴权。配置非空时保护业务接口；渠道回调与健康检查保持公开。
+ * API Key 鉴权。支持两种密钥：
+ * <ul>
+ *   <li>全局密钥 {@code YICHEN_API_KEY}：映射到默认商户，可访问全部受保护接口；</li>
+ *   <li>商户密钥：由控制台签发，只能访问 {@code /api/payments}，数据归属签发商户。</li>
+ * </ul>
+ * 两者都未配置（或无 ACTIVE 商户密钥）时保持开放模式，兼容本地开发。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 30)
 public class ApiKeyFilter extends OncePerRequestFilter {
 
     public static final String HEADER_NAME = "X-API-Key";
+    public static final String MERCHANT_ATTRIBUTE = "yichen.merchantId";
     private static final List<String> PROTECTED_PREFIXES = List.of(
             "/api/payments", "/api/reconciliation", "/api/dev");
+    private static final String PAYMENTS_PATH = "/api/payments";
+    private static final String UNAUTHORIZED_BODY = "{\"message\":\"API Key 缺失或无效\"}";
+    private static final String FORBIDDEN_BODY = "{\"message\":\"该 API Key 无权访问此接口\"}";
 
-    private final byte[] expectedKey;
+    private final byte[] globalKey;
+    private final String defaultMerchantId;
+    private final MerchantApiKeyRepository merchantKeys;
 
-    public ApiKeyFilter(@Value("${yichen.security.api-key:}") String apiKey) {
-        this.expectedKey = apiKey == null ? new byte[0] : apiKey.getBytes(StandardCharsets.UTF_8);
+    public ApiKeyFilter(@Value("${yichen.security.api-key:}") String apiKey,
+                        @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId,
+                        MerchantApiKeyRepository merchantKeys) {
+        this.globalKey = apiKey == null ? new byte[0] : apiKey.getBytes(StandardCharsets.UTF_8);
+        this.defaultMerchantId = defaultMerchantId;
+        this.merchantKeys = merchantKeys;
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        if (expectedKey.length == 0) {
-            return true;
-        }
         String path = request.getRequestURI();
         return PROTECTED_PREFIXES.stream().noneMatch(prefix ->
                 path.equals(prefix) || path.startsWith(prefix + "/"));
@@ -47,13 +61,44 @@ public class ApiKeyFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String provided = request.getHeader(HEADER_NAME);
         byte[] providedKey = provided == null ? new byte[0] : provided.getBytes(StandardCharsets.UTF_8);
-        if (!MessageDigest.isEqual(expectedKey, providedKey)) {
-            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-            response.setContentType("application/json");
-            response.getWriter().write("{\"message\":\"API Key 缺失或无效\"}");
+        if (globalKey.length > 0 && MessageDigest.isEqual(globalKey, providedKey)) {
+            request.setAttribute(MERCHANT_ATTRIBUTE, defaultMerchantId);
+            filterChain.doFilter(request, response);
             return;
         }
-        filterChain.doFilter(request, response);
+
+        if (provided != null && !provided.isBlank()) {
+            Optional<String> merchantId = merchantKeys.findActiveMerchantId(ApiKeyHasher.sha256Hex(provided));
+            if (merchantId.isPresent()) {
+                if (!isPaymentsPath(request.getRequestURI())) {
+                    writeJson(response, HttpServletResponse.SC_FORBIDDEN, FORBIDDEN_BODY);
+                    return;
+                }
+                request.setAttribute(MERCHANT_ATTRIBUTE, merchantId.get());
+                filterChain.doFilter(request, response);
+                return;
+            }
+        }
+
+        // 未配置全局密钥、未携带密钥且库中无 ACTIVE 商户密钥时保持开放模式；
+        // 携带了密钥却未命中说明凭据无效（含已吊销），仍按 401 处理。
+        boolean keyProvided = provided != null && !provided.isBlank();
+        if (globalKey.length == 0 && !keyProvided && !merchantKeys.hasActiveKeys()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, UNAUTHORIZED_BODY);
+    }
+
+    private static boolean isPaymentsPath(String path) {
+        return path.equals(PAYMENTS_PATH) || path.startsWith(PAYMENTS_PATH + "/");
+    }
+
+    private static void writeJson(HttpServletResponse response, int status, String body) throws IOException {
+        response.setStatus(status);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType("application/json");
+        response.getWriter().write(body);
     }
 }

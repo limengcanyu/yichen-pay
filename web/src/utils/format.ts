@@ -17,6 +17,7 @@ const STATUS_LABELS: Record<string, string> = {
   STATUS_MISMATCH: '状态不一致',
   ACTIVE: '正常',
   SUSPENDED: '停用',
+  REVOKED: '已吊销',
   COMPLETED: '已完成'
 }
 

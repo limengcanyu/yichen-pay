@@ -65,7 +65,7 @@ class ObservabilityIntegrationTest {
     @DisplayName("Prometheus 端点暴露支付与 Outbox 业务指标")
     void prometheusExposesBusinessMetrics() {
         String paymentId = service.createPayment(new PaymentApplicationService.CreatePaymentCommand(
-                unique("M"), Money.ofMinor(1_000, CNY), "测试订单", unique("IDEM")));
+                null, unique("M"), Money.ofMinor(1_000, CNY), "测试订单", unique("IDEM")));
         service.handleNotification("fake", "orderNo=" + paymentId + "&status=SUCCEEDED", Map.of());
 
         ResponseEntity<String> response = rest.getForEntity("/actuator/prometheus", String.class);

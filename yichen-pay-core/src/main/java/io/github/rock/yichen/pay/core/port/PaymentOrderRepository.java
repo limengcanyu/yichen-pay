@@ -11,12 +11,17 @@ public interface PaymentOrderRepository {
 
     Optional<PaymentOrder> findById(String id);
 
-    Optional<PaymentOrder> findByMerchantOrderNoAndIdempotencyKey(String merchantOrderNo, String idempotencyKey);
+    /** 查询支付单归属商户，用于开放 API 的租户归属校验。 */
+    Optional<String> findMerchantId(String paymentOrderId);
+
+    /** 幂等键在商户范围内唯一。 */
+    Optional<PaymentOrder> findByMerchantOrderNoAndIdempotencyKey(String merchantId, String merchantOrderNo,
+                                                                  String idempotencyKey);
 
     /**
-     * 插入支付单。幂等冲突时返回 false，不抛异常。
+     * 插入支付单并写入归属商户。幂等冲突时返回 false，不抛异常。
      */
-    boolean insert(PaymentOrder order);
+    boolean insert(PaymentOrder order, String merchantId);
 
     void update(PaymentOrder order);
 }

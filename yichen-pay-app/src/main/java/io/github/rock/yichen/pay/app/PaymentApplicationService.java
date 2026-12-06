@@ -19,13 +19,20 @@ public interface PaymentApplicationService {
     /** 处理渠道异步通知，重复通知需幂等。 */
     void handleNotification(String provider, String rawBody, Map<String, String> headers);
 
-    /** 查询支付单详情。 */
+    /** 查询支付单详情（不限制商户，供内部与后台使用）。 */
     PaymentDetail queryPayment(String paymentOrderId);
 
-    record CreatePaymentCommand(String merchantOrderNo, Money amount, String subject, String idempotencyKey) {
+    /** 按商户查询支付单详情，跨商户按不存在处理。 */
+    PaymentDetail queryPayment(String merchantId, String paymentOrderId);
+
+    /** merchantId 为空时归入默认商户，兼容未开启多商户的调用方。 */
+    record CreatePaymentCommand(String merchantId, String merchantOrderNo, Money amount, String subject,
+                                String idempotencyKey) {
     }
 
-    record RefundCommand(String paymentOrderId, Money amount, String idempotencyKey, String reason) {
+    /** merchantId 非空时校验支付单归属，跨商户按不存在处理。 */
+    record RefundCommand(String merchantId, String paymentOrderId, Money amount, String idempotencyKey,
+                         String reason) {
     }
 
     record PaymentDetail(String id, String merchantOrderNo, long amountMinor, String currency,

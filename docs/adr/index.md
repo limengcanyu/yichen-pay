@@ -13,6 +13,7 @@
 | [0007](0007-m6-tag-release-channels.md) | M6 标签驱动的版本与发布渠道 | 已采纳 |
 | [0008](0008-upgrade-spring-boot-4.md) | 升级 Spring Boot 4 以清除高危依赖漏洞 | 已采纳 |
 | [0009](0009-m8-console-authentication-and-tenant-isolation.md) | M8 控制台认证与多商户隔离 | 已采纳 |
+| [0010](0010-merchant-api-keys.md) | 多商户 API Key 与写入租户隔离 | 已采纳 |
 
 ## 约定
 

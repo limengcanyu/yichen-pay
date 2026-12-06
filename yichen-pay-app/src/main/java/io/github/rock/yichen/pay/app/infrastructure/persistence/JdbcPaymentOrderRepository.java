@@ -5,7 +5,6 @@ import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -19,13 +18,9 @@ import java.util.Optional;
 public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
 
     private final JdbcClient jdbc;
-    private final String defaultMerchantId;
 
-    public JdbcPaymentOrderRepository(
-            JdbcClient jdbc,
-            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
+    public JdbcPaymentOrderRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
-        this.defaultMerchantId = defaultMerchantId;
     }
 
     @Override
@@ -37,12 +32,23 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
-    public Optional<PaymentOrder> findByMerchantOrderNoAndIdempotencyKey(String merchantOrderNo,
+    public Optional<String> findMerchantId(String paymentOrderId) {
+        return jdbc.sql("SELECT merchant_id FROM payment_order WHERE id = :id")
+                .param("id", paymentOrderId)
+                .query(String.class)
+                .optional();
+    }
+
+    @Override
+    public Optional<PaymentOrder> findByMerchantOrderNoAndIdempotencyKey(String merchantId, String merchantOrderNo,
                                                                          String idempotencyKey) {
         return jdbc.sql("""
                         SELECT * FROM payment_order
-                        WHERE merchant_order_no = :merchantOrderNo AND idempotency_key = :idempotencyKey
+                        WHERE merchant_id = :merchantId
+                          AND merchant_order_no = :merchantOrderNo
+                          AND idempotency_key = :idempotencyKey
                         """)
+                .param("merchantId", merchantId)
                 .param("merchantOrderNo", merchantOrderNo)
                 .param("idempotencyKey", idempotencyKey)
                 .query((rs, rowNum) -> map(rs))
@@ -50,7 +56,7 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
-    public boolean insert(PaymentOrder order) {
+    public boolean insert(PaymentOrder order, String merchantId) {
         int rows = jdbc.sql("""
                         INSERT INTO payment_order (
                             id, merchant_id, merchant_order_no, idempotency_key, amount_minor, currency,
@@ -60,10 +66,10 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
                             :id, :merchantId, :merchantOrderNo, :idempotencyKey, :amountMinor, :currency,
                             :status, :provider, :channelTradeNo, :refundedMinor, :failureReason,
                             :createdAt, :updatedAt)
-                        ON CONFLICT (merchant_order_no, idempotency_key) DO NOTHING
+                        ON CONFLICT (merchant_id, merchant_order_no, idempotency_key) DO NOTHING
                         """)
                 .param("id", order.id())
-                .param("merchantId", defaultMerchantId)
+                .param("merchantId", merchantId)
                 .param("merchantOrderNo", order.merchantOrderNo())
                 .param("idempotencyKey", order.idempotencyKey())
                 .param("amountMinor", order.amount().minorUnits())

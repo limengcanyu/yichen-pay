@@ -50,6 +50,8 @@ public class ConsoleSecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/console/merchants", "/api/console/users")
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/console/merchants").hasRole("PLATFORM_ADMIN")
+                        .requestMatchers("/api/console/merchants/*/api-keys", "/api/console/api-keys/**")
+                        .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/reconciliation/**").hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/**").authenticated()
                         .anyRequest().permitAll())

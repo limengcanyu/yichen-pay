@@ -187,7 +187,7 @@ class WebhookIntegrationTest {
 
     private String paidPayment() {
         String id = service.createPayment(new PaymentApplicationService.CreatePaymentCommand(
-                unique("M"), Money.ofMinor(1_000, CNY), "测试订单", unique("IDEM")));
+                null, unique("M"), Money.ofMinor(1_000, CNY), "测试订单", unique("IDEM")));
         service.handleNotification("fake", notifyBody(id), Map.of());
         return id;
     }

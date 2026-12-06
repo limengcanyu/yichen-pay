@@ -87,7 +87,7 @@ class GatewayFallbackIntegrationTest {
 
     private PaymentApplicationService.CreatePaymentCommand command(String merchantOrderNo, String idempotencyKey) {
         return new PaymentApplicationService.CreatePaymentCommand(
-                merchantOrderNo, Money.ofMinor(1_000, CNY), "测试订单", idempotencyKey);
+                null, merchantOrderNo, Money.ofMinor(1_000, CNY), "测试订单", idempotencyKey);
     }
 
     private String unique(String prefix) {

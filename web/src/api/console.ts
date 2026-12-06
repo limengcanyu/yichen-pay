@@ -5,7 +5,9 @@ import type {
   ConsoleRefund,
   ConsoleUser,
   ConsoleUserRow,
+  CreateApiKeyResult,
   Merchant,
+  MerchantApiKey,
   PageResult,
   ReconBatch
 } from './types'
@@ -60,6 +62,25 @@ export async function listMerchants(): Promise<Merchant[]> {
 export async function createMerchant(payload: { code: string; name: string }): Promise<Merchant> {
   const { data } = await http.post<Merchant>('/merchants', payload)
   return data
+}
+
+export async function listApiKeys(merchantId: string): Promise<MerchantApiKey[]> {
+  const { data } = await http.get<MerchantApiKey[]>(
+    `/merchants/${encodeURIComponent(merchantId)}/api-keys`
+  )
+  return data
+}
+
+export async function createApiKey(merchantId: string, name: string): Promise<CreateApiKeyResult> {
+  const { data } = await http.post<CreateApiKeyResult>(
+    `/merchants/${encodeURIComponent(merchantId)}/api-keys`,
+    { name }
+  )
+  return data
+}
+
+export async function revokeApiKey(id: string): Promise<void> {
+  await http.post(`/api-keys/${encodeURIComponent(id)}/revoke`)
 }
 
 export async function listUsers(merchantId?: string): Promise<ConsoleUserRow[]> {

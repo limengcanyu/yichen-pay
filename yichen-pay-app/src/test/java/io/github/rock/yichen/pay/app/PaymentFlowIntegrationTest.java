@@ -79,7 +79,7 @@ class PaymentFlowIntegrationTest {
         String id = paidPayment(10_000);
 
         String refundId = service.refund(new PaymentApplicationService.RefundCommand(
-                id, Money.ofMinor(10_000, CNY), unique("RIDEM"), "用户取消"));
+                null, id, Money.ofMinor(10_000, CNY), unique("RIDEM"), "用户取消"));
 
         assertNotNull(refundId);
         PaymentApplicationService.PaymentDetail detail = service.queryPayment(id);
@@ -94,7 +94,7 @@ class PaymentFlowIntegrationTest {
 
         assertThrows(IllegalArgumentException.class, () -> service.refund(
                 new PaymentApplicationService.RefundCommand(
-                        id, Money.ofMinor(10_001, CNY), unique("RIDEM"), "超退")));
+                        null, id, Money.ofMinor(10_001, CNY), unique("RIDEM"), "超退")));
     }
 
     @Test
@@ -120,7 +120,7 @@ class PaymentFlowIntegrationTest {
             start.await();
             try {
                 service.refund(new PaymentApplicationService.RefundCommand(
-                        id, Money.ofMinor(10_000, CNY), unique("RIDEM"), "并发退款"));
+                        null, id, Money.ofMinor(10_000, CNY), unique("RIDEM"), "并发退款"));
                 return true;
             } catch (RuntimeException ex) {
                 return false;
@@ -152,7 +152,7 @@ class PaymentFlowIntegrationTest {
         assertEquals(2, paymentLines);
 
         String refundId = service.refund(new PaymentApplicationService.RefundCommand(
-                id, Money.ofMinor(4_000, CNY), unique("RIDEM"), "部分退款"));
+                null, id, Money.ofMinor(4_000, CNY), unique("RIDEM"), "部分退款"));
 
         Integer refundLines = jdbc.sql("SELECT COUNT(*) FROM journal_line WHERE entry_no = :entryNo")
                 .param("entryNo", "JE-REFUND-" + refundId)
@@ -196,7 +196,7 @@ class PaymentFlowIntegrationTest {
 
     private String create(String merchantOrderNo, long amountMinor, String idempotencyKey) {
         return service.createPayment(new PaymentApplicationService.CreatePaymentCommand(
-                merchantOrderNo, Money.ofMinor(amountMinor, CNY), "测试订单", idempotencyKey));
+                null, merchantOrderNo, Money.ofMinor(amountMinor, CNY), "测试订单", idempotencyKey));
     }
 
     private String notifyBody(String orderNo) {

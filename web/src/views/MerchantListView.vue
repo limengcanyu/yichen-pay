@@ -32,8 +32,67 @@
             </span>
           </template>
         </el-table-column>
+        <el-table-column label="操作" width="140" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" :icon="Key" @click="openKeys(row)">API Key</el-button>
+          </template>
+        </el-table-column>
       </el-table>
     </div>
+
+    <el-dialog
+      v-model="keyDialogVisible"
+      :title="currentMerchant ? `API Key · ${currentMerchant.name}` : 'API Key'"
+      width="720px"
+      @closed="resetKeys"
+    >
+      <div class="key-create">
+        <el-input
+          v-model="keyName"
+          maxlength="64"
+          placeholder="密钥名称，如：生产环境"
+          @keyup.enter="submitKey"
+        />
+        <el-button type="primary" :loading="keySubmitting" @click="submitKey">签发密钥</el-button>
+      </div>
+
+      <div v-if="newKey" class="new-key-banner">
+        <div class="new-key-text">
+          <span class="new-key-label">密钥仅显示一次，请立即保存</span>
+          <code class="mono">{{ newKey }}</code>
+        </div>
+        <el-button size="small" type="primary" plain :icon="CopyDocument" @click="copyText(newKey)">
+          复制
+        </el-button>
+      </div>
+
+      <el-table v-loading="keyLoading" :data="keys" empty-text="暂无密钥" max-height="320">
+        <el-table-column prop="name" label="名称" min-width="120" />
+        <el-table-column label="密钥前缀" min-width="160">
+          <template #default="{ row }">
+            <span class="mono">{{ row.keyPrefix }}…</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <span class="status-pill" :class="statusClass(row.status)">
+              {{ statusLabel(row.status) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="创建时间" width="170">
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="90">
+          <template #default="{ row }">
+            <el-button v-if="row.status === 'ACTIVE'" link type="danger" @click="revoke(row)">
+              吊销
+            </el-button>
+            <span v-else class="muted">已吊销</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
 
     <el-dialog v-model="dialogVisible" title="开通商户" width="460px" @closed="resetForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
@@ -54,16 +113,16 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { CopyDocument, Plus, Refresh } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { CopyDocument, Key, Plus, Refresh } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules } from 'element-plus'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { createMerchant, listMerchants } from '@/api/console'
+import { createApiKey, createMerchant, listApiKeys, listMerchants, revokeApiKey } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { Merchant } from '@/api/types'
+import type { Merchant, MerchantApiKey } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
-import { statusClass, statusLabel } from '@/utils/format'
+import { formatTime, statusClass, statusLabel } from '@/utils/format'
 
 const rows = ref<Merchant[]>([])
 const loading = ref(false)
@@ -71,6 +130,14 @@ const dialogVisible = ref(false)
 const submitting = ref(false)
 const formRef = ref<FormInstance>()
 const form = reactive({ code: '', name: '' })
+
+const keyDialogVisible = ref(false)
+const currentMerchant = ref<Merchant | null>(null)
+const keys = ref<MerchantApiKey[]>([])
+const keyLoading = ref(false)
+const keySubmitting = ref(false)
+const keyName = ref('')
+const newKey = ref('')
 
 const rules: FormRules = {
   code: [{ required: true, message: '请输入商户编码', trigger: 'blur' }],
@@ -120,4 +187,114 @@ async function submit(): Promise<void> {
 }
 
 onMounted(load)
+
+function openKeys(merchant: Merchant): void {
+  currentMerchant.value = merchant
+  newKey.value = ''
+  keyName.value = ''
+  keys.value = []
+  keyDialogVisible.value = true
+  void loadKeys()
+}
+
+async function loadKeys(): Promise<void> {
+  if (!currentMerchant.value) {
+    return
+  }
+  keyLoading.value = true
+  try {
+    keys.value = await listApiKeys(currentMerchant.value.id)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    keyLoading.value = false
+  }
+}
+
+async function submitKey(): Promise<void> {
+  if (!currentMerchant.value) {
+    return
+  }
+  const name = keyName.value.trim()
+  if (!name) {
+    ElMessage.warning('请输入密钥名称')
+    return
+  }
+  keySubmitting.value = true
+  try {
+    const created = await createApiKey(currentMerchant.value.id, name)
+    newKey.value = created.key
+    keyName.value = ''
+    ElMessage.success('密钥已签发')
+    await loadKeys()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    keySubmitting.value = false
+  }
+}
+
+async function revoke(row: MerchantApiKey): Promise<void> {
+  try {
+    await ElMessageBox.confirm(`吊销后密钥「${row.name}」将立即失效，确认继续？`, '吊销 API Key', {
+      type: 'warning',
+      confirmButtonText: '确认吊销',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  try {
+    await revokeApiKey(row.id)
+    ElMessage.success('密钥已吊销')
+    await loadKeys()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
+
+function resetKeys(): void {
+  currentMerchant.value = null
+  keys.value = []
+  keyName.value = ''
+  newKey.value = ''
+}
 </script>
+
+<style scoped>
+.key-create {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.new-key-banner {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+}
+
+.new-key-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.new-key-label {
+  font-size: 12px;
+  color: #b45309;
+}
+
+.new-key-text code {
+  word-break: break-all;
+  font-size: 13px;
+  color: #92400e;
+}
+</style>

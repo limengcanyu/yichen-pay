@@ -48,6 +48,26 @@ export interface Merchant {
   status: string
 }
 
+export interface MerchantApiKey {
+  id: string
+  merchantId: string
+  name: string
+  keyPrefix: string
+  status: 'ACTIVE' | 'REVOKED'
+  createdAt: string
+  revokedAt?: string | null
+}
+
+export interface CreateApiKeyResult {
+  id: string
+  merchantId: string
+  name: string
+  keyPrefix: string
+  status: 'ACTIVE' | 'REVOKED'
+  createdAt: string
+  key: string
+}
+
 export interface ConsoleUserRow {
   id: string
   username: string

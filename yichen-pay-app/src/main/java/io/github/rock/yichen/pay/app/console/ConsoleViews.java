@@ -38,6 +38,18 @@ public final class ConsoleViews {
     public record CreateMerchantRequest(String code, String name) {
     }
 
+    public record ApiKeyRow(String id, String merchantId, String name, String keyPrefix,
+                            String status, Instant createdAt, Instant revokedAt) {
+    }
+
+    public record CreateApiKeyRequest(String name) {
+    }
+
+    /** key 为一次性明文，只在创建响应中返回，之后无法再次获取。 */
+    public record CreateApiKeyResponse(String id, String merchantId, String name, String keyPrefix,
+                                       String status, Instant createdAt, String key) {
+    }
+
     public record CreateUserRequest(String merchantId, String username, String password) {
     }
 

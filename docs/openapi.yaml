@@ -479,6 +479,89 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/console/merchants/{merchantId}/api-keys:
+    get:
+      tags: [控制台]
+      summary: 查询商户 API Key
+      description: 仅平台管理员可访问，只返回前缀与状态，不返回明文。
+      operationId: consoleListMerchantApiKeys
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 密钥列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MerchantApiKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [控制台]
+      summary: 签发商户 API Key
+      description: 仅平台管理员可调用；响应中的 key 为一次性明文，服务端仅保存摘要。
+      operationId: consoleCreateMerchantApiKey
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApiKeyRequest'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateApiKeyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/console/api-keys/{id}/revoke:
+    post:
+      tags: [控制台]
+      summary: 吊销商户 API Key
+      description: 仅平台管理员可调用，吊销后该密钥立即失效。
+      operationId: consoleRevokeMerchantApiKey
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: 已吊销
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/users:
     get:
       tags: [控制台]
@@ -1072,6 +1155,62 @@ components:
         name:
           type: string
           example: ACME 商城
+    MerchantApiKey:
+      type: object
+      required: [id, merchantId, name, keyPrefix, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: KEY-0123456789abcdef
+        merchantId:
+          type: string
+          example: MRC-DEFAULT
+        name:
+          type: string
+          example: 生产环境
+        keyPrefix:
+          type: string
+          description: 明文前缀，仅用于辨认，无法用于鉴权
+          example: mpk_AbCdEfGh
+        status:
+          type: string
+          enum: [ACTIVE, REVOKED]
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+    CreateApiKeyRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          example: 生产环境
+    CreateApiKeyResponse:
+      type: object
+      required: [id, merchantId, name, keyPrefix, status, createdAt, key]
+      properties:
+        id:
+          type: string
+        merchantId:
+          type: string
+        name:
+          type: string
+        keyPrefix:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, REVOKED]
+        createdAt:
+          type: string
+          format: date-time
+        key:
+          type: string
+          description: 一次性明文密钥，仅在创建响应中返回
+          example: mpk_0123456789abcdefghijklmnopqrstuvwxyzabcdefg
     CreateUserRequest:
       type: object
       required: [merchantId, username, password]
