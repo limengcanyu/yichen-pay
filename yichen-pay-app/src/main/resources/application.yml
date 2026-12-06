@@ -37,6 +37,13 @@ yichen:
     actuator-api-key: ${YICHEN_ACTUATOR_API_KEY:}
     # 所有接口的请求体上限，包括 chunked / 未知长度请求；<=0 表示关闭
     max-request-body-bytes: ${YICHEN_MAX_REQUEST_BODY_BYTES:1048576}
+  console:
+    # 开放 API 创建的支付单默认归属商户，需与 V7 迁移中的默认商户一致
+    default-merchant-id: ${YICHEN_DEFAULT_MERCHANT_ID:MRC-DEFAULT}
+    admin:
+      # 平台管理员账号；密码为空时跳过初始化（生产通过环境变量注入）
+      username: ${YICHEN_ADMIN_USERNAME:admin}
+      password: ${YICHEN_ADMIN_PASSWORD:}
   rate-limit:
     # 单实例、按直接来源 IP 限流；生产建议开启，多实例全局限流仍由网关负责
     enabled: ${YICHEN_RATE_LIMIT_ENABLED:false}

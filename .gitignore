@@ -10,3 +10,7 @@ target/
 .env
 site/
 .venv-docs/
+
+# 控制台前端依赖与构建产物（由 web/ 下 npm run build 生成）
+web/node_modules/
+yichen-pay-app/src/main/resources/static/

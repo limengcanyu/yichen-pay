@@ -1,0 +1,172 @@
+package io.github.rock.yichen.pay.app.console;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/** 控制台只读查询：显式按商户过滤，平台管理员传入 null 表示不限制。 */
+@Repository
+public class ConsoleQueryRepository {
+
+    private final JdbcClient jdbc;
+
+    public ConsoleQueryRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public ConsoleViews.PageResponse<ConsoleViews.PaymentRow> listPayments(
+            String merchantId, String status, String merchantOrderNo, int page, int size) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (status != null) {
+            where.append(" AND status = :status");
+            params.put("status", status);
+        }
+        if (merchantOrderNo != null) {
+            where.append(" AND merchant_order_no = :merchantOrderNo");
+            params.put("merchantOrderNo", merchantOrderNo);
+        }
+
+        long total = jdbc.sql("SELECT COUNT(*) FROM payment_order" + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.PaymentRow> items = jdbc.sql(
+                        "SELECT * FROM payment_order" + where
+                                + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> mapPayment(rs))
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    public Optional<ConsoleViews.PaymentRow> findPayment(String id, String merchantId) {
+        if (merchantId == null) {
+            return jdbc.sql("SELECT * FROM payment_order WHERE id = :id")
+                    .param("id", id)
+                    .query((rs, rowNum) -> mapPayment(rs))
+                    .optional();
+        }
+        return jdbc.sql("SELECT * FROM payment_order WHERE id = :id AND merchant_id = :merchantId")
+                .param("id", id)
+                .param("merchantId", merchantId)
+                .query((rs, rowNum) -> mapPayment(rs))
+                .optional();
+    }
+
+    public List<ConsoleViews.MerchantRow> listMerchants() {
+        return jdbc.sql("SELECT id, code, name, status FROM merchant ORDER BY created_at, id")
+                .query((rs, rowNum) -> new ConsoleViews.MerchantRow(
+                        rs.getString("id"),
+                        rs.getString("code"),
+                        rs.getString("name"),
+                        rs.getString("status")))
+                .list();
+    }
+
+    public ConsoleViews.PageResponse<ConsoleViews.RefundRow> listRefunds(
+            String merchantId, String status, int page, int size) {
+        String from = " FROM refund_order r JOIN payment_order p ON p.id = r.payment_order_id";
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND p.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (status != null) {
+            where.append(" AND r.status = :status");
+            params.put("status", status);
+        }
+
+        long total = jdbc.sql("SELECT COUNT(*)" + from + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.RefundRow> items = jdbc.sql(
+                        "SELECT r.id, r.payment_order_id, p.merchant_id, p.merchant_order_no, "
+                                + "r.amount_minor, r.currency, r.status, r.channel_refund_no, "
+                                + "r.failure_reason, r.created_at, r.updated_at"
+                                + from + where
+                                + " ORDER BY r.created_at DESC, r.id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.RefundRow(
+                        rs.getString("id"),
+                        rs.getString("payment_order_id"),
+                        rs.getString("merchant_id"),
+                        rs.getString("merchant_order_no"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status"),
+                        rs.getString("channel_refund_no"),
+                        rs.getString("failure_reason"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()))
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconBatches(int page, int size) {
+        long total = jdbc.sql("SELECT COUNT(*) FROM recon_batch")
+                .query(Long.class)
+                .single();
+
+        List<ConsoleViews.ReconBatchRow> items = jdbc.sql("""
+                        SELECT id, biz_date, provider, status, total_count, matched_count, diff_count,
+                               created_at, completed_at
+                        FROM recon_batch
+                        ORDER BY biz_date DESC, created_at DESC
+                        LIMIT :limit OFFSET :offset
+                        """)
+                .param("limit", size)
+                .param("offset", (long) page * size)
+                .query((rs, rowNum) -> {
+                    var completedAt = rs.getTimestamp("completed_at");
+                    return new ConsoleViews.ReconBatchRow(
+                            rs.getString("id"),
+                            rs.getDate("biz_date").toLocalDate(),
+                            rs.getString("provider"),
+                            rs.getString("status"),
+                            rs.getInt("total_count"),
+                            rs.getInt("matched_count"),
+                            rs.getInt("diff_count"),
+                            rs.getTimestamp("created_at").toInstant(),
+                            completedAt == null ? null : completedAt.toInstant());
+                })
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    private ConsoleViews.PaymentRow mapPayment(ResultSet rs) throws SQLException {
+        return new ConsoleViews.PaymentRow(
+                rs.getString("id"),
+                rs.getString("merchant_id"),
+                rs.getString("merchant_order_no"),
+                rs.getLong("amount_minor"),
+                rs.getString("currency"),
+                rs.getString("status"),
+                rs.getString("provider"),
+                rs.getString("channel_trade_no"),
+                rs.getLong("refunded_minor"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+}

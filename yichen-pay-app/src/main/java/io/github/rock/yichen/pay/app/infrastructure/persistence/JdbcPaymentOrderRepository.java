@@ -5,6 +5,7 @@ import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -18,9 +19,13 @@ import java.util.Optional;
 public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
 
     private final JdbcClient jdbc;
+    private final String defaultMerchantId;
 
-    public JdbcPaymentOrderRepository(JdbcClient jdbc) {
+    public JdbcPaymentOrderRepository(
+            JdbcClient jdbc,
+            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
         this.jdbc = jdbc;
+        this.defaultMerchantId = defaultMerchantId;
     }
 
     @Override
@@ -48,16 +53,17 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     public boolean insert(PaymentOrder order) {
         int rows = jdbc.sql("""
                         INSERT INTO payment_order (
-                            id, merchant_order_no, idempotency_key, amount_minor, currency,
+                            id, merchant_id, merchant_order_no, idempotency_key, amount_minor, currency,
                             status, provider, channel_trade_no, refunded_minor, failure_reason,
                             created_at, updated_at)
                         VALUES (
-                            :id, :merchantOrderNo, :idempotencyKey, :amountMinor, :currency,
+                            :id, :merchantId, :merchantOrderNo, :idempotencyKey, :amountMinor, :currency,
                             :status, :provider, :channelTradeNo, :refundedMinor, :failureReason,
                             :createdAt, :updatedAt)
                         ON CONFLICT (merchant_order_no, idempotency_key) DO NOTHING
                         """)
                 .param("id", order.id())
+                .param("merchantId", defaultMerchantId)
                 .param("merchantOrderNo", order.merchantOrderNo())
                 .param("idempotencyKey", order.idempotencyKey())
                 .param("amountMinor", order.amount().minorUnits())

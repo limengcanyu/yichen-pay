@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.api;
 
+import io.github.rock.yichen.pay.app.console.ConsoleController;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.parser.OpenAPIV3Parser;
 import io.swagger.v3.parser.core.models.ParseOptions;
@@ -63,7 +64,7 @@ class OpenApiContractTest {
     private static Set<String> controllerOperations() {
         Set<String> operations = new LinkedHashSet<>();
         for (Class<?> controller : List.of(PaymentController.class, NotificationController.class,
-                ReconciliationController.class, DevPaymentController.class)) {
+                ReconciliationController.class, DevPaymentController.class, ConsoleController.class)) {
             String base = "";
             RequestMapping root = controller.getAnnotation(RequestMapping.class);
             if (root != null && root.value().length > 0) {

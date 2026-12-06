@@ -1,0 +1,98 @@
+import { http } from './http'
+import type {
+  BatchDetail,
+  ConsolePayment,
+  ConsoleRefund,
+  ConsoleUser,
+  ConsoleUserRow,
+  Merchant,
+  PageResult,
+  ReconBatch
+} from './types'
+
+export async function login(username: string, password: string): Promise<ConsoleUser> {
+  const { data } = await http.post<ConsoleUser>('/auth/login', { username, password })
+  return data
+}
+
+export async function logout(): Promise<void> {
+  await http.post('/auth/logout')
+}
+
+export async function fetchMe(): Promise<ConsoleUser> {
+  const { data } = await http.get<ConsoleUser>('/auth/me')
+  return data
+}
+
+export interface PaymentQuery {
+  page: number
+  size: number
+  status?: string
+  merchantOrderNo?: string
+}
+
+export async function listPayments(query: PaymentQuery): Promise<PageResult<ConsolePayment>> {
+  const { data } = await http.get<PageResult<ConsolePayment>>('/payments', { params: query })
+  return data
+}
+
+export async function getPayment(id: string): Promise<ConsolePayment> {
+  const { data } = await http.get<ConsolePayment>(`/payments/${encodeURIComponent(id)}`)
+  return data
+}
+
+export interface RefundQuery {
+  page: number
+  size: number
+  status?: string
+}
+
+export async function listRefunds(query: RefundQuery): Promise<PageResult<ConsoleRefund>> {
+  const { data } = await http.get<PageResult<ConsoleRefund>>('/refunds', { params: query })
+  return data
+}
+
+export async function listMerchants(): Promise<Merchant[]> {
+  const { data } = await http.get<Merchant[]>('/merchants')
+  return data
+}
+
+export async function createMerchant(payload: { code: string; name: string }): Promise<Merchant> {
+  const { data } = await http.post<Merchant>('/merchants', payload)
+  return data
+}
+
+export async function listUsers(merchantId?: string): Promise<ConsoleUserRow[]> {
+  const { data } = await http.get<ConsoleUserRow[]>('/users', {
+    params: merchantId ? { merchantId } : undefined
+  })
+  return data
+}
+
+export async function createUser(payload: {
+  merchantId: string
+  username: string
+  password: string
+}): Promise<ConsoleUserRow> {
+  const { data } = await http.post<ConsoleUserRow>('/users', payload)
+  return data
+}
+
+export interface BatchQuery {
+  page: number
+  size: number
+}
+
+export async function listBatches(query: BatchQuery): Promise<PageResult<ReconBatch>> {
+  const { data } = await http.get<PageResult<ReconBatch>>('/reconciliation/batches', {
+    params: query
+  })
+  return data
+}
+
+export async function getBatch(batchId: string): Promise<BatchDetail> {
+  const { data } = await http.get<BatchDetail>(
+    `/reconciliation/batches/${encodeURIComponent(batchId)}`
+  )
+  return data
+}

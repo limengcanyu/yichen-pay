@@ -1,0 +1,98 @@
+export interface ConsoleUser {
+  id: string
+  username: string
+  role: 'PLATFORM_ADMIN' | 'MERCHANT_USER'
+  merchantId?: string | null
+  platformAdmin: boolean
+}
+
+export interface PageResult<T> {
+  items: T[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface ConsolePayment {
+  id: string
+  merchantId: string
+  merchantOrderNo: string
+  amountMinor: number
+  currency: string
+  status: string
+  provider?: string | null
+  channelTradeNo?: string | null
+  refundedMinor: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ConsoleRefund {
+  id: string
+  paymentOrderId: string
+  merchantId: string
+  merchantOrderNo: string
+  amountMinor: number
+  currency: string
+  status: string
+  channelRefundNo?: string | null
+  failureReason?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Merchant {
+  id: string
+  code: string
+  name: string
+  status: string
+}
+
+export interface ConsoleUserRow {
+  id: string
+  username: string
+  role: 'PLATFORM_ADMIN' | 'MERCHANT_USER'
+  merchantId?: string | null
+  enabled: boolean
+}
+
+export interface ReconBatch {
+  id: string
+  bizDate: string
+  provider: string
+  status: string
+  totalCount: number
+  matchedCount: number
+  diffCount: number
+  createdAt: string
+  completedAt?: string | null
+}
+
+export interface ReconItem {
+  id: number
+  kind: 'PAYMENT' | 'REFUND'
+  bizNo: string
+  localAmountMinor?: number | null
+  channelAmountMinor?: number | null
+  localStatus?: string | null
+  channelStatus?: string | null
+  currency?: string | null
+  diffType: string
+}
+
+export interface ReconTicket {
+  id: string
+  batchId: string
+  reconItemId: number
+  diffType: string
+  status: string
+  remark?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BatchDetail {
+  batch: ReconBatch
+  items: ReconItem[]
+  tickets: ReconTicket[]
+}

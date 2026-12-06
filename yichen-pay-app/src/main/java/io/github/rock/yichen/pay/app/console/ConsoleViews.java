@@ -1,0 +1,56 @@
+package io.github.rock.yichen.pay.app.console;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+/** 控制台接口的请求与响应模型。 */
+public final class ConsoleViews {
+
+    private ConsoleViews() {
+    }
+
+    public record LoginRequest(String username, String password) {
+    }
+
+    public record CsrfResponse(String token) {
+    }
+
+    public record PageResponse<T>(List<T> items, long total, int page, int size) {
+    }
+
+    public record UserView(String id, String username, String role, String merchantId, boolean platformAdmin) {
+
+        public static UserView from(ConsoleUser user) {
+            return new UserView(user.id(), user.username(), user.role(), user.merchantId(),
+                    user.platformAdmin());
+        }
+    }
+
+    public record PaymentRow(String id, String merchantId, String merchantOrderNo, long amountMinor,
+                             String currency, String status, String provider, String channelTradeNo,
+                             long refundedMinor, Instant createdAt, Instant updatedAt) {
+    }
+
+    public record MerchantRow(String id, String code, String name, String status) {
+    }
+
+    public record CreateMerchantRequest(String code, String name) {
+    }
+
+    public record CreateUserRequest(String merchantId, String username, String password) {
+    }
+
+    public record UserRow(String id, String username, String role, String merchantId, boolean enabled) {
+    }
+
+    public record RefundRow(String id, String paymentOrderId, String merchantId, String merchantOrderNo,
+                            long amountMinor, String currency, String status, String channelRefundNo,
+                            String failureReason, Instant createdAt, Instant updatedAt) {
+    }
+
+    public record ReconBatchRow(String id, LocalDate bizDate, String provider, String status,
+                                int totalCount, int matchedCount, int diffCount,
+                                Instant createdAt, Instant completedAt) {
+    }
+}

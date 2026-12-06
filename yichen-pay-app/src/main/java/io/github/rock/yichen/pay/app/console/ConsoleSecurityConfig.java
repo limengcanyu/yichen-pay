@@ -1,0 +1,93 @@
+package io.github.rock.yichen.pay.app.console;
+
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * 控制台会话认证：账号密码登录，会话 Cookie + CSRF 保护。
+ *
+ * <p>开放 API（/api/payments 等）仍由 ApiKeyFilter 鉴权，渠道通知保持公开，
+ * 因此这里对非控制台路径放行，并关闭这些路径的 CSRF 校验，避免影响服务端到服务端调用。</p>
+ */
+@Configuration
+@EnableWebSecurity
+public class ConsoleSecurityConfig {
+
+    @Bean
+    public SecurityFilterChain consoleSecurityFilterChain(HttpSecurity http,
+                                                          SecurityContextRepository contextRepository)
+            throws Exception {
+        http
+                .securityContext(security -> security.securityContextRepository(contextRepository))
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfTokenRepository())
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        .ignoringRequestMatchers(
+                                "/api/payments/**", "/api/reconciliation/**",
+                                "/api/notifications/**", "/api/dev/**", "/actuator/**"))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/api/notifications/**").permitAll()
+                        .requestMatchers("/api/console/auth/login", "/api/console/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/console/merchants", "/api/console/users")
+                        .hasRole("PLATFORM_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/console/merchants").hasRole("PLATFORM_ADMIN")
+                        .requestMatchers("/api/console/reconciliation/**").hasRole("PLATFORM_ADMIN")
+                        .requestMatchers("/api/console/**").authenticated()
+                        .anyRequest().permitAll())
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                .exceptionHandling(handler -> handler
+                        .authenticationEntryPoint((request, response, ex) ->
+                                writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, "未登录或会话已过期"))
+                        .accessDeniedHandler((request, response, ex) ->
+                                writeJson(response, HttpServletResponse.SC_FORBIDDEN, "无权访问")));
+        return http.build();
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public SecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception {
+        return configuration.getAuthenticationManager();
+    }
+
+    private CookieCsrfTokenRepository csrfTokenRepository() {
+        return CookieCsrfTokenRepository.withHttpOnlyFalse();
+    }
+
+    private static void writeJson(HttpServletResponse response, int status, String message) throws IOException {
+        response.setStatus(status);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType("application/json");
+        response.getWriter().write("{\"message\":\"" + message + "\"}");
+    }
+}

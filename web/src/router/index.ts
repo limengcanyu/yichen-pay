@@ -1,0 +1,72 @@
+import { createRouter, createWebHistory } from 'vue-router'
+
+import ConsoleLayout from '@/layouts/ConsoleLayout.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('@/views/LoginView.vue'),
+      meta: { public: true }
+    },
+    {
+      path: '/',
+      component: ConsoleLayout,
+      children: [
+        { path: '', redirect: '/payments' },
+        { path: 'payments', name: 'payments', component: () => import('@/views/PaymentListView.vue') },
+        {
+          path: 'payments/:id',
+          name: 'payment-detail',
+          component: () => import('@/views/PaymentDetailView.vue')
+        },
+        { path: 'refunds', name: 'refunds', component: () => import('@/views/RefundListView.vue') },
+        {
+          path: 'merchants',
+          name: 'merchants',
+          component: () => import('@/views/MerchantListView.vue'),
+          meta: { admin: true }
+        },
+        {
+          path: 'users',
+          name: 'users',
+          component: () => import('@/views/UserListView.vue'),
+          meta: { admin: true }
+        },
+        {
+          path: 'reconciliation',
+          name: 'reconciliation',
+          component: () => import('@/views/ReconciliationListView.vue'),
+          meta: { admin: true }
+        },
+        {
+          path: 'reconciliation/:batchId',
+          name: 'reconciliation-detail',
+          component: () => import('@/views/ReconciliationDetailView.vue'),
+          meta: { admin: true }
+        }
+      ]
+    },
+    { path: '/:pathMatch(.*)*', redirect: '/payments' }
+  ]
+})
+
+router.beforeEach(async (to) => {
+  if (to.meta.public) {
+    return true
+  }
+  const auth = useAuthStore()
+  await auth.fetchMe()
+  if (!auth.user) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  if (to.meta.admin === true && !auth.isAdmin) {
+    return { path: '/payments' }
+  }
+  return true
+})
+
+export default router

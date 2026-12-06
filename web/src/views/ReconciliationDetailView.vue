@@ -1,0 +1,191 @@
+<template>
+  <div>
+    <div class="back-link" @click="goBack">
+      <el-icon><ArrowLeft /></el-icon>
+      返回对账批次
+    </div>
+
+    <el-skeleton v-if="loading" :rows="8" animated />
+    <el-empty v-else-if="!detail" description="未找到对账批次" />
+    <template v-else>
+      <div class="detail-head">
+        <div>
+          <h1>
+            <span class="mono">{{ detail.batch.id }}</span>
+            <span class="status-pill" :class="statusClass(detail.batch.status)">
+              {{ statusLabel(detail.batch.status) }}
+            </span>
+          </h1>
+          <p class="meta">
+            业务日 {{ detail.batch.bizDate }} · 渠道 {{ detail.batch.provider }} · 创建于
+            {{ formatTime(detail.batch.createdAt) }}
+          </p>
+        </div>
+        <div class="page-head-actions">
+          <el-button :icon="CopyDocument" @click="copyText(detail.batch.id)">复制批次号</el-button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section">
+          <h3 class="section-title">批次概览</h3>
+          <div class="detail-grid">
+            <div class="detail-item">
+              <div class="label">总笔数</div>
+              <div class="value strong">{{ detail.batch.totalCount }}</div>
+            </div>
+            <div class="detail-item">
+              <div class="label">一致</div>
+              <div class="value strong">{{ detail.batch.matchedCount }}</div>
+            </div>
+            <div class="detail-item">
+              <div class="label">差异</div>
+              <div class="value strong" :class="{ 'text-danger': detail.batch.diffCount > 0 }">
+                {{ detail.batch.diffCount }}
+              </div>
+            </div>
+            <div class="detail-item">
+              <div class="label">渠道</div>
+              <div class="value">{{ detail.batch.provider }}</div>
+            </div>
+            <div class="detail-item">
+              <div class="label">业务日</div>
+              <div class="value">{{ detail.batch.bizDate }}</div>
+            </div>
+            <div class="detail-item">
+              <div class="label">完成时间</div>
+              <div class="value">{{ formatTime(detail.batch.completedAt) }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section">
+          <h3 class="section-title">对账明细</h3>
+          <el-table :data="detail.items" empty-text="暂无对账明细">
+            <el-table-column label="渠道交易号" min-width="230">
+              <template #default="{ row }">
+                <span class="mono">{{ row.bizNo }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="类型" width="100">
+              <template #default="{ row }">{{ row.kind === 'REFUND' ? '退款' : '支付' }}</template>
+            </el-table-column>
+            <el-table-column label="本地金额" min-width="130" align="right">
+              <template #default="{ row }">
+                <span class="amount">
+                  {{ formatAmount(row.localAmountMinor, row.currency) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="渠道金额" min-width="130" align="right">
+              <template #default="{ row }">
+                <span class="amount">
+                  {{ formatAmount(row.channelAmountMinor, row.currency) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="本地状态" min-width="110">
+              <template #default="{ row }">
+                <span class="muted">{{ statusLabel(row.localStatus) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="渠道状态" min-width="110">
+              <template #default="{ row }">
+                <span class="muted">{{ row.channelStatus || '-' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="差异类型" width="140">
+              <template #default="{ row }">
+                <span class="status-pill" :class="statusClass(row.diffType)">
+                  {{ statusLabel(row.diffType) }}
+                </span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section">
+          <h3 class="section-title">差错工单</h3>
+          <el-table v-if="detail.tickets.length" :data="detail.tickets">
+            <el-table-column label="工单号" min-width="240">
+              <template #default="{ row }">
+                <div class="id-cell">
+                  <span class="mono">{{ row.id }}</span>
+                  <button class="copy-btn" title="复制工单号" @click="copyText(row.id)">
+                    <el-icon><CopyDocument /></el-icon>
+                  </button>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="差异类型" width="140">
+              <template #default="{ row }">
+                <span class="status-pill" :class="statusClass(row.diffType)">
+                  {{ statusLabel(row.diffType) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }">
+                <span class="status-pill" :class="statusClass(row.status)">
+                  {{ statusLabel(row.status) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="备注" min-width="200">
+              <template #default="{ row }">
+                <span :class="row.remark ? '' : 'muted'">{{ row.remark || '-' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="创建时间" min-width="170">
+              <template #default="{ row }">
+                <span class="time">{{ formatTime(row.createdAt) }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-else description="无差错工单" :image-size="64" />
+        </div>
+      </div>
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { ArrowLeft, CopyDocument } from '@element-plus/icons-vue'
+
+import { getBatch } from '@/api/console'
+import { errorMessage } from '@/api/http'
+import type { BatchDetail } from '@/api/types'
+import { copyText } from '@/utils/clipboard'
+import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/format'
+
+const route = useRoute()
+const router = useRouter()
+const detail = ref<BatchDetail | null>(null)
+const loading = ref(false)
+
+async function load(): Promise<void> {
+  const batchId = String(route.params.batchId)
+  loading.value = true
+  try {
+    detail.value = await getBatch(batchId)
+  } catch (e) {
+    detail.value = null
+    ElMessage.error(errorMessage(e))
+  } finally {
+    loading.value = false
+  }
+}
+
+function goBack(): void {
+  router.push({ name: 'reconciliation' })
+}
+
+onMounted(load)
+</script>

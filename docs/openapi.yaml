@@ -28,6 +28,8 @@ tags:
     description: 日终对账与差错工单
   - name: 开发调试
     description: 仅 fake 渠道且显式开启时可用
+  - name: 控制台
+    description: 登录后的商户控制台接口；数据按商户隔离，平台管理员可查看全部
 paths:
   /api/payments:
     post:
@@ -292,6 +294,330 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           description: 调试端点未开启（路由不存在）
+  /api/console/auth/login:
+    post:
+      tags: [控制台]
+      summary: 登录控制台
+      description: 账号密码登录并建立会话；需先获取 CSRF 令牌并通过 `X-XSRF-TOKEN` 回传。
+      operationId: consoleLogin
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleLoginRequest'
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/console/auth/logout:
+    post:
+      tags: [控制台]
+      summary: 退出登录
+      operationId: consoleLogout
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: 会话已销毁
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/console/auth/me:
+    get:
+      tags: [控制台]
+      summary: 当前登录用户
+      operationId: consoleMe
+      security:
+        - ConsoleSession: []
+      responses:
+        '200':
+          description: 当前用户
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/console/auth/csrf:
+    get:
+      tags: [控制台]
+      summary: 获取 CSRF 令牌
+      description: 同时写入 `XSRF-TOKEN` Cookie；后续写操作需在 `X-XSRF-TOKEN` 请求头回传。
+      operationId: consoleCsrf
+      security: []
+      responses:
+        '200':
+          description: CSRF 令牌
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfToken'
+  /api/console/payments:
+    get:
+      tags: [控制台]
+      summary: 分页查询支付单
+      description: 商户用户只能看到本商户数据；平台管理员可查看全部。
+      operationId: consoleListPayments
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          description: 支付状态过滤
+          schema:
+            type: string
+        - name: merchantOrderNo
+          in: query
+          description: 商户订单号精确匹配
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/console/payments/{id}:
+    get:
+      tags: [控制台]
+      summary: 查询支付单详情
+      description: 商户用户访问其他商户的支付单返回 404，避免泄露存在性。
+      operationId: consoleGetPayment
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: 支付单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsolePayment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/merchants:
+    get:
+      tags: [控制台]
+      summary: 查询商户列表
+      description: 仅平台管理员可访问。
+      operationId: consoleListMerchants
+      security:
+        - ConsoleSession: []
+      responses:
+        '200':
+          description: 商户列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Merchant'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [控制台]
+      summary: 开通商户
+      description: 仅平台管理员可创建商户。
+      operationId: consoleCreateMerchant
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMerchantRequest'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Merchant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 商户编码已存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/console/users:
+    get:
+      tags: [控制台]
+      summary: 查询商户用户
+      description: 平台管理员可查看全部或按商户筛选；商户用户只能看到本商户账号。
+      operationId: consoleListUsers
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: query
+          required: false
+          description: 仅平台管理员可用
+          schema: {type: string}
+      responses:
+        '200':
+          description: 用户列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConsoleUserRow'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [控制台]
+      summary: 创建商户用户
+      description: 仅平台管理员可调用，创建后为 MERCHANT_USER 角色。
+      operationId: consoleCreateUser
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleUserRow'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 用户名已存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/console/refunds:
+    get:
+      tags: [控制台]
+      summary: 分页查询退款单
+      description: 商户用户只能看到本商户数据；平台管理员可查看全部。
+      operationId: consoleListRefunds
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: status
+          in: query
+          description: 退款状态过滤
+          schema: {type: string}
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/console/reconciliation/batches:
+    get:
+      tags: [控制台]
+      summary: 分页查询对账批次
+      description: 对账批次无商户维度，仅平台管理员可见。
+      operationId: consoleListReconciliationBatches
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationBatchPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/console/reconciliation/batches/{batchId}:
+    get:
+      tags: [控制台]
+      summary: 查询对账批次明细
+      description: 仅平台管理员可见。
+      operationId: consoleGetReconciliationBatch
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string, example: RB-0123456789abcdef}
+      responses:
+        '200':
+          description: 批次、明细与差错工单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -299,6 +625,11 @@ components:
       in: header
       name: X-API-Key
       description: 服务端配置 YICHEN_API_KEY 后必填；渠道通知接口除外
+    ConsoleSession:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: 控制台登录后建立的会话 Cookie
   parameters:
     PaymentId:
       name: id
@@ -308,6 +639,13 @@ components:
       schema:
         type: string
         example: PO-0123456789abcdef
+    CsrfHeader:
+      name: X-XSRF-TOKEN
+      in: header
+      required: true
+      description: 先调用 `GET /api/console/auth/csrf` 获取并回传，用于控制台写操作防 CSRF
+      schema:
+        type: string
   responses:
     BadRequest:
       description: 参数非法或状态迁移不允许
@@ -323,6 +661,18 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     ChannelError:
       description: 渠道返回错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: 未登录、会话已过期或凭证无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: 已登录但无权访问
       content:
         application/json:
           schema:
@@ -601,3 +951,215 @@ components:
         updatedAt:
           type: string
           format: date-time
+    ConsoleLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: admin
+        password:
+          type: string
+          format: password
+    ConsoleUser:
+      type: object
+      required: [id, username, role, platformAdmin]
+      properties:
+        id:
+          type: string
+          example: USR-ADMIN
+        username:
+          type: string
+          example: admin
+        role:
+          type: string
+          enum: [PLATFORM_ADMIN, MERCHANT_USER]
+        merchantId:
+          type: string
+          nullable: true
+          description: 平台管理员为空，商户用户必填
+          example: MRC-DEFAULT
+        platformAdmin:
+          type: boolean
+          example: true
+    CsrfToken:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+    PaymentPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsolePayment'
+        total:
+          type: integer
+          format: int64
+          example: 42
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+    ConsolePayment:
+      type: object
+      required: [id, merchantId, merchantOrderNo, amountMinor, currency, status, refundedMinor, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          example: PO-0123456789abcdef
+        merchantId:
+          type: string
+          example: MRC-DEFAULT
+        merchantOrderNo:
+          type: string
+          example: M-1001
+        amountMinor:
+          type: integer
+          format: int64
+          example: 9900
+        currency:
+          type: string
+          example: CNY
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        provider:
+          type: string
+          nullable: true
+          example: fake
+        channelTradeNo:
+          type: string
+          nullable: true
+          example: fake-PO-0123456789abcdef
+        refundedMinor:
+          type: integer
+          format: int64
+          example: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Merchant:
+      type: object
+      required: [id, code, name, status]
+      properties:
+        id:
+          type: string
+          example: MRC-DEFAULT
+        code:
+          type: string
+          example: default
+        name:
+          type: string
+          example: 默认商户
+        status:
+          type: string
+          enum: [ACTIVE, SUSPENDED]
+    CreateMerchantRequest:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          example: acme
+        name:
+          type: string
+          example: ACME 商城
+    CreateUserRequest:
+      type: object
+      required: [merchantId, username, password]
+      properties:
+        merchantId:
+          type: string
+          example: MRC-DEFAULT
+        username:
+          type: string
+          example: acme-admin
+        password:
+          type: string
+          format: password
+    ConsoleUserRow:
+      type: object
+      required: [id, username, role, enabled]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        role:
+          type: string
+          enum: [PLATFORM_ADMIN, MERCHANT_USER]
+        merchantId:
+          type: string
+          nullable: true
+        enabled:
+          type: boolean
+    Refund:
+      type: object
+      required: [id, paymentOrderId, merchantId, amountMinor, currency, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        paymentOrderId:
+          type: string
+        merchantId:
+          type: string
+        merchantOrderNo:
+          type: string
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+        channelRefundNo:
+          type: string
+          nullable: true
+        failureReason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    RefundPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Refund'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
+    ReconciliationBatchPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchSummary'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
+
