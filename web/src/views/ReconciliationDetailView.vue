@@ -72,6 +72,12 @@
             <el-table-column label="类型" width="100">
               <template #default="{ row }">{{ row.kind === 'REFUND' ? '退款' : '支付' }}</template>
             </el-table-column>
+            <el-table-column label="商户" min-width="180">
+              <template #default="{ row }">
+                <span v-if="row.merchantId" class="merchant-chip">{{ row.merchantId }}</span>
+                <span v-else class="muted">平台</span>
+              </template>
+            </el-table-column>
             <el-table-column label="本地金额" min-width="130" align="right">
               <template #default="{ row }">
                 <span class="amount">

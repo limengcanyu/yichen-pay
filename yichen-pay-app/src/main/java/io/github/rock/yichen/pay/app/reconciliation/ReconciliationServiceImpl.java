@@ -96,9 +96,28 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     @Override
     public BatchDetail queryBatch(String batchId) {
+        return queryBatch(batchId, null);
+    }
+
+    @Override
+    public BatchDetail queryBatch(String batchId, String merchantId) {
         BatchSummary batch = repository.findBatchById(batchId)
                 .orElseThrow(() -> new NoSuchElementException("对账批次不存在: " + batchId));
-        return new BatchDetail(batch, repository.findItems(batchId), repository.findTickets(batchId));
+        List<ReconItem> items = repository.findItems(batchId, merchantId);
+        if (merchantId != null && items.isEmpty()) {
+            // 商户无权查看其他商户的批次，按不存在处理，避免探测
+            throw new NoSuchElementException("对账批次不存在: " + batchId);
+        }
+        List<ReconTicket> tickets = repository.findTickets(batchId, merchantId);
+        BatchSummary scoped = merchantId == null ? batch : scopedSummary(batch, items);
+        return new BatchDetail(scoped, items, tickets);
+    }
+
+    /** 商户视角下汇总只统计本商户明细，避免暴露平台总量。 */
+    private static BatchSummary scopedSummary(BatchSummary batch, List<ReconItem> items) {
+        int matched = (int) items.stream().filter(item -> MATCHED.equals(item.diffType())).count();
+        return new BatchSummary(batch.id(), batch.bizDate(), batch.provider(), batch.status(),
+                items.size(), matched, items.size() - matched, batch.createdAt(), batch.completedAt());
     }
 
     @Override
@@ -144,15 +163,15 @@ public class ReconciliationServiceImpl implements ReconciliationService {
             LocalRecord local = localByKey.get(key);
             ChannelStatementRecord channel = channelByKey.get(key);
             if (local == null) {
-                items.add(new ReconItem(0, channel.kind().name(), channel.bizNo(),
+                items.add(new ReconItem(0, channel.kind().name(), channel.bizNo(), null,
                         null, channel.amountMinor(), null, channel.status(),
                         channel.currency(), "CHANNEL_ONLY"));
             } else if (channel == null) {
-                items.add(new ReconItem(0, local.kind().name(), local.bizNo(),
+                items.add(new ReconItem(0, local.kind().name(), local.bizNo(), local.merchantId(),
                         local.amountMinor(), null, local.status(), null,
                         local.currency(), "LOCAL_ONLY"));
             } else {
-                items.add(new ReconItem(0, local.kind().name(), local.bizNo(),
+                items.add(new ReconItem(0, local.kind().name(), local.bizNo(), local.merchantId(),
                         local.amountMinor(), channel.amountMinor(),
                         local.status(), channel.status(), local.currency(),
                         diffType(local, channel)));

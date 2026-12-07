@@ -211,14 +211,17 @@ public class ConsoleController {
 
     @GetMapping("/reconciliation/batches")
     public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconciliationBatches(
+            @AuthenticationPrincipal ConsoleUser user,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return queryRepository.listReconBatches(Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+        return queryRepository.listReconBatches(tenantScope(user), Math.max(page, 0),
+                Math.min(Math.max(size, 1), 100));
     }
 
     @GetMapping("/reconciliation/batches/{batchId}")
-    public ReconciliationService.BatchDetail getReconciliationBatch(@PathVariable String batchId) {
-        return reconciliationService.queryBatch(batchId);
+    public ReconciliationService.BatchDetail getReconciliationBatch(
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {
+        return reconciliationService.queryBatch(batchId, tenantScope(user));
     }
 
     /** 平台管理员视为无租户限制；商户用户必须绑定商户，否则拒绝，避免误查全量。 */

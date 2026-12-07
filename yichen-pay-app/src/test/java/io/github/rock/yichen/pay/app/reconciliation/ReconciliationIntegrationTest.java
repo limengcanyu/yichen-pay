@@ -84,7 +84,38 @@ class ReconciliationIntegrationTest {
         assertEquals(0, batch.diffCount());
         ReconciliationService.BatchDetail detail = reconciliation.queryBatch(batch.id());
         assertEquals(2, detail.items().size());
+        assertTrue(detail.items().stream().allMatch(item -> "MRC-DEFAULT".equals(item.merchantId())));
         assertTrue(detail.tickets().isEmpty());
+    }
+
+    @Test
+    @DisplayName("对账明细归属商户，按商户查询只返回本商户切片")
+    void reconciliationIsScopedByMerchant() {
+        String merchantA = unique("MRC");
+        String merchantB = unique("MRC");
+        insertMerchant(merchantA);
+        insertMerchant(merchantB);
+        String paymentA = createPaidFor(merchantA, 10_000);
+        String paymentB = createPaidFor(merchantB, 20_000);
+
+        statements.clear();
+        statements.record(statement(ChannelStatementPort.Kind.PAYMENT, "fake-" + paymentA, 10_000, "SUCCEEDED"));
+        statements.record(statement(ChannelStatementPort.Kind.PAYMENT, "fake-" + paymentB, 20_000, "SUCCEEDED"));
+
+        ReconciliationService.BatchSummary batch = reconciliation.reconcile(bizDate());
+        assertEquals(2, reconciliation.queryBatch(batch.id()).items().size());
+
+        ReconciliationService.BatchDetail scoped = reconciliation.queryBatch(batch.id(), merchantA);
+        assertEquals(1, scoped.items().size());
+        assertEquals("fake-" + paymentA, scoped.items().get(0).bizNo());
+        assertEquals(merchantA, scoped.items().get(0).merchantId());
+        // 商户视角的批次汇总按本商户明细重算
+        assertEquals(1, scoped.batch().totalCount());
+        assertEquals(1, scoped.batch().matchedCount());
+        assertEquals(0, scoped.batch().diffCount());
+
+        assertThrows(NoSuchElementException.class,
+                () -> reconciliation.queryBatch(batch.id(), "MRC-NOT-EXISTS"));
     }
 
     @Test
@@ -219,10 +250,26 @@ class ReconciliationIntegrationTest {
     }
 
     private String createPaid(long amountMinor) {
+        return createPaidFor(null, amountMinor);
+    }
+
+    private String createPaidFor(String merchantId, long amountMinor) {
         String id = payments.createPayment(new PaymentApplicationService.CreatePaymentCommand(
-                null, unique("M"), Money.ofMinor(amountMinor, CNY), "对账测试", unique("IDEM")));
+                merchantId, unique("M"), Money.ofMinor(amountMinor, CNY), "对账测试", unique("IDEM")));
         payments.handleNotification("fake", "orderNo=" + id + "&status=SUCCEEDED", Map.of());
         return id;
+    }
+
+    private void insertMerchant(String id) {
+        jdbc.sql("""
+                        INSERT INTO merchant (id, code, name, status, created_at, updated_at)
+                        VALUES (:id, :code, :name, 'ACTIVE', now(), now())
+                        ON CONFLICT (id) DO NOTHING
+                        """)
+                .param("id", id)
+                .param("code", id.toLowerCase())
+                .param("name", "对账商户 " + id)
+                .update();
     }
 
     private ChannelStatementRecord statement(ChannelStatementPort.Kind kind, String bizNo,

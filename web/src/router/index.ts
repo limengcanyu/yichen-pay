@@ -39,14 +39,12 @@ const router = createRouter({
         {
           path: 'reconciliation',
           name: 'reconciliation',
-          component: () => import('@/views/ReconciliationListView.vue'),
-          meta: { admin: true }
+          component: () => import('@/views/ReconciliationListView.vue')
         },
         {
           path: 'reconciliation/:batchId',
           name: 'reconciliation-detail',
-          component: () => import('@/views/ReconciliationDetailView.vue'),
-          meta: { admin: true }
+          component: () => import('@/views/ReconciliationDetailView.vue')
         }
       ]
     },

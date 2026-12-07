@@ -653,7 +653,7 @@ paths:
     get:
       tags: [控制台]
       summary: 分页查询对账批次
-      description: 对账批次无商户维度，仅平台管理员可见。
+      description: 平台管理员查看全部批次；商户用户只看到包含本商户明细的批次，汇总数按本商户明细重算。
       operationId: consoleListReconciliationBatches
       security:
         - ConsoleSession: []
@@ -679,7 +679,7 @@ paths:
     get:
       tags: [控制台]
       summary: 查询对账批次明细
-      description: 仅平台管理员可见。
+      description: 平台管理员查看全部明细；商户用户只能查看本商户明细，访问他人批次返回 404。
       operationId: consoleGetReconciliationBatch
       security:
         - ConsoleSession: []
@@ -983,6 +983,10 @@ components:
         bizNo:
           type: string
           description: 渠道交易号
+        merchantId:
+          type: string
+          nullable: true
+          description: 归属商户；渠道独有且无法匹配本地单时为空，归平台视角
         localAmountMinor:
           type: integer
           format: int64

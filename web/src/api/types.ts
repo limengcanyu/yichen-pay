@@ -92,6 +92,7 @@ export interface ReconItem {
   id: number
   kind: 'PAYMENT' | 'REFUND'
   bizNo: string
+  merchantId?: string | null
   localAmountMinor?: number | null
   channelAmountMinor?: number | null
   localStatus?: string | null

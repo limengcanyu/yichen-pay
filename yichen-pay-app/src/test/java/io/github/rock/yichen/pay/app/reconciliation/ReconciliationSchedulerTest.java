@@ -48,6 +48,11 @@ class ReconciliationSchedulerTest {
             }
 
             @Override
+            public BatchDetail queryBatch(String batchId, String merchantId) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public ReconTicket resolveTicket(String ticketId, String remark) {
                 throw new UnsupportedOperationException();
             }
@@ -75,6 +80,11 @@ class ReconciliationSchedulerTest {
 
             @Override
             public BatchDetail queryBatch(String batchId) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public BatchDetail queryBatch(String batchId, String merchantId) {
                 throw new UnsupportedOperationException();
             }
 

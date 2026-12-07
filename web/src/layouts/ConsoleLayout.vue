@@ -101,13 +101,13 @@ const auth = useAuthStore()
 
 const tradeNav = [
   { path: '/payments', label: '支付单', icon: Wallet },
-  { path: '/refunds', label: '退款单', icon: RefreshLeft }
+  { path: '/refunds', label: '退款单', icon: RefreshLeft },
+  { path: '/reconciliation', label: '对账批次', icon: DataLine }
 ]
 
 const adminNav = [
   { path: '/merchants', label: '商户管理', icon: Shop },
-  { path: '/users', label: '账号管理', icon: User },
-  { path: '/reconciliation', label: '对账批次', icon: DataLine }
+  { path: '/users', label: '账号管理', icon: User }
 ]
 
 const pageTitle = computed(() => {

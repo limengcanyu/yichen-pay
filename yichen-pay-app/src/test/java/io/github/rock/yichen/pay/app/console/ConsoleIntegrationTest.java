@@ -60,6 +60,7 @@ class ConsoleIntegrationTest {
     private static final String REFUND_A = "RF-CONSOLE-A";
     private static final String REFUND_B = "RF-CONSOLE-B";
     private static final String BATCH_ID = "RB-CONSOLE-1";
+    private static final String BATCH_ID_B = "RB-CONSOLE-2";
     private static final String PASSWORD = "merchant-pass";
 
     @Autowired
@@ -234,16 +235,30 @@ class ConsoleIntegrationTest {
     }
 
     @Test
-    @DisplayName("对账批次仅平台管理员可见")
-    void reconciliationBatchesAreAdminOnly() {
+    @DisplayName("商户用户只看到本商户对账批次与明细")
+    void reconciliationIsScopedToMerchant() {
         Session userA = attemptLogin("userA", PASSWORD);
-        assertEquals(403, get("/api/console/reconciliation/batches", userA.cookieHeader())
-                .getStatusCode().value());
+        ResponseEntity<String> list = get("/api/console/reconciliation/batches", userA.cookieHeader());
+        assertEquals(200, list.getStatusCode().value());
+        assertTrue(list.getBody().contains(BATCH_ID));
+        // 仅含商户 B 明细的批次不应出现
+        assertFalse(list.getBody().contains(BATCH_ID_B));
+
+        ResponseEntity<String> detailA = get(
+                "/api/console/reconciliation/batches/" + BATCH_ID, userA.cookieHeader());
+        assertEquals(200, detailA.getStatusCode().value());
+        assertTrue(detailA.getBody().contains("fake-" + PAYMENT_A));
+        assertFalse(detailA.getBody().contains("fake-" + PAYMENT_B));
+
+        ResponseEntity<String> otherBatch = get(
+                "/api/console/reconciliation/batches/" + BATCH_ID_B, userA.cookieHeader());
+        assertEquals(404, otherBatch.getStatusCode().value());
 
         Session admin = attemptLogin("admin", "admin-pass");
-        ResponseEntity<String> response = get("/api/console/reconciliation/batches", admin.cookieHeader());
-        assertEquals(200, response.getStatusCode().value());
-        assertTrue(response.getBody().contains(BATCH_ID));
+        ResponseEntity<String> adminList = get("/api/console/reconciliation/batches", admin.cookieHeader());
+        assertEquals(200, adminList.getStatusCode().value());
+        assertTrue(adminList.getBody().contains(BATCH_ID));
+        assertTrue(adminList.getBody().contains(BATCH_ID_B));
     }
 
     private String login(String username, String password) {
@@ -347,14 +362,56 @@ class ConsoleIntegrationTest {
     }
 
     private void seedBatch() {
+        jdbc.sql("DELETE FROM recon_diff_ticket").update();
+        jdbc.sql("DELETE FROM recon_item").update();
+        insertBatch(BATCH_ID, "2026-12-01", 2, 1, 1);
+        insertBatch(BATCH_ID_B, "2026-12-02", 1, 0, 1);
+        insertItem(BATCH_ID, "PAYMENT", "fake-" + PAYMENT_A, MERCHANT_A, "MATCHED");
+        insertItem(BATCH_ID, "PAYMENT", "fake-" + PAYMENT_B, MERCHANT_B, "LOCAL_ONLY");
+        long itemId = insertItem(BATCH_ID_B, "REFUND", "fake-" + REFUND_B, MERCHANT_B, "LOCAL_ONLY");
+        jdbc.sql("""
+                        INSERT INTO recon_diff_ticket (id, batch_id, recon_item_id, diff_type, status,
+                                                       created_at, updated_at)
+                        VALUES (:id, :batchId, :itemId, 'LOCAL_ONLY', 'OPEN', now(), now())
+                        """)
+                .param("id", "RT-CONSOLE-B")
+                .param("batchId", BATCH_ID_B)
+                .param("itemId", itemId)
+                .update();
+    }
+
+    private void insertBatch(String id, String bizDate, int total, int matched, int diff) {
         jdbc.sql("""
                         INSERT INTO recon_batch (id, biz_date, provider, status, total_count, matched_count,
                                                  diff_count, created_at, completed_at)
-                        VALUES (:id, DATE '2026-12-01', 'fake', 'COMPLETED', 2, 1, 1, now(), now())
+                        VALUES (:id, :bizDate, 'fake', 'COMPLETED', :total, :matched, :diff, now(), now())
                         ON CONFLICT DO NOTHING
                         """)
-                .param("id", BATCH_ID)
+                .param("id", id)
+                .param("bizDate", java.sql.Date.valueOf(bizDate))
+                .param("total", total)
+                .param("matched", matched)
+                .param("diff", diff)
                 .update();
+    }
+
+    private long insertItem(String batchId, String kind, String bizNo, String merchantId,
+                            String diffType) {
+        return jdbc.sql("""
+                        INSERT INTO recon_item (batch_id, kind, biz_no, merchant_id, local_amount_minor,
+                                                channel_amount_minor, local_status, channel_status,
+                                                currency, diff_type, created_at)
+                        VALUES (:batchId, :kind, :bizNo, :merchantId, 1000, NULL, 'SUCCEEDED', NULL,
+                                'CNY', :diffType, now())
+                        RETURNING id
+                        """)
+                .param("batchId", batchId)
+                .param("kind", kind)
+                .param("bizNo", bizNo)
+                .param("merchantId", merchantId)
+                .param("diffType", diffType)
+                .query(Long.class)
+                .single();
     }
 
     private static void collectCookies(ResponseEntity<?> response, Map<String, String> cookies) {

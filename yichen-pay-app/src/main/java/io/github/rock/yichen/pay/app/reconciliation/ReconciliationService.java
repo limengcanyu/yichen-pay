@@ -15,6 +15,12 @@ public interface ReconciliationService {
     /** 查询批次明细与差错工单。 */
     BatchDetail queryBatch(String batchId);
 
+    /**
+     * 按商户查询批次明细。merchantId 为空表示平台视角；商户视角下批次汇总按该商户明细重算，
+     * 批次不含该商户明细时按不存在处理。
+     */
+    BatchDetail queryBatch(String batchId, String merchantId);
+
     /** 处理差错工单，幂等：已处理的不再变更。 */
     ReconTicket resolveTicket(String ticketId, String remark);
 
@@ -26,8 +32,10 @@ public interface ReconciliationService {
                         Instant createdAt, Instant completedAt) {
     }
 
-    record ReconItem(long id, String kind, String bizNo, Long localAmountMinor, Long channelAmountMinor,
-                     String localStatus, String channelStatus, String currency, String diffType) {
+    /** merchantId 为空表示无主流水（渠道独有且无法匹配本地单），归平台视角。 */
+    record ReconItem(long id, String kind, String bizNo, String merchantId, Long localAmountMinor,
+                     Long channelAmountMinor, String localStatus, String channelStatus,
+                     String currency, String diffType) {
     }
 
     record ReconTicket(String id, String batchId, long reconItemId, String diffType, String status,

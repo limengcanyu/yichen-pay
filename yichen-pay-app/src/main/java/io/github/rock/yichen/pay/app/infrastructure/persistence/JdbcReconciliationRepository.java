@@ -30,7 +30,7 @@ public class JdbcReconciliationRepository {
     public List<LocalRecord> loadLocalRecords(Instant fromInclusive, Instant toExclusive) {
         List<LocalRecord> records = new ArrayList<>();
         records.addAll(jdbc.sql("""
-                        SELECT channel_trade_no AS biz_no, amount_minor, currency, status
+                        SELECT channel_trade_no AS biz_no, merchant_id, amount_minor, currency, status
                         FROM payment_order
                         WHERE created_at >= :fromInclusive AND created_at < :toExclusive
                           AND channel_trade_no IS NOT NULL
@@ -41,22 +41,26 @@ public class JdbcReconciliationRepository {
                 .query((rs, rowNum) -> new LocalRecord(
                         ChannelStatementPort.Kind.PAYMENT,
                         rs.getString("biz_no"),
+                        rs.getString("merchant_id"),
                         rs.getLong("amount_minor"),
                         rs.getString("currency"),
                         rs.getString("status")))
                 .list());
         records.addAll(jdbc.sql("""
-                        SELECT channel_refund_no AS biz_no, amount_minor, currency, status
-                        FROM refund_order
-                        WHERE created_at >= :fromInclusive AND created_at < :toExclusive
-                          AND channel_refund_no IS NOT NULL
-                          AND status = 'SUCCEEDED'
+                        SELECT ro.channel_refund_no AS biz_no, po.merchant_id, ro.amount_minor,
+                               ro.currency, ro.status
+                        FROM refund_order ro
+                        JOIN payment_order po ON po.id = ro.payment_order_id
+                        WHERE ro.created_at >= :fromInclusive AND ro.created_at < :toExclusive
+                          AND ro.channel_refund_no IS NOT NULL
+                          AND ro.status = 'SUCCEEDED'
                         """)
                 .param("fromInclusive", Timestamp.from(fromInclusive))
                 .param("toExclusive", Timestamp.from(toExclusive))
                 .query((rs, rowNum) -> new LocalRecord(
                         ChannelStatementPort.Kind.REFUND,
                         rs.getString("biz_no"),
+                        rs.getString("merchant_id"),
                         rs.getLong("amount_minor"),
                         rs.getString("currency"),
                         rs.getString("status")))
@@ -117,16 +121,17 @@ public class JdbcReconciliationRepository {
     public long insertItem(String batchId, ReconciliationService.ReconItem item, Instant now) {
         return jdbc.sql("""
                         INSERT INTO recon_item (
-                            batch_id, kind, biz_no, local_amount_minor, channel_amount_minor,
+                            batch_id, kind, biz_no, merchant_id, local_amount_minor, channel_amount_minor,
                             local_status, channel_status, currency, diff_type, created_at)
                         VALUES (
-                            :batchId, :kind, :bizNo, :localAmountMinor, :channelAmountMinor,
+                            :batchId, :kind, :bizNo, :merchantId, :localAmountMinor, :channelAmountMinor,
                             :localStatus, :channelStatus, :currency, :diffType, :createdAt)
                         RETURNING id
                         """)
                 .param("batchId", batchId)
                 .param("kind", item.kind())
                 .param("bizNo", item.bizNo())
+                .param("merchantId", item.merchantId())
                 .param("localAmountMinor", item.localAmountMinor())
                 .param("channelAmountMinor", item.channelAmountMinor())
                 .param("localStatus", item.localStatus())
@@ -156,19 +161,24 @@ public class JdbcReconciliationRepository {
                 .update();
     }
 
-    public List<ReconciliationService.ReconItem> findItems(String batchId) {
-        return jdbc.sql("""
-                        SELECT id, kind, biz_no, local_amount_minor, channel_amount_minor,
-                               local_status, channel_status, currency, diff_type
-                        FROM recon_item
-                        WHERE batch_id = :batchId
-                        ORDER BY kind, biz_no
-                        """)
-                .param("batchId", batchId)
+    public List<ReconciliationService.ReconItem> findItems(String batchId, String merchantId) {
+        String sql = """
+                SELECT id, kind, biz_no, merchant_id, local_amount_minor, channel_amount_minor,
+                       local_status, channel_status, currency, diff_type
+                FROM recon_item
+                WHERE batch_id = :batchId"""
+                + (merchantId == null ? "" : " AND merchant_id = :merchantId")
+                + " ORDER BY kind, biz_no";
+        var spec = jdbc.sql(sql).param("batchId", batchId);
+        if (merchantId != null) {
+            spec = spec.param("merchantId", merchantId);
+        }
+        return spec
                 .query((rs, rowNum) -> new ReconciliationService.ReconItem(
                         rs.getLong("id"),
                         rs.getString("kind"),
                         rs.getString("biz_no"),
+                        rs.getString("merchant_id"),
                         rs.getObject("local_amount_minor", Long.class),
                         rs.getObject("channel_amount_minor", Long.class),
                         rs.getString("local_status"),
@@ -178,14 +188,20 @@ public class JdbcReconciliationRepository {
                 .list();
     }
 
-    public List<ReconciliationService.ReconTicket> findTickets(String batchId) {
-        return jdbc.sql("""
-                        SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at
-                        FROM recon_diff_ticket
-                        WHERE batch_id = :batchId
-                        ORDER BY id
-                        """)
-                .param("batchId", batchId)
+    public List<ReconciliationService.ReconTicket> findTickets(String batchId, String merchantId) {
+        String sql = """
+                SELECT t.id, t.batch_id, t.recon_item_id, t.diff_type, t.status, t.remark,
+                       t.created_at, t.updated_at
+                FROM recon_diff_ticket t
+                JOIN recon_item i ON i.id = t.recon_item_id
+                WHERE t.batch_id = :batchId"""
+                + (merchantId == null ? "" : " AND i.merchant_id = :merchantId")
+                + " ORDER BY t.id";
+        var spec = jdbc.sql(sql).param("batchId", batchId);
+        if (merchantId != null) {
+            spec = spec.param("merchantId", merchantId);
+        }
+        return spec
                 .query((rs, rowNum) -> mapTicket(rs))
                 .list();
     }
@@ -258,8 +274,8 @@ public class JdbcReconciliationRepository {
                 rs.getTimestamp("updated_at").toInstant());
     }
 
-    /** 本地成功流水，{@code bizNo} 为渠道交易号。 */
-    public record LocalRecord(ChannelStatementPort.Kind kind, String bizNo, long amountMinor,
-                              String currency, String status) {
+    /** 本地成功流水，{@code bizNo} 为渠道交易号，{@code merchantId} 为支付单归属商户。 */
+    public record LocalRecord(ChannelStatementPort.Kind kind, String bizNo, String merchantId,
+                              long amountMinor, String currency, String status) {
     }
 }

@@ -123,7 +123,11 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
-    public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconBatches(int page, int size) {
+    public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconBatches(
+            String merchantId, int page, int size) {
+        if (merchantId != null) {
+            return listMerchantReconBatches(merchantId, page, size);
+        }
         long total = jdbc.sql("SELECT COUNT(*) FROM recon_batch")
                 .query(Long.class)
                 .single();
@@ -137,22 +141,57 @@ public class ConsoleQueryRepository {
                         """)
                 .param("limit", size)
                 .param("offset", (long) page * size)
-                .query((rs, rowNum) -> {
-                    var completedAt = rs.getTimestamp("completed_at");
-                    return new ConsoleViews.ReconBatchRow(
-                            rs.getString("id"),
-                            rs.getDate("biz_date").toLocalDate(),
-                            rs.getString("provider"),
-                            rs.getString("status"),
-                            rs.getInt("total_count"),
-                            rs.getInt("matched_count"),
-                            rs.getInt("diff_count"),
-                            rs.getTimestamp("created_at").toInstant(),
-                            completedAt == null ? null : completedAt.toInstant());
-                })
+                .query((rs, rowNum) -> mapReconBatch(rs))
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /** 商户视角：只返回包含本商户明细的批次，汇总数按本商户明细重算。 */
+    private ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listMerchantReconBatches(
+            String merchantId, int page, int size) {
+        long total = jdbc.sql("""
+                        SELECT COUNT(DISTINCT b.id)
+                        FROM recon_batch b
+                        JOIN recon_item i ON i.batch_id = b.id AND i.merchant_id = :merchantId
+                        """)
+                .param("merchantId", merchantId)
+                .query(Long.class)
+                .single();
+
+        List<ConsoleViews.ReconBatchRow> items = jdbc.sql("""
+                        SELECT b.id, b.biz_date, b.provider, b.status,
+                               COUNT(i.id) AS total_count,
+                               COUNT(i.id) FILTER (WHERE i.diff_type = 'MATCHED') AS matched_count,
+                               COUNT(i.id) FILTER (WHERE i.diff_type <> 'MATCHED') AS diff_count,
+                               b.created_at, b.completed_at
+                        FROM recon_batch b
+                        JOIN recon_item i ON i.batch_id = b.id AND i.merchant_id = :merchantId
+                        GROUP BY b.id
+                        ORDER BY b.biz_date DESC, b.created_at DESC
+                        LIMIT :limit OFFSET :offset
+                        """)
+                .param("merchantId", merchantId)
+                .param("limit", size)
+                .param("offset", (long) page * size)
+                .query((rs, rowNum) -> mapReconBatch(rs))
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    private static ConsoleViews.ReconBatchRow mapReconBatch(ResultSet rs) throws SQLException {
+        var completedAt = rs.getTimestamp("completed_at");
+        return new ConsoleViews.ReconBatchRow(
+                rs.getString("id"),
+                rs.getDate("biz_date").toLocalDate(),
+                rs.getString("provider"),
+                rs.getString("status"),
+                rs.getInt("total_count"),
+                rs.getInt("matched_count"),
+                rs.getInt("diff_count"),
+                rs.getTimestamp("created_at").toInstant(),
+                completedAt == null ? null : completedAt.toInstant());
     }
 
     private ConsoleViews.PaymentRow mapPayment(ResultSet rs) throws SQLException {
