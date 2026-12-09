@@ -66,6 +66,10 @@ public final class ConsoleViews {
                                 Instant createdAt, Instant completedAt) {
     }
 
+    /** 差错工单处理请求；remark 为空表示仅标记已处理。 */
+    public record ResolveTicketRequest(String remark) {
+    }
+
     /** Webhook 配置视图；secret 只返回是否已配置，不回显明文。 */
     public record WebhookConfigView(String merchantId, String endpoint, boolean enabled,
                                     boolean secretConfigured, Instant createdAt, Instant updatedAt) {

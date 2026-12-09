@@ -53,6 +53,10 @@ public class ConsoleSecurityConfig {
                         .requestMatchers("/api/console/merchants/*/api-keys",
                                 "/api/console/merchants/*/webhook", "/api/console/api-keys/**")
                         .hasRole("PLATFORM_ADMIN")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/console/reconciliation/batches/*/rerun",
+                                "/api/console/reconciliation/tickets/*/resolve")
+                        .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/**").authenticated()
                         .anyRequest().permitAll())
                 .formLogin(AbstractHttpConfigurer::disable)

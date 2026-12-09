@@ -22,6 +22,15 @@
           </p>
         </div>
         <div class="page-head-actions">
+          <el-button :icon="Download" @click="exportCsv">导出明细</el-button>
+          <el-button
+            v-if="auth.isAdmin"
+            :icon="RefreshRight"
+            :loading="rerunning"
+            @click="rerun"
+          >
+            重跑批次
+          </el-button>
           <el-button :icon="CopyDocument" @click="copyText(detail.batch.id)">复制批次号</el-button>
         </div>
       </div>
@@ -151,6 +160,20 @@
                 <span class="time">{{ formatTime(row.createdAt) }}</span>
               </template>
             </el-table-column>
+            <el-table-column v-if="auth.isAdmin" label="操作" width="100" align="right">
+              <template #default="{ row }">
+                <el-button
+                  v-if="row.status === 'OPEN'"
+                  link
+                  type="primary"
+                  :loading="resolving === row.id"
+                  @click="resolveTicketRow(row)"
+                >
+                  处理
+                </el-button>
+                <span v-else class="muted">-</span>
+              </template>
+            </el-table-column>
           </el-table>
           <el-empty v-else description="无差错工单" :image-size="64" />
         </div>
@@ -162,19 +185,23 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { ArrowLeft, CopyDocument } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowLeft, CopyDocument, Download, RefreshRight } from '@element-plus/icons-vue'
 
-import { getBatch } from '@/api/console'
+import { downloadBatchItemsCsv, getBatch, rerunBatch, resolveTicket } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { BatchDetail } from '@/api/types'
+import type { BatchDetail, ReconTicket } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const detail = ref<BatchDetail | null>(null)
 const loading = ref(false)
+const rerunning = ref(false)
+const resolving = ref<string | null>(null)
 
 async function load(): Promise<void> {
   const batchId = String(route.params.batchId)
@@ -191,6 +218,67 @@ async function load(): Promise<void> {
 
 function goBack(): void {
   router.push({ name: 'reconciliation' })
+}
+
+async function exportCsv(): Promise<void> {
+  if (!detail.value) {
+    return
+  }
+  try {
+    await downloadBatchItemsCsv(detail.value.batch.id)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
+
+async function rerun(): Promise<void> {
+  if (!detail.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '重跑会删除当前批次并按其业务日重新对账，差异工单将重新生成。确认继续？',
+      '重跑批次',
+      { type: 'warning', confirmButtonText: '确认重跑', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  rerunning.value = true
+  try {
+    const batch = await rerunBatch(detail.value.batch.id)
+    await router.replace({ name: 'reconciliation-detail', params: { batchId: batch.id } })
+    ElMessage.success('已重新生成批次')
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    rerunning.value = false
+  }
+}
+
+async function resolveTicketRow(ticket: ReconTicket): Promise<void> {
+  let remark = ''
+  try {
+    const { value } = await ElMessageBox.prompt('可填写处理说明，留空表示仅标记已处理', '处理差错工单', {
+      confirmButtonText: '确认处理',
+      cancelButtonText: '取消',
+      inputPlaceholder: '处理备注（可选）'
+    })
+    remark = value ?? ''
+  } catch {
+    return
+  }
+  resolving.value = ticket.id
+  try {
+    await resolveTicket(ticket.id, remark)
+    ElMessage.success('工单已处理')
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    resolving.value = null
+  }
 }
 
 onMounted(load)

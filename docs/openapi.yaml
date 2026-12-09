@@ -793,6 +793,93 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/reconciliation/batches/{batchId}/rerun:
+    post:
+      tags: [控制台]
+      summary: 重跑对账批次
+      description: 仅平台管理员可调用；删除旧批次并按同一业务日重新对账，用于补录或修正流水后闭合差异。
+      operationId: consoleRerunReconciliationBatch
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string, example: RB-0123456789abcdef}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 重新生成的批次摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/reconciliation/tickets/{ticketId}/resolve:
+    post:
+      tags: [控制台]
+      summary: 处理差错工单
+      description: 仅平台管理员可调用；已处理的工单重复提交不会再次变更。
+      operationId: consoleResolveReconciliationTicket
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema: {type: string, example: RT-0123456789abcdef}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveRequest'
+      responses:
+        '200':
+          description: 处理后的工单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconTicket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/reconciliation/batches/{batchId}/items.csv:
+    get:
+      tags: [控制台]
+      summary: 导出对账明细 CSV
+      description: 平台管理员导出全部明细；商户用户只导出本商户切片，访问他人批次返回 404。
+      operationId: consoleExportReconciliationItems
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string, example: RB-0123456789abcdef}
+      responses:
+        '200':
+          description: UTF-8 CSV 文件（带 BOM）
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     ApiKeyAuth:

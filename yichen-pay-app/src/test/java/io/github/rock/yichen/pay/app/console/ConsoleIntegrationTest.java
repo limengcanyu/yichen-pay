@@ -266,6 +266,80 @@ class ConsoleIntegrationTest {
     }
 
     @Test
+    @DisplayName("商户用户无权重跑批次或处理工单")
+    void merchantCannotOperateReconciliation() {
+        Session userA = attemptLogin("userA", PASSWORD);
+
+        ResponseEntity<String> rerun = postJson(
+                "/api/console/reconciliation/batches/" + BATCH_ID + "/rerun", "", userA);
+        assertEquals(403, rerun.getStatusCode().value());
+
+        ResponseEntity<String> resolve = postJson(
+                "/api/console/reconciliation/tickets/RT-CONSOLE-B/resolve",
+                "{\"remark\":\"越权处理\"}", userA);
+        assertEquals(403, resolve.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("平台管理员重跑批次后生成新批次并删除旧批次")
+    void adminRerunsReconciliationBatch() {
+        Session admin = attemptLogin("admin", "admin-pass");
+
+        ResponseEntity<String> rerun = postJson(
+                "/api/console/reconciliation/batches/" + BATCH_ID + "/rerun", "", admin);
+        assertEquals(200, rerun.getStatusCode().value());
+        String newBatchId = jsonField(rerun.getBody(), "id");
+        assertNotNull(newBatchId);
+        assertFalse(BATCH_ID.equals(newBatchId));
+
+        assertEquals(404, get("/api/console/reconciliation/batches/" + BATCH_ID,
+                admin.cookieHeader()).getStatusCode().value());
+        assertEquals(200, get("/api/console/reconciliation/batches/" + newBatchId,
+                admin.cookieHeader()).getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("平台管理员处理工单，重复提交保持幂等")
+    void adminResolvesTicketIdempotently() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        String path = "/api/console/reconciliation/tickets/RT-CONSOLE-B/resolve";
+
+        ResponseEntity<String> first = postJson(path, "{\"remark\":\"已核对渠道账单\"}", admin);
+        assertEquals(200, first.getStatusCode().value());
+        assertTrue(first.getBody().contains("\"status\":\"RESOLVED\""));
+        assertTrue(first.getBody().contains("已核对渠道账单"));
+
+        ResponseEntity<String> again = postJson(path, "{\"remark\":\"重复处理\"}", admin);
+        assertEquals(200, again.getStatusCode().value());
+        assertTrue(again.getBody().contains("已核对渠道账单"));
+        assertFalse(again.getBody().contains("重复处理"));
+    }
+
+    @Test
+    @DisplayName("导出对账明细 CSV 按登录商户切片")
+    void exportsReconciliationCsvScopedToMerchant() {
+        Session userA = attemptLogin("userA", PASSWORD);
+        String path = "/api/console/reconciliation/batches/" + BATCH_ID + "/items.csv";
+
+        ResponseEntity<String> mine = get(path, userA.cookieHeader());
+        assertEquals(200, mine.getStatusCode().value());
+        assertNotNull(mine.getHeaders().getContentType());
+        assertTrue(mine.getHeaders().getContentType().toString().startsWith("text/csv"));
+        assertTrue(mine.getBody().contains("渠道交易号"));
+        assertTrue(mine.getBody().contains("fake-" + PAYMENT_A));
+        assertFalse(mine.getBody().contains("fake-" + PAYMENT_B));
+
+        assertEquals(404, get("/api/console/reconciliation/batches/" + BATCH_ID_B + "/items.csv",
+                userA.cookieHeader()).getStatusCode().value());
+
+        Session admin = attemptLogin("admin", "admin-pass");
+        ResponseEntity<String> all = get(path, admin.cookieHeader());
+        assertEquals(200, all.getStatusCode().value());
+        assertTrue(all.getBody().contains("fake-" + PAYMENT_A));
+        assertTrue(all.getBody().contains("fake-" + PAYMENT_B));
+    }
+
+    @Test
     @DisplayName("商户用户只看到本商户 Webhook 投递记录")
     void webhookDeliveriesAreScopedToMerchant() {
         Session userA = attemptLogin("userA", PASSWORD);
@@ -449,6 +523,7 @@ class ConsoleIntegrationTest {
     private void seedBatch() {
         jdbc.sql("DELETE FROM recon_diff_ticket").update();
         jdbc.sql("DELETE FROM recon_item").update();
+        jdbc.sql("DELETE FROM recon_batch").update();
         insertBatch(BATCH_ID, "2026-12-01", 2, 1, 1);
         insertBatch(BATCH_ID_B, "2026-12-02", 1, 0, 1);
         insertItem(BATCH_ID, "PAYMENT", "fake-" + PAYMENT_A, MERCHANT_A, "MATCHED");

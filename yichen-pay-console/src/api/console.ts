@@ -11,6 +11,7 @@ import type {
   MerchantWebhookConfig,
   PageResult,
   ReconBatch,
+  ReconTicket,
   WebhookDelivery
 } from './types'
 
@@ -152,4 +153,37 @@ export async function getBatch(batchId: string): Promise<BatchDetail> {
     `/reconciliation/batches/${encodeURIComponent(batchId)}`
   )
   return data
+}
+
+/** 重跑批次需要平台管理员权限，返回同一业务日重新生成的批次摘要。 */
+export async function rerunBatch(batchId: string): Promise<ReconBatch> {
+  const { data } = await http.post<ReconBatch>(
+    `/reconciliation/batches/${encodeURIComponent(batchId)}/rerun`
+  )
+  return data
+}
+
+/** 处理差错工单；已处理的工单重复提交不会再次变更。 */
+export async function resolveTicket(ticketId: string, remark: string): Promise<ReconTicket> {
+  const { data } = await http.post<ReconTicket>(
+    `/reconciliation/tickets/${encodeURIComponent(ticketId)}/resolve`,
+    { remark }
+  )
+  return data
+}
+
+/** 导出批次明细 CSV；服务端按登录用户租户范围切片。 */
+export async function downloadBatchItemsCsv(batchId: string): Promise<void> {
+  const { data } = await http.get<Blob>(
+    `/reconciliation/batches/${encodeURIComponent(batchId)}/items.csv`,
+    { responseType: 'blob' }
+  )
+  const url = URL.createObjectURL(data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `reconciliation-${batchId}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
 }

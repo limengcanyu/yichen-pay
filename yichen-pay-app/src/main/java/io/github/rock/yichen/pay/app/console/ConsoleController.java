@@ -6,7 +6,11 @@ import io.github.rock.yichen.pay.app.webhook.MerchantWebhookConfigRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -27,6 +31,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -284,6 +289,61 @@ public class ConsoleController {
     public ReconciliationService.BatchDetail getReconciliationBatch(
             @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {
         return reconciliationService.queryBatch(batchId, tenantScope(user));
+    }
+
+    /** 平台管理员重跑批次：删除旧批次后按同一业务日复算，用于补录流水后闭合差异。 */
+    @PostMapping("/reconciliation/batches/{batchId}/rerun")
+    public ReconciliationService.BatchSummary rerunReconciliationBatch(@PathVariable String batchId) {
+        return reconciliationService.rerunBatch(batchId);
+    }
+
+    /** 平台管理员处理差错工单；已处理的工单重复提交不会再次变更。 */
+    @PostMapping("/reconciliation/tickets/{ticketId}/resolve")
+    public ReconciliationService.ReconTicket resolveReconciliationTicket(
+            @PathVariable String ticketId, @RequestBody ConsoleViews.ResolveTicketRequest request) {
+        return reconciliationService.resolveTicket(ticketId, request.remark());
+    }
+
+    /** 导出批次明细 CSV，按登录用户租户范围切片；带 BOM 便于 Excel 识别 UTF-8。 */
+    @GetMapping("/reconciliation/batches/{batchId}/items.csv")
+    public ResponseEntity<byte[]> exportReconciliationItems(@AuthenticationPrincipal ConsoleUser user,
+                                                            @PathVariable String batchId) {
+        ReconciliationService.BatchDetail detail =
+                reconciliationService.queryBatch(batchId, tenantScope(user));
+        String filename = "reconciliation-" + batchId + ".csv";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build().toString())
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(toCsv(detail.items()).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String toCsv(List<ReconciliationService.ReconItem> items) {
+        StringBuilder csv = new StringBuilder("\uFEFF");
+        csv.append("类型,渠道交易号,商户号,本地金额(分),渠道金额(分),币种,本地状态,渠道状态,差异类型\n");
+        for (ReconciliationService.ReconItem item : items) {
+            csv.append(csvCell(item.kind())).append(',')
+                    .append(csvCell(item.bizNo())).append(',')
+                    .append(csvCell(item.merchantId())).append(',')
+                    .append(csvCell(item.localAmountMinor() == null ? null : item.localAmountMinor().toString())).append(',')
+                    .append(csvCell(item.channelAmountMinor() == null ? null : item.channelAmountMinor().toString())).append(',')
+                    .append(csvCell(item.currency())).append(',')
+                    .append(csvCell(item.localStatus())).append(',')
+                    .append(csvCell(item.channelStatus())).append(',')
+                    .append(csvCell(item.diffType())).append('\n');
+        }
+        return csv.toString();
+    }
+
+    private static String csvCell(String value) {
+        if (value == null) {
+            return "";
+        }
+        if (value.indexOf(',') >= 0 || value.indexOf('"') >= 0
+                || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+            return '"' + value.replace("\"", "\"\"") + '"';
+        }
+        return value;
     }
 
     /** 平台管理员视为无租户限制；商户用户必须绑定商户，否则拒绝，避免误查全量。 */
