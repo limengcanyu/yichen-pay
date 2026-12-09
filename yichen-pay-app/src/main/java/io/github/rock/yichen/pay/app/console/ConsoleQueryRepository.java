@@ -180,8 +180,53 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
-    private static ConsoleViews.ReconBatchRow mapReconBatch(ResultSet rs) throws SQLException {
-        var completedAt = rs.getTimestamp("completed_at");
+    /** Webhook 投递记录直接来自 Outbox；商户用户只能看到本商户事件。 */
+    public ConsoleViews.PageResponse<ConsoleViews.WebhookDeliveryRow> listWebhookDeliveries(
+            String merchantId, String status, int page, int size) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (status != null) {
+            where.append(" AND status = :status");
+            params.put("status", status);
+        }
+
+        long total = jdbc.sql("SELECT COUNT(*) FROM outbox_event" + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.WebhookDeliveryRow> items = jdbc.sql(
+                        "SELECT id, merchant_id, aggregate_type, aggregate_id, event_type, status, "
+                                + "attempts, last_error, created_at, sent_at"
+                                + " FROM outbox_event" + where
+                                + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> {
+                    var sentAt = rs.getTimestamp("sent_at");
+                    return new ConsoleViews.WebhookDeliveryRow(
+                            rs.getString("id"),
+                            rs.getString("merchant_id"),
+                            rs.getString("aggregate_type"),
+                            rs.getString("aggregate_id"),
+                            rs.getString("event_type"),
+                            rs.getString("status"),
+                            rs.getInt("attempts"),
+                            rs.getString("last_error"),
+                            rs.getTimestamp("created_at").toInstant(),
+                            sentAt == null ? null : sentAt.toInstant());
+                })
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    private static ConsoleViews.ReconBatchRow mapReconBatch(ResultSet rs) throws SQLException {        var completedAt = rs.getTimestamp("completed_at");
         return new ConsoleViews.ReconBatchRow(
                 rs.getString("id"),
                 rs.getDate("biz_date").toLocalDate(),

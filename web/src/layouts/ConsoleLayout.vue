@@ -91,7 +91,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowDown, DataLine, RefreshLeft, Shop, User, Wallet } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, DataLine, RefreshLeft, Shop, User, Wallet } from '@element-plus/icons-vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -102,6 +102,7 @@ const auth = useAuthStore()
 const tradeNav = [
   { path: '/payments', label: '支付单', icon: Wallet },
   { path: '/refunds', label: '退款单', icon: RefreshLeft },
+  { path: '/webhooks', label: 'Webhook 投递', icon: Bell },
   { path: '/reconciliation', label: '对账批次', icon: DataLine }
 ]
 
@@ -115,6 +116,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/payments/')) return '支付单详情'
   if (path.startsWith('/payments')) return '支付单'
   if (path.startsWith('/refunds')) return '退款单'
+  if (path.startsWith('/webhooks')) return 'Webhook 投递'
   if (path.startsWith('/merchants')) return '商户管理'
   if (path.startsWith('/users')) return '账号管理'
   if (path.startsWith('/reconciliation/')) return '对账明细'

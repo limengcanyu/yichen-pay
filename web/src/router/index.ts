@@ -25,6 +25,11 @@ const router = createRouter({
         },
         { path: 'refunds', name: 'refunds', component: () => import('@/views/RefundListView.vue') },
         {
+          path: 'webhooks',
+          name: 'webhooks',
+          component: () => import('@/views/WebhookDeliveryView.vue')
+        },
+        {
           path: 'merchants',
           name: 'merchants',
           component: () => import('@/views/MerchantListView.vue'),

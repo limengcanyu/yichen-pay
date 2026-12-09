@@ -58,6 +58,28 @@ export interface MerchantApiKey {
   revokedAt?: string | null
 }
 
+export interface MerchantWebhookConfig {
+  merchantId: string
+  endpoint?: string | null
+  enabled: boolean
+  secretConfigured: boolean
+  createdAt?: string | null
+  updatedAt?: string | null
+}
+
+export interface WebhookDelivery {
+  id: string
+  merchantId?: string | null
+  aggregateType: string
+  aggregateId: string
+  eventType: string
+  status: string
+  attempts: number
+  lastError?: string | null
+  createdAt: string
+  sentAt?: string | null
+}
+
 export interface CreateApiKeyResult {
   id: string
   merchantId: string

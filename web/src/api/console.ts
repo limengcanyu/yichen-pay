@@ -8,8 +8,10 @@ import type {
   CreateApiKeyResult,
   Merchant,
   MerchantApiKey,
+  MerchantWebhookConfig,
   PageResult,
-  ReconBatch
+  ReconBatch,
+  WebhookDelivery
 } from './types'
 
 export async function login(username: string, password: string): Promise<ConsoleUser> {
@@ -81,6 +83,40 @@ export async function createApiKey(merchantId: string, name: string): Promise<Cr
 
 export async function revokeApiKey(id: string): Promise<void> {
   await http.post(`/api-keys/${encodeURIComponent(id)}/revoke`)
+}
+
+export async function getMerchantWebhook(merchantId: string): Promise<MerchantWebhookConfig> {
+  const { data } = await http.get<MerchantWebhookConfig>(
+    `/merchants/${encodeURIComponent(merchantId)}/webhook`
+  )
+  return data
+}
+
+/** secret 留空表示沿用已保存的密钥。 */
+export async function updateMerchantWebhook(
+  merchantId: string,
+  payload: { endpoint: string; secret?: string; enabled: boolean }
+): Promise<MerchantWebhookConfig> {
+  const { data } = await http.put<MerchantWebhookConfig>(
+    `/merchants/${encodeURIComponent(merchantId)}/webhook`,
+    payload
+  )
+  return data
+}
+
+export interface WebhookDeliveryQuery {
+  page: number
+  size: number
+  status?: string
+}
+
+export async function listWebhookDeliveries(
+  query: WebhookDeliveryQuery
+): Promise<PageResult<WebhookDelivery>> {
+  const { data } = await http.get<PageResult<WebhookDelivery>>('/webhook/deliveries', {
+    params: query
+  })
+  return data
 }
 
 export async function listUsers(merchantId?: string): Promise<ConsoleUserRow[]> {

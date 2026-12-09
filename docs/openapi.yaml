@@ -562,6 +562,98 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/merchants/{merchantId}/webhook:
+    get:
+      tags: [控制台]
+      summary: 查询商户 Webhook 配置
+      description: 仅平台管理员可访问；secret 只返回是否已配置，不回显明文。
+      operationId: consoleGetMerchantWebhook
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Webhook 配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantWebhookConfig'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [控制台]
+      summary: 保存商户 Webhook 配置
+      description: 仅平台管理员可调用；首次配置必须提供 secret，后续 secret 留空表示沿用原密钥。
+      operationId: consoleUpdateMerchantWebhook
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWebhookConfigRequest'
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantWebhookConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/webhook/deliveries:
+    get:
+      tags: [控制台]
+      summary: 分页查询 Webhook 投递记录
+      description: 商户用户只能看到本商户事件；平台管理员可查看全部。
+      operationId: consoleListWebhookDeliveries
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: status
+          in: query
+          description: 投递状态过滤
+          schema:
+            type: string
+            enum: [PENDING, SENDING, SENT, DEAD]
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/users:
     get:
       tags: [控制台]
@@ -1215,6 +1307,96 @@ components:
           type: string
           description: 一次性明文密钥，仅在创建响应中返回
           example: mpk_0123456789abcdefghijklmnopqrstuvwxyzabcdefg
+    MerchantWebhookConfig:
+      type: object
+      required: [merchantId, enabled, secretConfigured]
+      properties:
+        merchantId:
+          type: string
+          example: MRC-DEFAULT
+        endpoint:
+          type: string
+          nullable: true
+          example: https://merchant.example.com/yichen/webhook
+        enabled:
+          type: boolean
+        secretConfigured:
+          type: boolean
+          description: 是否已保存签名密钥；明文不会返回
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    UpdateWebhookConfigRequest:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          description: 必须以 http:// 或 https:// 开头
+          example: https://merchant.example.com/yichen/webhook
+        secret:
+          type: string
+          format: password
+          description: 首次配置必填；留空表示沿用已保存的密钥
+        enabled:
+          type: boolean
+          default: true
+    WebhookDelivery:
+      type: object
+      required: [id, aggregateType, aggregateId, eventType, status, attempts, createdAt]
+      properties:
+        id:
+          type: string
+          example: EV-0123456789abcdef
+        merchantId:
+          type: string
+          nullable: true
+          example: MRC-DEFAULT
+        aggregateType:
+          type: string
+          enum: [PAYMENT, REFUND]
+        aggregateId:
+          type: string
+          example: PO-0123456789abcdef
+        eventType:
+          type: string
+          example: payment.succeeded
+        status:
+          type: string
+          enum: [PENDING, SENDING, SENT, DEAD]
+        attempts:
+          type: integer
+          minimum: 0
+        lastError:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: string
+          format: date-time
+          nullable: true
+    WebhookDeliveryPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookDelivery'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
     CreateUserRequest:
       type: object
       required: [merchantId, username, password]

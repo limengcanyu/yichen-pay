@@ -65,4 +65,18 @@ public final class ConsoleViews {
                                 int totalCount, int matchedCount, int diffCount,
                                 Instant createdAt, Instant completedAt) {
     }
+
+    /** Webhook 配置视图；secret 只返回是否已配置，不回显明文。 */
+    public record WebhookConfigView(String merchantId, String endpoint, boolean enabled,
+                                    boolean secretConfigured, Instant createdAt, Instant updatedAt) {
+    }
+
+    /** secret 为空表示沿用已保存的密钥。 */
+    public record UpdateWebhookConfigRequest(String endpoint, String secret, Boolean enabled) {
+    }
+
+    public record WebhookDeliveryRow(String id, String merchantId, String aggregateType,
+                                     String aggregateId, String eventType, String status, int attempts,
+                                     String lastError, Instant createdAt, Instant sentAt) {
+    }
 }

@@ -29,10 +29,10 @@ public class JdbcOutboxRepository implements OutboxPort {
         String payload = serialize(message);
         jdbc.sql("""
                         INSERT INTO outbox_event (
-                            id, aggregate_type, aggregate_id, event_type, payload_json,
+                            id, aggregate_type, aggregate_id, event_type, merchant_id, payload_json,
                             status, attempts, next_attempt_at, created_at)
                         VALUES (
-                            :id, :aggregateType, :aggregateId, :eventType, :payload,
+                            :id, :aggregateType, :aggregateId, :eventType, :merchantId, :payload,
                             'PENDING', 0, :nextAttemptAt, :createdAt)
                         ON CONFLICT (aggregate_type, aggregate_id, event_type) DO NOTHING
                         """)
@@ -40,21 +40,37 @@ public class JdbcOutboxRepository implements OutboxPort {
                 .param("aggregateType", message.aggregateType())
                 .param("aggregateId", message.aggregateId())
                 .param("eventType", message.eventType())
+                .param("merchantId", message.merchantId())
                 .param("payload", payload)
                 .param("nextAttemptAt", Timestamp.from(message.occurredAt()))
                 .param("createdAt", Timestamp.from(message.occurredAt()))
                 .update();
     }
 
-    /** 取到期且仍待投递的事件，按创建时间排序。 */
-    public List<OutboxRecord> findDue(Instant now, int limit) {
+    /**
+     * 取到期且可投递的事件，按创建时间排序。
+     * 全局端点可用时所有事件都可投递；否则只取配置了可用商户 Webhook 的事件，
+     * 避免大量未配置商户的事件长期占据批次、阻塞后续可投递事件。
+     */
+    public List<OutboxRecord> findDueDeliverable(Instant now, int limit, boolean globalAvailable) {
         return jdbc.sql("""
-                        SELECT * FROM outbox_event
-                        WHERE status = 'PENDING' AND next_attempt_at <= :now
-                        ORDER BY created_at
+                        SELECT o.* FROM outbox_event o
+                        WHERE o.status = 'PENDING' AND o.next_attempt_at <= :now
+                          AND (
+                            :globalAvailable = TRUE
+                            OR EXISTS (
+                                SELECT 1 FROM merchant_webhook_config c
+                                WHERE c.merchant_id = o.merchant_id
+                                  AND c.enabled = TRUE
+                                  AND c.endpoint <> ''
+                                  AND c.secret <> ''
+                            )
+                          )
+                        ORDER BY o.created_at
                         LIMIT :limit
                         """)
                 .param("now", Timestamp.from(now))
+                .param("globalAvailable", globalAvailable)
                 .param("limit", limit)
                 .query((rs, rowNum) -> map(rs))
                 .list();
@@ -88,6 +104,19 @@ public class JdbcOutboxRepository implements OutboxPort {
                         """)
                 .param("now", Timestamp.from(now))
                 .param("claimedBefore", Timestamp.from(claimedBefore))
+                .update();
+    }
+
+    /** 暂缓未配置投递端点的事件，避免阻塞后续可投递事件；不计入投递次数。 */
+    public void postpone(String id, Instant nextAttemptAt, String reason) {
+        jdbc.sql("""
+                        UPDATE outbox_event
+                        SET next_attempt_at = :nextAttemptAt, last_error = :reason
+                        WHERE id = :id AND status = 'PENDING'
+                        """)
+                .param("nextAttemptAt", Timestamp.from(nextAttemptAt))
+                .param("reason", reason)
+                .param("id", id)
                 .update();
     }
 
@@ -179,6 +208,7 @@ public class JdbcOutboxRepository implements OutboxPort {
                 rs.getString("aggregate_type"),
                 rs.getString("aggregate_id"),
                 rs.getString("event_type"),
+                rs.getString("merchant_id"),
                 rs.getString("payload_json"),
                 rs.getString("status"),
                 rs.getInt("attempts"),
@@ -189,7 +219,7 @@ public class JdbcOutboxRepository implements OutboxPort {
     }
 
     public record OutboxRecord(String id, String aggregateType, String aggregateId, String eventType,
-                               String payloadJson, String status, int attempts, Instant nextAttemptAt,
-                               String lastError, Instant createdAt, Instant sentAt) {
+                               String merchantId, String payloadJson, String status, int attempts,
+                               Instant nextAttemptAt, String lastError, Instant createdAt, Instant sentAt) {
     }
 }

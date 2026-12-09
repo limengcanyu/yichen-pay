@@ -323,9 +323,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     private OutboxPort.OutboxMessage paymentEvent(PaymentOrder order, String eventType, Instant now) {
         String eventId = newId("EV");
+        String merchantId = paymentOrders.findMerchantId(order.id()).orElse(null);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventId", eventId);
         payload.put("eventType", eventType);
+        payload.put("merchantId", merchantId);
         payload.put("paymentOrderId", order.id());
         payload.put("merchantOrderNo", order.merchantOrderNo());
         payload.put("provider", order.provider());
@@ -334,15 +336,17 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         payload.put("status", order.status().name());
         payload.put("channelTradeNo", order.channelTradeNo());
         payload.put("occurredAt", now.toString());
-        return new OutboxPort.OutboxMessage(eventId, "PAYMENT", order.id(), eventType, payload, now);
+        return new OutboxPort.OutboxMessage(eventId, "PAYMENT", order.id(), eventType, merchantId, payload, now);
     }
 
     private OutboxPort.OutboxMessage refundEvent(RefundOrder refund, PaymentOrder payment,
                                                  String eventType, Instant now) {
         String eventId = newId("EV");
+        String merchantId = paymentOrders.findMerchantId(payment.id()).orElse(null);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventId", eventId);
         payload.put("eventType", eventType);
+        payload.put("merchantId", merchantId);
         payload.put("refundOrderId", refund.id());
         payload.put("paymentOrderId", payment.id());
         payload.put("merchantOrderNo", payment.merchantOrderNo());
@@ -352,7 +356,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         payload.put("status", refund.status().name());
         payload.put("channelRefundNo", refund.channelRefundNo());
         payload.put("occurredAt", now.toString());
-        return new OutboxPort.OutboxMessage(eventId, "REFUND", refund.id(), eventType, payload, now);
+        return new OutboxPort.OutboxMessage(eventId, "REFUND", refund.id(), eventType, merchantId, payload, now);
     }
 
     private PaymentOrder requirePaymentOrder(String id) {

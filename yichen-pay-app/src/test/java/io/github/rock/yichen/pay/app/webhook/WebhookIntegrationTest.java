@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(properties = {
@@ -45,10 +46,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WebhookIntegrationTest {
 
     private static final String SECRET = "whsec_integration";
+    private static final String MERCHANT_SECRET = "whsec_merchant";
+    private static final String DEFAULT_MERCHANT = "MRC-DEFAULT";
     private static final Currency CNY = Currency.getInstance("CNY");
     private static final AtomicInteger RESPONSE_CODE = new AtomicInteger(200);
     private static final AtomicReference<String> LAST_BODY = new AtomicReference<>();
     private static final Map<String, String> LAST_HEADERS = new ConcurrentHashMap<>();
+    private static final AtomicReference<String> MERCHANT_BODY = new AtomicReference<>();
+    private static final Map<String, String> MERCHANT_HEADERS = new ConcurrentHashMap<>();
 
     private static final HttpServer SERVER = startServer();
 
@@ -75,6 +80,9 @@ class WebhookIntegrationTest {
     private WebhookSigner signer;
 
     @Autowired
+    private WebhookProperties properties;
+
+    @Autowired
     private JdbcClient jdbc;
 
     @BeforeEach
@@ -82,7 +90,10 @@ class WebhookIntegrationTest {
         RESPONSE_CODE.set(200);
         LAST_BODY.set(null);
         LAST_HEADERS.clear();
+        MERCHANT_BODY.set(null);
+        MERCHANT_HEADERS.clear();
         jdbc.sql("DELETE FROM outbox_event").update();
+        jdbc.sql("DELETE FROM merchant_webhook_config").update();
     }
 
     @AfterAll
@@ -103,6 +114,7 @@ class WebhookIntegrationTest {
         String body = LAST_BODY.get();
         assertNotNull(body);
         assertTrue(body.contains("\"eventType\":\"payment.succeeded\""));
+        assertTrue(body.contains("\"merchantId\":\"" + DEFAULT_MERCHANT + "\""));
         assertTrue(body.contains(paymentId));
 
         String timestamp = header("X-Yichen-Timestamp");
@@ -185,6 +197,120 @@ class WebhookIntegrationTest {
         assertEquals(2, outboxAttempts(paymentId));
     }
 
+    @Test
+    @DisplayName("按事件商户投递到商户端点并使用商户密钥签名")
+    void deliversToMerchantEndpoint() {
+        seedMerchantConfig(true);
+
+        String paymentId = paidPayment();
+
+        assertEquals(DEFAULT_MERCHANT, outboxMerchant(paymentId));
+        assertEquals(1, dispatcher.dispatchOnce());
+
+        // 全局端点不应收到该事件
+        assertNull(LAST_BODY.get());
+        String body = MERCHANT_BODY.get();
+        assertNotNull(body);
+        assertTrue(body.contains("\"merchantId\":\"" + DEFAULT_MERCHANT + "\""));
+        String timestamp = merchantHeader("X-Yichen-Timestamp");
+        assertNotNull(timestamp);
+        assertEquals("v1=" + signer.sign(MERCHANT_SECRET, timestamp, body),
+                merchantHeader("X-Yichen-Signature"));
+    }
+
+    @Test
+    @DisplayName("商户配置停用时回退全局端点与密钥")
+    void fallsBackToGlobalWhenMerchantDisabled() {
+        seedMerchantConfig(false);
+
+        paidPayment();
+
+        assertEquals(1, dispatcher.dispatchOnce());
+
+        assertNull(MERCHANT_BODY.get());
+        String body = LAST_BODY.get();
+        assertNotNull(body);
+        String timestamp = header("X-Yichen-Timestamp");
+        assertNotNull(timestamp);
+        assertEquals("v1=" + signer.sign(SECRET, timestamp, body), header("X-Yichen-Signature"));
+    }
+
+    @Test
+    @DisplayName("无全局端点时跳过未配置商户的事件，不阻塞已配置商户")
+    void skipsUnconfiguredMerchantWithoutGlobalFallback() {
+        String originalEndpoint = properties.getEndpoint();
+        String originalSecret = properties.getSecret();
+        try {
+            properties.setEndpoint("");
+            properties.setSecret("");
+            jdbc.sql("""
+                            INSERT INTO outbox_event (
+                                id, aggregate_type, aggregate_id, event_type, merchant_id,
+                                payload_json, status, attempts, next_attempt_at, created_at)
+                            VALUES ('EV-UNCONFIGURED', 'PAYMENT', 'PO-UNCONFIGURED',
+                                    'payment.succeeded', NULL, '{}', 'PENDING', 0,
+                                    now() - interval '1 minute', now() - interval '1 minute')
+                            """)
+                    .update();
+            seedMerchantConfig(true);
+            paidPayment();
+
+            assertEquals(1, dispatcher.dispatchOnce());
+
+            assertNotNull(MERCHANT_BODY.get());
+            assertNull(LAST_BODY.get());
+            assertEquals("PENDING", jdbc.sql(
+                            "SELECT status FROM outbox_event WHERE id = 'EV-UNCONFIGURED'")
+                    .query(String.class).single());
+            assertEquals(0, jdbc.sql(
+                            "SELECT attempts FROM outbox_event WHERE id = 'EV-UNCONFIGURED'")
+                    .query(Integer.class).single());
+        } finally {
+            properties.setEndpoint(originalEndpoint);
+            properties.setSecret(originalSecret);
+        }
+    }
+
+    private void seedMerchantConfig(boolean enabled) {
+        jdbc.sql("""
+                        INSERT INTO merchant_webhook_config (
+                            merchant_id, endpoint, secret, enabled, created_at, updated_at)
+                        VALUES (:merchantId, :endpoint, :secret, :enabled, now(), now())
+                        ON CONFLICT (merchant_id) DO UPDATE
+                        SET endpoint = EXCLUDED.endpoint,
+                            secret = EXCLUDED.secret,
+                            enabled = EXCLUDED.enabled
+                        """)
+                .param("merchantId", DEFAULT_MERCHANT)
+                .param("endpoint", merchantEndpoint())
+                .param("secret", MERCHANT_SECRET)
+                .param("enabled", enabled)
+                .update();
+    }
+
+    private String merchantEndpoint() {
+        return "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/merchant-hook";
+    }
+
+    private String outboxMerchant(String paymentOrderId) {
+        return jdbc.sql("""
+                        SELECT merchant_id FROM outbox_event
+                        WHERE aggregate_type = 'PAYMENT' AND aggregate_id = :id
+                          AND event_type = 'payment.succeeded'
+                        """)
+                .param("id", paymentOrderId)
+                .query(String.class)
+                .single();
+    }
+
+    private String merchantHeader(String name) {
+        return MERCHANT_HEADERS.entrySet().stream()
+                .filter(entry -> entry.getKey().equalsIgnoreCase(name))
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElse(null);
+    }
+
     private String paidPayment() {
         String id = service.createPayment(new PaymentApplicationService.CreatePaymentCommand(
                 null, unique("M"), Money.ofMinor(1_000, CNY), "测试订单", unique("IDEM")));
@@ -238,6 +364,20 @@ class WebhookIntegrationTest {
                 exchange.getRequestHeaders().forEach((name, values) -> {
                     if (!values.isEmpty()) {
                         LAST_HEADERS.put(name, values.get(0));
+                    }
+                });
+                byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(RESPONSE_CODE.get(), body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.createContext("/merchant-hook", exchange -> {
+                MERCHANT_BODY.set(new String(exchange.getRequestBody().readAllBytes(),
+                        StandardCharsets.UTF_8));
+                exchange.getRequestHeaders().forEach((name, values) -> {
+                    if (!values.isEmpty()) {
+                        MERCHANT_HEADERS.put(name, values.get(0));
                     }
                 });
                 byte[] body = "{}".getBytes(StandardCharsets.UTF_8);

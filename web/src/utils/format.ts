@@ -18,7 +18,11 @@ const STATUS_LABELS: Record<string, string> = {
   ACTIVE: '正常',
   SUSPENDED: '停用',
   REVOKED: '已吊销',
-  COMPLETED: '已完成'
+  COMPLETED: '已完成',
+  PENDING: '待投递',
+  SENDING: '投递中',
+  SENT: '已投递',
+  DEAD: '投递失败'
 }
 
 const STATUS_CLASSES: Record<string, string> = {
@@ -40,7 +44,11 @@ const STATUS_CLASSES: Record<string, string> = {
   LOCAL_ONLY: 'is-warning',
   CHANNEL_ONLY: 'is-warning',
   CREATED: 'is-info',
-  CLOSED: 'is-info'
+  CLOSED: 'is-info',
+  PENDING: 'is-warning',
+  SENDING: 'is-warning',
+  SENT: 'is-success',
+  DEAD: 'is-danger'
 }
 
 export function statusLabel(status?: string | null): string {

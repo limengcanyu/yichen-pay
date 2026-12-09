@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
 import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
+import io.github.rock.yichen.pay.app.webhook.MerchantWebhookConfigRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -18,6 +19,7 @@ import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -44,6 +46,7 @@ public class ConsoleController {
     private final ConsoleQueryRepository queryRepository;
     private final ConsoleAdminRepository adminRepository;
     private final MerchantApiKeyRepository merchantApiKeyRepository;
+    private final MerchantWebhookConfigRepository webhookConfigRepository;
     private final PasswordEncoder passwordEncoder;
     private final ReconciliationService reconciliationService;
     private final Clock clock;
@@ -53,6 +56,7 @@ public class ConsoleController {
                              ConsoleQueryRepository queryRepository,
                              ConsoleAdminRepository adminRepository,
                              MerchantApiKeyRepository merchantApiKeyRepository,
+                             MerchantWebhookConfigRepository webhookConfigRepository,
                              PasswordEncoder passwordEncoder,
                              ReconciliationService reconciliationService,
                              Clock clock) {
@@ -61,6 +65,7 @@ public class ConsoleController {
         this.queryRepository = queryRepository;
         this.adminRepository = adminRepository;
         this.merchantApiKeyRepository = merchantApiKeyRepository;
+        this.webhookConfigRepository = webhookConfigRepository;
         this.passwordEncoder = passwordEncoder;
         this.reconciliationService = reconciliationService;
         this.clock = clock;
@@ -174,6 +179,63 @@ public class ConsoleController {
         if (!merchantApiKeyRepository.revoke(id, clock.instant())) {
             throw new NoSuchElementException("API Key 不存在或已吊销: " + id);
         }
+    }
+
+    /** 商户 Webhook 配置；secret 不回显，只返回是否已配置。 */
+    @GetMapping("/merchants/{merchantId}/webhook")
+    public ConsoleViews.WebhookConfigView getWebhookConfig(@PathVariable String merchantId) {
+        requireMerchant(merchantId);
+        return webhookConfigRepository.find(merchantId)
+                .map(ConsoleController::toWebhookView)
+                .orElse(new ConsoleViews.WebhookConfigView(merchantId, null, false, false, null, null));
+    }
+
+    /** 首次配置必须提供密钥；后续更新密钥留空表示沿用原密钥。 */
+    @PutMapping("/merchants/{merchantId}/webhook")
+    public ConsoleViews.WebhookConfigView updateWebhookConfig(
+            @PathVariable String merchantId,
+            @RequestBody ConsoleViews.UpdateWebhookConfigRequest request) {
+        requireMerchant(merchantId);
+        String endpoint = requireText(request.endpoint(), "Webhook 地址不能为空");
+        if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
+            throw new IllegalArgumentException("Webhook 地址必须以 http:// 或 https:// 开头");
+        }
+        var existing = webhookConfigRepository.find(merchantId).orElse(null);
+        String secret = request.secret();
+        if (secret == null || secret.isBlank()) {
+            if (existing == null || existing.secret().isBlank()) {
+                throw new IllegalArgumentException("首次配置必须填写签名密钥");
+            }
+            secret = existing.secret();
+        }
+        boolean enabled = request.enabled() == null || request.enabled();
+        webhookConfigRepository.upsert(merchantId, endpoint, secret, enabled, clock.instant());
+        return webhookConfigRepository.find(merchantId)
+                .map(ConsoleController::toWebhookView)
+                .orElseThrow(() -> new IllegalStateException("Webhook 配置保存失败: " + merchantId));
+    }
+
+    /** 平台管理员看全量，商户用户只看本商户事件的投递状态。 */
+    @GetMapping("/webhook/deliveries")
+    public ConsoleViews.PageResponse<ConsoleViews.WebhookDeliveryRow> listWebhookDeliveries(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String status) {
+        return queryRepository.listWebhookDeliveries(tenantScope(user), blankToNull(status),
+                Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+    }
+
+    private void requireMerchant(String merchantId) {
+        if (!adminRepository.merchantExists(merchantId)) {
+            throw new NoSuchElementException("商户不存在: " + merchantId);
+        }
+    }
+
+    private static ConsoleViews.WebhookConfigView toWebhookView(
+            MerchantWebhookConfigRepository.WebhookConfig config) {
+        return new ConsoleViews.WebhookConfigView(config.merchantId(), config.endpoint(),
+                config.enabled(), !config.secret().isBlank(), config.createdAt(), config.updatedAt());
     }
 
     @PostMapping("/users")

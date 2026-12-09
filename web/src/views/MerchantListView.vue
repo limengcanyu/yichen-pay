@@ -32,9 +32,12 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right">
+        <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="Key" @click="openKeys(row)">API Key</el-button>
+            <el-button link type="primary" :icon="Connection" @click="openWebhook(row)">
+              Webhook
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -94,6 +97,42 @@
       </el-table>
     </el-dialog>
 
+    <el-dialog
+      v-model="webhookDialogVisible"
+      :title="webhookMerchant ? `Webhook · ${webhookMerchant.name}` : 'Webhook'"
+      width="560px"
+      @closed="resetWebhook"
+    >
+      <el-form v-loading="webhookLoading" label-width="110px">
+        <el-form-item label="投递地址">
+          <el-input
+            v-model="webhookForm.endpoint"
+            placeholder="https://example.com/webhooks/yichen"
+          />
+        </el-form-item>
+        <el-form-item label="签名密钥">
+          <el-input
+            v-model="webhookForm.secret"
+            type="password"
+            show-password
+            :placeholder="webhook.secretConfigured ? '已配置，留空表示沿用原密钥' : '首次配置必须填写'"
+          />
+        </el-form-item>
+        <el-form-item label="启用投递">
+          <el-switch v-model="webhookForm.enabled" />
+        </el-form-item>
+        <el-form-item v-if="webhook.updatedAt" label="最近更新">
+          <span class="muted">{{ formatTime(webhook.updatedAt) }}</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="webhookDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="webhookSubmitting" @click="submitWebhook">
+          保存
+        </el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="dialogVisible" title="开通商户" width="460px" @closed="resetForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="商户编码" prop="code">
@@ -114,13 +153,21 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CopyDocument, Key, Plus, Refresh } from '@element-plus/icons-vue'
+import { CopyDocument, Connection, Key, Plus, Refresh } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules } from 'element-plus'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { createApiKey, createMerchant, listApiKeys, listMerchants, revokeApiKey } from '@/api/console'
+import {
+  createApiKey,
+  createMerchant,
+  getMerchantWebhook,
+  listApiKeys,
+  listMerchants,
+  revokeApiKey,
+  updateMerchantWebhook
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { Merchant, MerchantApiKey } from '@/api/types'
+import type { Merchant, MerchantApiKey, MerchantWebhookConfig } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatTime, statusClass, statusLabel } from '@/utils/format'
 
@@ -138,6 +185,20 @@ const keyLoading = ref(false)
 const keySubmitting = ref(false)
 const keyName = ref('')
 const newKey = ref('')
+
+const webhookDialogVisible = ref(false)
+const webhookMerchant = ref<Merchant | null>(null)
+const webhookLoading = ref(false)
+const webhookSubmitting = ref(false)
+const webhook = reactive<MerchantWebhookConfig>({
+  merchantId: '',
+  endpoint: null,
+  enabled: false,
+  secretConfigured: false,
+  createdAt: null,
+  updatedAt: null
+})
+const webhookForm = reactive({ endpoint: '', secret: '', enabled: true })
 
 const rules: FormRules = {
   code: [{ required: true, message: '请输入商户编码', trigger: 'blur' }],
@@ -258,6 +319,79 @@ function resetKeys(): void {
   keys.value = []
   keyName.value = ''
   newKey.value = ''
+}
+
+function openWebhook(merchant: Merchant): void {
+  webhookMerchant.value = merchant
+  webhookForm.endpoint = ''
+  webhookForm.secret = ''
+  webhookForm.enabled = true
+  Object.assign(webhook, {
+    merchantId: merchant.id,
+    endpoint: null,
+    enabled: false,
+    secretConfigured: false,
+    createdAt: null,
+    updatedAt: null
+  })
+  webhookDialogVisible.value = true
+  void loadWebhook()
+}
+
+async function loadWebhook(): Promise<void> {
+  if (!webhookMerchant.value) {
+    return
+  }
+  webhookLoading.value = true
+  try {
+    const config = await getMerchantWebhook(webhookMerchant.value.id)
+    Object.assign(webhook, config)
+    webhookForm.endpoint = config.endpoint ?? ''
+    webhookForm.enabled = config.enabled || !config.endpoint
+    webhookForm.secret = ''
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    webhookLoading.value = false
+  }
+}
+
+async function submitWebhook(): Promise<void> {
+  if (!webhookMerchant.value) {
+    return
+  }
+  const endpoint = webhookForm.endpoint.trim()
+  if (!endpoint) {
+    ElMessage.warning('请输入投递地址')
+    return
+  }
+  if (!webhook.secretConfigured && !webhookForm.secret.trim()) {
+    ElMessage.warning('首次配置必须填写签名密钥')
+    return
+  }
+  webhookSubmitting.value = true
+  try {
+    const config = await updateMerchantWebhook(webhookMerchant.value.id, {
+      endpoint,
+      secret: webhookForm.secret.trim() || undefined,
+      enabled: webhookForm.enabled
+    })
+    Object.assign(webhook, config)
+    webhookForm.secret = ''
+    ElMessage.success('Webhook 配置已保存')
+    webhookDialogVisible.value = false
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    webhookSubmitting.value = false
+  }
+}
+
+function resetWebhook(): void {
+  webhookMerchant.value = null
+  webhookForm.endpoint = ''
+  webhookForm.secret = ''
+  webhookForm.enabled = true
 }
 </script>
 

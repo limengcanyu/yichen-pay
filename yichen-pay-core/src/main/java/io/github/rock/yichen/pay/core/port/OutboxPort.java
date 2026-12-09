@@ -11,8 +11,11 @@ public interface OutboxPort {
 
     void append(OutboxMessage message);
 
+    /**
+     * @param merchantId 事件归属商户，作为 Webhook 投递路由键；为空表示未归属，投递时回退全局配置
+     */
     record OutboxMessage(String id, String aggregateType, String aggregateId, String eventType,
-                         Map<String, Object> payload, Instant occurredAt) {
+                         String merchantId, Map<String, Object> payload, Instant occurredAt) {
 
         public OutboxMessage {
             requireText(id, "事件号");

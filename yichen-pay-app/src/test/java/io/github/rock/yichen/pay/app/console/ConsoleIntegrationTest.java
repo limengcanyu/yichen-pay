@@ -61,6 +61,8 @@ class ConsoleIntegrationTest {
     private static final String REFUND_B = "RF-CONSOLE-B";
     private static final String BATCH_ID = "RB-CONSOLE-1";
     private static final String BATCH_ID_B = "RB-CONSOLE-2";
+    private static final String OUTBOX_A = "EV-CONSOLE-A";
+    private static final String OUTBOX_B = "EV-CONSOLE-B";
     private static final String PASSWORD = "merchant-pass";
 
     @Autowired
@@ -83,6 +85,8 @@ class ConsoleIntegrationTest {
         seedRefund(REFUND_A, PAYMENT_A);
         seedRefund(REFUND_B, PAYMENT_B);
         seedBatch();
+        seedOutboxEvent(OUTBOX_A, MERCHANT_A);
+        seedOutboxEvent(OUTBOX_B, MERCHANT_B);
     }
 
     @Test
@@ -261,6 +265,65 @@ class ConsoleIntegrationTest {
         assertTrue(adminList.getBody().contains(BATCH_ID_B));
     }
 
+    @Test
+    @DisplayName("商户用户只看到本商户 Webhook 投递记录")
+    void webhookDeliveriesAreScopedToMerchant() {
+        Session userA = attemptLogin("userA", PASSWORD);
+        ResponseEntity<String> mine = get("/api/console/webhook/deliveries", userA.cookieHeader());
+        assertEquals(200, mine.getStatusCode().value());
+        assertTrue(mine.getBody().contains(OUTBOX_A));
+        assertFalse(mine.getBody().contains(OUTBOX_B));
+
+        Session admin = attemptLogin("admin", "admin-pass");
+        ResponseEntity<String> all = get("/api/console/webhook/deliveries", admin.cookieHeader());
+        assertEquals(200, all.getStatusCode().value());
+        assertTrue(all.getBody().contains(OUTBOX_A));
+        assertTrue(all.getBody().contains(OUTBOX_B));
+    }
+
+    @Test
+    @DisplayName("平台管理员可配置商户 Webhook，secret 不回显且商户无权访问")
+    void adminConfiguresWebhookWithoutEchoingSecret() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        String path = "/api/console/merchants/" + MERCHANT_A + "/webhook";
+
+        ResponseEntity<String> created = putJson(path,
+                "{\"endpoint\":\"https://example.com/hook\",\"secret\":\"whsec_console\",\"enabled\":true}",
+                admin);
+        assertEquals(200, created.getStatusCode().value());
+        assertTrue(created.getBody().contains("https://example.com/hook"));
+        assertTrue(created.getBody().contains("\"secretConfigured\":true"));
+        assertFalse(created.getBody().contains("whsec_console"));
+
+        // 更新时密钥留空，沿用已保存的密钥
+        ResponseEntity<String> updated = putJson(path,
+                "{\"endpoint\":\"https://example.com/hook2\",\"enabled\":true}", admin);
+        assertEquals(200, updated.getStatusCode().value());
+        String stored = jdbc.sql("""
+                        SELECT secret FROM merchant_webhook_config WHERE merchant_id = :merchantId
+                        """)
+                .param("merchantId", MERCHANT_A)
+                .query(String.class)
+                .single();
+        assertEquals("whsec_console", stored);
+
+        Session userA = attemptLogin("userA", PASSWORD);
+        ResponseEntity<String> forbidden = get(path, userA.cookieHeader());
+        assertEquals(403, forbidden.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("首次配置缺少签名密钥返回 400")
+    void webhookConfigRequiresSecretOnFirstSave() {
+        Session admin = attemptLogin("admin", "admin-pass");
+
+        ResponseEntity<String> response = putJson(
+                "/api/console/merchants/" + MERCHANT_B + "/webhook",
+                "{\"endpoint\":\"https://example.com/hook\",\"enabled\":true}", admin);
+
+        assertEquals(400, response.getStatusCode().value());
+    }
+
     private String login(String username, String password) {
         Session session = attemptLogin(username, password);
         assertEquals(200, session.status(), "登录失败: " + session.body());
@@ -338,12 +401,34 @@ class ConsoleIntegrationTest {
                 .update();
     }
 
+    private void seedOutboxEvent(String id, String merchantId) {
+        jdbc.sql("""
+                        INSERT INTO outbox_event (id, aggregate_type, aggregate_id, event_type, merchant_id,
+                                                  payload_json, status, attempts, next_attempt_at,
+                                                  created_at, sent_at)
+                        VALUES (:id, 'PAYMENT', :id, 'payment.succeeded', :merchantId, '{}', 'SENT', 1,
+                                now(), now(), now())
+                        ON CONFLICT (id) DO NOTHING
+                        """)
+                .param("id", id)
+                .param("merchantId", merchantId)
+                .update();
+    }
+
     private ResponseEntity<String> postJson(String path, String body, Session session) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.add(HttpHeaders.COOKIE, session.cookieHeader());
         headers.add("X-XSRF-TOKEN", session.csrfToken());
         return rest.postForEntity(path, new HttpEntity<>(body, headers), String.class);
+    }
+
+    private ResponseEntity<String> putJson(String path, String body, Session session) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.add(HttpHeaders.COOKIE, session.cookieHeader());
+        headers.add("X-XSRF-TOKEN", session.csrfToken());
+        return rest.exchange(path, HttpMethod.PUT, new HttpEntity<>(body, headers), String.class);
     }
 
     private void seedRefund(String id, String paymentOrderId) {

@@ -238,13 +238,17 @@ export YICHEN_GATEWAY=fake
 
 ### 出站 Webhook
 
+多商户场景在控制台「商户管理 → Webhook」为每个商户配置独立投递地址与签名密钥；
+未配置、停用或字段不完整的商户回退全局配置，适合单商户部署：
+
 ```bash
 export YICHEN_WEBHOOK_ENABLED=true
 export YICHEN_WEBHOOK_ENDPOINT=https://your-app.example.com/yichen/webhook
 export YICHEN_WEBHOOK_SECRET=whsec_your_signing_secret
 ```
 
-支付/退款事件先写入 `outbox_event`，再由后台投递器异步发送。请求头：
+支付/退款事件先写入 `outbox_event`（含 `merchant_id`），再由后台投递器按事件归属商户选择
+端点与密钥异步发送。请求体包含 `merchantId` 字段，接收方可据此校验事件归属。请求头：
 
 | Header | 含义 |
 |---|---|
@@ -254,6 +258,7 @@ export YICHEN_WEBHOOK_SECRET=whsec_your_signing_secret
 | `X-Yichen-Signature` | `v1=<hex(HMAC-SHA256(secret, timestamp + "." + body))>` |
 
 接收方应校验签名与时间戳窗口，并对非 2xx 响应返回失败以触发指数退避重试。
+控制台「Webhook 投递」页可按登录商户查看投递状态与失败原因。
 
 ### API Key 鉴权（M6）
 

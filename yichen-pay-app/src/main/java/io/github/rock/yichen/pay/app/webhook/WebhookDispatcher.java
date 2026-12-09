@@ -27,16 +27,19 @@ public class WebhookDispatcher {
     private static final int MAX_ERROR_LENGTH = 500;
 
     private final JdbcOutboxRepository outbox;
+    private final MerchantWebhookConfigRepository configRepository;
     private final WebhookProperties properties;
     private final WebhookSigner signer;
     private final Clock clock;
     private final HttpClient http;
 
     public WebhookDispatcher(JdbcOutboxRepository outbox,
+                             MerchantWebhookConfigRepository configRepository,
                              WebhookProperties properties,
                              WebhookSigner signer,
                              Clock clock) {
         this.outbox = outbox;
+        this.configRepository = configRepository;
         this.properties = properties;
         this.signer = signer;
         this.clock = clock;
@@ -49,15 +52,6 @@ public class WebhookDispatcher {
      * 投递一批到期事件，返回成功条数。供调度器与测试直接调用。
      */
     public int dispatchOnce() {
-        if (isBlank(properties.getEndpoint())) {
-            log.warn("Webhook 未配置 endpoint，保留事件在 Outbox 中");
-            return 0;
-        }
-        if (isBlank(properties.getSecret())) {
-            log.warn("Webhook 未配置 secret，拒绝发送未签名事件");
-            return 0;
-        }
-
         Instant now = clock.instant();
         int reclaimed = outbox.reclaimStaleSending(
                 now.minusSeconds(Math.max(properties.getSendingTimeoutSeconds(), 0)), now);
@@ -65,14 +59,24 @@ public class WebhookDispatcher {
             log.warn("回收 SENDING 超时事件: count={}", reclaimed);
         }
 
-        List<OutboxRecord> due = outbox.findDue(now, Math.max(properties.getBatchSize(), 1));
+        boolean globalAvailable = !isBlank(properties.getEndpoint())
+                && !isBlank(properties.getSecret());
+        List<OutboxRecord> due = outbox.findDueDeliverable(
+                now, Math.max(properties.getBatchSize(), 1), globalAvailable);
         int delivered = 0;
         for (OutboxRecord record : due) {
+            WebhookTarget target = resolveTarget(record);
+            if (target == null) {
+                // 查询已排除不可投递事件，这里只处理配置在查询后被删除的竞态
+                outbox.postpone(record.id(), now.plusSeconds(unroutableRetrySeconds()),
+                        "未配置商户或全局 Webhook，暂缓投递");
+                continue;
+            }
             if (!outbox.claim(record.id(), now)) {
                 continue;
             }
             try {
-                DeliveryResult result = deliver(record);
+                DeliveryResult result = deliver(record, target);
                 if (result.success()) {
                     outbox.markSent(record.id(), clock.instant());
                     delivered++;
@@ -87,12 +91,36 @@ public class WebhookDispatcher {
         return delivered;
     }
 
-    private DeliveryResult deliver(OutboxRecord record) {
+    /**
+     * 优先使用事件归属商户的配置；商户未配置、停用或字段不完整时回退全局配置。
+     */
+    private WebhookTarget resolveTarget(OutboxRecord record) {
+        if (!isBlank(record.merchantId())) {
+            MerchantWebhookConfigRepository.WebhookConfig config =
+                    configRepository.find(record.merchantId()).orElse(null);
+            if (config != null && config.enabled()
+                    && !isBlank(config.endpoint()) && !isBlank(config.secret())) {
+                return new WebhookTarget(config.endpoint(), config.secret());
+            }
+        }
+        if (!isBlank(properties.getEndpoint()) && !isBlank(properties.getSecret())) {
+            return new WebhookTarget(properties.getEndpoint(), properties.getSecret());
+        }
+        log.debug("Webhook 未配置可用端点: eventId={}, merchantId={}",
+                record.id(), record.merchantId());
+        return null;
+    }
+
+    private long unroutableRetrySeconds() {
+        return Math.max(properties.getBaseBackoffSeconds(), 60);
+    }
+
+    private DeliveryResult deliver(OutboxRecord record, WebhookTarget target) {
         Instant now = clock.instant();
         String timestamp = String.valueOf(now.getEpochSecond());
         try {
-            String signature = signer.sign(properties.getSecret(), timestamp, record.payloadJson());
-            HttpRequest request = HttpRequest.newBuilder(URI.create(properties.getEndpoint()))
+            String signature = signer.sign(target.secret(), timestamp, record.payloadJson());
+            HttpRequest request = HttpRequest.newBuilder(URI.create(target.endpoint()))
                     .timeout(Duration.ofSeconds(Math.max(properties.getTimeoutSeconds(), 1)))
                     .header("Content-Type", "application/json")
                     .header("X-Yichen-Event-Id", record.id())
@@ -158,5 +186,8 @@ public class WebhookDispatcher {
     }
 
     private record DeliveryResult(boolean success, String error) {
+    }
+
+    private record WebhookTarget(String endpoint, String secret) {
     }
 }
