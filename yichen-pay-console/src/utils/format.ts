@@ -95,3 +95,9 @@ export function formatTime(value?: string | null): string {
     date.getHours()
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
+
+/** 本地时区的当天日期，格式 YYYY-MM-DD。 */
+export function todayIso(): string {
+  const date = new Date()
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}

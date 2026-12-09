@@ -767,6 +767,36 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [控制台]
+      summary: 手动触发指定业务日对账
+      description: 仅平台管理员可调用；同一业务日 + 渠道重复触发返回已有批次。
+      operationId: consoleTriggerReconciliation
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: bizDate
+          in: query
+          required: true
+          description: 业务日（按 yichen.reconciliation.zone 归属）
+          schema:
+            type: string
+            format: date
+            example: '2026-12-04'
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 批次摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/reconciliation/batches/{batchId}:
     get:
       tags: [控制台]
@@ -880,6 +910,76 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/reconciliation/statements:
+    get:
+      tags: [控制台]
+      summary: 查询渠道流水
+      description: 仅平台管理员可调用；按业务日查询参与对账的渠道流水，可按渠道过滤。
+      operationId: consoleListChannelStatements
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: bizDate
+          in: query
+          required: true
+          schema: {type: string, format: date, example: '2026-12-04'}
+        - name: provider
+          in: query
+          required: false
+          description: 渠道标识；缺省返回全部渠道
+          schema: {type: string, example: fake}
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelStatementPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [控制台]
+      summary: 导入渠道流水
+      description: 仅平台管理员可调用；以 (provider, kind, bizNo) 幂等，重复导入会跳过。
+      operationId: consoleImportChannelStatements
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: provider
+          in: query
+          required: false
+          description: 渠道标识；缺省使用 yichen.reconciliation.provider
+          schema: {type: string, example: fake}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/ChannelStatementInput'
+      responses:
+        '200':
+          description: 导入结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementImportResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -1217,6 +1317,52 @@ components:
         updatedAt:
           type: string
           format: date-time
+    ChannelStatementRow:
+      type: object
+      required: [id, provider, kind, bizNo, amountMinor, currency, status, occurredAt, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        provider:
+          type: string
+          example: fake
+        kind:
+          type: string
+          enum: [PAYMENT, REFUND]
+        bizNo:
+          type: string
+          description: 渠道侧交易号
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          example: CNY
+        status:
+          type: string
+          example: SUCCEEDED
+        occurredAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    ChannelStatementPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelStatementRow'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
     ConsoleLoginRequest:
       type: object
       required: [username, password]

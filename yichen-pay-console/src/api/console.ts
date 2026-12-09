@@ -1,6 +1,7 @@
 import { http } from './http'
 import type {
   BatchDetail,
+  ChannelStatement,
   ConsolePayment,
   ConsoleRefund,
   ConsoleUser,
@@ -12,6 +13,8 @@ import type {
   PageResult,
   ReconBatch,
   ReconTicket,
+  StatementImportInput,
+  StatementImportResult,
   WebhookDelivery
 } from './types'
 
@@ -186,4 +189,39 @@ export async function downloadBatchItemsCsv(batchId: string): Promise<void> {
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+/** 手动触发指定业务日对账；重复触发返回已有批次。 */
+export async function triggerReconciliation(bizDate: string): Promise<ReconBatch> {
+  const { data } = await http.post<ReconBatch>('/reconciliation/batches', null, {
+    params: { bizDate }
+  })
+  return data
+}
+
+export interface ChannelStatementQuery {
+  bizDate: string
+  provider?: string
+  page: number
+  size: number
+}
+
+export async function listChannelStatements(
+  query: ChannelStatementQuery
+): Promise<PageResult<ChannelStatement>> {
+  const { data } = await http.get<PageResult<ChannelStatement>>('/reconciliation/statements', {
+    params: query
+  })
+  return data
+}
+
+/** 导入渠道流水；provider 为空时使用服务端默认渠道。 */
+export async function importChannelStatements(
+  inputs: StatementImportInput[],
+  provider?: string
+): Promise<StatementImportResult> {
+  const { data } = await http.post<StatementImportResult>('/reconciliation/statements', inputs, {
+    params: provider ? { provider } : undefined
+  })
+  return data
 }

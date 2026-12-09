@@ -91,7 +91,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Bell, DataLine, RefreshLeft, Shop, User, Wallet } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, DataLine, RefreshLeft, Shop, Tickets, User, Wallet } from '@element-plus/icons-vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -107,6 +107,7 @@ const tradeNav = [
 ]
 
 const adminNav = [
+  { path: '/reconciliation/statements', label: '渠道流水', icon: Tickets },
   { path: '/merchants', label: '商户管理', icon: Shop },
   { path: '/users', label: '账号管理', icon: User }
 ]
@@ -119,6 +120,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/webhooks')) return 'Webhook 投递'
   if (path.startsWith('/merchants')) return '商户管理'
   if (path.startsWith('/users')) return '账号管理'
+  if (path.startsWith('/reconciliation/statements')) return '渠道流水'
   if (path.startsWith('/reconciliation/')) return '对账明细'
   if (path.startsWith('/reconciliation')) return '对账批次'
   return '控制台'
@@ -127,6 +129,9 @@ const pageTitle = computed(() => {
 const avatarText = computed(() => (auth.user?.username ?? 'U').slice(0, 1).toUpperCase())
 
 function isActive(path: string): boolean {
+  if (path === '/reconciliation' && route.path.startsWith('/reconciliation/statements')) {
+    return false
+  }
   return route.path === path || route.path.startsWith(`${path}/`)
 }
 

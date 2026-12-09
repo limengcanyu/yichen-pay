@@ -20,6 +20,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +78,7 @@ class ConsoleIntegrationTest {
 
     @BeforeEach
     void seed() {
+        jdbc.sql("DELETE FROM channel_statement").update();
         seedMerchant(MERCHANT_A, "a", "商户A");
         seedMerchant(MERCHANT_B, "b", "商户B");
         seedUser("USR-A", "userA", MERCHANT_A);
@@ -340,6 +343,62 @@ class ConsoleIntegrationTest {
     }
 
     @Test
+    @DisplayName("商户用户无权触发对账、查看或导入渠道流水")
+    void merchantCannotOperateChannelStatements() {
+        Session userA = attemptLogin("userA", PASSWORD);
+
+        assertEquals(403, postJson("/api/console/reconciliation/batches?bizDate=2026-12-03", "", userA)
+                .getStatusCode().value());
+        assertEquals(403, get("/api/console/reconciliation/statements?bizDate=2026-12-03",
+                userA.cookieHeader()).getStatusCode().value());
+        assertEquals(403, postJson("/api/console/reconciliation/statements?provider=fake",
+                "[]", userA).getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("平台管理员可触发对账并生成批次")
+    void adminTriggersReconciliation() {
+        Session admin = attemptLogin("admin", "admin-pass");
+
+        ResponseEntity<String> response = postJson(
+                "/api/console/reconciliation/batches?bizDate=2026-12-03", "", admin);
+        assertEquals(200, response.getStatusCode().value());
+        String batchId = jsonField(response.getBody(), "id");
+        assertNotNull(batchId);
+
+        ResponseEntity<String> detail = get("/api/console/reconciliation/batches/" + batchId,
+                admin.cookieHeader());
+        assertEquals(200, detail.getStatusCode().value());
+        assertTrue(detail.getBody().contains("2026-12-03"));
+    }
+
+    @Test
+    @DisplayName("平台管理员可查询并幂等导入渠道流水")
+    void adminListsAndImportsChannelStatements() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        seedChannelStatement("fake", "PAYMENT", "stmt-smoke-1", "2026-12-05T02:00:00Z");
+
+        ResponseEntity<String> list = get(
+                "/api/console/reconciliation/statements?bizDate=2026-12-05&provider=fake",
+                admin.cookieHeader());
+        assertEquals(200, list.getStatusCode().value());
+        assertTrue(list.getBody().contains("stmt-smoke-1"));
+
+        String body = "[{\"kind\":\"PAYMENT\",\"bizNo\":\"stmt-import-1\",\"amountMinor\":1200,"
+                + "\"currency\":\"CNY\",\"status\":\"SUCCEEDED\",\"occurredAt\":\"2026-12-05T03:00:00Z\"}]";
+        ResponseEntity<String> first = postJson(
+                "/api/console/reconciliation/statements?provider=fake", body, admin);
+        assertEquals(200, first.getStatusCode().value());
+        assertTrue(first.getBody().contains("\"imported\":1"));
+
+        ResponseEntity<String> again = postJson(
+                "/api/console/reconciliation/statements?provider=fake", body, admin);
+        assertEquals(200, again.getStatusCode().value());
+        assertTrue(again.getBody().contains("\"imported\":0"));
+        assertTrue(again.getBody().contains("\"skipped\":1"));
+    }
+
+    @Test
     @DisplayName("商户用户只看到本商户 Webhook 投递记录")
     void webhookDeliveriesAreScopedToMerchant() {
         Session userA = attemptLogin("userA", PASSWORD);
@@ -517,6 +576,20 @@ class ConsoleIntegrationTest {
                 .param("paymentOrderId", paymentOrderId)
                 .param("idem", "idem-" + id)
                 .param("channelRefundNo", "fake-" + id)
+                .update();
+    }
+
+    private void seedChannelStatement(String provider, String kind, String bizNo, String occurredAt) {
+        jdbc.sql("""
+                        INSERT INTO channel_statement (provider, kind, biz_no, amount_minor, currency,
+                                                       status, occurred_at)
+                        VALUES (:provider, :kind, :bizNo, 1000, 'CNY', 'SUCCEEDED', :occurredAt)
+                        ON CONFLICT (provider, kind, biz_no) DO NOTHING
+                        """)
+                .param("provider", provider)
+                .param("kind", kind)
+                .param("bizNo", bizNo)
+                .param("occurredAt", Timestamp.from(Instant.parse(occurredAt)))
                 .update();
     }
 

@@ -66,6 +66,12 @@ public final class ConsoleViews {
                                 Instant createdAt, Instant completedAt) {
     }
 
+    /** 渠道流水行；provider 为空表示平台视角不区分渠道。 */
+    public record ChannelStatementRow(long id, String provider, String kind, String bizNo,
+                                      long amountMinor, String currency, String status,
+                                      Instant occurredAt, Instant createdAt) {
+    }
+
     /** 差错工单处理请求；remark 为空表示仅标记已处理。 */
     public record ResolveTicketRequest(String remark) {
     }

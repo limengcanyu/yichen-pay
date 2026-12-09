@@ -2,6 +2,9 @@
   <div>
     <PageHeader title="对账批次" description="查看日终对账结果与差错明细">
       <template #actions>
+        <el-button v-if="auth.isAdmin" type="primary" :icon="Plus" @click="openTrigger">
+          触发对账
+        </el-button>
         <el-button :icon="Refresh" @click="load">刷新</el-button>
       </template>
     </PageHeader>
@@ -64,6 +67,31 @@
         />
       </div>
     </div>
+
+    <el-dialog v-model="triggerVisible" title="触发对账" width="420px">
+      <el-date-picker
+        v-model="triggerDate"
+        type="date"
+        value-format="YYYY-MM-DD"
+        placeholder="选择业务日"
+        :clearable="false"
+        style="width: 100%"
+      />
+      <p style="margin-top: 10px; font-size: 12px; color: var(--text-muted)">
+        同一业务日重复触发会返回已有批次，不会重复计算。
+      </p>
+      <template #footer>
+        <el-button @click="triggerVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="triggering"
+          :disabled="!triggerDate"
+          @click="submitTrigger"
+        >
+          确认
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -71,21 +99,26 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { CopyDocument, Refresh } from '@element-plus/icons-vue'
+import { CopyDocument, Plus, Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listBatches } from '@/api/console'
+import { listBatches, triggerReconciliation } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { ReconBatch } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import { copyText } from '@/utils/clipboard'
-import { formatTime, statusClass, statusLabel } from '@/utils/format'
+import { formatTime, statusClass, statusLabel, todayIso } from '@/utils/format'
 
 const router = useRouter()
+const auth = useAuthStore()
 const page = ref(0)
 const size = ref(20)
 const total = ref(0)
 const rows = ref<ReconBatch[]>([])
 const loading = ref(false)
+const triggerVisible = ref(false)
+const triggerDate = ref(todayIso())
+const triggering = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -113,6 +146,25 @@ function onSizeChange(value: number): void {
 
 function openDetail(id: string): void {
   router.push({ name: 'reconciliation-detail', params: { batchId: id } })
+}
+
+function openTrigger(): void {
+  triggerDate.value = todayIso()
+  triggerVisible.value = true
+}
+
+async function submitTrigger(): Promise<void> {
+  triggering.value = true
+  try {
+    const batch = await triggerReconciliation(triggerDate.value)
+    ElMessage.success(`批次 ${batch.id} 已完成`)
+    triggerVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    triggering.value = false
+  }
 }
 
 onMounted(load)

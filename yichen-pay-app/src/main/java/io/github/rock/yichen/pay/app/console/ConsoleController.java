@@ -1,11 +1,14 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.reconciliation.ChannelStatementImportService;
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
 import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
 import io.github.rock.yichen.pay.app.webhook.MerchantWebhookConfigRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -34,6 +37,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
@@ -54,6 +59,8 @@ public class ConsoleController {
     private final MerchantWebhookConfigRepository webhookConfigRepository;
     private final PasswordEncoder passwordEncoder;
     private final ReconciliationService reconciliationService;
+    private final ChannelStatementImportService statementImportService;
+    private final ZoneId reconciliationZone;
     private final Clock clock;
 
     public ConsoleController(AuthenticationManager authenticationManager,
@@ -64,6 +71,8 @@ public class ConsoleController {
                              MerchantWebhookConfigRepository webhookConfigRepository,
                              PasswordEncoder passwordEncoder,
                              ReconciliationService reconciliationService,
+                             ChannelStatementImportService statementImportService,
+                             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone,
                              Clock clock) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
@@ -73,6 +82,8 @@ public class ConsoleController {
         this.webhookConfigRepository = webhookConfigRepository;
         this.passwordEncoder = passwordEncoder;
         this.reconciliationService = reconciliationService;
+        this.statementImportService = statementImportService;
+        this.reconciliationZone = ZoneId.of(reconciliationZone);
         this.clock = clock;
     }
 
@@ -289,6 +300,34 @@ public class ConsoleController {
     public ReconciliationService.BatchDetail getReconciliationBatch(
             @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {
         return reconciliationService.queryBatch(batchId, tenantScope(user));
+    }
+
+    /** 平台管理员手动触发指定业务日对账；同一业务日重复触发返回已有批次。 */
+    @PostMapping("/reconciliation/batches")
+    public ReconciliationService.BatchSummary reconcileReconciliationBatch(
+            @RequestParam("bizDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate bizDate) {
+        return reconciliationService.reconcile(bizDate);
+    }
+
+    /** 平台管理员查看指定业务日的渠道流水，provider 为空表示全部渠道。 */
+    @GetMapping("/reconciliation/statements")
+    public ConsoleViews.PageResponse<ConsoleViews.ChannelStatementRow> listChannelStatements(
+            @RequestParam("bizDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate bizDate,
+            @RequestParam(required = false) String provider,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Instant from = bizDate.atStartOfDay(reconciliationZone).toInstant();
+        Instant to = bizDate.plusDays(1).atStartOfDay(reconciliationZone).toInstant();
+        return queryRepository.listChannelStatements(from, to, blankToNull(provider),
+                Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+    }
+
+    /** 平台管理员导入渠道流水，以 (provider, kind, bizNo) 幂等。 */
+    @PostMapping("/reconciliation/statements")
+    public ChannelStatementImportService.ImportResult importChannelStatements(
+            @RequestParam(required = false) String provider,
+            @RequestBody List<ChannelStatementImportService.StatementInput> statements) {
+        return statementImportService.importStatements(provider, statements);
     }
 
     /** 平台管理员重跑批次：删除旧批次后按同一业务日复算，用于补录流水后闭合差异。 */

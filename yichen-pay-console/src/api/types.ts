@@ -139,3 +139,30 @@ export interface BatchDetail {
   items: ReconItem[]
   tickets: ReconTicket[]
 }
+
+export interface ChannelStatement {
+  id: number
+  provider: string
+  kind: 'PAYMENT' | 'REFUND'
+  bizNo: string
+  amountMinor: number
+  currency: string
+  status: string
+  occurredAt: string
+  createdAt: string
+}
+
+export interface StatementImportInput {
+  kind: 'PAYMENT' | 'REFUND'
+  bizNo: string
+  amountMinor: number
+  currency: string
+  status: string
+  occurredAt: string
+}
+
+export interface StatementImportResult {
+  provider: string
+  imported: number
+  skipped: number
+}

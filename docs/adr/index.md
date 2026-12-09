@@ -17,6 +17,7 @@
 | [0011](0011-merchant-scoped-reconciliation.md) | 对账数据商户化 | 已采纳 |
 | [0012](0012-merchant-scoped-webhook.md) | Webhook 商户化 | 已采纳 |
 | [0013](0013-console-reconciliation-operations.md) | 控制台对账运营闭环 | 已采纳 |
+| [0014](0014-console-reconciliation-statements.md) | 控制台对账运营补完 | 已采纳 |
 
 ## 约定
 

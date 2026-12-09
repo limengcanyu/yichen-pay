@@ -5,6 +5,8 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -221,6 +223,46 @@ public class ConsoleQueryRepository {
                             rs.getTimestamp("created_at").toInstant(),
                             sentAt == null ? null : sentAt.toInstant());
                 })
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /** 渠道流水按业务日区间查询，provider 为空表示不区分渠道。 */
+    public ConsoleViews.PageResponse<ConsoleViews.ChannelStatementRow> listChannelStatements(
+            Instant fromInclusive, Instant toExclusive, String provider, int page, int size) {
+        StringBuilder where = new StringBuilder(
+                " WHERE occurred_at >= :fromInclusive AND occurred_at < :toExclusive");
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("fromInclusive", Timestamp.from(fromInclusive));
+        params.put("toExclusive", Timestamp.from(toExclusive));
+        if (provider != null) {
+            where.append(" AND provider = :provider");
+            params.put("provider", provider);
+        }
+
+        long total = jdbc.sql("SELECT COUNT(*) FROM channel_statement" + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.ChannelStatementRow> items = jdbc.sql(
+                        "SELECT id, provider, kind, biz_no, amount_minor, currency, status, "
+                                + "occurred_at, created_at FROM channel_statement" + where
+                                + " ORDER BY occurred_at DESC, id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ChannelStatementRow(
+                        rs.getLong("id"),
+                        rs.getString("provider"),
+                        rs.getString("kind"),
+                        rs.getString("biz_no"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status"),
+                        rs.getTimestamp("occurred_at").toInstant(),
+                        rs.getTimestamp("created_at").toInstant()))
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
