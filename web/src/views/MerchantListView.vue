@@ -347,7 +347,9 @@ async function loadWebhook(): Promise<void> {
     const config = await getMerchantWebhook(webhookMerchant.value.id)
     Object.assign(webhook, config)
     webhookForm.endpoint = config.endpoint ?? ''
+    // 从未配置过时默认启用，避免首次保存后仍处于停用状态
     webhookForm.enabled = config.enabled || !config.endpoint
+    // 密钥不回显，留空表示沿用已保存的值
     webhookForm.secret = ''
   } catch (e) {
     ElMessage.error(errorMessage(e))

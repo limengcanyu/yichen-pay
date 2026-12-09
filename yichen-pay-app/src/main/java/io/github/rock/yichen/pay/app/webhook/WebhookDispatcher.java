@@ -59,6 +59,7 @@ public class WebhookDispatcher {
             log.warn("回收 SENDING 超时事件: count={}", reclaimed);
         }
 
+        // 全局端点需同时具备地址与密钥才可作为回退，避免发送未签名事件
         boolean globalAvailable = !isBlank(properties.getEndpoint())
                 && !isBlank(properties.getSecret());
         List<OutboxRecord> due = outbox.findDueDeliverable(
@@ -112,6 +113,7 @@ public class WebhookDispatcher {
     }
 
     private long unroutableRetrySeconds() {
+        // 未配置端点的事件至少间隔 60 秒再检查，避免每轮轮询重复扫描
         return Math.max(properties.getBaseBackoffSeconds(), 60);
     }
 
@@ -167,6 +169,7 @@ public class WebhookDispatcher {
         if (base == 0 || max == 0) {
             return 0;
         }
+        // 指数退避：base、2×base、4×base…，封顶 max
         long delay = base;
         for (int i = 1; i < attempts && delay < max; i++) {
             delay = Math.min(delay * 2, max);

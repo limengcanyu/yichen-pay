@@ -323,6 +323,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     private OutboxPort.OutboxMessage paymentEvent(PaymentOrder order, String eventType, Instant now) {
         String eventId = newId("EV");
+        // 以支付单归属商户作为投递路由键；查不到时为空，由投递器回退全局配置
         String merchantId = paymentOrders.findMerchantId(order.id()).orElse(null);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventId", eventId);
@@ -342,6 +343,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private OutboxPort.OutboxMessage refundEvent(RefundOrder refund, PaymentOrder payment,
                                                  String eventType, Instant now) {
         String eventId = newId("EV");
+        // 退款事件沿用原支付单的商户归属
         String merchantId = paymentOrders.findMerchantId(payment.id()).orElse(null);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventId", eventId);

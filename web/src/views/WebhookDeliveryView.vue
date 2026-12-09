@@ -83,6 +83,7 @@
 </template>
 
 <script setup lang="ts">
+// 投递记录来自 Outbox，后端已按登录商户过滤；平台管理员可见全量。
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { CopyDocument, Refresh } from '@element-plus/icons-vue'
@@ -114,6 +115,7 @@ async function load(): Promise<void> {
     const data = await listWebhookDeliveries({
       page: page.value,
       size: size.value,
+      // 空字符串不传，避免后端按空状态过滤
       status: filters.status || undefined
     })
     rows.value = data.items
@@ -137,6 +139,7 @@ function reset(): void {
 }
 
 function onPageChange(current: number): void {
+  // Element 分页从 1 开始，接口页码从 0 开始
   page.value = current - 1
   load()
 }
