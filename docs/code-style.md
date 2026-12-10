@@ -85,6 +85,7 @@ mvn spotless:apply                          # 格式化 Java
 mvn spotless:check                          # 校验 Java 格式（mvn verify 已包含）
 mvn verify                                  # 测试 + 格式 + ArchUnit 架构约束
 cd yichen-pay-console
+npm run test                                # Vitest 单元测试
 npm run lint                                # 前端 ESLint 静态检查
 npm run format                              # 格式化前端 TS / Vue
 npm run format:check                        # 校验前端格式

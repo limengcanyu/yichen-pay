@@ -19,6 +19,7 @@
 - 新增代码规范文档 `docs/code-style.md`，覆盖 Java / 前端风格、接口契约、测试与评审清单
 - 接入自动化格式检查：Spotless（palantir-java-format）+ Prettier，CI 校验 Java 与前端格式
 - 接入 ArchUnit 架构约束测试与 ESLint 基础检查，CI 同步执行
+- 接入 JaCoCo 覆盖率报告（CI 上传产物）与前端 Vitest 单元测试
 
 ### 变更
 

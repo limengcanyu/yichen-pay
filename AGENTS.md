@@ -375,6 +375,7 @@ mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
 
 ```bash
 npm ci
+npm run test           # Vitest 单元测试
 npm run lint           # ESLint 静态检查
 npm run format:check   # Prettier 格式校验
 npm run build          # vue-tsc 类型检查 + 构建
