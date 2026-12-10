@@ -388,11 +388,13 @@ git push origin v0.1.0
 3. 所有写操作必须带幂等键，数据库唯一索引兜底
 4. 所有金额变动必须落复式记账凭证
 
-详见 [领域模型](docs/domain-model.md) 与 [状态机](docs/state-machine.md)。
+详见 [领域模型](docs/domain-model.md) 与 [状态机](docs/state-machine.md)；编码风格、测试与评审清单见
+[代码规范](docs/code-style.md)。
 
 ## 参与贡献
 
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)（开发环境、提交规范、测试要求）
+- 代码规范：[docs/code-style.md](docs/code-style.md)（Java / 前端风格、自动化检查、评审清单）
 - 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - 安全问题：[SECURITY.md](SECURITY.md)（请通过 GitHub 私密报告，勿公开 Issue）
 - CI 覆盖全量测试、Docker 镜像构建、Trivy 镜像扫描与文档站构建，见 `.github/workflows/ci.yml`
