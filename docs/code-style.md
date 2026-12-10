@@ -83,13 +83,16 @@
 ```bash
 mvn spotless:apply                          # 格式化 Java
 mvn spotless:check                          # 校验 Java 格式（mvn verify 已包含）
+mvn verify                                  # 测试 + 格式 + ArchUnit 架构约束
 cd yichen-pay-console
+npm run lint                                # 前端 ESLint 静态检查
 npm run format                              # 格式化前端 TS / Vue
 npm run format:check                        # 校验前端格式
 ```
 
-CI 门禁：`mvn -B verify` 执行 `spotless:check`；`console` 作业执行 `npm run format:check`
-与 `npm run build`（含 `vue-tsc` 类型检查）。提交前先本地格式化，避免 CI 因格式失败。
+CI 门禁：`mvn -B verify` 执行 `spotless:check`、全量测试与 `ArchitectureTest`；
+`console` 作业执行 `npm run lint`、`npm run format:check` 与 `npm run build`（含 `vue-tsc` 类型检查）。
+提交前先本地格式化并跑 lint，避免 CI 因格式或规则失败。
 
 ## 评审清单
 

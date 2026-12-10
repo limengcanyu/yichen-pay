@@ -18,6 +18,7 @@
 - 控制台对账运营补完：平台管理员可手动触发对账、查看与导入渠道流水（JSON，幂等）
 - 新增代码规范文档 `docs/code-style.md`，覆盖 Java / 前端风格、接口契约、测试与评审清单
 - 接入自动化格式检查：Spotless（palantir-java-format）+ Prettier，CI 校验 Java 与前端格式
+- 接入 ArchUnit 架构约束测试与 ESLint 基础检查，CI 同步执行
 
 ### 变更
 

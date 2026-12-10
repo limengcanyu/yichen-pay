@@ -371,6 +371,15 @@ mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
 .venv-docs/bin/mkdocs build --strict                        # 构建文档站（需先 pip install -r requirements-docs.txt）
 ```
 
+前端检查在 `yichen-pay-console` 目录执行：
+
+```bash
+npm ci
+npm run lint           # ESLint 静态检查
+npm run format:check   # Prettier 格式校验
+npm run build          # vue-tsc 类型检查 + 构建
+```
+
 > 本机 Docker 为 29，已不支持 Docker API 1.32。surefire 里固定 `api.version=1.44`，
 > 如换到旧版 Docker 需下调该值。
 

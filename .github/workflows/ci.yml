@@ -96,6 +96,8 @@ jobs:
           cache-dependency-path: yichen-pay-console/package-lock.json
       - name: 安装依赖
         run: npm ci
+      - name: 前端静态检查
+        run: npm run lint
       - name: 检查前端格式
         run: npm run format:check
       - name: 类型检查与构建
