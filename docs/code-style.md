@@ -11,7 +11,7 @@
 ## 通用约定
 
 - 注释、Javadoc、提交信息与文档用中文；标识符用英文
-- 编码 UTF-8，换行 LF，行尾不留空格
+- 编码 UTF-8，换行 LF，行尾不留空格；由 `.gitattributes` 与 `.editorconfig` 统一约束
 - Java 缩进 4 空格；TS / Vue / JSON 缩进 2 空格
 - Java 单行建议不超过 120 字符，前端单行建议不超过 100 字符
 - 不使用通配符 import，删除未使用的 import
@@ -45,6 +45,14 @@
 - 不吞异常；不把渠道原始响应、密钥、SQL 细节返回给客户端
 - 对外错误信息用中文且可操作，排查上下文写入服务端日志
 
+### 日志
+
+- 使用 SLF4J 参数化日志（`log.info("... {}", value)`），禁止字符串拼接
+- 异常作为最后一个参数传入，保留堆栈；不要只记录 `e.getMessage()`
+- 不打印密钥、Authorization、完整卡号、手机号、邮箱；必要信息脱敏后保留后四位
+- 日志带业务标识（`paymentNo`、`refundNo`、`batchId`、`merchantNo`），便于按单检索
+- `ERROR` 只用于需要人工介入的失败；可重试的投递失败用 `WARN`
+
 ## 前端（Vue 3 + TypeScript）
 
 - 统一使用 `<script setup lang="ts">` 与 Composition API；全局状态用 Pinia setup store
@@ -56,6 +64,15 @@
 - 权限以后端为准；`auth.isAdmin` 只用于隐藏入口和按钮，不承担安全职责
 - 列表页沿用 `PageResult` + `el-pagination` 的分页约定
 - 优先复用 Element Plus 与现有全局样式类（`panel`、`table-footer` 等）
+
+## 数据库与迁移
+
+- 迁移文件命名 `V{序号}__{snake_case}.sql`，序号单调递增；已发布的迁移禁止修改
+- 表名用单数 snake_case；主键 `id`；时间字段 `created_at` / `updated_at`
+- 金额字段 `*_minor BIGINT` 配 `currency CHAR(3)`；状态用 `VARCHAR` + 应用枚举，不用数据库 ENUM
+- 外键列 `*_id`；索引命名 `idx_{表简称}_{列或用途}`，唯一约束用 `uq_{表}_{列}`
+- 新增查询条件必须能命中索引，涉及大表时先看执行计划
+- 迁移保持向前兼容：删除或重命名列分两步（先停用写入，再清理），不要在同一个版本里直接删
 
 ## 接口契约
 
@@ -99,5 +116,6 @@ CI 门禁：`mvn -B verify` 执行 `spotless:check`、全量测试与 `Architect
 
 - [ ] 命名、分层与依赖方向符合上述约定
 - [ ] 测试已补充或更新，异常与越权路径已覆盖
+- [ ] 日志未泄露敏感信息，数据库迁移向前兼容
 - [ ] OpenAPI、ADR、README / CHANGELOG 已同步
 - [ ] 没有混入无关改动或格式化噪音
