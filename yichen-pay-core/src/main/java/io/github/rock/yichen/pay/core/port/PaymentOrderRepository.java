@@ -1,7 +1,6 @@
 package io.github.rock.yichen.pay.core.port;
 
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
-
 import java.util.Optional;
 
 /**
@@ -15,8 +14,8 @@ public interface PaymentOrderRepository {
     Optional<String> findMerchantId(String paymentOrderId);
 
     /** 幂等键在商户范围内唯一。 */
-    Optional<PaymentOrder> findByMerchantOrderNoAndIdempotencyKey(String merchantId, String merchantOrderNo,
-                                                                  String idempotencyKey);
+    Optional<PaymentOrder> findByMerchantOrderNoAndIdempotencyKey(
+            String merchantId, String merchantOrderNo, String idempotencyKey);
 
     /**
      * 插入支付单并写入归属商户。幂等冲突时返回 false，不抛异常。

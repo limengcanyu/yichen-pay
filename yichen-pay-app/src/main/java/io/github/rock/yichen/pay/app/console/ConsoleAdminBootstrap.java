@@ -18,9 +18,8 @@ public class ConsoleAdminBootstrap implements ApplicationRunner {
     private final ConsoleUserRepository repository;
     private final PasswordEncoder passwordEncoder;
 
-    public ConsoleAdminBootstrap(ConsoleProperties properties,
-                                 ConsoleUserRepository repository,
-                                 PasswordEncoder passwordEncoder) {
+    public ConsoleAdminBootstrap(
+            ConsoleProperties properties, ConsoleUserRepository repository, PasswordEncoder passwordEncoder) {
         this.properties = properties;
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
@@ -35,8 +34,7 @@ public class ConsoleAdminBootstrap implements ApplicationRunner {
             return;
         }
         boolean created = repository.insertIfAbsent(new ConsoleUser(
-                "USR-ADMIN", username, passwordEncoder.encode(password),
-                ConsoleUser.PLATFORM_ADMIN, null, true));
+                "USR-ADMIN", username, passwordEncoder.encode(password), ConsoleUser.PLATFORM_ADMIN, null, true));
         if (created) {
             log.info("已初始化控制台平台管理员: {}", username);
         } else {

@@ -21,8 +21,7 @@ public enum SubscriptionStatus {
             TRIALING, Set.of(ACTIVE, CANCELED),
             ACTIVE, Set.of(PAST_DUE, CANCELED),
             PAST_DUE, Set.of(ACTIVE, CANCELED),
-            CANCELED, Set.of()
-    );
+            CANCELED, Set.of());
 
     public boolean canTransitionTo(SubscriptionStatus next) {
         return ALLOWED.getOrDefault(this, Set.of()).contains(next);

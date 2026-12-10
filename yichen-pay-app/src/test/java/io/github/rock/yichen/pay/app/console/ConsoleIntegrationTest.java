@@ -1,5 +1,19 @@
 package io.github.rock.yichen.pay.app.console;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,28 +34,15 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.sql.Timestamp;
-import java.time.Instant;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 @AutoConfigureTestRestTemplate
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "yichen.console.admin.username=admin",
-        "yichen.console.admin.password=admin-pass",
-        "yichen.webhook.enabled=false",
-        "yichen.refund.recovery-initial-delay-ms=3600000"
-})
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "yichen.console.admin.username=admin",
+            "yichen.console.admin.password=admin-pass",
+            "yichen.webhook.enabled=false",
+            "yichen.refund.recovery-initial-delay-ms=3600000"
+        })
 @Testcontainers
 class ConsoleIntegrationTest {
 
@@ -174,8 +175,8 @@ class ConsoleIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.COOKIE, session.cookieHeader());
         headers.add("X-XSRF-TOKEN", session.csrfToken());
-        ResponseEntity<String> logout = rest.postForEntity("/api/console/auth/logout",
-                new HttpEntity<>(null, headers), String.class);
+        ResponseEntity<String> logout =
+                rest.postForEntity("/api/console/auth/logout", new HttpEntity<>(null, headers), String.class);
         assertEquals(204, logout.getStatusCode().value());
 
         ResponseEntity<String> after = get("/api/console/payments", session.cookieHeader());
@@ -191,15 +192,16 @@ class ConsoleIntegrationTest {
         String code = "c" + UUID.randomUUID().toString().substring(0, 8);
         String username = "u" + UUID.randomUUID().toString().substring(0, 8);
 
-        ResponseEntity<String> merchant = postJson("/api/console/merchants",
-                "{\"code\":\"" + code + "\",\"name\":\"新商户\"}", admin);
+        ResponseEntity<String> merchant =
+                postJson("/api/console/merchants", "{\"code\":\"" + code + "\",\"name\":\"新商户\"}", admin);
         assertEquals(201, merchant.getStatusCode().value());
         String merchantId = jsonField(merchant.getBody(), "id");
         assertNotNull(merchantId);
 
-        ResponseEntity<String> user = postJson("/api/console/users",
-                "{\"merchantId\":\"" + merchantId + "\",\"username\":\"" + username
-                        + "\",\"password\":\"pass-123\"}", admin);
+        ResponseEntity<String> user = postJson(
+                "/api/console/users",
+                "{\"merchantId\":\"" + merchantId + "\",\"username\":\"" + username + "\",\"password\":\"pass-123\"}",
+                admin);
         assertEquals(201, user.getStatusCode().value());
 
         Session login = attemptLogin(username, "pass-123");
@@ -212,8 +214,10 @@ class ConsoleIntegrationTest {
     void merchantCannotCreateUsers() {
         Session userA = attemptLogin("userA", PASSWORD);
 
-        ResponseEntity<String> response = postJson("/api/console/users",
-                "{\"merchantId\":\"" + MERCHANT_A + "\",\"username\":\"evil\",\"password\":\"pass\"}", userA);
+        ResponseEntity<String> response = postJson(
+                "/api/console/users",
+                "{\"merchantId\":\"" + MERCHANT_A + "\",\"username\":\"evil\",\"password\":\"pass\"}",
+                userA);
 
         assertEquals(403, response.getStatusCode().value());
     }
@@ -223,8 +227,10 @@ class ConsoleIntegrationTest {
     void duplicateUsernameRejected() {
         Session admin = attemptLogin("admin", "admin-pass");
 
-        ResponseEntity<String> response = postJson("/api/console/users",
-                "{\"merchantId\":\"" + MERCHANT_A + "\",\"username\":\"userA\",\"password\":\"pass-123\"}", admin);
+        ResponseEntity<String> response = postJson(
+                "/api/console/users",
+                "{\"merchantId\":\"" + MERCHANT_A + "\",\"username\":\"userA\",\"password\":\"pass-123\"}",
+                admin);
 
         assertEquals(409, response.getStatusCode().value());
     }
@@ -251,14 +257,13 @@ class ConsoleIntegrationTest {
         // 仅含商户 B 明细的批次不应出现
         assertFalse(list.getBody().contains(BATCH_ID_B));
 
-        ResponseEntity<String> detailA = get(
-                "/api/console/reconciliation/batches/" + BATCH_ID, userA.cookieHeader());
+        ResponseEntity<String> detailA = get("/api/console/reconciliation/batches/" + BATCH_ID, userA.cookieHeader());
         assertEquals(200, detailA.getStatusCode().value());
         assertTrue(detailA.getBody().contains("fake-" + PAYMENT_A));
         assertFalse(detailA.getBody().contains("fake-" + PAYMENT_B));
 
-        ResponseEntity<String> otherBatch = get(
-                "/api/console/reconciliation/batches/" + BATCH_ID_B, userA.cookieHeader());
+        ResponseEntity<String> otherBatch =
+                get("/api/console/reconciliation/batches/" + BATCH_ID_B, userA.cookieHeader());
         assertEquals(404, otherBatch.getStatusCode().value());
 
         Session admin = attemptLogin("admin", "admin-pass");
@@ -273,13 +278,12 @@ class ConsoleIntegrationTest {
     void merchantCannotOperateReconciliation() {
         Session userA = attemptLogin("userA", PASSWORD);
 
-        ResponseEntity<String> rerun = postJson(
-                "/api/console/reconciliation/batches/" + BATCH_ID + "/rerun", "", userA);
+        ResponseEntity<String> rerun =
+                postJson("/api/console/reconciliation/batches/" + BATCH_ID + "/rerun", "", userA);
         assertEquals(403, rerun.getStatusCode().value());
 
-        ResponseEntity<String> resolve = postJson(
-                "/api/console/reconciliation/tickets/RT-CONSOLE-B/resolve",
-                "{\"remark\":\"越权处理\"}", userA);
+        ResponseEntity<String> resolve =
+                postJson("/api/console/reconciliation/tickets/RT-CONSOLE-B/resolve", "{\"remark\":\"越权处理\"}", userA);
         assertEquals(403, resolve.getStatusCode().value());
     }
 
@@ -288,17 +292,23 @@ class ConsoleIntegrationTest {
     void adminRerunsReconciliationBatch() {
         Session admin = attemptLogin("admin", "admin-pass");
 
-        ResponseEntity<String> rerun = postJson(
-                "/api/console/reconciliation/batches/" + BATCH_ID + "/rerun", "", admin);
+        ResponseEntity<String> rerun =
+                postJson("/api/console/reconciliation/batches/" + BATCH_ID + "/rerun", "", admin);
         assertEquals(200, rerun.getStatusCode().value());
         String newBatchId = jsonField(rerun.getBody(), "id");
         assertNotNull(newBatchId);
         assertFalse(BATCH_ID.equals(newBatchId));
 
-        assertEquals(404, get("/api/console/reconciliation/batches/" + BATCH_ID,
-                admin.cookieHeader()).getStatusCode().value());
-        assertEquals(200, get("/api/console/reconciliation/batches/" + newBatchId,
-                admin.cookieHeader()).getStatusCode().value());
+        assertEquals(
+                404,
+                get("/api/console/reconciliation/batches/" + BATCH_ID, admin.cookieHeader())
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                200,
+                get("/api/console/reconciliation/batches/" + newBatchId, admin.cookieHeader())
+                        .getStatusCode()
+                        .value());
     }
 
     @Test
@@ -332,8 +342,11 @@ class ConsoleIntegrationTest {
         assertTrue(mine.getBody().contains("fake-" + PAYMENT_A));
         assertFalse(mine.getBody().contains("fake-" + PAYMENT_B));
 
-        assertEquals(404, get("/api/console/reconciliation/batches/" + BATCH_ID_B + "/items.csv",
-                userA.cookieHeader()).getStatusCode().value());
+        assertEquals(
+                404,
+                get("/api/console/reconciliation/batches/" + BATCH_ID_B + "/items.csv", userA.cookieHeader())
+                        .getStatusCode()
+                        .value());
 
         Session admin = attemptLogin("admin", "admin-pass");
         ResponseEntity<String> all = get(path, admin.cookieHeader());
@@ -347,12 +360,21 @@ class ConsoleIntegrationTest {
     void merchantCannotOperateChannelStatements() {
         Session userA = attemptLogin("userA", PASSWORD);
 
-        assertEquals(403, postJson("/api/console/reconciliation/batches?bizDate=2026-12-03", "", userA)
-                .getStatusCode().value());
-        assertEquals(403, get("/api/console/reconciliation/statements?bizDate=2026-12-03",
-                userA.cookieHeader()).getStatusCode().value());
-        assertEquals(403, postJson("/api/console/reconciliation/statements?provider=fake",
-                "[]", userA).getStatusCode().value());
+        assertEquals(
+                403,
+                postJson("/api/console/reconciliation/batches?bizDate=2026-12-03", "", userA)
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                403,
+                get("/api/console/reconciliation/statements?bizDate=2026-12-03", userA.cookieHeader())
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                403,
+                postJson("/api/console/reconciliation/statements?provider=fake", "[]", userA)
+                        .getStatusCode()
+                        .value());
     }
 
     @Test
@@ -360,14 +382,12 @@ class ConsoleIntegrationTest {
     void adminTriggersReconciliation() {
         Session admin = attemptLogin("admin", "admin-pass");
 
-        ResponseEntity<String> response = postJson(
-                "/api/console/reconciliation/batches?bizDate=2026-12-03", "", admin);
+        ResponseEntity<String> response = postJson("/api/console/reconciliation/batches?bizDate=2026-12-03", "", admin);
         assertEquals(200, response.getStatusCode().value());
         String batchId = jsonField(response.getBody(), "id");
         assertNotNull(batchId);
 
-        ResponseEntity<String> detail = get("/api/console/reconciliation/batches/" + batchId,
-                admin.cookieHeader());
+        ResponseEntity<String> detail = get("/api/console/reconciliation/batches/" + batchId, admin.cookieHeader());
         assertEquals(200, detail.getStatusCode().value());
         assertTrue(detail.getBody().contains("2026-12-03"));
     }
@@ -378,21 +398,18 @@ class ConsoleIntegrationTest {
         Session admin = attemptLogin("admin", "admin-pass");
         seedChannelStatement("fake", "PAYMENT", "stmt-smoke-1", "2026-12-05T02:00:00Z");
 
-        ResponseEntity<String> list = get(
-                "/api/console/reconciliation/statements?bizDate=2026-12-05&provider=fake",
-                admin.cookieHeader());
+        ResponseEntity<String> list =
+                get("/api/console/reconciliation/statements?bizDate=2026-12-05&provider=fake", admin.cookieHeader());
         assertEquals(200, list.getStatusCode().value());
         assertTrue(list.getBody().contains("stmt-smoke-1"));
 
         String body = "[{\"kind\":\"PAYMENT\",\"bizNo\":\"stmt-import-1\",\"amountMinor\":1200,"
                 + "\"currency\":\"CNY\",\"status\":\"SUCCEEDED\",\"occurredAt\":\"2026-12-05T03:00:00Z\"}]";
-        ResponseEntity<String> first = postJson(
-                "/api/console/reconciliation/statements?provider=fake", body, admin);
+        ResponseEntity<String> first = postJson("/api/console/reconciliation/statements?provider=fake", body, admin);
         assertEquals(200, first.getStatusCode().value());
         assertTrue(first.getBody().contains("\"imported\":1"));
 
-        ResponseEntity<String> again = postJson(
-                "/api/console/reconciliation/statements?provider=fake", body, admin);
+        ResponseEntity<String> again = postJson("/api/console/reconciliation/statements?provider=fake", body, admin);
         assertEquals(200, again.getStatusCode().value());
         assertTrue(again.getBody().contains("\"imported\":0"));
         assertTrue(again.getBody().contains("\"skipped\":1"));
@@ -420,7 +437,8 @@ class ConsoleIntegrationTest {
         Session admin = attemptLogin("admin", "admin-pass");
         String path = "/api/console/merchants/" + MERCHANT_A + "/webhook";
 
-        ResponseEntity<String> created = putJson(path,
+        ResponseEntity<String> created = putJson(
+                path,
                 "{\"endpoint\":\"https://example.com/hook\",\"secret\":\"whsec_console\",\"enabled\":true}",
                 admin);
         assertEquals(200, created.getStatusCode().value());
@@ -429,10 +447,11 @@ class ConsoleIntegrationTest {
         assertFalse(created.getBody().contains("whsec_console"));
 
         // 更新时密钥留空，沿用已保存的密钥
-        ResponseEntity<String> updated = putJson(path,
-                "{\"endpoint\":\"https://example.com/hook2\",\"enabled\":true}", admin);
+        ResponseEntity<String> updated =
+                putJson(path, "{\"endpoint\":\"https://example.com/hook2\",\"enabled\":true}", admin);
         assertEquals(200, updated.getStatusCode().value());
-        String stored = jdbc.sql("""
+        String stored = jdbc.sql(
+                        """
                         SELECT secret FROM merchant_webhook_config WHERE merchant_id = :merchantId
                         """)
                 .param("merchantId", MERCHANT_A)
@@ -452,7 +471,8 @@ class ConsoleIntegrationTest {
 
         ResponseEntity<String> response = putJson(
                 "/api/console/merchants/" + MERCHANT_B + "/webhook",
-                "{\"endpoint\":\"https://example.com/hook\",\"enabled\":true}", admin);
+                "{\"endpoint\":\"https://example.com/hook\",\"enabled\":true}",
+                admin);
 
         assertEquals(400, response.getStatusCode().value());
     }
@@ -475,12 +495,13 @@ class ConsoleIntegrationTest {
         headers.add(HttpHeaders.COOKIE, cookieHeader(cookies));
         headers.add("X-XSRF-TOKEN", token);
 
-        ResponseEntity<String> response = rest.postForEntity("/api/console/auth/login",
+        ResponseEntity<String> response = rest.postForEntity(
+                "/api/console/auth/login",
                 new HttpEntity<>("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}", headers),
                 String.class);
         collectCookies(response, cookies);
-        return new Session(response.getStatusCode().value(), response.getBody(),
-                cookieHeader(cookies), cookies.get("XSRF-TOKEN"));
+        return new Session(
+                response.getStatusCode().value(), response.getBody(), cookieHeader(cookies), cookies.get("XSRF-TOKEN"));
     }
 
     private ResponseEntity<String> get(String path, String cookie) {
@@ -492,7 +513,8 @@ class ConsoleIntegrationTest {
     }
 
     private void seedMerchant(String id, String code, String name) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO merchant (id, code, name, status, created_at, updated_at)
                         VALUES (:id, :code, :name, 'ACTIVE', now(), now())
                         ON CONFLICT (id) DO NOTHING
@@ -504,7 +526,8 @@ class ConsoleIntegrationTest {
     }
 
     private void seedUser(String id, String username, String merchantId) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO app_user (id, merchant_id, username, password_hash, role, enabled,
                                               created_at, updated_at)
                         VALUES (:id, :merchantId, :username, :passwordHash, 'MERCHANT_USER', true, now(), now())
@@ -518,7 +541,8 @@ class ConsoleIntegrationTest {
     }
 
     private void seedPayment(String id, String merchantId, String merchantOrderNo) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO payment_order (id, merchant_id, merchant_order_no, idempotency_key,
                                                    amount_minor, currency, status, provider, channel_trade_no,
                                                    refunded_minor, created_at, updated_at)
@@ -535,7 +559,8 @@ class ConsoleIntegrationTest {
     }
 
     private void seedOutboxEvent(String id, String merchantId) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO outbox_event (id, aggregate_type, aggregate_id, event_type, merchant_id,
                                                   payload_json, status, attempts, next_attempt_at,
                                                   created_at, sent_at)
@@ -565,7 +590,8 @@ class ConsoleIntegrationTest {
     }
 
     private void seedRefund(String id, String paymentOrderId) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO refund_order (id, payment_order_id, idempotency_key, amount_minor, currency,
                                                   status, channel_refund_no, created_at, updated_at)
                         VALUES (:id, :paymentOrderId, :idem, 500, 'CNY', 'SUCCEEDED', :channelRefundNo,
@@ -580,7 +606,8 @@ class ConsoleIntegrationTest {
     }
 
     private void seedChannelStatement(String provider, String kind, String bizNo, String occurredAt) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO channel_statement (provider, kind, biz_no, amount_minor, currency,
                                                        status, occurred_at)
                         VALUES (:provider, :kind, :bizNo, 1000, 'CNY', 'SUCCEEDED', :occurredAt)
@@ -602,7 +629,8 @@ class ConsoleIntegrationTest {
         insertItem(BATCH_ID, "PAYMENT", "fake-" + PAYMENT_A, MERCHANT_A, "MATCHED");
         insertItem(BATCH_ID, "PAYMENT", "fake-" + PAYMENT_B, MERCHANT_B, "LOCAL_ONLY");
         long itemId = insertItem(BATCH_ID_B, "REFUND", "fake-" + REFUND_B, MERCHANT_B, "LOCAL_ONLY");
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO recon_diff_ticket (id, batch_id, recon_item_id, diff_type, status,
                                                        created_at, updated_at)
                         VALUES (:id, :batchId, :itemId, 'LOCAL_ONLY', 'OPEN', now(), now())
@@ -614,7 +642,8 @@ class ConsoleIntegrationTest {
     }
 
     private void insertBatch(String id, String bizDate, int total, int matched, int diff) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO recon_batch (id, biz_date, provider, status, total_count, matched_count,
                                                  diff_count, created_at, completed_at)
                         VALUES (:id, :bizDate, 'fake', 'COMPLETED', :total, :matched, :diff, now(), now())
@@ -628,9 +657,9 @@ class ConsoleIntegrationTest {
                 .update();
     }
 
-    private long insertItem(String batchId, String kind, String bizNo, String merchantId,
-                            String diffType) {
-        return jdbc.sql("""
+    private long insertItem(String batchId, String kind, String bizNo, String merchantId, String diffType) {
+        return jdbc.sql(
+                        """
                         INSERT INTO recon_item (batch_id, kind, biz_no, merchant_id, local_amount_minor,
                                                 channel_amount_minor, local_status, channel_status,
                                                 currency, diff_type, created_at)
@@ -671,10 +700,10 @@ class ConsoleIntegrationTest {
         if (body == null) {
             return null;
         }
-        Matcher matcher = Pattern.compile("\"" + field + "\"\\s*:\\s*\"([^\"]*)\"").matcher(body);
+        Matcher matcher =
+                Pattern.compile("\"" + field + "\"\\s*:\\s*\"([^\"]*)\"").matcher(body);
         return matcher.find() ? matcher.group(1) : null;
     }
 
-    private record Session(int status, String body, String cookieHeader, String csrfToken) {
-    }
+    private record Session(int status, String body, String cookieHeader, String csrfToken) {}
 }

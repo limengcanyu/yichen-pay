@@ -23,12 +23,7 @@
         </div>
         <div class="page-head-actions">
           <el-button :icon="Download" @click="exportCsv">导出明细</el-button>
-          <el-button
-            v-if="auth.isAdmin"
-            :icon="RefreshRight"
-            :loading="rerunning"
-            @click="rerun"
-          >
+          <el-button v-if="auth.isAdmin" :icon="RefreshRight" :loading="rerunning" @click="rerun">
             重跑批次
           </el-button>
           <el-button :icon="CopyDocument" @click="copyText(detail.batch.id)">复制批次号</el-button>
@@ -260,11 +255,15 @@ async function rerun(): Promise<void> {
 async function resolveTicketRow(ticket: ReconTicket): Promise<void> {
   let remark = ''
   try {
-    const { value } = await ElMessageBox.prompt('可填写处理说明，留空表示仅标记已处理', '处理差错工单', {
-      confirmButtonText: '确认处理',
-      cancelButtonText: '取消',
-      inputPlaceholder: '处理备注（可选）'
-    })
+    const { value } = await ElMessageBox.prompt(
+      '可填写处理说明，留空表示仅标记已处理',
+      '处理差错工单',
+      {
+        confirmButtonText: '确认处理',
+        cancelButtonText: '取消',
+        inputPlaceholder: '处理备注（可选）'
+      }
+    )
     remark = value ?? ''
   } catch {
     return

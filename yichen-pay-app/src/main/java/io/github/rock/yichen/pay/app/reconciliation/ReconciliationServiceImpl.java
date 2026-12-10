@@ -4,10 +4,6 @@ import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcReconciliati
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcReconciliationRepository.LocalRecord;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -21,6 +17,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 按业务日比对本地成功流水与渠道流水，差异落差错工单。
@@ -41,11 +40,12 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     private final Clock clock;
     private final ZoneId zone;
 
-    public ReconciliationServiceImpl(JdbcReconciliationRepository repository,
-                                     List<ChannelStatementPort> statements,
-                                     Clock clock,
-                                     @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone,
-                                     @Value("${yichen.reconciliation.provider:${yichen.gateway:fake}}") String provider) {
+    public ReconciliationServiceImpl(
+            JdbcReconciliationRepository repository,
+            List<ChannelStatementPort> statements,
+            Clock clock,
+            @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone,
+            @Value("${yichen.reconciliation.provider:${yichen.gateway:fake}}") String provider) {
         this.repository = repository;
         this.statements = statements.stream()
                 .filter(port -> port.provider().equals(provider))
@@ -68,27 +68,24 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
         Instant from = bizDate.atStartOfDay(zone).toInstant();
         Instant to = bizDate.plusDays(1).atStartOfDay(zone).toInstant();
-        List<ReconItem> items = classify(
-                repository.loadLocalRecords(from, to),
-                statements.fetch(from, to));
+        List<ReconItem> items = classify(repository.loadLocalRecords(from, to), statements.fetch(from, to));
 
-        int matched = (int) items.stream().filter(item -> MATCHED.equals(item.diffType())).count();
+        int matched = (int)
+                items.stream().filter(item -> MATCHED.equals(item.diffType())).count();
         Instant now = clock.instant();
         BatchSummary batch = new BatchSummary(
-                newId("RB"), bizDate, provider, "COMPLETED",
-                items.size(), matched, items.size() - matched, now, now);
+                newId("RB"), bizDate, provider, "COMPLETED", items.size(), matched, items.size() - matched, now, now);
 
         if (!repository.insertBatch(batch)) {
             // 并发触发：另一个事务已写入同一业务日的批次
-            return repository.findBatch(bizDate, provider)
-                    .orElseThrow(() -> new IllegalStateException("对账批次冲突后未找到批次"));
+            return repository.findBatch(bizDate, provider).orElseThrow(() -> new IllegalStateException("对账批次冲突后未找到批次"));
         }
 
         for (ReconItem item : items) {
             long itemId = repository.insertItem(batch.id(), item, now);
             if (!MATCHED.equals(item.diffType())) {
-                repository.insertTicket(new ReconTicket(
-                        newId("RT"), batch.id(), itemId, item.diffType(), OPEN, null, now, now));
+                repository.insertTicket(
+                        new ReconTicket(newId("RT"), batch.id(), itemId, item.diffType(), OPEN, null, now, now));
             }
         }
         return batch;
@@ -101,8 +98,8 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     @Override
     public BatchDetail queryBatch(String batchId, String merchantId) {
-        BatchSummary batch = repository.findBatchById(batchId)
-                .orElseThrow(() -> new NoSuchElementException("对账批次不存在: " + batchId));
+        BatchSummary batch =
+                repository.findBatchById(batchId).orElseThrow(() -> new NoSuchElementException("对账批次不存在: " + batchId));
         List<ReconItem> items = repository.findItems(batchId, merchantId);
         if (merchantId != null && items.isEmpty()) {
             // 商户无权查看其他商户的批次，按不存在处理，避免探测
@@ -115,29 +112,37 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     /** 商户视角下汇总只统计本商户明细，避免暴露平台总量。 */
     private static BatchSummary scopedSummary(BatchSummary batch, List<ReconItem> items) {
-        int matched = (int) items.stream().filter(item -> MATCHED.equals(item.diffType())).count();
-        return new BatchSummary(batch.id(), batch.bizDate(), batch.provider(), batch.status(),
-                items.size(), matched, items.size() - matched, batch.createdAt(), batch.completedAt());
+        int matched = (int)
+                items.stream().filter(item -> MATCHED.equals(item.diffType())).count();
+        return new BatchSummary(
+                batch.id(),
+                batch.bizDate(),
+                batch.provider(),
+                batch.status(),
+                items.size(),
+                matched,
+                items.size() - matched,
+                batch.createdAt(),
+                batch.completedAt());
     }
 
     @Override
     @Transactional
     public ReconTicket resolveTicket(String ticketId, String remark) {
-        ReconTicket ticket = repository.findTicket(ticketId)
-                .orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
+        ReconTicket ticket =
+                repository.findTicket(ticketId).orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
         if (RESOLVED.equals(ticket.status())) {
             return ticket;
         }
         repository.resolveTicket(ticketId, remark, clock.instant());
-        return repository.findTicket(ticketId)
-                .orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
+        return repository.findTicket(ticketId).orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
     }
 
     @Override
     @Transactional
     public BatchSummary rerunBatch(String batchId) {
-        BatchSummary existing = repository.findBatchById(batchId)
-                .orElseThrow(() -> new NoSuchElementException("对账批次不存在: " + batchId));
+        BatchSummary existing =
+                repository.findBatchById(batchId).orElseThrow(() -> new NoSuchElementException("对账批次不存在: " + batchId));
         // 外键无级联，按依赖顺序删除旧批次，再对同一业务日复算
         repository.deleteTicketsByBatch(batchId);
         repository.deleteItemsByBatch(batchId);
@@ -163,17 +168,40 @@ public class ReconciliationServiceImpl implements ReconciliationService {
             LocalRecord local = localByKey.get(key);
             ChannelStatementRecord channel = channelByKey.get(key);
             if (local == null) {
-                items.add(new ReconItem(0, channel.kind().name(), channel.bizNo(), null,
-                        null, channel.amountMinor(), null, channel.status(),
-                        channel.currency(), "CHANNEL_ONLY"));
+                items.add(new ReconItem(
+                        0,
+                        channel.kind().name(),
+                        channel.bizNo(),
+                        null,
+                        null,
+                        channel.amountMinor(),
+                        null,
+                        channel.status(),
+                        channel.currency(),
+                        "CHANNEL_ONLY"));
             } else if (channel == null) {
-                items.add(new ReconItem(0, local.kind().name(), local.bizNo(), local.merchantId(),
-                        local.amountMinor(), null, local.status(), null,
-                        local.currency(), "LOCAL_ONLY"));
+                items.add(new ReconItem(
+                        0,
+                        local.kind().name(),
+                        local.bizNo(),
+                        local.merchantId(),
+                        local.amountMinor(),
+                        null,
+                        local.status(),
+                        null,
+                        local.currency(),
+                        "LOCAL_ONLY"));
             } else {
-                items.add(new ReconItem(0, local.kind().name(), local.bizNo(), local.merchantId(),
-                        local.amountMinor(), channel.amountMinor(),
-                        local.status(), channel.status(), local.currency(),
+                items.add(new ReconItem(
+                        0,
+                        local.kind().name(),
+                        local.bizNo(),
+                        local.merchantId(),
+                        local.amountMinor(),
+                        channel.amountMinor(),
+                        local.status(),
+                        channel.status(),
+                        local.currency(),
                         diffType(local, channel)));
             }
         }
@@ -181,8 +209,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     }
 
     private String diffType(LocalRecord local, ChannelStatementRecord channel) {
-        if (local.amountMinor() != channel.amountMinor()
-                || !local.currency().equalsIgnoreCase(channel.currency())) {
+        if (local.amountMinor() != channel.amountMinor() || !local.currency().equalsIgnoreCase(channel.currency())) {
             return "AMOUNT_MISMATCH";
         }
         if (!CHANNEL_SUCCESS.equalsIgnoreCase(channel.status())) {

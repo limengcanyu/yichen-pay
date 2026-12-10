@@ -20,7 +20,7 @@ mvn test
 
 1. Fork 仓库并从 `main` 切出功能分支，例如 `feat/refund-retry`
 2. 小步提交，提交信息使用 `<type>: <中文描述>`，`type` 取 `feat` / `fix` / `docs` / `test` / `chore`
-3. 提交 PR 前确保 `mvn test` 通过；涉及文档时运行 `mkdocs build --strict`
+3. 提交 PR 前确保 `mvn verify` 通过；前端运行 `npm run format:check` 与 `npm run build`；涉及文档时运行 `mkdocs build --strict`
 4. PR 描述写清动机、行为变化与验证方式，并关联对应 Issue
 
 ## 硬性要求

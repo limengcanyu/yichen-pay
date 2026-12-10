@@ -7,6 +7,14 @@ import io.github.rock.yichen.pay.app.webhook.MerchantWebhookConfigRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
@@ -34,15 +42,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.charset.StandardCharsets;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.List;
-import java.util.NoSuchElementException;
-import java.util.UUID;
-
 /**
  * 控制台接口：登录后按会话访问，数据按登录用户所属商户隔离。
  * 平台管理员可查看全部商户数据，并额外访问商户列表。
@@ -63,17 +62,18 @@ public class ConsoleController {
     private final ZoneId reconciliationZone;
     private final Clock clock;
 
-    public ConsoleController(AuthenticationManager authenticationManager,
-                             SecurityContextRepository securityContextRepository,
-                             ConsoleQueryRepository queryRepository,
-                             ConsoleAdminRepository adminRepository,
-                             MerchantApiKeyRepository merchantApiKeyRepository,
-                             MerchantWebhookConfigRepository webhookConfigRepository,
-                             PasswordEncoder passwordEncoder,
-                             ReconciliationService reconciliationService,
-                             ChannelStatementImportService statementImportService,
-                             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone,
-                             Clock clock) {
+    public ConsoleController(
+            AuthenticationManager authenticationManager,
+            SecurityContextRepository securityContextRepository,
+            ConsoleQueryRepository queryRepository,
+            ConsoleAdminRepository adminRepository,
+            MerchantApiKeyRepository merchantApiKeyRepository,
+            MerchantWebhookConfigRepository webhookConfigRepository,
+            PasswordEncoder passwordEncoder,
+            ReconciliationService reconciliationService,
+            ChannelStatementImportService statementImportService,
+            @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone,
+            Clock clock) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.queryRepository = queryRepository;
@@ -88,9 +88,10 @@ public class ConsoleController {
     }
 
     @PostMapping("/auth/login")
-    public ConsoleViews.UserView login(@RequestBody ConsoleViews.LoginRequest request,
-                                       HttpServletRequest httpRequest,
-                                       HttpServletResponse httpResponse) {
+    public ConsoleViews.UserView login(
+            @RequestBody ConsoleViews.LoginRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
         Authentication authentication = authenticationManager.authenticate(
                 UsernamePasswordAuthenticationToken.unauthenticated(request.username(), request.password()));
 
@@ -132,15 +133,19 @@ public class ConsoleController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String merchantOrderNo) {
         String merchantId = tenantScope(user);
-        return queryRepository.listPayments(merchantId, blankToNull(status), blankToNull(merchantOrderNo),
-                Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+        return queryRepository.listPayments(
+                merchantId,
+                blankToNull(status),
+                blankToNull(merchantOrderNo),
+                Math.max(page, 0),
+                Math.min(Math.max(size, 1), 100));
     }
 
     @GetMapping("/payments/{id}")
-    public ConsoleViews.PaymentRow getPayment(@AuthenticationPrincipal ConsoleUser user,
-                                              @PathVariable String id) {
+    public ConsoleViews.PaymentRow getPayment(@AuthenticationPrincipal ConsoleUser user, @PathVariable String id) {
         String merchantId = tenantScope(user);
-        return queryRepository.findPayment(id, merchantId)
+        return queryRepository
+                .findPayment(id, merchantId)
                 .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
     }
 
@@ -167,8 +172,14 @@ public class ConsoleController {
             throw new NoSuchElementException("商户不存在: " + merchantId);
         }
         return merchantApiKeyRepository.listByMerchant(merchantId).stream()
-                .map(key -> new ConsoleViews.ApiKeyRow(key.id(), key.merchantId(), key.name(),
-                        key.keyPrefix(), key.status(), key.createdAt(), key.revokedAt()))
+                .map(key -> new ConsoleViews.ApiKeyRow(
+                        key.id(),
+                        key.merchantId(),
+                        key.name(),
+                        key.keyPrefix(),
+                        key.status(),
+                        key.createdAt(),
+                        key.revokedAt()))
                 .toList();
     }
 
@@ -201,7 +212,8 @@ public class ConsoleController {
     @GetMapping("/merchants/{merchantId}/webhook")
     public ConsoleViews.WebhookConfigView getWebhookConfig(@PathVariable String merchantId) {
         requireMerchant(merchantId);
-        return webhookConfigRepository.find(merchantId)
+        return webhookConfigRepository
+                .find(merchantId)
                 .map(ConsoleController::toWebhookView)
                 .orElse(new ConsoleViews.WebhookConfigView(merchantId, null, false, false, null, null));
     }
@@ -209,8 +221,7 @@ public class ConsoleController {
     /** 首次配置必须提供密钥；后续更新密钥留空表示沿用原密钥。 */
     @PutMapping("/merchants/{merchantId}/webhook")
     public ConsoleViews.WebhookConfigView updateWebhookConfig(
-            @PathVariable String merchantId,
-            @RequestBody ConsoleViews.UpdateWebhookConfigRequest request) {
+            @PathVariable String merchantId, @RequestBody ConsoleViews.UpdateWebhookConfigRequest request) {
         requireMerchant(merchantId);
         String endpoint = requireText(request.endpoint(), "Webhook 地址不能为空");
         if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
@@ -226,7 +237,8 @@ public class ConsoleController {
         }
         boolean enabled = request.enabled() == null || request.enabled();
         webhookConfigRepository.upsert(merchantId, endpoint, secret, enabled, clock.instant());
-        return webhookConfigRepository.find(merchantId)
+        return webhookConfigRepository
+                .find(merchantId)
                 .map(ConsoleController::toWebhookView)
                 .orElseThrow(() -> new IllegalStateException("Webhook 配置保存失败: " + merchantId));
     }
@@ -238,8 +250,8 @@ public class ConsoleController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String status) {
-        return queryRepository.listWebhookDeliveries(tenantScope(user), blankToNull(status),
-                Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+        return queryRepository.listWebhookDeliveries(
+                tenantScope(user), blankToNull(status), Math.max(page, 0), Math.min(Math.max(size, 1), 100));
     }
 
     private void requireMerchant(String merchantId) {
@@ -248,10 +260,14 @@ public class ConsoleController {
         }
     }
 
-    private static ConsoleViews.WebhookConfigView toWebhookView(
-            MerchantWebhookConfigRepository.WebhookConfig config) {
-        return new ConsoleViews.WebhookConfigView(config.merchantId(), config.endpoint(),
-                config.enabled(), !config.secret().isBlank(), config.createdAt(), config.updatedAt());
+    private static ConsoleViews.WebhookConfigView toWebhookView(MerchantWebhookConfigRepository.WebhookConfig config) {
+        return new ConsoleViews.WebhookConfigView(
+                config.merchantId(),
+                config.endpoint(),
+                config.enabled(),
+                !config.secret().isBlank(),
+                config.createdAt(),
+                config.updatedAt());
     }
 
     @PostMapping("/users")
@@ -271,8 +287,8 @@ public class ConsoleController {
     }
 
     @GetMapping("/users")
-    public List<ConsoleViews.UserRow> listUsers(@AuthenticationPrincipal ConsoleUser user,
-                                                @RequestParam(required = false) String merchantId) {
+    public List<ConsoleViews.UserRow> listUsers(
+            @AuthenticationPrincipal ConsoleUser user, @RequestParam(required = false) String merchantId) {
         String tenant = user.platformAdmin() ? blankToNull(merchantId) : tenantScope(user);
         return adminRepository.listUsers(tenant);
     }
@@ -283,8 +299,8 @@ public class ConsoleController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String status) {
-        return queryRepository.listRefunds(tenantScope(user), blankToNull(status),
-                Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+        return queryRepository.listRefunds(
+                tenantScope(user), blankToNull(status), Math.max(page, 0), Math.min(Math.max(size, 1), 100));
     }
 
     @GetMapping("/reconciliation/batches")
@@ -292,8 +308,7 @@ public class ConsoleController {
             @AuthenticationPrincipal ConsoleUser user,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return queryRepository.listReconBatches(tenantScope(user), Math.max(page, 0),
-                Math.min(Math.max(size, 1), 100));
+        return queryRepository.listReconBatches(tenantScope(user), Math.max(page, 0), Math.min(Math.max(size, 1), 100));
     }
 
     @GetMapping("/reconciliation/batches/{batchId}")
@@ -318,8 +333,8 @@ public class ConsoleController {
             @RequestParam(defaultValue = "20") int size) {
         Instant from = bizDate.atStartOfDay(reconciliationZone).toInstant();
         Instant to = bizDate.plusDays(1).atStartOfDay(reconciliationZone).toInstant();
-        return queryRepository.listChannelStatements(from, to, blankToNull(provider),
-                Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+        return queryRepository.listChannelStatements(
+                from, to, blankToNull(provider), Math.max(page, 0), Math.min(Math.max(size, 1), 100));
     }
 
     /** 平台管理员导入渠道流水，以 (provider, kind, bizNo) 幂等。 */
@@ -345,14 +360,17 @@ public class ConsoleController {
 
     /** 导出批次明细 CSV，按登录用户租户范围切片；带 BOM 便于 Excel 识别 UTF-8。 */
     @GetMapping("/reconciliation/batches/{batchId}/items.csv")
-    public ResponseEntity<byte[]> exportReconciliationItems(@AuthenticationPrincipal ConsoleUser user,
-                                                            @PathVariable String batchId) {
-        ReconciliationService.BatchDetail detail =
-                reconciliationService.queryBatch(batchId, tenantScope(user));
+    public ResponseEntity<byte[]> exportReconciliationItems(
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {
+        ReconciliationService.BatchDetail detail = reconciliationService.queryBatch(batchId, tenantScope(user));
         String filename = "reconciliation-" + batchId + ".csv";
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build().toString())
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(filename, StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .body(toCsv(detail.items()).getBytes(StandardCharsets.UTF_8));
     }
@@ -361,15 +379,30 @@ public class ConsoleController {
         StringBuilder csv = new StringBuilder("\uFEFF");
         csv.append("类型,渠道交易号,商户号,本地金额(分),渠道金额(分),币种,本地状态,渠道状态,差异类型\n");
         for (ReconciliationService.ReconItem item : items) {
-            csv.append(csvCell(item.kind())).append(',')
-                    .append(csvCell(item.bizNo())).append(',')
-                    .append(csvCell(item.merchantId())).append(',')
-                    .append(csvCell(item.localAmountMinor() == null ? null : item.localAmountMinor().toString())).append(',')
-                    .append(csvCell(item.channelAmountMinor() == null ? null : item.channelAmountMinor().toString())).append(',')
-                    .append(csvCell(item.currency())).append(',')
-                    .append(csvCell(item.localStatus())).append(',')
-                    .append(csvCell(item.channelStatus())).append(',')
-                    .append(csvCell(item.diffType())).append('\n');
+            csv.append(csvCell(item.kind()))
+                    .append(',')
+                    .append(csvCell(item.bizNo()))
+                    .append(',')
+                    .append(csvCell(item.merchantId()))
+                    .append(',')
+                    .append(csvCell(
+                            item.localAmountMinor() == null
+                                    ? null
+                                    : item.localAmountMinor().toString()))
+                    .append(',')
+                    .append(csvCell(
+                            item.channelAmountMinor() == null
+                                    ? null
+                                    : item.channelAmountMinor().toString()))
+                    .append(',')
+                    .append(csvCell(item.currency()))
+                    .append(',')
+                    .append(csvCell(item.localStatus()))
+                    .append(',')
+                    .append(csvCell(item.channelStatus()))
+                    .append(',')
+                    .append(csvCell(item.diffType()))
+                    .append('\n');
         }
         return csv.toString();
     }
@@ -378,8 +411,10 @@ public class ConsoleController {
         if (value == null) {
             return "";
         }
-        if (value.indexOf(',') >= 0 || value.indexOf('"') >= 0
-                || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+        if (value.indexOf(',') >= 0
+                || value.indexOf('"') >= 0
+                || value.indexOf('\n') >= 0
+                || value.indexOf('\r') >= 0) {
             return '"' + value.replace("\"", "\"\"") + '"';
         }
         return value;

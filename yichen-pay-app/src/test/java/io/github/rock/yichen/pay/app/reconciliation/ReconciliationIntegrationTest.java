@@ -1,10 +1,22 @@
 package io.github.rock.yichen.pay.app.reconciliation;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.app.gateway.FakeChannelStatementProvider;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Currency;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,19 +28,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.Currency;
-import java.util.Map;
-import java.util.NoSuchElementException;
-import java.util.UUID;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @Testcontainers
@@ -61,7 +60,8 @@ class ReconciliationIntegrationTest {
 
     @BeforeEach
     void clean() {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         TRUNCATE TABLE recon_diff_ticket, recon_item, recon_batch, channel_statement,
                                        journal_line, journal_entry, refund_order, payment_order
                         RESTART IDENTITY CASCADE
@@ -114,8 +114,7 @@ class ReconciliationIntegrationTest {
         assertEquals(1, scoped.batch().matchedCount());
         assertEquals(0, scoped.batch().diffCount());
 
-        assertThrows(NoSuchElementException.class,
-                () -> reconciliation.queryBatch(batch.id(), "MRC-NOT-EXISTS"));
+        assertThrows(NoSuchElementException.class, () -> reconciliation.queryBatch(batch.id(), "MRC-NOT-EXISTS"));
     }
 
     @Test
@@ -126,8 +125,8 @@ class ReconciliationIntegrationTest {
         statements.clear();
         statements.record(statement(ChannelStatementPort.Kind.PAYMENT, tradeNo, 9_000, "SUCCEEDED"));
 
-        ReconciliationService.BatchDetail detail = reconciliation.queryBatch(
-                reconciliation.reconcile(bizDate()).id());
+        ReconciliationService.BatchDetail detail =
+                reconciliation.queryBatch(reconciliation.reconcile(bizDate()).id());
 
         assertEquals(1, detail.items().size());
         assertEquals("AMOUNT_MISMATCH", detail.items().get(0).diffType());
@@ -145,8 +144,8 @@ class ReconciliationIntegrationTest {
         statements.clear();
         statements.record(statement(ChannelStatementPort.Kind.PAYMENT, tradeNo, 10_000, "FAILED"));
 
-        ReconciliationService.BatchDetail detail = reconciliation.queryBatch(
-                reconciliation.reconcile(bizDate()).id());
+        ReconciliationService.BatchDetail detail =
+                reconciliation.queryBatch(reconciliation.reconcile(bizDate()).id());
 
         assertEquals(1, detail.items().size());
         assertEquals("STATUS_MISMATCH", detail.items().get(0).diffType());
@@ -159,8 +158,8 @@ class ReconciliationIntegrationTest {
         createPaid(10_000);
         statements.clear();
 
-        ReconciliationService.BatchDetail detail = reconciliation.queryBatch(
-                reconciliation.reconcile(bizDate()).id());
+        ReconciliationService.BatchDetail detail =
+                reconciliation.queryBatch(reconciliation.reconcile(bizDate()).id());
 
         assertEquals(1, detail.items().size());
         assertEquals("LOCAL_ONLY", detail.items().get(0).diffType());
@@ -205,7 +204,8 @@ class ReconciliationIntegrationTest {
     void resolvesTicketIdempotently() {
         statements.record(statement(ChannelStatementPort.Kind.REFUND, "fake-ext-3", 2_000, "SUCCEEDED"));
         ReconciliationService.BatchSummary batch = reconciliation.reconcile(bizDate());
-        ReconciliationService.ReconTicket ticket = reconciliation.queryBatch(batch.id()).tickets().get(0);
+        ReconciliationService.ReconTicket ticket =
+                reconciliation.queryBatch(batch.id()).tickets().get(0);
 
         ReconciliationService.ReconTicket resolved = reconciliation.resolveTicket(ticket.id(), "已核对渠道账单");
         assertEquals("RESOLVED", resolved.status());
@@ -245,8 +245,7 @@ class ReconciliationIntegrationTest {
     @Test
     @DisplayName("重跑不存在的批次抛 NoSuchElementException")
     void rerunUnknownBatchThrows() {
-        assertThrows(NoSuchElementException.class,
-                () -> reconciliation.rerunBatch("RB-not-exists"));
+        assertThrows(NoSuchElementException.class, () -> reconciliation.rerunBatch("RB-not-exists"));
     }
 
     private String createPaid(long amountMinor) {
@@ -261,7 +260,8 @@ class ReconciliationIntegrationTest {
     }
 
     private void insertMerchant(String id) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO merchant (id, code, name, status, created_at, updated_at)
                         VALUES (:id, :code, :name, 'ACTIVE', now(), now())
                         ON CONFLICT (id) DO NOTHING
@@ -272,8 +272,8 @@ class ReconciliationIntegrationTest {
                 .update();
     }
 
-    private ChannelStatementRecord statement(ChannelStatementPort.Kind kind, String bizNo,
-                                             long amountMinor, String status) {
+    private ChannelStatementRecord statement(
+            ChannelStatementPort.Kind kind, String bizNo, long amountMinor, String status) {
         return new ChannelStatementRecord(kind, bizNo, amountMinor, "CNY", status, Instant.now());
     }
 

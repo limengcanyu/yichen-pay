@@ -17,7 +17,11 @@ const router = createRouter({
       component: ConsoleLayout,
       children: [
         { path: '', redirect: '/payments' },
-        { path: 'payments', name: 'payments', component: () => import('@/views/PaymentListView.vue') },
+        {
+          path: 'payments',
+          name: 'payments',
+          component: () => import('@/views/PaymentListView.vue')
+        },
         {
           path: 'payments/:id',
           name: 'payment-detail',

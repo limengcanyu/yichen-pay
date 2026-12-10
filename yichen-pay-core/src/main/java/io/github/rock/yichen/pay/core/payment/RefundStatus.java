@@ -21,8 +21,7 @@ public enum RefundStatus {
             CREATED, Set.of(PROCESSING, FAILED),
             PROCESSING, Set.of(SUCCEEDED, FAILED),
             SUCCEEDED, Set.of(),
-            FAILED, Set.of()
-    );
+            FAILED, Set.of());
 
     public boolean canTransitionTo(RefundStatus next) {
         return ALLOWED.getOrDefault(this, Set.of()).contains(next);

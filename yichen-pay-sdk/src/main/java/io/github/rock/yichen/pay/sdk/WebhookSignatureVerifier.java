@@ -1,13 +1,13 @@
 package io.github.rock.yichen.pay.sdk;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * 出站 Webhook 签名校验工具，与服务端签名规则一致：
@@ -17,8 +17,7 @@ public final class WebhookSignatureVerifier {
 
     private static final String PREFIX = "v1=";
 
-    private WebhookSignatureVerifier() {
-    }
+    private WebhookSignatureVerifier() {}
 
     /** 生成签名，便于接收方集成测试。 */
     public static String sign(String secret, String timestamp, String body) {
@@ -30,8 +29,8 @@ public final class WebhookSignatureVerifier {
      *
      * @param signatureHeader 形如 {@code v1=<hex>}，支持逗号分隔的多个值
      */
-    public static void verify(String secret, String timestamp, String body, String signatureHeader,
-                              Instant now, Duration tolerance) {
+    public static void verify(
+            String secret, String timestamp, String body, String signatureHeader, Instant now, Duration tolerance) {
         requireText(secret, "secret");
         requireText(timestamp, "timestamp");
         requireText(signatureHeader, "signatureHeader");

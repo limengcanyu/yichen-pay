@@ -46,7 +46,12 @@
         </el-table-column>
         <el-table-column label="支付单号" min-width="210">
           <template #default="{ row }">
-            <el-link type="primary" class="mono" :title="row.paymentOrderId" @click="openPayment(row.paymentOrderId)">
+            <el-link
+              type="primary"
+              class="mono"
+              :title="row.paymentOrderId"
+              @click="openPayment(row.paymentOrderId)"
+            >
               {{ shortId(row.paymentOrderId) }}
             </el-link>
           </template>

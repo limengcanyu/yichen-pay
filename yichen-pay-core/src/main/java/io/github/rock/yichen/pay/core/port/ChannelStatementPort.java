@@ -17,14 +17,15 @@ public interface ChannelStatementPort {
     List<ChannelStatementRecord> fetch(Instant fromInclusive, Instant toExclusive);
 
     enum Kind {
-        PAYMENT, REFUND
+        PAYMENT,
+        REFUND
     }
 
     /**
      * 一条渠道流水。{@code bizNo} 使用渠道侧交易号，与本地渠道交易号对应。
      */
-    record ChannelStatementRecord(Kind kind, String bizNo, long amountMinor, String currency,
-                                  String status, Instant occurredAt) {
+    record ChannelStatementRecord(
+            Kind kind, String bizNo, long amountMinor, String currency, String status, Instant occurredAt) {
 
         public ChannelStatementRecord {
             if (kind == null) {

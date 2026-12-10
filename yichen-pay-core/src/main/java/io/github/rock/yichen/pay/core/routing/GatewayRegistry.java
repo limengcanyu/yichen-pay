@@ -1,7 +1,6 @@
 package io.github.rock.yichen.pay.core.routing;
 
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;

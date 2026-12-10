@@ -81,3 +81,22 @@ jobs:
         run: pip install -r requirements-docs.txt
       - name: 构建文档站
         run: mkdocs build --strict
+
+  console:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: yichen-pay-console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: yichen-pay-console/package-lock.json
+      - name: 安装依赖
+        run: npm ci
+      - name: 检查前端格式
+        run: npm run format:check
+      - name: 类型检查与构建
+        run: npm run build

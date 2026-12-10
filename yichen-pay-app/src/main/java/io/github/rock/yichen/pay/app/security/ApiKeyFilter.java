@@ -5,17 +5,16 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
-import org.springframework.stereotype.Component;
-import org.springframework.web.filter.OncePerRequestFilter;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * API Key 鉴权。支持两种密钥：
@@ -31,8 +30,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 
     public static final String HEADER_NAME = "X-API-Key";
     public static final String MERCHANT_ATTRIBUTE = "yichen.merchantId";
-    private static final List<String> PROTECTED_PREFIXES = List.of(
-            "/api/payments", "/api/reconciliation", "/api/dev");
+    private static final List<String> PROTECTED_PREFIXES = List.of("/api/payments", "/api/reconciliation", "/api/dev");
     private static final String PAYMENTS_PATH = "/api/payments";
     private static final String UNAUTHORIZED_BODY = "{\"message\":\"API Key 缺失或无效\"}";
     private static final String FORBIDDEN_BODY = "{\"message\":\"该 API Key 无权访问此接口\"}";
@@ -41,9 +39,10 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     private final String defaultMerchantId;
     private final MerchantApiKeyRepository merchantKeys;
 
-    public ApiKeyFilter(@Value("${yichen.security.api-key:}") String apiKey,
-                        @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId,
-                        MerchantApiKeyRepository merchantKeys) {
+    public ApiKeyFilter(
+            @Value("${yichen.security.api-key:}") String apiKey,
+            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId,
+            MerchantApiKeyRepository merchantKeys) {
         this.globalKey = apiKey == null ? new byte[0] : apiKey.getBytes(StandardCharsets.UTF_8);
         this.defaultMerchantId = defaultMerchantId;
         this.merchantKeys = merchantKeys;
@@ -52,13 +51,12 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return PROTECTED_PREFIXES.stream().noneMatch(prefix ->
-                path.equals(prefix) || path.startsWith(prefix + "/"));
+        return PROTECTED_PREFIXES.stream().noneMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
-                                    FilterChain filterChain) throws ServletException, IOException {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
         String provided = request.getHeader(HEADER_NAME);
         byte[] providedKey = provided == null ? new byte[0] : provided.getBytes(StandardCharsets.UTF_8);
         if (globalKey.length > 0 && MessageDigest.isEqual(globalKey, providedKey)) {

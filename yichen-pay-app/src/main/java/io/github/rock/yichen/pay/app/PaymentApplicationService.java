@@ -1,7 +1,6 @@
 package io.github.rock.yichen.pay.app;
 
 import io.github.rock.yichen.pay.core.money.Money;
-
 import java.time.Instant;
 import java.util.Map;
 
@@ -26,17 +25,22 @@ public interface PaymentApplicationService {
     PaymentDetail queryPayment(String merchantId, String paymentOrderId);
 
     /** merchantId 为空时归入默认商户，兼容未开启多商户的调用方。 */
-    record CreatePaymentCommand(String merchantId, String merchantOrderNo, Money amount, String subject,
-                                String idempotencyKey) {
-    }
+    record CreatePaymentCommand(
+            String merchantId, String merchantOrderNo, Money amount, String subject, String idempotencyKey) {}
 
     /** merchantId 非空时校验支付单归属，跨商户按不存在处理。 */
-    record RefundCommand(String merchantId, String paymentOrderId, Money amount, String idempotencyKey,
-                         String reason) {
-    }
+    record RefundCommand(
+            String merchantId, String paymentOrderId, Money amount, String idempotencyKey, String reason) {}
 
-    record PaymentDetail(String id, String merchantOrderNo, long amountMinor, String currency,
-                         String status, String provider, String channelTradeNo, long refundedMinor,
-                         Instant createdAt, Instant updatedAt) {
-    }
+    record PaymentDetail(
+            String id,
+            String merchantOrderNo,
+            long amountMinor,
+            String currency,
+            String status,
+            String provider,
+            String channelTradeNo,
+            long refundedMinor,
+            Instant createdAt,
+            Instant updatedAt) {}
 }

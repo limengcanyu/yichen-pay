@@ -2,7 +2,6 @@ package io.github.rock.yichen.pay.core.billing;
 
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
-
 import java.time.Instant;
 import java.util.Objects;
 
@@ -27,9 +26,15 @@ public final class Subscription {
     private Instant updatedAt;
     private long version;
 
-    private Subscription(String id, String customerId, String planCode, Money amount,
-                         Instant currentPeriodStart, Instant currentPeriodEnd,
-                         Instant trialEnd, Instant createdAt) {
+    private Subscription(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant createdAt) {
         this.id = requireText(id, "订阅号");
         this.customerId = requireText(customerId, "客户号");
         this.planCode = requireText(planCode, "套餐编码");
@@ -48,11 +53,16 @@ public final class Subscription {
         this.updatedAt = createdAt;
     }
 
-    public static Subscription create(String id, String customerId, String planCode, Money amount,
-                                      Instant currentPeriodStart, Instant currentPeriodEnd,
-                                      Instant trialEnd, Instant now) {
-        return new Subscription(id, customerId, planCode, amount,
-                currentPeriodStart, currentPeriodEnd, trialEnd, now);
+    public static Subscription create(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant now) {
+        return new Subscription(id, customerId, planCode, amount, currentPeriodStart, currentPeriodEnd, trialEnd, now);
     }
 
     /** 试用结束扣款成功，或逾期重试扣款成功。 */

@@ -2,12 +2,11 @@ package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.Kind;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 /**
  * 渠道资金流水仓储。以 (provider, kind, biz_no) 唯一，重复导入按幂等跳过。
@@ -25,7 +24,8 @@ public class JdbcChannelStatementRepository {
     public int insertAll(String provider, List<ChannelStatementRecord> records) {
         int inserted = 0;
         for (ChannelStatementRecord record : records) {
-            inserted += jdbc.sql("""
+            inserted += jdbc.sql(
+                            """
                             INSERT INTO channel_statement (
                                 provider, kind, biz_no, amount_minor, currency, status, occurred_at)
                             VALUES (
@@ -46,7 +46,8 @@ public class JdbcChannelStatementRepository {
 
     /** 查询 [fromInclusive, toExclusive) 内的渠道流水。 */
     public List<ChannelStatementRecord> findBetween(String provider, Instant fromInclusive, Instant toExclusive) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT kind, biz_no, amount_minor, currency, status, occurred_at
                         FROM channel_statement
                         WHERE provider = :provider

@@ -27,21 +27,39 @@ public interface ReconciliationService {
     /** 删除已有批次并对同一业务日重新对账，用于补录流水或修正数据后复算。 */
     BatchSummary rerunBatch(String batchId);
 
-    record BatchSummary(String id, LocalDate bizDate, String provider, String status,
-                        int totalCount, int matchedCount, int diffCount,
-                        Instant createdAt, Instant completedAt) {
-    }
+    record BatchSummary(
+            String id,
+            LocalDate bizDate,
+            String provider,
+            String status,
+            int totalCount,
+            int matchedCount,
+            int diffCount,
+            Instant createdAt,
+            Instant completedAt) {}
 
     /** merchantId 为空表示无主流水（渠道独有且无法匹配本地单），归平台视角。 */
-    record ReconItem(long id, String kind, String bizNo, String merchantId, Long localAmountMinor,
-                     Long channelAmountMinor, String localStatus, String channelStatus,
-                     String currency, String diffType) {
-    }
+    record ReconItem(
+            long id,
+            String kind,
+            String bizNo,
+            String merchantId,
+            Long localAmountMinor,
+            Long channelAmountMinor,
+            String localStatus,
+            String channelStatus,
+            String currency,
+            String diffType) {}
 
-    record ReconTicket(String id, String batchId, long reconItemId, String diffType, String status,
-                       String remark, Instant createdAt, Instant updatedAt) {
-    }
+    record ReconTicket(
+            String id,
+            String batchId,
+            long reconItemId,
+            String diffType,
+            String status,
+            String remark,
+            Instant createdAt,
+            Instant updatedAt) {}
 
-    record BatchDetail(BatchSummary batch, List<ReconItem> items, List<ReconTicket> tickets) {
-    }
+    record BatchDetail(BatchSummary batch, List<ReconItem> items, List<ReconTicket> tickets) {}
 }

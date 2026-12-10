@@ -10,7 +10,6 @@ import io.github.rock.yichen.pay.sdk.model.CreatePaymentRequest;
 import io.github.rock.yichen.pay.sdk.model.IdResponse;
 import io.github.rock.yichen.pay.sdk.model.PaymentDetail;
 import io.github.rock.yichen.pay.sdk.model.RefundRequest;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -41,9 +40,9 @@ public final class YichenPayClient {
 
     private YichenPayClient(Builder builder) {
         this.baseUri = URI.create(stripTrailingSlash(builder.baseUrl));
-        this.http = builder.http != null ? builder.http : HttpClient.newBuilder()
-                .connectTimeout(builder.requestTimeout)
-                .build();
+        this.http = builder.http != null
+                ? builder.http
+                : HttpClient.newBuilder().connectTimeout(builder.requestTimeout).build();
         this.mapper = JsonMapper.builder()
                 .addModule(new JavaTimeModule())
                 .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -62,16 +61,14 @@ public final class YichenPayClient {
     public String createPayment(CreatePaymentRequest request) {
         Objects.requireNonNull(request, "request");
         requireText(request.idempotencyKey(), "idempotencyKey");
-        IdResponse response = execute("POST", "/api/payments", request, new TypeReference<IdResponse>() {
-        });
+        IdResponse response = execute("POST", "/api/payments", request, new TypeReference<IdResponse>() {});
         return response.id();
     }
 
     /** 查询支付单详情。 */
     public PaymentDetail getPayment(String paymentId) {
         requireText(paymentId, "paymentId");
-        return execute("GET", "/api/payments/" + paymentId, null, new TypeReference<PaymentDetail>() {
-        });
+        return execute("GET", "/api/payments/" + paymentId, null, new TypeReference<PaymentDetail>() {});
     }
 
     /** 发起退款，返回退款单号；相同幂等键返回已存在的退款单号。 */
@@ -79,9 +76,8 @@ public final class YichenPayClient {
         requireText(paymentId, "paymentId");
         Objects.requireNonNull(request, "request");
         requireText(request.idempotencyKey(), "idempotencyKey");
-        IdResponse response = execute("POST", "/api/payments/" + paymentId + "/refunds", request,
-                new TypeReference<IdResponse>() {
-                });
+        IdResponse response =
+                execute("POST", "/api/payments/" + paymentId + "/refunds", request, new TypeReference<IdResponse>() {});
         return response.id();
     }
 
@@ -98,12 +94,11 @@ public final class YichenPayClient {
                     request.method(method, HttpRequest.BodyPublishers.noBody());
                 } else {
                     request.header("Content-Type", JSON_CONTENT_TYPE)
-                            .method(method, HttpRequest.BodyPublishers.ofString(toJson(body),
-                                    StandardCharsets.UTF_8));
+                            .method(method, HttpRequest.BodyPublishers.ofString(toJson(body), StandardCharsets.UTF_8));
                 }
 
-                HttpResponse<String> response = http.send(request.build(),
-                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                HttpResponse<String> response =
+                        http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 int status = response.statusCode();
                 if (status >= 200 && status < 300) {
                     return fromJson(response.body(), type);
@@ -160,8 +155,7 @@ public final class YichenPayClient {
         } catch (JsonProcessingException ignored) {
             // 非 JSON 响应，退回原始报文
         }
-        return body == null || body.isBlank() ? "HTTP " + status
-                : body.substring(0, Math.min(body.length(), 500));
+        return body == null || body.isBlank() ? "HTTP " + status : body.substring(0, Math.min(body.length(), 500));
     }
 
     private static String stripTrailingSlash(String value) {
@@ -183,8 +177,7 @@ public final class YichenPayClient {
         private Duration retryBackoff = Duration.ofMillis(200);
         private String apiKey;
 
-        private Builder() {
-        }
+        private Builder() {}
 
         public Builder baseUrl(String baseUrl) {
             this.baseUrl = baseUrl;

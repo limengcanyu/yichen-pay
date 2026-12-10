@@ -33,8 +33,7 @@ public enum PaymentStatus {
             PARTIALLY_REFUNDED, Set.of(REFUNDING),
             FAILED, Set.of(),
             CLOSED, Set.of(),
-            REFUNDED, Set.of()
-    );
+            REFUNDED, Set.of());
 
     public boolean canTransitionTo(PaymentStatus next) {
         return ALLOWED.getOrDefault(this, Set.of()).contains(next);

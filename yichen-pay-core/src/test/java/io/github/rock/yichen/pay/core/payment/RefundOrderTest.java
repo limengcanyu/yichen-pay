@@ -1,16 +1,15 @@
 package io.github.rock.yichen.pay.core.payment;
 
-import io.github.rock.yichen.pay.core.money.Money;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
-import java.time.Instant;
-import java.util.Currency;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.rock.yichen.pay.core.money.Money;
+import java.time.Instant;
+import java.util.Currency;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class RefundOrderTest {
 
@@ -44,8 +43,7 @@ class RefundOrderTest {
     void rejectsSkippingProcessing() {
         RefundOrder refund = newRefund();
 
-        assertThrows(IllegalStateTransitionException.class,
-                () -> refund.markSucceeded("re_1", NOW));
+        assertThrows(IllegalStateTransitionException.class, () -> refund.markSucceeded("re_1", NOW));
 
         assertEquals(RefundStatus.CREATED, refund.status());
         assertNull(refund.channelRefundNo());
@@ -54,7 +52,8 @@ class RefundOrderTest {
     @Test
     @DisplayName("退款金额必须大于 0")
     void rejectsZeroAmount() {
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> RefundOrder.create("RF-1", "PO-1", "IDEM-R1", Money.ofMinor(0, CNY), NOW));
     }
 

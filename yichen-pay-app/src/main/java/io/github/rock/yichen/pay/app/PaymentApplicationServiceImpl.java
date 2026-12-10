@@ -15,14 +15,6 @@ import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
 import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -32,6 +24,13 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PaymentApplicationServiceImpl implements PaymentApplicationService {
@@ -49,17 +48,17 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final TransactionTemplate transactions;
     private final String defaultMerchantId;
 
-    public PaymentApplicationServiceImpl(PaymentOrderRepository paymentOrders,
-                                         RefundOrderRepository refundOrders,
-                                         GatewayRegistry gateways,
-                                         LedgerPort ledger,
-                                         OutboxPort outbox,
-                                         Clock clock,
-                                         RefundProperties refundProperties,
-                                         PayMetrics metrics,
-                                         PlatformTransactionManager transactionManager,
-                                         @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}")
-                                         String defaultMerchantId) {
+    public PaymentApplicationServiceImpl(
+            PaymentOrderRepository paymentOrders,
+            RefundOrderRepository refundOrders,
+            GatewayRegistry gateways,
+            LedgerPort ledger,
+            OutboxPort outbox,
+            Clock clock,
+            RefundProperties refundProperties,
+            PayMetrics metrics,
+            PlatformTransactionManager transactionManager,
+            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
         this.gateways = gateways;
@@ -77,8 +76,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     public String createPayment(CreatePaymentCommand command) {
         String merchantId = resolveMerchantId(command.merchantId());
         return paymentOrders
-                .findByMerchantOrderNoAndIdempotencyKey(merchantId, command.merchantOrderNo(),
-                        command.idempotencyKey())
+                .findByMerchantOrderNoAndIdempotencyKey(merchantId, command.merchantOrderNo(), command.idempotencyKey())
                 .map(PaymentOrder::id)
                 .orElseGet(() -> doCreatePayment(command, merchantId));
     }
@@ -96,8 +94,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         if (!paymentOrders.insert(order, merchantId)) {
             // 并发下幂等键冲突：以库中已存在的单为准
             return paymentOrders
-                    .findByMerchantOrderNoAndIdempotencyKey(merchantId, command.merchantOrderNo(),
-                            command.idempotencyKey())
+                    .findByMerchantOrderNoAndIdempotencyKey(
+                            merchantId, command.merchantOrderNo(), command.idempotencyKey())
                     .map(PaymentOrder::id)
                     .orElseThrow(() -> new IllegalStateException("幂等冲突后未找到支付单"));
         }
@@ -109,13 +107,13 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
      * 按路由顺序尝试下单。只有渠道未受理（未返回交易号）时才换下一个渠道，
      * 一旦渠道受理就立即返回，避免重复下单；create 阶段不捕获资金，降级不会重复扣款。
      */
-    private PaymentGateway.ChannelOrder createOnChannel(CreatePaymentCommand command, String orderNo,
-                                                        PaymentOrder order) {
+    private PaymentGateway.ChannelOrder createOnChannel(
+            CreatePaymentCommand command, String orderNo, PaymentOrder order) {
         List<String> failures = new ArrayList<>();
         for (PaymentGateway gateway : gateways.routingOrder()) {
             try {
-                PaymentGateway.ChannelOrder channelOrder = gateway.create(new PaymentGateway.CreateRequest(
-                        orderNo, command.amount(), command.subject(), null, null));
+                PaymentGateway.ChannelOrder channelOrder = gateway.create(
+                        new PaymentGateway.CreateRequest(orderNo, command.amount(), command.subject(), null, null));
                 order.bindProvider(gateway.provider());
                 return channelOrder;
             } catch (ChannelException ex) {
@@ -124,8 +122,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                 if (!ex.retryable()) {
                     throw ex;
                 }
-                log.warn("渠道下单失败，准备降级: orderNo={}, provider={}, reason={}",
-                        orderNo, gateway.provider(), ex.getMessage());
+                log.warn(
+                        "渠道下单失败，准备降级: orderNo={}, provider={}, reason={}",
+                        orderNo,
+                        gateway.provider(),
+                        ex.getMessage());
             }
         }
         throw new ChannelException("所有渠道下单失败: " + String.join("; ", failures), true);
@@ -134,8 +135,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     @Override
     public String refund(RefundCommand command) {
         requirePaymentOwnership(command.merchantId(), command.paymentOrderId());
-        Optional<RefundOrder> existing = refundOrders
-                .findByPaymentOrderIdAndIdempotencyKey(command.paymentOrderId(), command.idempotencyKey());
+        Optional<RefundOrder> existing =
+                refundOrders.findByPaymentOrderIdAndIdempotencyKey(command.paymentOrderId(), command.idempotencyKey());
         if (existing.isPresent()) {
             return existing.get().id();
         }
@@ -159,8 +160,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         order.startRefund(now);
         paymentOrders.update(order);
 
-        RefundOrder refund = RefundOrder.create(
-                refundNo, order.id(), command.idempotencyKey(), command.amount(), now);
+        RefundOrder refund = RefundOrder.create(refundNo, order.id(), command.idempotencyKey(), command.amount(), now);
         refund.markProcessing(now);
         if (!refundOrders.insert(refund)) {
             throw new IllegalStateException("退款幂等冲突: " + refundNo);
@@ -181,8 +181,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         } catch (ChannelException ex) {
             metrics.channelError(ticket.provider(), ex.retryable());
             if (ex.retryable()) {
-                log.warn("渠道退款结果未知，保留待补偿: refundNo={}, provider={}, reason={}",
-                        ticket.refundNo(), ticket.provider(), ex.getMessage());
+                log.warn(
+                        "渠道退款结果未知，保留待补偿: refundNo={}, provider={}, reason={}",
+                        ticket.refundNo(),
+                        ticket.provider(),
+                        ex.getMessage());
                 return ticket.refundNo();
             }
             completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage());
@@ -190,21 +193,24 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         }
 
         boolean succeeded = "SUCCEEDED".equals(channelRefund.status());
-        completeRefund(ticket, succeeded, channelRefund.channelRefundNo(),
+        completeRefund(
+                ticket,
+                succeeded,
+                channelRefund.channelRefundNo(),
                 succeeded ? null : "渠道退款失败: " + channelRefund.status());
         return ticket.refundNo();
     }
 
     /** 阶段二：写退款结果、账本与 Outbox。已终态的退款单直接返回，保证幂等。 */
-    private void completeRefund(RefundTicket ticket, boolean succeeded,
-                                String channelRefundNo, String failureReason) {
-        transactions.executeWithoutResult(status ->
-                doCompleteRefund(ticket, succeeded, channelRefundNo, failureReason));
+    private void completeRefund(RefundTicket ticket, boolean succeeded, String channelRefundNo, String failureReason) {
+        transactions.executeWithoutResult(
+                status -> doCompleteRefund(ticket, succeeded, channelRefundNo, failureReason));
     }
 
-    private void doCompleteRefund(RefundTicket ticket, boolean succeeded,
-                                  String channelRefundNo, String failureReason) {
-        RefundOrder refund = refundOrders.findById(ticket.refundNo())
+    private void doCompleteRefund(
+            RefundTicket ticket, boolean succeeded, String channelRefundNo, String failureReason) {
+        RefundOrder refund = refundOrders
+                .findById(ticket.refundNo())
                 .orElseThrow(() -> new IllegalStateException("退款单不存在: " + ticket.refundNo()));
         if (refund.status() != RefundStatus.PROCESSING) {
             return;
@@ -233,33 +239,33 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
      * 供后台调度器调用；渠道必须按退款单号幂等，重复调用不会重复退款。
      */
     public int recoverStaleRefunds() {
-        Instant before = clock.instant()
-                .minusSeconds(Math.max(refundProperties.getProcessingTimeoutSeconds(), 0));
-        List<RefundOrder> stale = refundOrders.findStaleProcessing(
-                before, Math.max(refundProperties.getRecoveryBatchSize(), 1));
+        Instant before = clock.instant().minusSeconds(Math.max(refundProperties.getProcessingTimeoutSeconds(), 0));
+        List<RefundOrder> stale =
+                refundOrders.findStaleProcessing(before, Math.max(refundProperties.getRecoveryBatchSize(), 1));
 
         int recovered = 0;
         for (RefundOrder refund : stale) {
-            RefundTicket ticket = new RefundTicket(
-                    refund.id(), refund.paymentOrderId(), null, refund.amount(), null);
+            RefundTicket ticket = new RefundTicket(refund.id(), refund.paymentOrderId(), null, refund.amount(), null);
             try {
                 PaymentOrder payment = requirePaymentOrder(refund.paymentOrderId());
                 PaymentGateway gateway = gateways.require(payment.provider());
-                PaymentGateway.ChannelRefund result = gateway.refund(new PaymentGateway.RefundRequest(
-                        payment.id(), refund.id(), refund.amount(), null));
+                PaymentGateway.ChannelRefund result = gateway.refund(
+                        new PaymentGateway.RefundRequest(payment.id(), refund.id(), refund.amount(), null));
                 boolean succeeded = "SUCCEEDED".equals(result.status());
-                completeRefund(ticket, succeeded, result.channelRefundNo(),
-                        succeeded ? null : "渠道退款失败: " + result.status());
+                completeRefund(
+                        ticket, succeeded, result.channelRefundNo(), succeeded ? null : "渠道退款失败: " + result.status());
                 recovered++;
             } catch (ChannelException ex) {
                 if (!ex.retryable()) {
                     completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage());
                 }
-                log.warn("退款补偿未完成，留待下次重试: refundNo={}, retryable={}, reason={}",
-                        refund.id(), ex.retryable(), ex.getMessage());
+                log.warn(
+                        "退款补偿未完成，留待下次重试: refundNo={}, retryable={}, reason={}",
+                        refund.id(),
+                        ex.retryable(),
+                        ex.getMessage());
             } catch (RuntimeException ex) {
-                log.warn("退款补偿异常，留待下次重试: refundNo={}, reason={}",
-                        refund.id(), ex.getMessage());
+                log.warn("退款补偿异常，留待下次重试: refundNo={}, reason={}", refund.id(), ex.getMessage());
             }
         }
         return recovered;
@@ -269,8 +275,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     @Transactional
     public void handleNotification(String provider, String rawBody, Map<String, String> headers) {
         PaymentGateway gateway = gateways.require(provider);
-        PaymentGateway.ChannelNotification notification =
-                gateway.verifyAndParseNotification(rawBody, headers);
+        PaymentGateway.ChannelNotification notification = gateway.verifyAndParseNotification(rawBody, headers);
 
         PaymentOrder order = requirePaymentOrder(notification.orderNo());
 
@@ -281,9 +286,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
         Instant now = clock.instant();
         if (notification.succeeded()) {
-            String tradeNo = notification.channelTradeNo() != null
-                    ? notification.channelTradeNo()
-                    : order.channelTradeNo();
+            String tradeNo =
+                    notification.channelTradeNo() != null ? notification.channelTradeNo() : order.channelTradeNo();
             order.markSucceeded(tradeNo, now);
             ledger.post(PaymentPosting.paymentSucceeded(order.id(), order.amount(), now));
             outbox.append(paymentEvent(order, "payment.succeeded", now));
@@ -340,8 +344,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         return new OutboxPort.OutboxMessage(eventId, "PAYMENT", order.id(), eventType, merchantId, payload, now);
     }
 
-    private OutboxPort.OutboxMessage refundEvent(RefundOrder refund, PaymentOrder payment,
-                                                 String eventType, Instant now) {
+    private OutboxPort.OutboxMessage refundEvent(
+            RefundOrder refund, PaymentOrder payment, String eventType, Instant now) {
         String eventId = newId("EV");
         // 退款事件沿用原支付单的商户归属
         String merchantId = paymentOrders.findMerchantId(payment.id()).orElse(null);
@@ -362,8 +366,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     }
 
     private PaymentOrder requirePaymentOrder(String id) {
-        return paymentOrders.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
+        return paymentOrders.findById(id).orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
     }
 
     /** merchantId 为空表示未开启多商户（开放模式），不做归属限制。 */
@@ -371,7 +374,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         if (merchantId == null || merchantId.isBlank()) {
             return;
         }
-        String owner = paymentOrders.findMerchantId(paymentOrderId)
+        String owner = paymentOrders
+                .findMerchantId(paymentOrderId)
                 .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + paymentOrderId));
         if (!merchantId.equals(owner)) {
             throw new NoSuchElementException("支付单不存在: " + paymentOrderId);
@@ -387,7 +391,5 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     }
 
     /** 两阶段退款在事务之间传递的上下文，不包含可变聚合。 */
-    private record RefundTicket(String refundNo, String paymentOrderId, String provider,
-                                Money amount, String reason) {
-    }
+    private record RefundTicket(String refundNo, String paymentOrderId, String provider, Money amount, String reason) {}
 }

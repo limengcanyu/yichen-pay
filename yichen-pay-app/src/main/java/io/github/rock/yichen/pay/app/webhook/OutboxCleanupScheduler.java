@@ -1,14 +1,13 @@
 package io.github.rock.yichen.pay.app.webhook;
 
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcOutboxRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-
-import java.time.Clock;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 
 /**
  * Outbox 保留策略：定期清理超过保留天数的事件，避免 Webhook 长期关闭或持续投递时
@@ -29,7 +28,8 @@ public class OutboxCleanupScheduler {
         this.clock = clock;
     }
 
-    @Scheduled(fixedDelayString = "${yichen.webhook.cleanup-interval-ms:3600000}",
+    @Scheduled(
+            fixedDelayString = "${yichen.webhook.cleanup-interval-ms:3600000}",
             initialDelayString = "${yichen.webhook.cleanup-initial-delay-ms:600000}")
     public void scheduledCleanup() {
         try {

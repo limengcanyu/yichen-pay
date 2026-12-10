@@ -1,13 +1,12 @@
 package io.github.rock.yichen.pay.app.api;
 
-import io.github.rock.yichen.pay.core.port.ChannelException;
-import org.junit.jupiter.api.Test;
-import org.springframework.http.ResponseEntity;
-
-import java.util.Map;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import io.github.rock.yichen.pay.core.port.ChannelException;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
 
 class ApiExceptionHandlerTest {
 
@@ -15,7 +14,8 @@ class ApiExceptionHandlerTest {
 
     @Test
     void channelErrorDoesNotLeakChannelResponseBody() {
-        String rawChannelError = "Stripe 调用失败: 402 {\"error\":{\"code\":\"card_declined\",\"request_log_url\":\"https://stripe.internal/logs/req_123\"}}";
+        String rawChannelError =
+                "Stripe 调用失败: 402 {\"error\":{\"code\":\"card_declined\",\"request_log_url\":\"https://stripe.internal/logs/req_123\"}}";
 
         ResponseEntity<Map<String, String>> response =
                 handler.channelError(new ChannelException(rawChannelError, false));

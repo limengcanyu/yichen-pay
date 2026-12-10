@@ -55,7 +55,13 @@
             show-icon
             class="error"
           />
-          <el-button type="primary" size="large" native-type="submit" :loading="loading" class="submit">
+          <el-button
+            type="primary"
+            size="large"
+            native-type="submit"
+            :loading="loading"
+            class="submit"
+          >
             登录
           </el-button>
         </el-form>

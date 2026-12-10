@@ -1,7 +1,6 @@
 package io.github.rock.yichen.pay.core.payment;
 
 import io.github.rock.yichen.pay.core.money.Money;
-
 import java.time.Instant;
 import java.util.Objects;
 
@@ -35,19 +34,27 @@ public final class PaymentOrder {
         this.updatedAt = createdAt;
     }
 
-    public static PaymentOrder create(String id, String merchantOrderNo, String idempotencyKey,
-                                      Money amount, Instant now) {
+    public static PaymentOrder create(
+            String id, String merchantOrderNo, String idempotencyKey, Money amount, Instant now) {
         return new PaymentOrder(id, merchantOrderNo, idempotencyKey, amount, now);
     }
 
     /**
      * 从持久化数据恢复聚合，不做状态迁移校验。仅供仓储层使用。
      */
-    public static PaymentOrder restore(String id, String merchantOrderNo, String idempotencyKey,
-                                       Money amount, PaymentStatus status, String provider,
-                                       String channelTradeNo, Money refundedAmount,
-                                       String failureReason, Instant createdAt, Instant updatedAt,
-                                       long version) {
+    public static PaymentOrder restore(
+            String id,
+            String merchantOrderNo,
+            String idempotencyKey,
+            Money amount,
+            PaymentStatus status,
+            String provider,
+            String channelTradeNo,
+            Money refundedAmount,
+            String failureReason,
+            Instant createdAt,
+            Instant updatedAt,
+            long version) {
         PaymentOrder order = new PaymentOrder(id, merchantOrderNo, idempotencyKey, amount, createdAt);
         order.status = Objects.requireNonNull(status, "状态不能为空");
         order.provider = provider;

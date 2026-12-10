@@ -115,7 +115,9 @@
             v-model="webhookForm.secret"
             type="password"
             show-password
-            :placeholder="webhook.secretConfigured ? '已配置，留空表示沿用原密钥' : '首次配置必须填写'"
+            :placeholder="
+              webhook.secretConfigured ? '已配置，留空表示沿用原密钥' : '首次配置必须填写'
+            "
           />
         </el-form-item>
         <el-form-item label="启用投递">

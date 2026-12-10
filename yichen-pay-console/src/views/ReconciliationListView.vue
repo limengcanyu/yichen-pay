@@ -14,7 +14,9 @@
         <el-table-column label="批次号" min-width="220">
           <template #default="{ row }">
             <div class="id-cell">
-              <el-link type="primary" class="mono" @click="openDetail(row.id)">{{ row.id }}</el-link>
+              <el-link type="primary" class="mono" @click="openDetail(row.id)">{{
+                row.id
+              }}</el-link>
               <button class="copy-btn" title="复制批次号" @click="copyText(row.id)">
                 <el-icon><CopyDocument /></el-icon>
               </button>

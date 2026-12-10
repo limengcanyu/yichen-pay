@@ -16,11 +16,13 @@ public class WebhookProperties {
     private String endpoint = "";
     /** HMAC-SHA256 签名密钥。 */
     private String secret = "";
+
     private int maxAttempts = 5;
     private int batchSize = 20;
     private int timeoutSeconds = 5;
     /** SENDING 超过该秒数视为进程崩溃遗留，回收为 PENDING 重新投递。 */
     private long sendingTimeoutSeconds = 300;
+
     private long baseBackoffSeconds = 30;
     private long maxBackoffSeconds = 3600;
     /** SENT 事件保留天数，到期删除；<=0 表示不清理。 */
@@ -86,7 +88,8 @@ public class WebhookProperties {
         this.sendingTimeoutSeconds = sendingTimeoutSeconds;
     }
 
-    public long getBaseBackoffSeconds() {        return baseBackoffSeconds;
+    public long getBaseBackoffSeconds() {
+        return baseBackoffSeconds;
     }
 
     public void setBaseBackoffSeconds(long baseBackoffSeconds) {

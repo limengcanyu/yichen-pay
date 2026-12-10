@@ -1,7 +1,5 @@
 package io.github.rock.yichen.pay.adapter.stripe;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -10,6 +8,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * 校验 Stripe Webhook 签名。
@@ -65,11 +65,9 @@ public final class StripeSignatureVerifier {
             throw new IllegalArgumentException("Stripe-Signature 已过期");
         }
 
-        byte[] expected = hmacHex(webhookSecret, timestamp + "." + payload)
-                .getBytes(StandardCharsets.UTF_8);
+        byte[] expected = hmacHex(webhookSecret, timestamp + "." + payload).getBytes(StandardCharsets.UTF_8);
         boolean matched = signatures.stream()
-                .anyMatch(signature -> MessageDigest.isEqual(
-                        expected, signature.getBytes(StandardCharsets.UTF_8)));
+                .anyMatch(signature -> MessageDigest.isEqual(expected, signature.getBytes(StandardCharsets.UTF_8)));
         if (!matched) {
             throw new IllegalArgumentException("Stripe-Signature 校验失败");
         }

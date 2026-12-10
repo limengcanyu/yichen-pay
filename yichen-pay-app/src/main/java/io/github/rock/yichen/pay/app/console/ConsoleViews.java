@@ -7,86 +7,123 @@ import java.util.List;
 /** 控制台接口的请求与响应模型。 */
 public final class ConsoleViews {
 
-    private ConsoleViews() {
-    }
+    private ConsoleViews() {}
 
-    public record LoginRequest(String username, String password) {
-    }
+    public record LoginRequest(String username, String password) {}
 
-    public record CsrfResponse(String token) {
-    }
+    public record CsrfResponse(String token) {}
 
-    public record PageResponse<T>(List<T> items, long total, int page, int size) {
-    }
+    public record PageResponse<T>(List<T> items, long total, int page, int size) {}
 
     public record UserView(String id, String username, String role, String merchantId, boolean platformAdmin) {
 
         public static UserView from(ConsoleUser user) {
-            return new UserView(user.id(), user.username(), user.role(), user.merchantId(),
-                    user.platformAdmin());
+            return new UserView(user.id(), user.username(), user.role(), user.merchantId(), user.platformAdmin());
         }
     }
 
-    public record PaymentRow(String id, String merchantId, String merchantOrderNo, long amountMinor,
-                             String currency, String status, String provider, String channelTradeNo,
-                             long refundedMinor, Instant createdAt, Instant updatedAt) {
-    }
+    public record PaymentRow(
+            String id,
+            String merchantId,
+            String merchantOrderNo,
+            long amountMinor,
+            String currency,
+            String status,
+            String provider,
+            String channelTradeNo,
+            long refundedMinor,
+            Instant createdAt,
+            Instant updatedAt) {}
 
-    public record MerchantRow(String id, String code, String name, String status) {
-    }
+    public record MerchantRow(String id, String code, String name, String status) {}
 
-    public record CreateMerchantRequest(String code, String name) {
-    }
+    public record CreateMerchantRequest(String code, String name) {}
 
-    public record ApiKeyRow(String id, String merchantId, String name, String keyPrefix,
-                            String status, Instant createdAt, Instant revokedAt) {
-    }
+    public record ApiKeyRow(
+            String id,
+            String merchantId,
+            String name,
+            String keyPrefix,
+            String status,
+            Instant createdAt,
+            Instant revokedAt) {}
 
-    public record CreateApiKeyRequest(String name) {
-    }
+    public record CreateApiKeyRequest(String name) {}
 
     /** key 为一次性明文，只在创建响应中返回，之后无法再次获取。 */
-    public record CreateApiKeyResponse(String id, String merchantId, String name, String keyPrefix,
-                                       String status, Instant createdAt, String key) {
-    }
+    public record CreateApiKeyResponse(
+            String id,
+            String merchantId,
+            String name,
+            String keyPrefix,
+            String status,
+            Instant createdAt,
+            String key) {}
 
-    public record CreateUserRequest(String merchantId, String username, String password) {
-    }
+    public record CreateUserRequest(String merchantId, String username, String password) {}
 
-    public record UserRow(String id, String username, String role, String merchantId, boolean enabled) {
-    }
+    public record UserRow(String id, String username, String role, String merchantId, boolean enabled) {}
 
-    public record RefundRow(String id, String paymentOrderId, String merchantId, String merchantOrderNo,
-                            long amountMinor, String currency, String status, String channelRefundNo,
-                            String failureReason, Instant createdAt, Instant updatedAt) {
-    }
+    public record RefundRow(
+            String id,
+            String paymentOrderId,
+            String merchantId,
+            String merchantOrderNo,
+            long amountMinor,
+            String currency,
+            String status,
+            String channelRefundNo,
+            String failureReason,
+            Instant createdAt,
+            Instant updatedAt) {}
 
-    public record ReconBatchRow(String id, LocalDate bizDate, String provider, String status,
-                                int totalCount, int matchedCount, int diffCount,
-                                Instant createdAt, Instant completedAt) {
-    }
+    public record ReconBatchRow(
+            String id,
+            LocalDate bizDate,
+            String provider,
+            String status,
+            int totalCount,
+            int matchedCount,
+            int diffCount,
+            Instant createdAt,
+            Instant completedAt) {}
 
     /** 渠道流水行；provider 为空表示平台视角不区分渠道。 */
-    public record ChannelStatementRow(long id, String provider, String kind, String bizNo,
-                                      long amountMinor, String currency, String status,
-                                      Instant occurredAt, Instant createdAt) {
-    }
+    public record ChannelStatementRow(
+            long id,
+            String provider,
+            String kind,
+            String bizNo,
+            long amountMinor,
+            String currency,
+            String status,
+            Instant occurredAt,
+            Instant createdAt) {}
 
     /** 差错工单处理请求；remark 为空表示仅标记已处理。 */
-    public record ResolveTicketRequest(String remark) {
-    }
+    public record ResolveTicketRequest(String remark) {}
 
     /** Webhook 配置视图；secret 只返回是否已配置，不回显明文。 */
-    public record WebhookConfigView(String merchantId, String endpoint, boolean enabled,
-                                    boolean secretConfigured, Instant createdAt, Instant updatedAt) {
-    }
+    public record WebhookConfigView(
+            String merchantId,
+            String endpoint,
+            boolean enabled,
+            boolean secretConfigured,
+            Instant createdAt,
+            Instant updatedAt) {}
 
     /** secret 为空表示沿用已保存的密钥。 */
-    public record UpdateWebhookConfigRequest(String endpoint, String secret, Boolean enabled) {
-    }
+    public record UpdateWebhookConfigRequest(String endpoint, String secret, Boolean enabled) {}
 
-    public record WebhookDeliveryRow(String id, String merchantId, String aggregateType,
-                                     String aggregateId, String eventType, String status, int attempts,
-                                     String lastError, Instant createdAt, Instant sentAt) {
-    }
+    public record WebhookDeliveryRow(
+            String id,
+            String merchantId,
+            String aggregateType,
+            String aggregateId,
+            String eventType,
+            String status,
+            int attempts,
+            String lastError,
+            Instant createdAt,
+            Instant sentAt) {}
 }

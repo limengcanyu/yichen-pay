@@ -2,7 +2,6 @@ package io.github.rock.yichen.pay.core.billing;
 
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
-
 import java.time.Instant;
 import java.util.Objects;
 
@@ -27,8 +26,14 @@ public final class Invoice {
     private Instant updatedAt;
     private long version;
 
-    private Invoice(String id, String subscriptionId, Money amount, Instant periodStart,
-                    Instant periodEnd, Instant dueAt, Instant createdAt) {
+    private Invoice(
+            String id,
+            String subscriptionId,
+            Money amount,
+            Instant periodStart,
+            Instant periodEnd,
+            Instant dueAt,
+            Instant createdAt) {
         this.id = requireText(id, "账单号");
         this.subscriptionId = requireText(subscriptionId, "订阅号");
         this.amount = Objects.requireNonNull(amount, "金额不能为空");
@@ -46,8 +51,14 @@ public final class Invoice {
         this.updatedAt = createdAt;
     }
 
-    public static Invoice create(String id, String subscriptionId, Money amount, Instant periodStart,
-                                 Instant periodEnd, Instant dueAt, Instant now) {
+    public static Invoice create(
+            String id,
+            String subscriptionId,
+            Money amount,
+            Instant periodStart,
+            Instant periodEnd,
+            Instant dueAt,
+            Instant now) {
         return new Invoice(id, subscriptionId, amount, periodStart, periodEnd, dueAt, now);
     }
 

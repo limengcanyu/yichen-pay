@@ -1,17 +1,16 @@
 package io.github.rock.yichen.pay.core.payment;
 
-import io.github.rock.yichen.pay.core.money.Money;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
-import java.time.Instant;
-import java.util.Currency;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.rock.yichen.pay.core.money.Money;
+import java.time.Instant;
+import java.util.Currency;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class PaymentOrderTest {
 
@@ -47,8 +46,7 @@ class PaymentOrderTest {
     void rejectsSkippingStates() {
         PaymentOrder order = newOrder();
 
-        assertThrows(IllegalStateTransitionException.class,
-                () -> order.markSucceeded("ch_123", NOW));
+        assertThrows(IllegalStateTransitionException.class, () -> order.markSucceeded("ch_123", NOW));
 
         assertEquals(PaymentStatus.CREATED, order.status());
         assertNull(order.channelTradeNo());
@@ -90,8 +88,7 @@ class PaymentOrderTest {
         PaymentOrder order = paidOrder();
         order.startRefund(NOW);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> order.applyRefund(Money.ofMinor(10_001, CNY), NOW));
+        assertThrows(IllegalArgumentException.class, () -> order.applyRefund(Money.ofMinor(10_001, CNY), NOW));
     }
 
     @Test

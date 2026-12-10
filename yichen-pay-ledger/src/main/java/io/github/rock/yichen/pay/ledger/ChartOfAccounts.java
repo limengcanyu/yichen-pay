@@ -15,6 +15,5 @@ public final class ChartOfAccounts {
     public static final LedgerAccount MERCHANT_PAYABLE =
             new LedgerAccount("2201", "商户待结算", LedgerPort.Direction.CREDIT);
 
-    private ChartOfAccounts() {
-    }
+    private ChartOfAccounts() {}
 }

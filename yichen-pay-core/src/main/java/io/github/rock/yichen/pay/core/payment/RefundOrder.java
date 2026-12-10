@@ -1,7 +1,6 @@
 package io.github.rock.yichen.pay.core.payment;
 
 import io.github.rock.yichen.pay.core.money.Money;
-
 import java.time.Instant;
 import java.util.Objects;
 
@@ -35,18 +34,25 @@ public final class RefundOrder {
         this.updatedAt = createdAt;
     }
 
-    public static RefundOrder create(String id, String paymentOrderId, String idempotencyKey,
-                                     Money amount, Instant now) {
+    public static RefundOrder create(
+            String id, String paymentOrderId, String idempotencyKey, Money amount, Instant now) {
         return new RefundOrder(id, paymentOrderId, idempotencyKey, amount, now);
     }
 
     /**
      * 从持久化数据恢复聚合，不做状态迁移校验。仅供仓储层使用。
      */
-    public static RefundOrder restore(String id, String paymentOrderId, String idempotencyKey,
-                                      Money amount, RefundStatus status, String channelRefundNo,
-                                      String failureReason, Instant createdAt, Instant updatedAt,
-                                      long version) {
+    public static RefundOrder restore(
+            String id,
+            String paymentOrderId,
+            String idempotencyKey,
+            Money amount,
+            RefundStatus status,
+            String channelRefundNo,
+            String failureReason,
+            Instant createdAt,
+            Instant updatedAt,
+            long version) {
         RefundOrder order = new RefundOrder(id, paymentOrderId, idempotencyKey, amount, createdAt);
         order.status = Objects.requireNonNull(status, "状态不能为空");
         order.channelRefundNo = channelRefundNo;

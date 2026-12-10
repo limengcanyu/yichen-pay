@@ -1,6 +1,8 @@
 package io.github.rock.yichen.pay.app.console;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -18,9 +20,6 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-
 /**
  * 控制台会话认证：账号密码登录，会话 Cookie + CSRF 保护。
  *
@@ -32,42 +31,49 @@ import java.nio.charset.StandardCharsets;
 public class ConsoleSecurityConfig {
 
     @Bean
-    public SecurityFilterChain consoleSecurityFilterChain(HttpSecurity http,
-                                                          SecurityContextRepository contextRepository)
-            throws Exception {
-        http
-                .securityContext(security -> security.securityContextRepository(contextRepository))
-                .csrf(csrf -> csrf
-                        .csrfTokenRepository(csrfTokenRepository())
+    public SecurityFilterChain consoleSecurityFilterChain(
+            HttpSecurity http, SecurityContextRepository contextRepository) throws Exception {
+        http.securityContext(security -> security.securityContextRepository(contextRepository))
+                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         .ignoringRequestMatchers(
-                                "/api/payments/**", "/api/reconciliation/**",
-                                "/api/notifications/**", "/api/dev/**", "/actuator/**"))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                        .requestMatchers("/api/notifications/**").permitAll()
-                        .requestMatchers("/api/console/auth/login", "/api/console/auth/csrf").permitAll()
+                                "/api/payments/**",
+                                "/api/reconciliation/**",
+                                "/api/notifications/**",
+                                "/api/dev/**",
+                                "/actuator/**"))
+                .authorizeHttpRequests(auth -> auth.requestMatchers("/actuator/health", "/actuator/health/**")
+                        .permitAll()
+                        .requestMatchers("/api/notifications/**")
+                        .permitAll()
+                        .requestMatchers("/api/console/auth/login", "/api/console/auth/csrf")
+                        .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/console/merchants", "/api/console/users")
                         .hasRole("PLATFORM_ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/console/merchants").hasRole("PLATFORM_ADMIN")
-                        .requestMatchers("/api/console/merchants/*/api-keys",
-                                "/api/console/merchants/*/webhook", "/api/console/api-keys/**")
+                        .requestMatchers(HttpMethod.GET, "/api/console/merchants")
                         .hasRole("PLATFORM_ADMIN")
-                        .requestMatchers(HttpMethod.POST,
+                        .requestMatchers(
+                                "/api/console/merchants/*/api-keys",
+                                "/api/console/merchants/*/webhook",
+                                "/api/console/api-keys/**")
+                        .hasRole("PLATFORM_ADMIN")
+                        .requestMatchers(
+                                HttpMethod.POST,
                                 "/api/console/reconciliation/batches",
                                 "/api/console/reconciliation/batches/*/rerun",
                                 "/api/console/reconciliation/tickets/*/resolve")
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/reconciliation/statements")
                         .hasRole("PLATFORM_ADMIN")
-                        .requestMatchers("/api/console/**").authenticated()
-                        .anyRequest().permitAll())
+                        .requestMatchers("/api/console/**")
+                        .authenticated()
+                        .anyRequest()
+                        .permitAll())
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
-                .exceptionHandling(handler -> handler
-                        .authenticationEntryPoint((request, response, ex) ->
+                .exceptionHandling(handler -> handler.authenticationEntryPoint((request, response, ex) ->
                                 writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, "未登录或会话已过期"))
                         .accessDeniedHandler((request, response, ex) ->
                                 writeJson(response, HttpServletResponse.SC_FORBIDDEN, "无权访问")));

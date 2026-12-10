@@ -2,7 +2,6 @@ package io.github.rock.yichen.pay.ledger;
 
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
-
 import java.time.Instant;
 import java.util.List;
 
@@ -33,6 +32,5 @@ public final class PaymentPosting {
                 occurredAt);
     }
 
-    private PaymentPosting() {
-    }
+    private PaymentPosting() {}
 }

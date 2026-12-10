@@ -51,7 +51,8 @@ http.interceptors.response.use(
   (error: AxiosError<ApiErrorBody>) => {
     const url = error.config?.url ?? ''
     // 登录与会话探测的 401 由页面自行处理，其余 401 视为会话过期
-    const handledByPage = url.endsWith('/auth/login') || url.endsWith('/auth/me') || url.endsWith('/auth/csrf')
+    const handledByPage =
+      url.endsWith('/auth/login') || url.endsWith('/auth/me') || url.endsWith('/auth/csrf')
     if (error.response?.status === 401 && !handledByPage) {
       csrfToken = null
       window.dispatchEvent(new Event('console:unauthorized'))

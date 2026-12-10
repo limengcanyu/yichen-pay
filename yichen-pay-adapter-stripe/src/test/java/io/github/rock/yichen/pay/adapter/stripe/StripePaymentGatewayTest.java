@@ -1,13 +1,11 @@
 package io.github.rock.yichen.pay.adapter.stripe;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.sun.net.httpserver.HttpServer;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -15,9 +13,10 @@ import java.time.Instant;
 import java.util.Currency;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class StripePaymentGatewayTest {
 
@@ -57,8 +56,8 @@ class StripePaymentGatewayTest {
     @Test
     @DisplayName("创建支付时按最小货币单位与元数据下单")
     void createsPaymentIntent() {
-        PaymentGateway.ChannelOrder order = gateway().create(new PaymentGateway.CreateRequest(
-                "PO-1", Money.ofMinor(1_000, CNY), "Pro 订阅", null, null));
+        PaymentGateway.ChannelOrder order = gateway()
+                .create(new PaymentGateway.CreateRequest("PO-1", Money.ofMinor(1_000, CNY), "Pro 订阅", null, null));
 
         assertEquals("/v1/payment_intents", LAST_PATH.get());
         assertEquals("pi_1", order.channelTradeNo());
@@ -71,8 +70,8 @@ class StripePaymentGatewayTest {
     @Test
     @DisplayName("退款状态统一转成大写，便于业务层判断")
     void normalizesRefundStatus() {
-        PaymentGateway.ChannelRefund refund = gateway().refund(new PaymentGateway.RefundRequest(
-                "PO-1", "RF-1", Money.ofMinor(1_000, CNY), "用户取消"));
+        PaymentGateway.ChannelRefund refund =
+                gateway().refund(new PaymentGateway.RefundRequest("PO-1", "RF-1", Money.ofMinor(1_000, CNY), "用户取消"));
 
         assertEquals("/v1/refunds", LAST_PATH.get());
         assertEquals("re_1", refund.channelRefundNo());
@@ -84,14 +83,15 @@ class StripePaymentGatewayTest {
     @Test
     @DisplayName("验签通过后能解析出订单号与支付结果")
     void parsesSignedNotification() {
-        String payload = """
+        String payload =
+                """
                 {"type":"payment_intent.succeeded","data":{"object":{"id":"pi_1","metadata":{"orderNo":"PO-1"}}}}
                 """;
         long timestamp = Instant.now().getEpochSecond();
         String signature = StripeSignatureVerifier.hmacHex(WEBHOOK_SECRET, timestamp + "." + payload);
 
-        PaymentGateway.ChannelNotification notification = gateway().verifyAndParseNotification(
-                payload, Map.of("Stripe-Signature", "t=" + timestamp + ",v1=" + signature));
+        PaymentGateway.ChannelNotification notification = gateway()
+                .verifyAndParseNotification(payload, Map.of("Stripe-Signature", "t=" + timestamp + ",v1=" + signature));
 
         assertEquals("PO-1", notification.orderNo());
         assertEquals("pi_1", notification.channelTradeNo());

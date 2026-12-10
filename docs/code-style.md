@@ -76,6 +76,21 @@
 - 一个提交只做一件事，测试与实现放在同一提交
 - 架构决策写入 `docs/adr/NNNN-*.md`；里程碑完成同步 README、CHANGELOG 与 AGENTS.md 进度
 
+## 自动化检查
+
+本地命令：
+
+```bash
+mvn spotless:apply                          # 格式化 Java
+mvn spotless:check                          # 校验 Java 格式（mvn verify 已包含）
+cd yichen-pay-console
+npm run format                              # 格式化前端 TS / Vue
+npm run format:check                        # 校验前端格式
+```
+
+CI 门禁：`mvn -B verify` 执行 `spotless:check`；`console` 作业执行 `npm run format:check`
+与 `npm run build`（含 `vue-tsc` 类型检查）。提交前先本地格式化，避免 CI 因格式失败。
+
 ## 评审清单
 
 - [ ] 命名、分层与依赖方向符合上述约定

@@ -20,8 +20,7 @@ public final class ApiKeyHasher {
     private static final int PREFIX_LENGTH = 12;
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private ApiKeyHasher() {
-    }
+    private ApiKeyHasher() {}
 
     public static String generate() {
         byte[] bytes = new byte[RANDOM_BYTES];

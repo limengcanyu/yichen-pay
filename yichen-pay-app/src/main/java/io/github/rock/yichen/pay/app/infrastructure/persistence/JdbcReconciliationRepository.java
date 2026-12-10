@@ -2,9 +2,6 @@ package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -14,6 +11,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 /**
  * 对账数据访问：读取本地成功流水，持久化批次、明细与差错工单。
@@ -29,7 +28,8 @@ public class JdbcReconciliationRepository {
 
     public List<LocalRecord> loadLocalRecords(Instant fromInclusive, Instant toExclusive) {
         List<LocalRecord> records = new ArrayList<>();
-        records.addAll(jdbc.sql("""
+        records.addAll(jdbc.sql(
+                        """
                         SELECT channel_trade_no AS biz_no, merchant_id, amount_minor, currency, status
                         FROM payment_order
                         WHERE created_at >= :fromInclusive AND created_at < :toExclusive
@@ -46,7 +46,8 @@ public class JdbcReconciliationRepository {
                         rs.getString("currency"),
                         rs.getString("status")))
                 .list());
-        records.addAll(jdbc.sql("""
+        records.addAll(jdbc.sql(
+                        """
                         SELECT ro.channel_refund_no AS biz_no, po.merchant_id, ro.amount_minor,
                                ro.currency, ro.status
                         FROM refund_order ro
@@ -69,7 +70,8 @@ public class JdbcReconciliationRepository {
     }
 
     public Optional<ReconciliationService.BatchSummary> findBatch(LocalDate bizDate, String provider) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT id, biz_date, provider, status, total_count, matched_count, diff_count,
                                created_at, completed_at
                         FROM recon_batch
@@ -82,7 +84,8 @@ public class JdbcReconciliationRepository {
     }
 
     public Optional<ReconciliationService.BatchSummary> findBatchById(String batchId) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT id, biz_date, provider, status, total_count, matched_count, diff_count,
                                created_at, completed_at
                         FROM recon_batch
@@ -95,7 +98,8 @@ public class JdbcReconciliationRepository {
 
     /** 批次以 (biz_date, provider) 唯一，冲突时返回 false。 */
     public boolean insertBatch(ReconciliationService.BatchSummary batch) {
-        int rows = jdbc.sql("""
+        int rows = jdbc.sql(
+                        """
                         INSERT INTO recon_batch (
                             id, biz_date, provider, status, total_count, matched_count, diff_count,
                             created_at, completed_at)
@@ -119,7 +123,8 @@ public class JdbcReconciliationRepository {
 
     /** 插入对账明细，返回自增主键。 */
     public long insertItem(String batchId, ReconciliationService.ReconItem item, Instant now) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         INSERT INTO recon_item (
                             batch_id, kind, biz_no, merchant_id, local_amount_minor, channel_amount_minor,
                             local_status, channel_status, currency, diff_type, created_at)
@@ -144,7 +149,8 @@ public class JdbcReconciliationRepository {
     }
 
     public void insertTicket(ReconciliationService.ReconTicket ticket) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO recon_diff_ticket (
                             id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at)
                         VALUES (
@@ -162,19 +168,19 @@ public class JdbcReconciliationRepository {
     }
 
     public List<ReconciliationService.ReconItem> findItems(String batchId, String merchantId) {
-        String sql = """
+        String sql =
+                """
                 SELECT id, kind, biz_no, merchant_id, local_amount_minor, channel_amount_minor,
                        local_status, channel_status, currency, diff_type
                 FROM recon_item
                 WHERE batch_id = :batchId"""
-                + (merchantId == null ? "" : " AND merchant_id = :merchantId")
-                + " ORDER BY kind, biz_no";
+                        + (merchantId == null ? "" : " AND merchant_id = :merchantId")
+                        + " ORDER BY kind, biz_no";
         var spec = jdbc.sql(sql).param("batchId", batchId);
         if (merchantId != null) {
             spec = spec.param("merchantId", merchantId);
         }
-        return spec
-                .query((rs, rowNum) -> new ReconciliationService.ReconItem(
+        return spec.query((rs, rowNum) -> new ReconciliationService.ReconItem(
                         rs.getLong("id"),
                         rs.getString("kind"),
                         rs.getString("biz_no"),
@@ -189,25 +195,25 @@ public class JdbcReconciliationRepository {
     }
 
     public List<ReconciliationService.ReconTicket> findTickets(String batchId, String merchantId) {
-        String sql = """
+        String sql =
+                """
                 SELECT t.id, t.batch_id, t.recon_item_id, t.diff_type, t.status, t.remark,
                        t.created_at, t.updated_at
                 FROM recon_diff_ticket t
                 JOIN recon_item i ON i.id = t.recon_item_id
                 WHERE t.batch_id = :batchId"""
-                + (merchantId == null ? "" : " AND i.merchant_id = :merchantId")
-                + " ORDER BY t.id";
+                        + (merchantId == null ? "" : " AND i.merchant_id = :merchantId")
+                        + " ORDER BY t.id";
         var spec = jdbc.sql(sql).param("batchId", batchId);
         if (merchantId != null) {
             spec = spec.param("merchantId", merchantId);
         }
-        return spec
-                .query((rs, rowNum) -> mapTicket(rs))
-                .list();
+        return spec.query((rs, rowNum) -> mapTicket(rs)).list();
     }
 
     public Optional<ReconciliationService.ReconTicket> findTicket(String ticketId) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at
                         FROM recon_diff_ticket
                         WHERE id = :id
@@ -218,7 +224,8 @@ public class JdbcReconciliationRepository {
     }
 
     public void resolveTicket(String ticketId, String remark, Instant now) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         UPDATE recon_diff_ticket
                         SET status = 'RESOLVED', remark = :remark, updated_at = :updatedAt
                         WHERE id = :id AND status = 'OPEN'
@@ -244,8 +251,9 @@ public class JdbcReconciliationRepository {
 
     public boolean deleteBatch(String batchId) {
         return jdbc.sql("DELETE FROM recon_batch WHERE id = :batchId")
-                .param("batchId", batchId)
-                .update() > 0;
+                        .param("batchId", batchId)
+                        .update()
+                > 0;
     }
 
     private ReconciliationService.BatchSummary mapBatch(ResultSet rs) throws SQLException {
@@ -275,7 +283,11 @@ public class JdbcReconciliationRepository {
     }
 
     /** 本地成功流水，{@code bizNo} 为渠道交易号，{@code merchantId} 为支付单归属商户。 */
-    public record LocalRecord(ChannelStatementPort.Kind kind, String bizNo, String merchantId,
-                              long amountMinor, String currency, String status) {
-    }
+    public record LocalRecord(
+            ChannelStatementPort.Kind kind,
+            String bizNo,
+            String merchantId,
+            long amountMinor,
+            String currency,
+            String status) {}
 }

@@ -1,13 +1,12 @@
 package io.github.rock.yichen.pay.sdk;
 
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
 import java.time.Instant;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class WebhookSignatureVerifierTest {
 
@@ -20,8 +19,13 @@ class WebhookSignatureVerifierTest {
     void validSignaturePasses() {
         String signature = "v1=" + WebhookSignatureVerifier.sign(SECRET, TIMESTAMP, BODY);
 
-        WebhookSignatureVerifier.verify(SECRET, TIMESTAMP, BODY, signature,
-                Instant.ofEpochSecond(Long.parseLong(TIMESTAMP)), Duration.ofMinutes(5));
+        WebhookSignatureVerifier.verify(
+                SECRET,
+                TIMESTAMP,
+                BODY,
+                signature,
+                Instant.ofEpochSecond(Long.parseLong(TIMESTAMP)),
+                Duration.ofMinutes(5));
     }
 
     @Test
@@ -29,9 +33,15 @@ class WebhookSignatureVerifierTest {
     void tamperedBodyFails() {
         String signature = "v1=" + WebhookSignatureVerifier.sign(SECRET, TIMESTAMP, BODY);
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> WebhookSignatureVerifier.verify(SECRET, TIMESTAMP, BODY + " ", signature,
-                        Instant.ofEpochSecond(Long.parseLong(TIMESTAMP)), Duration.ofMinutes(5)));
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> WebhookSignatureVerifier.verify(
+                        SECRET,
+                        TIMESTAMP,
+                        BODY + " ",
+                        signature,
+                        Instant.ofEpochSecond(Long.parseLong(TIMESTAMP)),
+                        Duration.ofMinutes(5)));
         assertEquals("签名校验失败", ex.getMessage());
     }
 
@@ -40,9 +50,15 @@ class WebhookSignatureVerifierTest {
     void expiredTimestampFails() {
         String signature = "v1=" + WebhookSignatureVerifier.sign(SECRET, TIMESTAMP, BODY);
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> WebhookSignatureVerifier.verify(SECRET, TIMESTAMP, BODY, signature,
-                        Instant.ofEpochSecond(Long.parseLong(TIMESTAMP) + 301), Duration.ofMinutes(5)));
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> WebhookSignatureVerifier.verify(
+                        SECRET,
+                        TIMESTAMP,
+                        BODY,
+                        signature,
+                        Instant.ofEpochSecond(Long.parseLong(TIMESTAMP) + 301),
+                        Duration.ofMinutes(5)));
         assertEquals("签名已过期", ex.getMessage());
     }
 
@@ -51,9 +67,15 @@ class WebhookSignatureVerifierTest {
     void wrongSecretFails() {
         String signature = "v1=" + WebhookSignatureVerifier.sign("another", TIMESTAMP, BODY);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> WebhookSignatureVerifier.verify(SECRET, TIMESTAMP, BODY, signature,
-                        Instant.ofEpochSecond(Long.parseLong(TIMESTAMP)), Duration.ofMinutes(5)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> WebhookSignatureVerifier.verify(
+                        SECRET,
+                        TIMESTAMP,
+                        BODY,
+                        signature,
+                        Instant.ofEpochSecond(Long.parseLong(TIMESTAMP)),
+                        Duration.ofMinutes(5)));
     }
 
     @Test
@@ -61,7 +83,12 @@ class WebhookSignatureVerifierTest {
     void picksMatchingValueFromMultipleSignatures() {
         String valid = "v1=" + WebhookSignatureVerifier.sign(SECRET, TIMESTAMP, BODY);
 
-        WebhookSignatureVerifier.verify(SECRET, TIMESTAMP, BODY, "v0=deadbeef," + valid,
-                Instant.ofEpochSecond(Long.parseLong(TIMESTAMP)), Duration.ofMinutes(5));
+        WebhookSignatureVerifier.verify(
+                SECRET,
+                TIMESTAMP,
+                BODY,
+                "v0=deadbeef," + valid,
+                Instant.ofEpochSecond(Long.parseLong(TIMESTAMP)),
+                Duration.ofMinutes(5));
     }
 }

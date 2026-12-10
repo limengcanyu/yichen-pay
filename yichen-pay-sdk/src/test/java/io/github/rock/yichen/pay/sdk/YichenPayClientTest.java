@@ -1,14 +1,14 @@
 package io.github.rock.yichen.pay.sdk;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.github.rock.yichen.pay.sdk.model.CreatePaymentRequest;
 import io.github.rock.yichen.pay.sdk.model.PaymentDetail;
 import io.github.rock.yichen.pay.sdk.model.RefundRequest;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -16,10 +16,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class YichenPayClientTest {
 
@@ -43,8 +42,7 @@ class YichenPayClientTest {
             respond(exchange, 201, "{\"id\":\"PO-1\"}");
         });
 
-        String id = client(2).createPayment(
-                new CreatePaymentRequest("M-1", 9900, "CNY", "Pro 订阅", "idem-1"));
+        String id = client(2).createPayment(new CreatePaymentRequest("M-1", 9900, "CNY", "Pro 订阅", "idem-1"));
 
         assertEquals("PO-1", id);
         assertEquals("POST", method.get());
@@ -58,7 +56,10 @@ class YichenPayClientTest {
     void getPaymentParsesDetail() throws IOException {
         start("/api/payments/PO-1", exchange -> {
             assertEquals("GET", exchange.getRequestMethod());
-            respond(exchange, 200, """
+            respond(
+                    exchange,
+                    200,
+                    """
                     {"id":"PO-1","merchantOrderNo":"M-1","amountMinor":9900,"currency":"CNY",
                      "status":"SUCCEEDED","provider":"fake","channelTradeNo":"fake-1","refundedMinor":0,
                      "createdAt":"2026-12-04T00:00:00Z","updatedAt":"2026-12-04T00:01:00Z"}
@@ -82,8 +83,7 @@ class YichenPayClientTest {
             respond(exchange, 201, "{\"id\":\"RF-1\"}");
         });
 
-        String id = client(2).refund("PO-1",
-                new RefundRequest(3000, "CNY", "refund-1", "部分退款"));
+        String id = client(2).refund("PO-1", new RefundRequest(3000, "CNY", "refund-1", "部分退款"));
 
         assertEquals("RF-1", id);
         assertTrue(received.get().contains("\"amountMinor\":3000"));
@@ -99,9 +99,8 @@ class YichenPayClientTest {
             respond(exchange, 400, "{\"message\":\"退款金额超过可退余额: 0\"}");
         });
 
-        YichenPayException ex = assertThrows(YichenPayException.class,
-                () -> client(2).createPayment(
-                        new CreatePaymentRequest("M-1", 9900, "CNY", "订阅", "idem-1")));
+        YichenPayException ex = assertThrows(YichenPayException.class, () -> client(2)
+                .createPayment(new CreatePaymentRequest("M-1", 9900, "CNY", "订阅", "idem-1")));
 
         assertEquals(400, ex.statusCode());
         assertEquals("退款金额超过可退余额: 0", ex.getMessage());
@@ -120,8 +119,7 @@ class YichenPayClientTest {
             respond(exchange, 201, "{\"id\":\"PO-2\"}");
         });
 
-        String id = client(1).createPayment(
-                new CreatePaymentRequest("M-2", 100, "CNY", "订阅", "idem-2"));
+        String id = client(1).createPayment(new CreatePaymentRequest("M-2", 100, "CNY", "订阅", "idem-2"));
 
         assertEquals("PO-2", id);
         assertEquals(2, attempts.get());
@@ -133,7 +131,10 @@ class YichenPayClientTest {
         AtomicReference<String> apiKey = new AtomicReference<>();
         start("/api/payments/PO-1", exchange -> {
             apiKey.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
-            respond(exchange, 200, """
+            respond(
+                    exchange,
+                    200,
+                    """
                     {"id":"PO-1","merchantOrderNo":"M-1","amountMinor":100,"currency":"CNY",
                      "status":"PAYING","provider":"fake","channelTradeNo":"fake-1","refundedMinor":0,
                      "createdAt":"2026-12-04T00:00:00Z","updatedAt":"2026-12-04T00:00:00Z"}

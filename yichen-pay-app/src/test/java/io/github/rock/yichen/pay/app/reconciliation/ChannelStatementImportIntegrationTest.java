@@ -1,8 +1,14 @@
 package io.github.rock.yichen.pay.app.reconciliation;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcChannelStatementRepository;
-import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,14 +20,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 验证渠道流水导入的幂等、区间过滤与对账联动。
@@ -54,7 +52,8 @@ class ChannelStatementImportIntegrationTest {
 
     @BeforeEach
     void clean() {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         TRUNCATE TABLE recon_diff_ticket, recon_item, recon_batch, channel_statement
                         RESTART IDENTITY CASCADE
                         """)
@@ -82,9 +81,11 @@ class ChannelStatementImportIntegrationTest {
     @DisplayName("按时间区间读取流水，区间外记录不参与")
     void fetchFiltersByRange() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        importService.importStatements("fake", List.of(
-                input("PAYMENT", "fake-in", 5_000, now.minus(1, ChronoUnit.HOURS)),
-                input("PAYMENT", "fake-out", 5_000, now.minus(3, ChronoUnit.DAYS))));
+        importService.importStatements(
+                "fake",
+                List.of(
+                        input("PAYMENT", "fake-in", 5_000, now.minus(1, ChronoUnit.HOURS)),
+                        input("PAYMENT", "fake-out", 5_000, now.minus(3, ChronoUnit.DAYS))));
 
         List<ChannelStatementRecord> records =
                 repository.findBetween("fake", now.minus(1, ChronoUnit.DAYS), now.plus(1, ChronoUnit.HOURS));
@@ -96,11 +97,13 @@ class ChannelStatementImportIntegrationTest {
     @Test
     @DisplayName("导入的渠道单边流水会生成 CHANNEL_ONLY 差错工单")
     void importedStatementParticipatesInReconciliation() {
-        importService.importStatements("fake", List.of(
-                input("PAYMENT", "fake-channel-only", 8_800, Instant.now().truncatedTo(ChronoUnit.SECONDS))));
+        importService.importStatements(
+                "fake",
+                List.of(input(
+                        "PAYMENT", "fake-channel-only", 8_800, Instant.now().truncatedTo(ChronoUnit.SECONDS))));
 
-        ReconciliationService.BatchSummary batch = reconciliation.reconcile(java.time.LocalDate.now(
-                java.time.ZoneId.of("Asia/Shanghai")));
+        ReconciliationService.BatchSummary batch =
+                reconciliation.reconcile(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")));
         ReconciliationService.BatchDetail detail = reconciliation.queryBatch(batch.id());
 
         assertEquals(1, detail.items().size());
@@ -111,19 +114,20 @@ class ChannelStatementImportIntegrationTest {
     @Test
     @DisplayName("非法流水类型与金额被拒绝")
     void rejectsInvalidInput() {
-        IllegalArgumentException badKind = assertThrows(IllegalArgumentException.class,
-                () -> importService.importStatements("fake", List.of(
-                        input("UNKNOWN", "fake-x", 1_000, Instant.now()))));
+        IllegalArgumentException badKind = assertThrows(
+                IllegalArgumentException.class,
+                () -> importService.importStatements(
+                        "fake", List.of(input("UNKNOWN", "fake-x", 1_000, Instant.now()))));
         assertTrue(badKind.getMessage().contains("未知流水类型"));
 
-        IllegalArgumentException badAmount = assertThrows(IllegalArgumentException.class,
-                () -> importService.importStatements("fake", List.of(
-                        input("PAYMENT", "fake-x", 0, Instant.now()))));
+        IllegalArgumentException badAmount = assertThrows(
+                IllegalArgumentException.class,
+                () -> importService.importStatements("fake", List.of(input("PAYMENT", "fake-x", 0, Instant.now()))));
         assertTrue(badAmount.getMessage().contains("金额"));
     }
 
-    private ChannelStatementImportService.StatementInput input(String kind, String bizNo,
-                                                               long amountMinor, Instant occurredAt) {
+    private ChannelStatementImportService.StatementInput input(
+            String kind, String bizNo, long amountMinor, Instant occurredAt) {
         return new ChannelStatementImportService.StatementInput(
                 kind, bizNo, amountMinor, "CNY", "SUCCEEDED", occurredAt);
     }

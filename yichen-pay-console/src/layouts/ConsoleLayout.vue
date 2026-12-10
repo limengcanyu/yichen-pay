@@ -91,7 +91,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Bell, DataLine, RefreshLeft, Shop, Tickets, User, Wallet } from '@element-plus/icons-vue'
+import {
+  ArrowDown,
+  Bell,
+  DataLine,
+  RefreshLeft,
+  Shop,
+  Tickets,
+  User,
+  Wallet
+} from '@element-plus/icons-vue'
 
 import { useAuthStore } from '@/stores/auth'
 
@@ -231,7 +240,9 @@ async function onCommand(command: string): Promise<void> {
   font-size: 13px;
   color: #a7b4c7;
   border-radius: 8px;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
 .nav-item:hover {

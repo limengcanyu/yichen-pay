@@ -4,14 +4,13 @@ import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcOutboxReposi
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
 
 /**
  * 业务指标采集。支付/退款结果用计数器累加，Outbox 积压与最老事件延迟用 Gauge 在采集时查询。
@@ -110,7 +109,8 @@ public class PayMetrics {
         try {
             Instant now = clock.instant();
             return repo.oldestPendingCreatedAt()
-                    .map(createdAt -> (double) Math.max(Duration.between(createdAt, now).getSeconds(), 0))
+                    .map(createdAt ->
+                            (double) Math.max(Duration.between(createdAt, now).getSeconds(), 0))
                     .orElse(0.0);
         } catch (RuntimeException ex) {
             log.debug("查询 Outbox 最老 PENDING 指标失败", ex);

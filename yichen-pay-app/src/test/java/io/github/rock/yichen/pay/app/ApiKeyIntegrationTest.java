@@ -1,13 +1,18 @@
 package io.github.rock.yichen.pay.app;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
 import io.github.rock.yichen.pay.core.money.Money;
+import java.util.Currency;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -19,18 +24,14 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.util.Currency;
-import java.util.UUID;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 @AutoConfigureTestRestTemplate
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "yichen.security.api-key=test-secret",
-        "yichen.webhook.enabled=false",
-        "yichen.refund.recovery-initial-delay-ms=3600000"
-})
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "yichen.security.api-key=test-secret",
+            "yichen.webhook.enabled=false",
+            "yichen.refund.recovery-initial-delay-ms=3600000"
+        })
 @Testcontainers
 class ApiKeyIntegrationTest {
 
@@ -68,8 +69,8 @@ class ApiKeyIntegrationTest {
         HttpHeaders headers = jsonHeaders();
         headers.set(ApiKeyFilter.HEADER_NAME, "test-secret");
 
-        ResponseEntity<String> response = rest.postForEntity("/api/payments",
-                new HttpEntity<>(createBody(), headers), String.class);
+        ResponseEntity<String> response =
+                rest.postForEntity("/api/payments", new HttpEntity<>(createBody(), headers), String.class);
 
         assertEquals(201, response.getStatusCode().value());
         assertTrue(response.getBody().contains("\"id\":\"PO-"));
@@ -90,8 +91,10 @@ class ApiKeyIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
 
-        ResponseEntity<String> response = rest.postForEntity("/api/notifications/fake",
-                new HttpEntity<>("orderNo=" + id + "&status=SUCCEEDED", headers), String.class);
+        ResponseEntity<String> response = rest.postForEntity(
+                "/api/notifications/fake",
+                new HttpEntity<>("orderNo=" + id + "&status=SUCCEEDED", headers),
+                String.class);
 
         assertEquals(200, response.getStatusCode().value());
         assertEquals("SUCCEEDED", service.queryPayment(id).status());

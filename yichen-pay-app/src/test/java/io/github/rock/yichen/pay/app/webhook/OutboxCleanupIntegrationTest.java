@@ -1,5 +1,10 @@
 package io.github.rock.yichen.pay.app.webhook;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,22 +19,17 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.sql.Timestamp;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
-@SpringBootTest(properties = {
-        "yichen.webhook.enabled=false",
-        "yichen.webhook.sent-retention-days=7",
-        "yichen.webhook.dead-retention-days=30",
-        "yichen.webhook.pending-retention-days=30",
-        "yichen.webhook.poll-interval-ms=3600000",
-        "yichen.webhook.initial-delay-ms=3600000",
-        "yichen.webhook.cleanup-interval-ms=3600000",
-        "yichen.webhook.cleanup-initial-delay-ms=3600000"
-})
+@SpringBootTest(
+        properties = {
+            "yichen.webhook.enabled=false",
+            "yichen.webhook.sent-retention-days=7",
+            "yichen.webhook.dead-retention-days=30",
+            "yichen.webhook.pending-retention-days=30",
+            "yichen.webhook.poll-interval-ms=3600000",
+            "yichen.webhook.initial-delay-ms=3600000",
+            "yichen.webhook.cleanup-interval-ms=3600000",
+            "yichen.webhook.cleanup-initial-delay-ms=3600000"
+        })
 @Testcontainers
 @Execution(ExecutionMode.SAME_THREAD)
 class OutboxCleanupIntegrationTest {
@@ -102,7 +102,8 @@ class OutboxCleanupIntegrationTest {
     }
 
     private void insert(String id, String status, Instant createdAt) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO outbox_event (
                             id, aggregate_type, aggregate_id, event_type, payload_json,
                             status, attempts, next_attempt_at, created_at)

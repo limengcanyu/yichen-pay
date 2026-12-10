@@ -6,6 +6,11 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.Ordered;
@@ -13,20 +18,13 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-
 /** 单实例、按直接来源 IP 的业务接口令牌桶限流。 */
 @Component
 @ConditionalOnProperty(prefix = "yichen.rate-limit", name = "enabled", havingValue = "true")
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    private static final List<String> LIMITED_PREFIXES = List.of(
-            "/api/payments", "/api/reconciliation", "/api/dev");
+    private static final List<String> LIMITED_PREFIXES = List.of("/api/payments", "/api/reconciliation", "/api/dev");
     private static final long IDLE_NANOS = Duration.ofMinutes(5).toNanos();
 
     private final int requestsPerMinute;
@@ -48,13 +46,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return LIMITED_PREFIXES.stream().noneMatch(prefix ->
-                path.equals(prefix) || path.startsWith(prefix + "/"));
+        return LIMITED_PREFIXES.stream().noneMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
-                                    FilterChain filterChain) throws ServletException, IOException {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
         String client = request.getRemoteAddr() == null ? "unknown" : request.getRemoteAddr();
         if (!tryAcquire(client)) {
             rejected.increment();

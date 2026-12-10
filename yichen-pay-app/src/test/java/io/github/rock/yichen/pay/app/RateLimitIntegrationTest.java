@@ -1,13 +1,15 @@
 package io.github.rock.yichen.pay.app;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -15,16 +17,16 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
 @AutoConfigureTestRestTemplate
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "yichen.rate-limit.enabled=true",
-        "yichen.rate-limit.requests-per-minute=3",
-        "yichen.rate-limit.max-clients=100",
-        "yichen.webhook.enabled=false",
-        "yichen.refund.recovery-initial-delay-ms=3600000"
-})
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "yichen.rate-limit.enabled=true",
+            "yichen.rate-limit.requests-per-minute=3",
+            "yichen.rate-limit.max-clients=100",
+            "yichen.webhook.enabled=false",
+            "yichen.refund.recovery-initial-delay-ms=3600000"
+        })
 @Testcontainers
 class RateLimitIntegrationTest {
 
@@ -59,7 +61,9 @@ class RateLimitIntegrationTest {
         assertEquals(429, limited.getStatusCode().value());
         assertEquals("{\"message\":\"请求过于频繁，请稍后重试\"}", limited.getBody());
         assertEquals("20", limited.getHeaders().getFirst("Retry-After"));
-        assertEquals(before + 1, meterRegistry.find("yichen.rate_limit.rejected").counter().count());
+        assertEquals(
+                before + 1,
+                meterRegistry.find("yichen.rate_limit.rejected").counter().count());
 
         ResponseEntity<String> health = rest.getForEntity("/actuator/health", String.class);
         assertEquals(200, health.getStatusCode().value());

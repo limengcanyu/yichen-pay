@@ -3,15 +3,14 @@ package io.github.rock.yichen.pay.app.infrastructure.persistence;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.rock.yichen.pay.core.port.OutboxPort;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcOutboxRepository implements OutboxPort {
@@ -27,7 +26,8 @@ public class JdbcOutboxRepository implements OutboxPort {
     @Override
     public void append(OutboxMessage message) {
         String payload = serialize(message);
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO outbox_event (
                             id, aggregate_type, aggregate_id, event_type, merchant_id, payload_json,
                             status, attempts, next_attempt_at, created_at)
@@ -53,7 +53,8 @@ public class JdbcOutboxRepository implements OutboxPort {
      * 避免大量未配置商户的事件长期占据批次、阻塞后续可投递事件。
      */
     public List<OutboxRecord> findDueDeliverable(Instant now, int limit, boolean globalAvailable) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT o.* FROM outbox_event o
                         WHERE o.status = 'PENDING' AND o.next_attempt_at <= :now
                           AND (
@@ -78,14 +79,16 @@ public class JdbcOutboxRepository implements OutboxPort {
 
     /** 抢占事件：只有仍为 PENDING 的事件能成功置为 SENDING，避免多实例重复发送。 */
     public boolean claim(String id, Instant now) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                                """
                         UPDATE outbox_event
                         SET status = 'SENDING', attempts = attempts + 1, claimed_at = :now
                         WHERE id = :id AND status = 'PENDING'
                         """)
-                .param("id", id)
-                .param("now", Timestamp.from(now))
-                .update() == 1;
+                        .param("id", id)
+                        .param("now", Timestamp.from(now))
+                        .update()
+                == 1;
     }
 
     /**
@@ -93,7 +96,8 @@ public class JdbcOutboxRepository implements OutboxPort {
      * V5 之前的遗留事件没有 claimed_at，一并视为超时。
      */
     public int reclaimStaleSending(Instant claimedBefore, Instant now) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         UPDATE outbox_event
                         SET status = 'PENDING',
                             next_attempt_at = :now,
@@ -109,7 +113,8 @@ public class JdbcOutboxRepository implements OutboxPort {
 
     /** 暂缓未配置投递端点的事件，避免阻塞后续可投递事件；不计入投递次数。 */
     public void postpone(String id, Instant nextAttemptAt, String reason) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         UPDATE outbox_event
                         SET next_attempt_at = :nextAttemptAt, last_error = :reason
                         WHERE id = :id AND status = 'PENDING'
@@ -121,7 +126,8 @@ public class JdbcOutboxRepository implements OutboxPort {
     }
 
     public void markSent(String id, Instant now) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         UPDATE outbox_event
                         SET status = 'SENT', sent_at = :now, claimed_at = NULL, last_error = NULL
                         WHERE id = :id
@@ -132,7 +138,8 @@ public class JdbcOutboxRepository implements OutboxPort {
     }
 
     public void markRetry(String id, Instant nextAttemptAt, String error) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         UPDATE outbox_event
                         SET status = 'PENDING', next_attempt_at = :nextAttemptAt,
                             claimed_at = NULL, last_error = :error
@@ -145,7 +152,8 @@ public class JdbcOutboxRepository implements OutboxPort {
     }
 
     public void markDead(String id, String error) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         UPDATE outbox_event
                         SET status = 'DEAD', claimed_at = NULL, last_error = :error
                         WHERE id = :id
@@ -157,7 +165,8 @@ public class JdbcOutboxRepository implements OutboxPort {
 
     /** 删除指定状态且创建时间早于阈值的事件，返回删除条数，供保留策略清理使用。 */
     public int deleteOlderThan(String status, Instant createdBefore) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         DELETE FROM outbox_event
                         WHERE status = :status AND created_at < :createdBefore
                         """)
@@ -176,7 +185,8 @@ public class JdbcOutboxRepository implements OutboxPort {
 
     /** 最老 PENDING 事件的创建时间；没有 PENDING 事件时为空。 */
     public Optional<Instant> oldestPendingCreatedAt() {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT created_at FROM outbox_event
                         WHERE status = 'PENDING'
                         ORDER BY created_at
@@ -218,8 +228,17 @@ public class JdbcOutboxRepository implements OutboxPort {
                 sentAt == null ? null : sentAt.toInstant());
     }
 
-    public record OutboxRecord(String id, String aggregateType, String aggregateId, String eventType,
-                               String merchantId, String payloadJson, String status, int attempts,
-                               Instant nextAttemptAt, String lastError, Instant createdAt, Instant sentAt) {
-    }
+    public record OutboxRecord(
+            String id,
+            String aggregateType,
+            String aggregateId,
+            String eventType,
+            String merchantId,
+            String payloadJson,
+            String status,
+            int attempts,
+            Instant nextAttemptAt,
+            String lastError,
+            Instant createdAt,
+            Instant sentAt) {}
 }

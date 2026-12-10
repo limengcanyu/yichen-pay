@@ -20,7 +20,8 @@ public class RefundRecoveryScheduler {
         this.service = service;
     }
 
-    @Scheduled(fixedDelayString = "${yichen.refund.recovery-interval-ms:60000}",
+    @Scheduled(
+            fixedDelayString = "${yichen.refund.recovery-interval-ms:60000}",
             initialDelayString = "${yichen.refund.recovery-initial-delay-ms:60000}")
     public void recover() {
         try {

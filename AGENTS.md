@@ -364,6 +364,8 @@ mvn test                                                    # 全部测试（含
 mvn -pl yichen-pay-core test                                # 单模块测试
 mvn -pl yichen-pay-core -Dtest=PaymentOrderTest test        # 单个测试类
 mvn package -DskipTests                                     # 打包
+mvn spotless:apply                                          # 格式化 Java（palantir-java-format）
+mvn spotless:check                                          # 校验 Java 格式（verify 阶段自动执行）
 docker compose up -d                                        # 启动本地 PostgreSQL
 mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
 .venv-docs/bin/mkdocs build --strict                        # 构建文档站（需先 pip install -r requirements-docs.txt）

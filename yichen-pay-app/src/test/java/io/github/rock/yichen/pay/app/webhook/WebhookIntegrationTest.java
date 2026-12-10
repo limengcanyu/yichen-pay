@@ -1,8 +1,23 @@
 package io.github.rock.yichen.pay.app.webhook;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.sun.net.httpserver.HttpServer;
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.core.money.Money;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.Currency;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,29 +33,14 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.util.Currency;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-@SpringBootTest(properties = {
-        "yichen.webhook.enabled=false",
-        "yichen.webhook.max-attempts=2",
-        "yichen.webhook.base-backoff-seconds=0",
-        "yichen.webhook.poll-interval-ms=3600000",
-        "yichen.webhook.initial-delay-ms=3600000"
-})
+@SpringBootTest(
+        properties = {
+            "yichen.webhook.enabled=false",
+            "yichen.webhook.max-attempts=2",
+            "yichen.webhook.base-backoff-seconds=0",
+            "yichen.webhook.poll-interval-ms=3600000",
+            "yichen.webhook.initial-delay-ms=3600000"
+        })
 @Testcontainers
 @Execution(ExecutionMode.SAME_THREAD)
 class WebhookIntegrationTest {
@@ -65,7 +65,8 @@ class WebhookIntegrationTest {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("yichen.webhook.endpoint",
+        registry.add(
+                "yichen.webhook.endpoint",
                 () -> "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/hook");
         registry.add("yichen.webhook.secret", () -> SECRET);
     }
@@ -153,7 +154,8 @@ class WebhookIntegrationTest {
 
         assertEquals("DEAD", outboxStatus(paymentId));
         assertEquals(2, outboxAttempts(paymentId));
-        String error = jdbc.sql("""
+        String error = jdbc.sql(
+                        """
                         SELECT last_error FROM outbox_event
                         WHERE aggregate_type = 'PAYMENT' AND aggregate_id = :id
                           AND event_type = 'payment.succeeded'
@@ -181,14 +183,16 @@ class WebhookIntegrationTest {
     @DisplayName("进程崩溃遗留的 SENDING 事件会被回收并重新投递")
     void reclaimsStaleSendingEvent() {
         String paymentId = paidPayment();
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         UPDATE outbox_event
                         SET status = 'SENDING', attempts = 1, claimed_at = :claimedAt
                         WHERE aggregate_type = 'PAYMENT' AND aggregate_id = :id
                           AND event_type = 'payment.succeeded'
                         """)
-                .param("claimedAt", java.sql.Timestamp.from(
-                        java.time.Instant.now().minusSeconds(600)))
+                .param(
+                        "claimedAt",
+                        java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(600)))
                 .param("id", paymentId)
                 .update();
 
@@ -214,8 +218,7 @@ class WebhookIntegrationTest {
         assertTrue(body.contains("\"merchantId\":\"" + DEFAULT_MERCHANT + "\""));
         String timestamp = merchantHeader("X-Yichen-Timestamp");
         assertNotNull(timestamp);
-        assertEquals("v1=" + signer.sign(MERCHANT_SECRET, timestamp, body),
-                merchantHeader("X-Yichen-Signature"));
+        assertEquals("v1=" + signer.sign(MERCHANT_SECRET, timestamp, body), merchantHeader("X-Yichen-Signature"));
     }
 
     @Test
@@ -243,7 +246,8 @@ class WebhookIntegrationTest {
         try {
             properties.setEndpoint("");
             properties.setSecret("");
-            jdbc.sql("""
+            jdbc.sql(
+                            """
                             INSERT INTO outbox_event (
                                 id, aggregate_type, aggregate_id, event_type, merchant_id,
                                 payload_json, status, attempts, next_attempt_at, created_at)
@@ -259,12 +263,16 @@ class WebhookIntegrationTest {
 
             assertNotNull(MERCHANT_BODY.get());
             assertNull(LAST_BODY.get());
-            assertEquals("PENDING", jdbc.sql(
-                            "SELECT status FROM outbox_event WHERE id = 'EV-UNCONFIGURED'")
-                    .query(String.class).single());
-            assertEquals(0, jdbc.sql(
-                            "SELECT attempts FROM outbox_event WHERE id = 'EV-UNCONFIGURED'")
-                    .query(Integer.class).single());
+            assertEquals(
+                    "PENDING",
+                    jdbc.sql("SELECT status FROM outbox_event WHERE id = 'EV-UNCONFIGURED'")
+                            .query(String.class)
+                            .single());
+            assertEquals(
+                    0,
+                    jdbc.sql("SELECT attempts FROM outbox_event WHERE id = 'EV-UNCONFIGURED'")
+                            .query(Integer.class)
+                            .single());
         } finally {
             properties.setEndpoint(originalEndpoint);
             properties.setSecret(originalSecret);
@@ -272,7 +280,8 @@ class WebhookIntegrationTest {
     }
 
     private void seedMerchantConfig(boolean enabled) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO merchant_webhook_config (
                             merchant_id, endpoint, secret, enabled, created_at, updated_at)
                         VALUES (:merchantId, :endpoint, :secret, :enabled, now(), now())
@@ -293,7 +302,8 @@ class WebhookIntegrationTest {
     }
 
     private String outboxMerchant(String paymentOrderId) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT merchant_id FROM outbox_event
                         WHERE aggregate_type = 'PAYMENT' AND aggregate_id = :id
                           AND event_type = 'payment.succeeded'
@@ -319,7 +329,8 @@ class WebhookIntegrationTest {
     }
 
     private String outboxStatus(String paymentOrderId) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT status FROM outbox_event
                         WHERE aggregate_type = 'PAYMENT' AND aggregate_id = :id
                           AND event_type = 'payment.succeeded'
@@ -330,7 +341,8 @@ class WebhookIntegrationTest {
     }
 
     private int outboxAttempts(String paymentOrderId) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT attempts FROM outbox_event
                         WHERE aggregate_type = 'PAYMENT' AND aggregate_id = :id
                           AND event_type = 'payment.succeeded'
@@ -373,8 +385,7 @@ class WebhookIntegrationTest {
                 exchange.close();
             });
             server.createContext("/merchant-hook", exchange -> {
-                MERCHANT_BODY.set(new String(exchange.getRequestBody().readAllBytes(),
-                        StandardCharsets.UTF_8));
+                MERCHANT_BODY.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 exchange.getRequestHeaders().forEach((name, values) -> {
                     if (!values.isEmpty()) {
                         MERCHANT_HEADERS.put(name, values.get(0));

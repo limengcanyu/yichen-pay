@@ -1,18 +1,17 @@
 package io.github.rock.yichen.pay.core.billing;
 
-import io.github.rock.yichen.pay.core.money.Money;
-import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
-import java.time.Duration;
-import java.time.Instant;
-import java.util.Currency;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Currency;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class SubscriptionTest {
 
@@ -112,22 +111,28 @@ class SubscriptionTest {
     @Test
     @DisplayName("订阅金额必须大于 0")
     void rejectsNonPositiveAmount() {
-        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
-                "SUB-1", "C-1", "PRO", Money.ofMinor(0, CNY), PERIOD_START, PERIOD_END, TRIAL_END, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Subscription.create(
+                        "SUB-1", "C-1", "PRO", Money.ofMinor(0, CNY), PERIOD_START, PERIOD_END, TRIAL_END, NOW));
     }
 
     @Test
     @DisplayName("账期结束时间必须晚于开始时间")
     void rejectsInvalidPeriod() {
-        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
-                "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_START, TRIAL_END, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Subscription.create(
+                        "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_START, TRIAL_END, NOW));
     }
 
     @Test
     @DisplayName("试用结束时间必须晚于创建时间")
     void rejectsTrialEndNotAfterCreation() {
-        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
-                "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, NOW, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Subscription.create(
+                        "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, NOW, NOW));
     }
 
     @Test
@@ -158,12 +163,14 @@ class SubscriptionTest {
         Subscription subscription = newSubscription();
         Instant next = PERIOD_END;
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(
+                IllegalStateException.class,
                 () -> subscription.advancePeriod(next, next.plus(Duration.ofDays(30)), next));
 
         subscription.activate(TRIAL_END);
         subscription.markPastDue(PERIOD_END);
-        assertThrows(IllegalStateException.class,
+        assertThrows(
+                IllegalStateException.class,
                 () -> subscription.advancePeriod(next, next.plus(Duration.ofDays(30)), next));
     }
 
@@ -173,8 +180,7 @@ class SubscriptionTest {
         Subscription subscription = activeSubscription();
         Instant next = PERIOD_END;
 
-        assertThrows(IllegalArgumentException.class,
-                () -> subscription.advancePeriod(next, next, next));
+        assertThrows(IllegalArgumentException.class, () -> subscription.advancePeriod(next, next, next));
 
         assertEquals(PERIOD_START, subscription.currentPeriodStart());
         assertEquals(PERIOD_END, subscription.currentPeriodEnd());
@@ -211,17 +217,20 @@ class SubscriptionTest {
     void rejectsBlankIdentifiers() {
         Money amount = Money.ofMinor(9_900, CNY);
 
-        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
-                " ", "C-1", "PRO", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
-        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
-                "SUB-1", " ", "PRO", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
-        assertThrows(IllegalArgumentException.class, () -> Subscription.create(
-                "SUB-1", "C-1", " ", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Subscription.create(" ", "C-1", "PRO", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Subscription.create("SUB-1", " ", "PRO", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Subscription.create("SUB-1", "C-1", " ", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
     }
 
     private Subscription newSubscription() {
-        return Subscription.create("SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY),
-                PERIOD_START, PERIOD_END, TRIAL_END, NOW);
+        return Subscription.create(
+                "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, TRIAL_END, NOW);
     }
 
     private Subscription activeSubscription() {

@@ -1,15 +1,14 @@
 package io.github.rock.yichen.pay.core.port;
 
-import io.github.rock.yichen.pay.core.money.Money;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.rock.yichen.pay.core.money.Money;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class LedgerJournalEntryTest {
 
@@ -19,10 +18,7 @@ class LedgerJournalEntryTest {
     @Test
     @DisplayName("借贷相等的凭证可以入账")
     void acceptsBalancedEntry() {
-        LedgerPort.JournalEntry entry = new LedgerPort.JournalEntry(
-                "JE-1",
-                List.of(debit(1_000), credit(1_000)),
-                NOW);
+        LedgerPort.JournalEntry entry = new LedgerPort.JournalEntry("JE-1", List.of(debit(1_000), credit(1_000)), NOW);
 
         assertEquals(2, entry.lines().size());
     }
@@ -30,25 +26,23 @@ class LedgerJournalEntryTest {
     @Test
     @DisplayName("借贷不平衡的凭证被拒绝")
     void rejectsUnbalancedEntry() {
-        assertThrows(IllegalArgumentException.class, () -> new LedgerPort.JournalEntry(
-                "JE-2",
-                List.of(debit(1_000), credit(999)),
-                NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new LedgerPort.JournalEntry("JE-2", List.of(debit(1_000), credit(999)), NOW));
     }
 
     @Test
     @DisplayName("少于两条分录的凭证被拒绝")
     void rejectsSingleLineEntry() {
-        assertThrows(IllegalArgumentException.class, () -> new LedgerPort.JournalEntry(
-                "JE-3",
-                List.of(debit(1_000)),
-                NOW));
+        assertThrows(
+                IllegalArgumentException.class, () -> new LedgerPort.JournalEntry("JE-3", List.of(debit(1_000)), NOW));
     }
 
     @Test
     @DisplayName("金额为 0 的分录被拒绝")
     void rejectsZeroAmountLine() {
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> new LedgerPort.LedgerLine("1001", LedgerPort.Direction.DEBIT, Money.ofMinor(0, CNY)));
     }
 

@@ -1,9 +1,8 @@
 package io.github.rock.yichen.pay.app.console;
 
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-
-import java.util.Optional;
 
 @Repository
 public class ConsoleUserRepository {
@@ -15,7 +14,8 @@ public class ConsoleUserRepository {
     }
 
     public Optional<ConsoleUser> findByUsername(String username) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT id, username, password_hash, role, merchant_id, enabled
                         FROM app_user
                         WHERE username = :username
@@ -33,7 +33,8 @@ public class ConsoleUserRepository {
 
     /** 用户名已存在时跳过，返回是否由本次插入创建。 */
     public boolean insertIfAbsent(ConsoleUser user) {
-        int rows = jdbc.sql("""
+        int rows = jdbc.sql(
+                        """
                         INSERT INTO app_user (id, merchant_id, username, password_hash, role, enabled,
                                               created_at, updated_at)
                         VALUES (:id, NULLIF(:merchantId, ''), :username, :passwordHash, :role, :enabled,

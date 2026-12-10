@@ -1,18 +1,17 @@
 package io.github.rock.yichen.pay.core.billing;
 
-import io.github.rock.yichen.pay.core.money.Money;
-import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
-import java.time.Duration;
-import java.time.Instant;
-import java.util.Currency;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Currency;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class InvoiceTest {
 
@@ -82,15 +81,18 @@ class InvoiceTest {
     @Test
     @DisplayName("账单金额必须大于 0")
     void rejectsNonPositiveAmount() {
-        assertThrows(IllegalArgumentException.class, () -> Invoice.create(
-                "INV-1", "SUB-1", Money.ofMinor(0, CNY), PERIOD_START, PERIOD_END, DUE_AT, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Invoice.create("INV-1", "SUB-1", Money.ofMinor(0, CNY), PERIOD_START, PERIOD_END, DUE_AT, NOW));
     }
 
     @Test
     @DisplayName("账期结束时间必须晚于开始时间")
     void rejectsInvalidPeriod() {
-        assertThrows(IllegalArgumentException.class, () -> Invoice.create(
-                "INV-1", "SUB-1", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_START, DUE_AT, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Invoice.create(
+                        "INV-1", "SUB-1", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_START, DUE_AT, NOW));
     }
 
     @Test
@@ -157,13 +159,13 @@ class InvoiceTest {
     @Test
     @DisplayName("账单必须关联订阅")
     void rejectsBlankSubscriptionId() {
-        assertThrows(IllegalArgumentException.class, () -> Invoice.create(
-                "INV-1", " ", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, DUE_AT, NOW));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Invoice.create("INV-1", " ", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, DUE_AT, NOW));
     }
 
     private Invoice newInvoice() {
-        return Invoice.create("INV-1", "SUB-1", Money.ofMinor(9_900, CNY),
-                PERIOD_START, PERIOD_END, DUE_AT, NOW);
+        return Invoice.create("INV-1", "SUB-1", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, DUE_AT, NOW);
     }
 
     private Invoice issuedInvoice() {

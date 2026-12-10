@@ -2,6 +2,8 @@ package io.github.rock.yichen.pay.app.api;
 
 import io.github.rock.yichen.pay.app.reconciliation.ChannelStatementImportService;
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
+import java.time.LocalDate;
+import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -10,9 +12,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.time.LocalDate;
-import java.util.List;
 
 /**
  * 对账接口：手工触发日终对账、查询批次明细、处理差错工单。
@@ -24,8 +23,8 @@ public class ReconciliationController {
     private final ReconciliationService service;
     private final ChannelStatementImportService statementImportService;
 
-    public ReconciliationController(ReconciliationService service,
-                                    ChannelStatementImportService statementImportService) {
+    public ReconciliationController(
+            ReconciliationService service, ChannelStatementImportService statementImportService) {
         this.service = service;
         this.statementImportService = statementImportService;
     }
@@ -60,11 +59,10 @@ public class ReconciliationController {
     }
 
     @PostMapping("/tickets/{ticketId}/resolve")
-    public ReconciliationService.ReconTicket resolve(@PathVariable String ticketId,
-                                                     @RequestBody ResolveRequest request) {
+    public ReconciliationService.ReconTicket resolve(
+            @PathVariable String ticketId, @RequestBody ResolveRequest request) {
         return service.resolveTicket(ticketId, request.remark());
     }
 
-    public record ResolveRequest(String remark) {
-    }
+    public record ResolveRequest(String remark) {}
 }

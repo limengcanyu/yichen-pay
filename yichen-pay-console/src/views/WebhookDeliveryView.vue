@@ -35,7 +35,9 @@
         <el-table-column prop="eventType" label="事件类型" min-width="170" />
         <el-table-column label="聚合对象" min-width="200">
           <template #default="{ row }">
-            <span class="mono muted">{{ row.aggregateType }} · {{ shortId(row.aggregateId, 18) }}</span>
+            <span class="mono muted"
+              >{{ row.aggregateType }} · {{ shortId(row.aggregateId, 18) }}</span
+            >
           </template>
         </el-table-column>
         <el-table-column label="状态" width="110">

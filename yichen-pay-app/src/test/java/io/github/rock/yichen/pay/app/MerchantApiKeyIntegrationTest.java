@@ -1,9 +1,15 @@
 package io.github.rock.yichen.pay.app;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import io.github.rock.yichen.pay.app.console.ConsoleAdminRepository;
 import io.github.rock.yichen.pay.app.console.MerchantApiKeyRepository;
 import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
 import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,23 +28,18 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.time.Instant;
-import java.util.UUID;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 /**
  * 多商户 API Key 端到端验证：密钥归属、跨商户隔离、路径限制与吊销。
  * 未配置全局密钥，鉴权开启完全依赖库中的 ACTIVE 商户密钥。
  */
 @AutoConfigureTestRestTemplate
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "yichen.security.api-key=",
-        "yichen.webhook.enabled=false",
-        "yichen.refund.recovery-initial-delay-ms=3600000"
-})
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "yichen.security.api-key=",
+            "yichen.webhook.enabled=false",
+            "yichen.refund.recovery-initial-delay-ms=3600000"
+        })
 @Testcontainers
 class MerchantApiKeyIntegrationTest {
 
@@ -83,14 +84,17 @@ class MerchantApiKeyIntegrationTest {
         String other = createMerchant();
         String ownerKey = createKey(owner);
         String otherKey = createKey(other);
-        String paymentId = extractId(createPayment(ownerKey, unique("M"), unique("IDEM")).getBody());
+        String paymentId =
+                extractId(createPayment(ownerKey, unique("M"), unique("IDEM")).getBody());
 
-        ResponseEntity<String> query = rest.exchange("/api/payments/" + paymentId, HttpMethod.GET,
-                new HttpEntity<>(jsonHeaders(otherKey)), String.class);
+        ResponseEntity<String> query = rest.exchange(
+                "/api/payments/" + paymentId, HttpMethod.GET, new HttpEntity<>(jsonHeaders(otherKey)), String.class);
         assertEquals(404, query.getStatusCode().value());
 
-        ResponseEntity<String> refund = rest.postForEntity("/api/payments/" + paymentId + "/refunds",
-                new HttpEntity<>(refundBody(), jsonHeaders(otherKey)), String.class);
+        ResponseEntity<String> refund = rest.postForEntity(
+                "/api/payments/" + paymentId + "/refunds",
+                new HttpEntity<>(refundBody(), jsonHeaders(otherKey)),
+                String.class);
         assertEquals(404, refund.getStatusCode().value());
     }
 
@@ -104,9 +108,12 @@ class MerchantApiKeyIntegrationTest {
         String merchantOrderNo = unique("M");
         String idempotencyKey = unique("IDEM");
 
-        String first = extractId(createPayment(keyA, merchantOrderNo, idempotencyKey).getBody());
-        String repeated = extractId(createPayment(keyA, merchantOrderNo, idempotencyKey).getBody());
-        String otherMerchant = extractId(createPayment(keyB, merchantOrderNo, idempotencyKey).getBody());
+        String first =
+                extractId(createPayment(keyA, merchantOrderNo, idempotencyKey).getBody());
+        String repeated =
+                extractId(createPayment(keyA, merchantOrderNo, idempotencyKey).getBody());
+        String otherMerchant =
+                extractId(createPayment(keyB, merchantOrderNo, idempotencyKey).getBody());
 
         assertEquals(first, repeated);
         assertNotEquals(first, otherMerchant);
@@ -119,8 +126,8 @@ class MerchantApiKeyIntegrationTest {
     void merchantKeyCannotAccessReconciliation() {
         String key = createKey(createMerchant());
 
-        ResponseEntity<String> response = rest.exchange("/api/reconciliation/batches", HttpMethod.GET,
-                new HttpEntity<>(jsonHeaders(key)), String.class);
+        ResponseEntity<String> response = rest.exchange(
+                "/api/reconciliation/batches", HttpMethod.GET, new HttpEntity<>(jsonHeaders(key)), String.class);
 
         assertEquals(403, response.getStatusCode().value());
         assertTrue(response.getBody().contains("无权访问"));
@@ -134,8 +141,8 @@ class MerchantApiKeyIntegrationTest {
         ResponseEntity<String> missing = rest.getForEntity("/api/payments/PO-missing", String.class);
         assertEquals(401, missing.getStatusCode().value());
 
-        ResponseEntity<String> invalid = rest.exchange("/api/payments/PO-missing", HttpMethod.GET,
-                new HttpEntity<>(jsonHeaders("mpk_invalid")), String.class);
+        ResponseEntity<String> invalid = rest.exchange(
+                "/api/payments/PO-missing", HttpMethod.GET, new HttpEntity<>(jsonHeaders("mpk_invalid")), String.class);
         assertEquals(401, invalid.getStatusCode().value());
     }
 
@@ -151,8 +158,8 @@ class MerchantApiKeyIntegrationTest {
 
         assertTrue(apiKeys.revoke(keyId, Instant.now()));
 
-        ResponseEntity<String> response = rest.exchange("/api/payments/PO-missing", HttpMethod.GET,
-                new HttpEntity<>(jsonHeaders(key)), String.class);
+        ResponseEntity<String> response = rest.exchange(
+                "/api/payments/PO-missing", HttpMethod.GET, new HttpEntity<>(jsonHeaders(key)), String.class);
         assertEquals(401, response.getStatusCode().value());
     }
 
@@ -165,8 +172,13 @@ class MerchantApiKeyIntegrationTest {
     private String createKey(String merchantId) {
         String plaintext = ApiKeyHasher.generate();
         String id = "KEY-" + UUID.randomUUID().toString().replace("-", "");
-        assertTrue(apiKeys.insert(id, merchantId, "测试密钥", ApiKeyHasher.prefix(plaintext),
-                ApiKeyHasher.sha256Hex(plaintext), Instant.now()));
+        assertTrue(apiKeys.insert(
+                id,
+                merchantId,
+                "测试密钥",
+                ApiKeyHasher.prefix(plaintext),
+                ApiKeyHasher.sha256Hex(plaintext),
+                Instant.now()));
         return plaintext;
     }
 
@@ -189,8 +201,8 @@ class MerchantApiKeyIntegrationTest {
     }
 
     private static String refundBody() {
-        return "{\"amountMinor\":500,\"currency\":\"CNY\",\"idempotencyKey\":\""
-                + unique("RIDEM") + "\",\"reason\":\"测试退款\"}";
+        return "{\"amountMinor\":500,\"currency\":\"CNY\",\"idempotencyKey\":\"" + unique("RIDEM")
+                + "\",\"reason\":\"测试退款\"}";
     }
 
     private static HttpHeaders jsonHeaders(String apiKey) {

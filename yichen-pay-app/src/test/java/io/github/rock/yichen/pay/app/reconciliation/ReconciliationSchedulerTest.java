@@ -1,7 +1,7 @@
 package io.github.rock.yichen.pay.app.reconciliation;
 
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -9,9 +9,8 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 /**
  * 调度器是纯单元测试：用桩服务验证业务日计算与异常吞掉，不启动 Spring 上下文。
@@ -63,8 +62,7 @@ class ReconciliationSchedulerTest {
             }
         };
 
-        ReconciliationScheduler scheduler =
-                new ReconciliationScheduler(service, Clock.systemUTC(), "Asia/Shanghai");
+        ReconciliationScheduler scheduler = new ReconciliationScheduler(service, Clock.systemUTC(), "Asia/Shanghai");
 
         assertDoesNotThrow(scheduler::scheduledRun);
     }
@@ -74,8 +72,7 @@ class ReconciliationSchedulerTest {
             @Override
             public BatchSummary reconcile(LocalDate bizDate) {
                 captured.set(bizDate);
-                return new BatchSummary("RB-test", bizDate, "fake", "COMPLETED",
-                        0, 0, 0, Instant.now(), Instant.now());
+                return new BatchSummary("RB-test", bizDate, "fake", "COMPLETED", 0, 0, 0, Instant.now(), Instant.now());
             }
 
             @Override

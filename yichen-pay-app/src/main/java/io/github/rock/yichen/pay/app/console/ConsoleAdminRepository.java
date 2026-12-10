@@ -1,9 +1,8 @@
 package io.github.rock.yichen.pay.app.console;
 
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-
-import java.util.List;
 
 /** 控制台管理写操作：商户开通与商户用户创建。 */
 @Repository
@@ -17,13 +16,15 @@ public class ConsoleAdminRepository {
 
     public boolean merchantExists(String merchantId) {
         return jdbc.sql("SELECT COUNT(*) FROM merchant WHERE id = :id")
-                .param("id", merchantId)
-                .query(Long.class)
-                .single() > 0;
+                        .param("id", merchantId)
+                        .query(Long.class)
+                        .single()
+                > 0;
     }
 
     public boolean insertMerchant(String id, String code, String name) {
-        int rows = jdbc.sql("""
+        int rows = jdbc.sql(
+                        """
                         INSERT INTO merchant (id, code, name, status, created_at, updated_at)
                         VALUES (:id, :code, :name, 'ACTIVE', now(), now())
                         ON CONFLICT DO NOTHING
@@ -36,7 +37,8 @@ public class ConsoleAdminRepository {
     }
 
     public boolean insertUser(String id, String merchantId, String username, String passwordHash) {
-        int rows = jdbc.sql("""
+        int rows = jdbc.sql(
+                        """
                         INSERT INTO app_user (id, merchant_id, username, password_hash, role, enabled,
                                               created_at, updated_at)
                         VALUES (:id, :merchantId, :username, :passwordHash, 'MERCHANT_USER', true,

@@ -1,7 +1,6 @@
 package io.github.rock.yichen.pay.core.port;
 
 import io.github.rock.yichen.pay.core.money.Money;
-
 import java.time.Instant;
 import java.util.List;
 
@@ -13,7 +12,8 @@ public interface LedgerPort {
     void post(JournalEntry entry);
 
     enum Direction {
-        DEBIT, CREDIT
+        DEBIT,
+        CREDIT
     }
 
     record LedgerLine(String accountCode, Direction direction, Money amount) {

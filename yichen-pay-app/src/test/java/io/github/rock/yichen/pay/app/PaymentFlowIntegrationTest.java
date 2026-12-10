@@ -1,6 +1,19 @@
 package io.github.rock.yichen.pay.app;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import io.github.rock.yichen.pay.core.money.Money;
+import java.util.Currency;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,20 +24,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
-import java.util.Currency;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
 @Testcontainers
@@ -92,8 +91,9 @@ class PaymentFlowIntegrationTest {
     void rejectsOverRefund() {
         String id = paidPayment(10_000);
 
-        assertThrows(IllegalArgumentException.class, () -> service.refund(
-                new PaymentApplicationService.RefundCommand(
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.refund(new PaymentApplicationService.RefundCommand(
                         null, id, Money.ofMinor(10_001, CNY), unique("RIDEM"), "超退")));
     }
 
@@ -131,8 +131,7 @@ class PaymentFlowIntegrationTest {
         Future<Boolean> second = pool.submit(refundTask);
         start.countDown();
 
-        int successes = (first.get(10, TimeUnit.SECONDS) ? 1 : 0)
-                + (second.get(10, TimeUnit.SECONDS) ? 1 : 0);
+        int successes = (first.get(10, TimeUnit.SECONDS) ? 1 : 0) + (second.get(10, TimeUnit.SECONDS) ? 1 : 0);
         pool.shutdown();
 
         assertEquals(1, successes);
@@ -160,7 +159,8 @@ class PaymentFlowIntegrationTest {
                 .single();
         assertEquals(2, refundLines);
 
-        Integer unbalanced = jdbc.sql("""
+        Integer unbalanced = jdbc.sql(
+                        """
                         SELECT COUNT(*) FROM (
                             SELECT entry_no,
                                    SUM(CASE WHEN direction = 'DEBIT' THEN amount_minor ELSE -amount_minor END) AS diff
@@ -172,7 +172,8 @@ class PaymentFlowIntegrationTest {
                 .single();
         assertEquals(0, unbalanced);
 
-        Long netReceivable = jdbc.sql("""
+        Long netReceivable = jdbc.sql(
+                        """
                         SELECT COALESCE(SUM(CASE WHEN direction = 'DEBIT' THEN amount_minor ELSE -amount_minor END), 0)
                         FROM journal_line
                         WHERE account_code = '1101' AND entry_no IN (:pay, :refund)

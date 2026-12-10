@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.rock.yichen.pay.core.port.ChannelException;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -36,9 +35,11 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
     private final StripeSignatureVerifier signatureVerifier;
 
     public StripePaymentGateway(String secretKey, String webhookSecret, String baseUrl) {
-        this(secretKey, webhookSecret, baseUrl, HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .build());
+        this(
+                secretKey,
+                webhookSecret,
+                baseUrl,
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
     }
 
     StripePaymentGateway(String secretKey, String webhookSecret, String baseUrl, HttpClient http) {
@@ -125,10 +126,7 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
         }
 
         return new ChannelNotification(
-                orderNo,
-                object.path("id").asText(null),
-                "payment_intent.succeeded".equals(type),
-                rawBody);
+                orderNo, object.path("id").asText(null), "payment_intent.succeeded".equals(type), rawBody);
     }
 
     /**
@@ -160,7 +158,8 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
             }
             boolean hasMore = page.path("has_more").asBoolean(false);
             startingAfter = hasMore && data.size() > 0
-                    ? data.get(data.size() - 1).path("id").asText(null) : null;
+                    ? data.get(data.size() - 1).path("id").asText(null)
+                    : null;
         } while (startingAfter != null);
         return records;
     }
@@ -204,12 +203,10 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
     }
 
     private JsonNode postForm(String path, Map<String, String> form, Map<String, String> headers) {
-        HttpRequest.Builder builder = requestBuilder(path)
-                .header("Content-Type", "application/x-www-form-urlencoded");
+        HttpRequest.Builder builder = requestBuilder(path).header("Content-Type", "application/x-www-form-urlencoded");
         headers.forEach(builder::header);
-        HttpRequest request = builder
-                .POST(HttpRequest.BodyPublishers.ofString(encode(form)))
-                .build();
+        HttpRequest request =
+                builder.POST(HttpRequest.BodyPublishers.ofString(encode(form))).build();
         return send(request);
     }
 
@@ -233,8 +230,7 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
             if (response.statusCode() >= 300) {
                 // 5xx 与 429 视为临时故障，可换渠道重试；4xx 多为参数或鉴权错误，不降级
                 boolean retryable = response.statusCode() >= 500 || response.statusCode() == 429;
-                throw new ChannelException(
-                        "Stripe 调用失败: " + response.statusCode() + " " + response.body(), retryable);
+                throw new ChannelException("Stripe 调用失败: " + response.statusCode() + " " + response.body(), retryable);
             }
             return readTree(response.body());
         } catch (IOException ex) {
@@ -255,8 +251,8 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
 
     private String encode(Map<String, String> form) {
         return form.entrySet().stream()
-                .map(entry -> URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8)
-                        + "=" + URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8))
+                .map(entry -> URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8) + "="
+                        + URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8))
                 .collect(Collectors.joining("&"));
     }
 }

@@ -5,9 +5,6 @@ import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
 import io.github.rock.yichen.pay.core.payment.RefundStatus;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -15,6 +12,8 @@ import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcRefundOrderRepository implements RefundOrderRepository {
@@ -34,9 +33,9 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
     }
 
     @Override
-    public Optional<RefundOrder> findByPaymentOrderIdAndIdempotencyKey(String paymentOrderId,
-                                                                       String idempotencyKey) {
-        return jdbc.sql("""
+    public Optional<RefundOrder> findByPaymentOrderIdAndIdempotencyKey(String paymentOrderId, String idempotencyKey) {
+        return jdbc.sql(
+                        """
                         SELECT * FROM refund_order
                         WHERE payment_order_id = :paymentOrderId AND idempotency_key = :idempotencyKey
                         """)
@@ -48,7 +47,8 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
 
     @Override
     public boolean insert(RefundOrder order) {
-        int rows = jdbc.sql("""
+        int rows = jdbc.sql(
+                        """
                         INSERT INTO refund_order (
                             id, payment_order_id, idempotency_key, amount_minor, currency,
                             status, channel_refund_no, failure_reason, created_at, updated_at)
@@ -73,7 +73,8 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
 
     @Override
     public void update(RefundOrder order) {
-        int rows = jdbc.sql("""
+        int rows = jdbc.sql(
+                        """
                         UPDATE refund_order
                         SET status = :status,
                             channel_refund_no = :channelRefundNo,
@@ -96,7 +97,8 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
 
     @Override
     public List<RefundOrder> findStaleProcessing(Instant updatedBefore, int limit) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT * FROM refund_order
                         WHERE status = 'PROCESSING' AND updated_at < :before
                         ORDER BY updated_at
@@ -108,7 +110,8 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
                 .list();
     }
 
-    private RefundOrder map(ResultSet rs) throws SQLException {        Currency currency = Currency.getInstance(rs.getString("currency"));
+    private RefundOrder map(ResultSet rs) throws SQLException {
+        Currency currency = Currency.getInstance(rs.getString("currency"));
         return RefundOrder.restore(
                 rs.getString("id"),
                 rs.getString("payment_order_id"),

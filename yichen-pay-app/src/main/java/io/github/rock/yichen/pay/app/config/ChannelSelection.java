@@ -8,8 +8,7 @@ package io.github.rock.yichen.pay.app.config;
  */
 public final class ChannelSelection {
 
-    private ChannelSelection() {
-    }
+    private ChannelSelection() {}
 
     /**
      * @param configured 逗号分隔的渠道配置，允许每项前后有空白

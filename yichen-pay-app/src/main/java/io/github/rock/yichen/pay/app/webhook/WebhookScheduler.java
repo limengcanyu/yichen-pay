@@ -21,7 +21,8 @@ public class WebhookScheduler {
         this.properties = properties;
     }
 
-    @Scheduled(fixedDelayString = "${yichen.webhook.poll-interval-ms:2000}",
+    @Scheduled(
+            fixedDelayString = "${yichen.webhook.poll-interval-ms:2000}",
             initialDelayString = "${yichen.webhook.initial-delay-ms:2000}")
     public void poll() {
         if (!properties.isEnabled()) {

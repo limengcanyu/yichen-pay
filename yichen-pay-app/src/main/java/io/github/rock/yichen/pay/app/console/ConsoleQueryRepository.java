@@ -1,8 +1,5 @@
 package io.github.rock.yichen.pay.app.console;
 
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -11,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 /** 控制台只读查询：显式按商户过滤，平台管理员传入 null 表示不限制。 */
 @Repository
@@ -46,9 +45,8 @@ public class ConsoleQueryRepository {
 
         params.put("limit", size);
         params.put("offset", (long) page * size);
-        List<ConsoleViews.PaymentRow> items = jdbc.sql(
-                        "SELECT * FROM payment_order" + where
-                                + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+        List<ConsoleViews.PaymentRow> items = jdbc.sql("SELECT * FROM payment_order" + where
+                        + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
                 .params(params)
                 .query((rs, rowNum) -> mapPayment(rs))
                 .list();
@@ -73,10 +71,7 @@ public class ConsoleQueryRepository {
     public List<ConsoleViews.MerchantRow> listMerchants() {
         return jdbc.sql("SELECT id, code, name, status FROM merchant ORDER BY created_at, id")
                 .query((rs, rowNum) -> new ConsoleViews.MerchantRow(
-                        rs.getString("id"),
-                        rs.getString("code"),
-                        rs.getString("name"),
-                        rs.getString("status")))
+                        rs.getString("id"), rs.getString("code"), rs.getString("name"), rs.getString("status")))
                 .list();
     }
 
@@ -130,11 +125,11 @@ public class ConsoleQueryRepository {
         if (merchantId != null) {
             return listMerchantReconBatches(merchantId, page, size);
         }
-        long total = jdbc.sql("SELECT COUNT(*) FROM recon_batch")
-                .query(Long.class)
-                .single();
+        long total =
+                jdbc.sql("SELECT COUNT(*) FROM recon_batch").query(Long.class).single();
 
-        List<ConsoleViews.ReconBatchRow> items = jdbc.sql("""
+        List<ConsoleViews.ReconBatchRow> items = jdbc.sql(
+                        """
                         SELECT id, biz_date, provider, status, total_count, matched_count, diff_count,
                                created_at, completed_at
                         FROM recon_batch
@@ -152,7 +147,8 @@ public class ConsoleQueryRepository {
     /** 商户视角：只返回包含本商户明细的批次，汇总数按本商户明细重算。 */
     private ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listMerchantReconBatches(
             String merchantId, int page, int size) {
-        long total = jdbc.sql("""
+        long total = jdbc.sql(
+                        """
                         SELECT COUNT(DISTINCT b.id)
                         FROM recon_batch b
                         JOIN recon_item i ON i.batch_id = b.id AND i.merchant_id = :merchantId
@@ -161,7 +157,8 @@ public class ConsoleQueryRepository {
                 .query(Long.class)
                 .single();
 
-        List<ConsoleViews.ReconBatchRow> items = jdbc.sql("""
+        List<ConsoleViews.ReconBatchRow> items = jdbc.sql(
+                        """
                         SELECT b.id, b.biz_date, b.provider, b.status,
                                COUNT(i.id) AS total_count,
                                COUNT(i.id) FILTER (WHERE i.diff_type = 'MATCHED') AS matched_count,
@@ -231,8 +228,7 @@ public class ConsoleQueryRepository {
     /** 渠道流水按业务日区间查询，provider 为空表示不区分渠道。 */
     public ConsoleViews.PageResponse<ConsoleViews.ChannelStatementRow> listChannelStatements(
             Instant fromInclusive, Instant toExclusive, String provider, int page, int size) {
-        StringBuilder where = new StringBuilder(
-                " WHERE occurred_at >= :fromInclusive AND occurred_at < :toExclusive");
+        StringBuilder where = new StringBuilder(" WHERE occurred_at >= :fromInclusive AND occurred_at < :toExclusive");
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("fromInclusive", Timestamp.from(fromInclusive));
         params.put("toExclusive", Timestamp.from(toExclusive));
@@ -268,7 +264,8 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
-    private static ConsoleViews.ReconBatchRow mapReconBatch(ResultSet rs) throws SQLException {        var completedAt = rs.getTimestamp("completed_at");
+    private static ConsoleViews.ReconBatchRow mapReconBatch(ResultSet rs) throws SQLException {
+        var completedAt = rs.getTimestamp("completed_at");
         return new ConsoleViews.ReconBatchRow(
                 rs.getString("id"),
                 rs.getDate("biz_date").toLocalDate(),

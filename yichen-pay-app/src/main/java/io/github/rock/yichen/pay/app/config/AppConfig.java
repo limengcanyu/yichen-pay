@@ -5,13 +5,12 @@ import io.github.rock.yichen.pay.app.gateway.FakePaymentGateway;
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcChannelStatementRepository;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
+import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-
-import java.time.Clock;
 
 @Configuration
 public class AppConfig {
@@ -27,18 +26,19 @@ public class AppConfig {
      */
     @Bean
     public com.fasterxml.jackson.databind.ObjectMapper jackson2ObjectMapper() {
-        return new com.fasterxml.jackson.databind.ObjectMapper()
-                .findAndRegisterModules();
+        return new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
     }
 
     @Bean
-    @ConditionalOnExpression("T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
+    @ConditionalOnExpression(
+            "T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
     public FakeChannelStatementProvider fakeChannelStatementProvider(JdbcChannelStatementRepository repository) {
         return new FakeChannelStatementProvider(repository);
     }
 
     @Bean
-    @ConditionalOnExpression("T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
+    @ConditionalOnExpression(
+            "T(io.github.rock.yichen.pay.app.config.ChannelSelection).includes('${yichen.gateways:fake}', 'fake')")
     public FakePaymentGateway fakePaymentGateway(FakeChannelStatementProvider statements) {
         return new FakePaymentGateway(statements);
     }
@@ -48,8 +48,8 @@ public class AppConfig {
      * {@code yichen.gateways} 控制；缺省时二者都回退到 {@code fake}。
      */
     @Bean
-    public GatewayRegistry gatewayRegistry(ObjectProvider<PaymentGateway> gateways,
-                                           @Value("${yichen.gateway:fake}") String preferredProvider) {
+    public GatewayRegistry gatewayRegistry(
+            ObjectProvider<PaymentGateway> gateways, @Value("${yichen.gateway:fake}") String preferredProvider) {
         return new GatewayRegistry(preferredProvider, gateways.orderedStream().toList());
     }
 }

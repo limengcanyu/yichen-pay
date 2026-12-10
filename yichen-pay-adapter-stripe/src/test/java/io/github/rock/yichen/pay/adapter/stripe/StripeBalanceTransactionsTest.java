@@ -1,12 +1,10 @@
 package io.github.rock.yichen.pay.adapter.stripe;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.sun.net.httpserver.HttpServer;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -14,16 +12,18 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 /**
  * 用桩 HTTP 验证 Stripe 余额流水的拉取、分页与映射，不依赖真实 Stripe 凭据。
  */
 class StripeBalanceTransactionsTest {
 
-    private static final String PAGE_1 = """
+    private static final String PAGE_1 =
+            """
             {
               "object": "list",
               "has_more": true,
@@ -42,7 +42,8 @@ class StripeBalanceTransactionsTest {
             }
             """;
 
-    private static final String PAGE_2 = """
+    private static final String PAGE_2 =
+            """
             {
               "object": "list",
               "has_more": false,
@@ -85,8 +86,7 @@ class StripeBalanceTransactionsTest {
     @Test
     @DisplayName("分页拉取余额流水，映射支付与退款并过滤无关类型")
     void fetchesAndMapsBalanceTransactions() {
-        StripePaymentGateway gateway =
-                new StripePaymentGateway("sk_test_123", "whsec_test", baseUrl);
+        StripePaymentGateway gateway = new StripePaymentGateway("sk_test_123", "whsec_test", baseUrl);
 
         Instant from = Instant.ofEpochSecond(1733356800);
         Instant to = Instant.ofEpochSecond(1733357000);
@@ -101,12 +101,11 @@ class StripeBalanceTransactionsTest {
         assertTrue(QUERIES.get(0).contains("created[gte]=1733356800"));
         assertTrue(QUERIES.get(0).contains("created[lt]=1733357000"));
         assertTrue(QUERIES.get(0).contains("expand[]=data.source"));
-        assertTrue(QUERIES.get(1).contains("starting_after=bt_5"),
-                "第二页应以第一页最后一条 id 作为 starting_after");
+        assertTrue(QUERIES.get(1).contains("starting_after=bt_5"), "第二页应以第一页最后一条 id 作为 starting_after");
     }
 
-    private static void assertRecord(ChannelStatementRecord record, String kind, String bizNo,
-                                     long amount, String currency) {
+    private static void assertRecord(
+            ChannelStatementRecord record, String kind, String bizNo, long amount, String currency) {
         assertEquals(kind, record.kind().name());
         assertEquals(bizNo, record.bizNo());
         assertEquals(amount, record.amountMinor());

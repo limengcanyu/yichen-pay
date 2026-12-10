@@ -1,15 +1,14 @@
 package io.github.rock.yichen.pay.app.reconciliation;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-
-import java.time.Clock;
-import java.time.LocalDate;
-import java.time.ZoneId;
 
 /**
  * 日终对账自动调度：按 {@code yichen.reconciliation.cron} 对前一业务日触发对账。
@@ -27,8 +26,10 @@ public class ReconciliationScheduler {
     private final Clock clock;
     private final ZoneId zone;
 
-    public ReconciliationScheduler(ReconciliationService service, Clock clock,
-                                   @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone) {
+    public ReconciliationScheduler(
+            ReconciliationService service,
+            Clock clock,
+            @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone) {
         this.service = service;
         this.clock = clock;
         this.zone = ZoneId.of(zone);
@@ -38,8 +39,7 @@ public class ReconciliationScheduler {
     public void scheduledRun() {
         try {
             ReconciliationService.BatchSummary batch = runOnce();
-            log.info("日终对账自动调度完成: bizDate={}, batch={}, diffCount={}",
-                    batch.bizDate(), batch.id(), batch.diffCount());
+            log.info("日终对账自动调度完成: bizDate={}, batch={}, diffCount={}", batch.bizDate(), batch.id(), batch.diffCount());
         } catch (RuntimeException ex) {
             log.warn("日终对账自动调度异常", ex);
         }

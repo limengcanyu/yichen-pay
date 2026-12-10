@@ -21,8 +21,7 @@ public enum InvoiceStatus {
             DRAFT, Set.of(OPEN, VOID),
             OPEN, Set.of(PAID, VOID),
             PAID, Set.of(),
-            VOID, Set.of()
-    );
+            VOID, Set.of());
 
     public boolean canTransitionTo(InvoiceStatus next) {
         return ALLOWED.getOrDefault(this, Set.of()).contains(next);

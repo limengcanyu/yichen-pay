@@ -11,15 +11,15 @@ import org.springframework.web.bind.annotation.GetMapping;
 public class ConsoleSpaController {
 
     @GetMapping({
-            "/",
-            "/login",
-            "/payments",
-            "/payments/{id}",
-            "/refunds",
-            "/merchants",
-            "/users",
-            "/reconciliation",
-            "/reconciliation/{batchId}"
+        "/",
+        "/login",
+        "/payments",
+        "/payments/{id}",
+        "/refunds",
+        "/merchants",
+        "/users",
+        "/reconciliation",
+        "/reconciliation/{batchId}"
     })
     public String index() {
         return "forward:/index.html";

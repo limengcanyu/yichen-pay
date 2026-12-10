@@ -5,14 +5,13 @@ import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Currency;
 import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
@@ -40,9 +39,10 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
-    public Optional<PaymentOrder> findByMerchantOrderNoAndIdempotencyKey(String merchantId, String merchantOrderNo,
-                                                                         String idempotencyKey) {
-        return jdbc.sql("""
+    public Optional<PaymentOrder> findByMerchantOrderNoAndIdempotencyKey(
+            String merchantId, String merchantOrderNo, String idempotencyKey) {
+        return jdbc.sql(
+                        """
                         SELECT * FROM payment_order
                         WHERE merchant_id = :merchantId
                           AND merchant_order_no = :merchantOrderNo
@@ -57,7 +57,8 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
 
     @Override
     public boolean insert(PaymentOrder order, String merchantId) {
-        int rows = jdbc.sql("""
+        int rows = jdbc.sql(
+                        """
                         INSERT INTO payment_order (
                             id, merchant_id, merchant_order_no, idempotency_key, amount_minor, currency,
                             status, provider, channel_trade_no, refunded_minor, failure_reason,
@@ -87,7 +88,8 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
 
     @Override
     public void update(PaymentOrder order) {
-        int rows = jdbc.sql("""
+        int rows = jdbc.sql(
+                        """
                         UPDATE payment_order
                         SET status = :status,
                             provider = :provider,

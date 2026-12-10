@@ -1,12 +1,11 @@
 package io.github.rock.yichen.pay.app.webhook;
 
-import org.springframework.stereotype.Component;
-
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.HexFormat;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.stereotype.Component;
 
 /**
  * Webhook 签名：{@code v1 = hex(HMAC-SHA256(secret, timestamp + "." + body))}。

@@ -2,7 +2,6 @@ package io.github.rock.yichen.pay.app.gateway;
 
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
-
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,11 +29,7 @@ public class FakePaymentGateway implements PaymentGateway {
 
     @Override
     public ChannelOrder create(CreateRequest request) {
-        ChannelOrder order = new ChannelOrder(
-                request.orderNo(),
-                "fake-" + request.orderNo(),
-                "PENDING",
-                "{}");
+        ChannelOrder order = new ChannelOrder(request.orderNo(), "fake-" + request.orderNo(), "PENDING", "{}");
         requests.put(request.orderNo(), request);
         orders.put(request.orderNo(), order);
         return order;
@@ -52,11 +47,8 @@ public class FakePaymentGateway implements PaymentGateway {
     public ChannelRefund refund(RefundRequest request) {
         // 按退款单号幂等，补偿任务重复调用不会产生新的退款流水
         return refunds.computeIfAbsent(request.refundNo(), key -> {
-            ChannelRefund refund = new ChannelRefund(
-                    request.refundNo(),
-                    "fake-re-" + request.refundNo(),
-                    "SUCCEEDED",
-                    "{}");
+            ChannelRefund refund =
+                    new ChannelRefund(request.refundNo(), "fake-re-" + request.refundNo(), "SUCCEEDED", "{}");
             statements.record(new ChannelStatementPort.ChannelStatementRecord(
                     ChannelStatementPort.Kind.REFUND,
                     refund.channelRefundNo(),
@@ -86,11 +78,7 @@ public class FakePaymentGateway implements PaymentGateway {
             orders.put(orderNo, new ChannelOrder(order.orderNo(), order.channelTradeNo(), "SUCCEEDED", "{}"));
             recordPaymentSuccess(orderNo);
         }
-        return new ChannelNotification(
-                orderNo,
-                order == null ? null : order.channelTradeNo(),
-                succeeded,
-                rawBody);
+        return new ChannelNotification(orderNo, order == null ? null : order.channelTradeNo(), succeeded, rawBody);
     }
 
     /** 演示用：把渠道订单置为已支付，再由调用方触发回调。 */

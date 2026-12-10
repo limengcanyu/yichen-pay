@@ -1,7 +1,6 @@
 package io.github.rock.yichen.pay.core.port;
 
 import io.github.rock.yichen.pay.core.money.Money;
-
 import java.util.Map;
 
 /**
@@ -27,18 +26,13 @@ public interface PaymentGateway {
     /** 验签并解析渠道异步通知，验签失败必须抛异常。 */
     ChannelNotification verifyAndParseNotification(String rawBody, Map<String, String> headers);
 
-    record CreateRequest(String orderNo, Money amount, String subject, String notifyUrl, String returnUrl) {
-    }
+    record CreateRequest(String orderNo, Money amount, String subject, String notifyUrl, String returnUrl) {}
 
-    record ChannelOrder(String orderNo, String channelTradeNo, String status, String rawResponse) {
-    }
+    record ChannelOrder(String orderNo, String channelTradeNo, String status, String rawResponse) {}
 
-    record RefundRequest(String paymentOrderNo, String refundNo, Money amount, String reason) {
-    }
+    record RefundRequest(String paymentOrderNo, String refundNo, Money amount, String reason) {}
 
-    record ChannelRefund(String refundNo, String channelRefundNo, String status, String rawResponse) {
-    }
+    record ChannelRefund(String refundNo, String channelRefundNo, String status, String rawResponse) {}
 
-    record ChannelNotification(String orderNo, String channelTradeNo, boolean succeeded, String rawBody) {
-    }
+    record ChannelNotification(String orderNo, String channelTradeNo, boolean succeeded, String rawBody) {}
 }

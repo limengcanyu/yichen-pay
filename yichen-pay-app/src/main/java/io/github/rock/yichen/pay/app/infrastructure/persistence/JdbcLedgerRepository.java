@@ -1,11 +1,10 @@
 package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
 import io.github.rock.yichen.pay.core.port.LedgerPort;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
 import java.sql.Timestamp;
 import java.time.Instant;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 /**
  * 复式记账持久化。凭证号做主键，重复入账直接忽略。
@@ -21,7 +20,8 @@ public class JdbcLedgerRepository implements LedgerPort {
 
     @Override
     public void post(JournalEntry entry) {
-        int inserted = jdbc.sql("""
+        int inserted = jdbc.sql(
+                        """
                         INSERT INTO journal_entry (entry_no, occurred_at, created_at)
                         VALUES (:entryNo, :occurredAt, :createdAt)
                         ON CONFLICT (entry_no) DO NOTHING
@@ -35,7 +35,8 @@ public class JdbcLedgerRepository implements LedgerPort {
         }
 
         for (LedgerLine line : entry.lines()) {
-            jdbc.sql("""
+            jdbc.sql(
+                            """
                             INSERT INTO journal_line (entry_no, account_code, direction, amount_minor, currency)
                             VALUES (:entryNo, :accountCode, :direction, :amountMinor, :currency)
                             """)

@@ -1,13 +1,12 @@
 package io.github.rock.yichen.pay.adapter.stripe;
 
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
 import java.time.Instant;
-
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class StripeSignatureVerifierTest {
 
@@ -15,8 +14,7 @@ class StripeSignatureVerifierTest {
     private static final String PAYLOAD = "{\"id\":\"evt_1\"}";
     private static final Instant NOW = Instant.parse("2026-12-04T00:00:00Z");
 
-    private final StripeSignatureVerifier verifier =
-            new StripeSignatureVerifier(SECRET, Duration.ofSeconds(300));
+    private final StripeSignatureVerifier verifier = new StripeSignatureVerifier(SECRET, Duration.ofSeconds(300));
 
     @Test
     @DisplayName("合法签名通过校验")
@@ -29,8 +27,7 @@ class StripeSignatureVerifierTest {
     void rejectsTamperedPayload() {
         String header = headerFor(NOW, PAYLOAD);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> verifier.verify("{\"id\":\"evt_2\"}", header, NOW));
+        assertThrows(IllegalArgumentException.class, () -> verifier.verify("{\"id\":\"evt_2\"}", header, NOW));
     }
 
     @Test
@@ -38,8 +35,7 @@ class StripeSignatureVerifierTest {
     void rejectsStaleTimestamp() {
         Instant old = NOW.minusSeconds(600);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> verifier.verify(PAYLOAD, headerFor(old, PAYLOAD), NOW));
+        assertThrows(IllegalArgumentException.class, () -> verifier.verify(PAYLOAD, headerFor(old, PAYLOAD), NOW));
     }
 
     @Test

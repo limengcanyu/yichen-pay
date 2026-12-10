@@ -1,12 +1,11 @@
 package io.github.rock.yichen.pay.app.webhook;
 
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 /**
  * 商户级 Webhook 配置。secret 需参与 HMAC 签名，因此按可逆明文保存，
@@ -21,12 +20,12 @@ public class MerchantWebhookConfigRepository {
         this.jdbc = jdbc;
     }
 
-    public record WebhookConfig(String merchantId, String endpoint, String secret, boolean enabled,
-                                Instant createdAt, Instant updatedAt) {
-    }
+    public record WebhookConfig(
+            String merchantId, String endpoint, String secret, boolean enabled, Instant createdAt, Instant updatedAt) {}
 
     public Optional<WebhookConfig> find(String merchantId) {
-        return jdbc.sql("""
+        return jdbc.sql(
+                        """
                         SELECT merchant_id, endpoint, secret, enabled, created_at, updated_at
                         FROM merchant_webhook_config
                         WHERE merchant_id = :merchantId
@@ -43,7 +42,8 @@ public class MerchantWebhookConfigRepository {
     }
 
     public void upsert(String merchantId, String endpoint, String secret, boolean enabled, Instant now) {
-        jdbc.sql("""
+        jdbc.sql(
+                        """
                         INSERT INTO merchant_webhook_config (
                             merchant_id, endpoint, secret, enabled, created_at, updated_at)
                         VALUES (:merchantId, :endpoint, :secret, :enabled, :now, :now)

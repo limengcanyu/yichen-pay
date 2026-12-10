@@ -2,10 +2,6 @@ package io.github.rock.yichen.pay.app.webhook;
 
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcOutboxRepository;
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcOutboxRepository.OutboxRecord;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,6 +12,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
 
 /**
  * Outbox 投递器。先抢占事件再发送，失败按指数退避重试，超过上限置为 DEAD。
@@ -33,11 +32,12 @@ public class WebhookDispatcher {
     private final Clock clock;
     private final HttpClient http;
 
-    public WebhookDispatcher(JdbcOutboxRepository outbox,
-                             MerchantWebhookConfigRepository configRepository,
-                             WebhookProperties properties,
-                             WebhookSigner signer,
-                             Clock clock) {
+    public WebhookDispatcher(
+            JdbcOutboxRepository outbox,
+            MerchantWebhookConfigRepository configRepository,
+            WebhookProperties properties,
+            WebhookSigner signer,
+            Clock clock) {
         this.outbox = outbox;
         this.configRepository = configRepository;
         this.properties = properties;
@@ -53,24 +53,22 @@ public class WebhookDispatcher {
      */
     public int dispatchOnce() {
         Instant now = clock.instant();
-        int reclaimed = outbox.reclaimStaleSending(
-                now.minusSeconds(Math.max(properties.getSendingTimeoutSeconds(), 0)), now);
+        int reclaimed =
+                outbox.reclaimStaleSending(now.minusSeconds(Math.max(properties.getSendingTimeoutSeconds(), 0)), now);
         if (reclaimed > 0) {
             log.warn("回收 SENDING 超时事件: count={}", reclaimed);
         }
 
         // 全局端点需同时具备地址与密钥才可作为回退，避免发送未签名事件
-        boolean globalAvailable = !isBlank(properties.getEndpoint())
-                && !isBlank(properties.getSecret());
-        List<OutboxRecord> due = outbox.findDueDeliverable(
-                now, Math.max(properties.getBatchSize(), 1), globalAvailable);
+        boolean globalAvailable = !isBlank(properties.getEndpoint()) && !isBlank(properties.getSecret());
+        List<OutboxRecord> due =
+                outbox.findDueDeliverable(now, Math.max(properties.getBatchSize(), 1), globalAvailable);
         int delivered = 0;
         for (OutboxRecord record : due) {
             WebhookTarget target = resolveTarget(record);
             if (target == null) {
                 // 查询已排除不可投递事件，这里只处理配置在查询后被删除的竞态
-                outbox.postpone(record.id(), now.plusSeconds(unroutableRetrySeconds()),
-                        "未配置商户或全局 Webhook，暂缓投递");
+                outbox.postpone(record.id(), now.plusSeconds(unroutableRetrySeconds()), "未配置商户或全局 Webhook，暂缓投递");
                 continue;
             }
             if (!outbox.claim(record.id(), now)) {
@@ -99,16 +97,14 @@ public class WebhookDispatcher {
         if (!isBlank(record.merchantId())) {
             MerchantWebhookConfigRepository.WebhookConfig config =
                     configRepository.find(record.merchantId()).orElse(null);
-            if (config != null && config.enabled()
-                    && !isBlank(config.endpoint()) && !isBlank(config.secret())) {
+            if (config != null && config.enabled() && !isBlank(config.endpoint()) && !isBlank(config.secret())) {
                 return new WebhookTarget(config.endpoint(), config.secret());
             }
         }
         if (!isBlank(properties.getEndpoint()) && !isBlank(properties.getSecret())) {
             return new WebhookTarget(properties.getEndpoint(), properties.getSecret());
         }
-        log.debug("Webhook 未配置可用端点: eventId={}, merchantId={}",
-                record.id(), record.merchantId());
+        log.debug("Webhook 未配置可用端点: eventId={}, merchantId={}", record.id(), record.merchantId());
         return null;
     }
 
@@ -153,14 +149,12 @@ public class WebhookDispatcher {
         String message = truncate(error);
         if (attempts >= Math.max(properties.getMaxAttempts(), 1)) {
             outbox.markDead(record.id(), message);
-            log.warn("Webhook 超过最大投递次数，标记 DEAD: eventId={}, attempts={}, error={}",
-                    record.id(), attempts, message);
+            log.warn("Webhook 超过最大投递次数，标记 DEAD: eventId={}, attempts={}, error={}", record.id(), attempts, message);
             return;
         }
         long backoff = backoffSeconds(attempts);
         outbox.markRetry(record.id(), clock.instant().plusSeconds(backoff), message);
-        log.info("Webhook 投递失败，{} 秒后重试: eventId={}, attempts={}, error={}",
-                backoff, record.id(), attempts, message);
+        log.info("Webhook 投递失败，{} 秒后重试: eventId={}, attempts={}, error={}", backoff, record.id(), attempts, message);
     }
 
     private long backoffSeconds(int attempts) {
@@ -188,9 +182,7 @@ public class WebhookDispatcher {
         return value == null || value.isBlank();
     }
 
-    private record DeliveryResult(boolean success, String error) {
-    }
+    private record DeliveryResult(boolean success, String error) {}
 
-    private record WebhookTarget(String endpoint, String secret) {
-    }
+    private record WebhookTarget(String endpoint, String secret) {}
 }

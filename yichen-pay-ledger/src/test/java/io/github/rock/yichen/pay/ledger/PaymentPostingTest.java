@@ -1,14 +1,13 @@
 package io.github.rock.yichen.pay.ledger;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.Currency;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 class PaymentPostingTest {
 
@@ -43,8 +42,10 @@ class PaymentPostingTest {
     @Test
     @DisplayName("凭证号由业务单号推导，可重复调用")
     void entryNoIsDeterministic() {
-        String first = PaymentPosting.paymentSucceeded("PO-9", Money.ofMinor(100, CNY), NOW).entryNo();
-        String second = PaymentPosting.paymentSucceeded("PO-9", Money.ofMinor(100, CNY), NOW).entryNo();
+        String first = PaymentPosting.paymentSucceeded("PO-9", Money.ofMinor(100, CNY), NOW)
+                .entryNo();
+        String second = PaymentPosting.paymentSucceeded("PO-9", Money.ofMinor(100, CNY), NOW)
+                .entryNo();
 
         assertEquals(first, second);
     }
