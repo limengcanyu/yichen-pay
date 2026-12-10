@@ -3,6 +3,7 @@
 感谢参与易宸（Yichen Pay）。本项目是支付编排与账务内核，正确性与可审计性优先于开发速度。
 
 开始之前请先完整阅读 [AGENTS.md](AGENTS.md)，它是编码约定与架构边界的唯一事实来源。
+具体代码风格、前端约定与评审清单见 [docs/code-style.md](docs/code-style.md)。
 
 ## 开发环境
 

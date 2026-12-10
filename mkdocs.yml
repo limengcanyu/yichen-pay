@@ -39,6 +39,7 @@ nav:
   - Java SDK: sdk.md
   - 领域模型: domain-model.md
   - 状态机: state-machine.md
+  - 代码规范: code-style.md
   - 安全审计: security-audit.md
   - 架构决策:
       - 索引: adr/index.md

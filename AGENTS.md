@@ -328,6 +328,8 @@ io.github.rock.yichen.pay.<module>.<layer>
 10. **最小改动**：不做未被要求的重构，不提前抽象
 11. **并发**：聚合更新必须带 `version` 乐观锁；退款先落库再调渠道，禁止先打款后记账
 
+> 具体编码风格、前端约定与评审清单见 [docs/code-style.md](docs/code-style.md)。
+
 ## 测试规范
 
 **分层**
@@ -376,6 +378,7 @@ mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
 - `docs/domain-model.md`：聚合、字段、不变量、幂等规则
 - `docs/state-machine.md`：支付、退款、订阅三张状态机
 - `docs/openapi.yaml`：HTTP API 唯一契约（OpenAPI 3）
+- `docs/code-style.md`：编码风格、前端约定与评审清单
 - `docs/security-audit.md`：M4 安全审计结论与部署约束
 - `docs/adr/`：架构决策记录
 - 根目录：`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`
