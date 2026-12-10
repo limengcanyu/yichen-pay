@@ -980,6 +980,56 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/audit-logs:
+    get:
+      tags: [控制台]
+      summary: 查询审计日志
+      description: 仅平台管理员可调用；返回重跑、工单、密钥、Webhook 与流水导入等操作留痕。
+      operationId: consoleListAuditLogs
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: actor
+          in: query
+          required: false
+          description: 操作人用户名
+          schema: {type: string, example: admin}
+        - name: action
+          in: query
+          required: false
+          description: 动作标识
+          schema:
+            type: string
+            enum:
+              - RECON_BATCH_TRIGGER
+              - RECON_BATCH_RERUN
+              - RECON_TICKET_RESOLVE
+              - RECON_STATEMENT_IMPORT
+              - API_KEY_ISSUE
+              - API_KEY_REVOKE
+              - WEBHOOK_CONFIG_UPDATE
+        - name: merchantId
+          in: query
+          required: false
+          description: 商户 ID；平台级操作为空
+          schema: {type: string}
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -1317,6 +1367,48 @@ components:
         updatedAt:
           type: string
           format: date-time
+    AuditLogRow:
+      type: object
+      required: [id, actor, action, targetType, targetId, merchantId, detail, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        actor:
+          type: string
+          description: 操作人用户名
+        action:
+          type: string
+          example: RECON_BATCH_RERUN
+        targetType:
+          type: string
+          example: RECON_BATCH
+        targetId:
+          type: string
+        merchantId:
+          type: string
+          description: 商户 ID；平台级操作为空字符串
+        detail:
+          type: string
+          description: 必要上下文，不含密钥等敏感信息
+        createdAt:
+          type: string
+          format: date-time
+    AuditLogPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogRow'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
     ChannelStatementRow:
       type: object
       required: [id, provider, kind, bizNo, amountMinor, currency, status, occurredAt, createdAt]

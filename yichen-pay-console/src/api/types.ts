@@ -166,3 +166,14 @@ export interface StatementImportResult {
   imported: number
   skipped: number
 }
+
+export interface AuditLogRow {
+  id: number
+  actor: string
+  action: string
+  targetType: string
+  targetId: string
+  merchantId: string
+  detail: string
+  createdAt: string
+}

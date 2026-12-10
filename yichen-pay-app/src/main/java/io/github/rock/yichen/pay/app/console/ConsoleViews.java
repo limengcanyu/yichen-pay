@@ -100,6 +100,17 @@ public final class ConsoleViews {
             Instant occurredAt,
             Instant createdAt) {}
 
+    /** 审计日志行；merchantId 为空表示平台级操作。 */
+    public record AuditLogRow(
+            long id,
+            String actor,
+            String action,
+            String targetType,
+            String targetId,
+            String merchantId,
+            String detail,
+            Instant createdAt) {}
+
     /** 差错工单处理请求；remark 为空表示仅标记已处理。 */
     public record ResolveTicketRequest(String remark) {}
 

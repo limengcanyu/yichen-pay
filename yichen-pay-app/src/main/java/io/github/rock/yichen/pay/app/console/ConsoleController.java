@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.audit.AuditLogRepository;
 import io.github.rock.yichen.pay.app.reconciliation.ChannelStatementImportService;
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
 import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
@@ -15,6 +16,8 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
@@ -50,6 +53,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/console")
 public class ConsoleController {
 
+    private static final Logger LOG = LoggerFactory.getLogger(ConsoleController.class);
+    private static final int AUDIT_DETAIL_MAX_LENGTH = 500;
+
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository securityContextRepository;
     private final ConsoleQueryRepository queryRepository;
@@ -59,6 +65,7 @@ public class ConsoleController {
     private final PasswordEncoder passwordEncoder;
     private final ReconciliationService reconciliationService;
     private final ChannelStatementImportService statementImportService;
+    private final AuditLogRepository auditLogRepository;
     private final ZoneId reconciliationZone;
     private final Clock clock;
 
@@ -72,6 +79,7 @@ public class ConsoleController {
             PasswordEncoder passwordEncoder,
             ReconciliationService reconciliationService,
             ChannelStatementImportService statementImportService,
+            AuditLogRepository auditLogRepository,
             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone,
             Clock clock) {
         this.authenticationManager = authenticationManager;
@@ -83,6 +91,7 @@ public class ConsoleController {
         this.passwordEncoder = passwordEncoder;
         this.reconciliationService = reconciliationService;
         this.statementImportService = statementImportService;
+        this.auditLogRepository = auditLogRepository;
         this.reconciliationZone = ZoneId.of(reconciliationZone);
         this.clock = clock;
     }
@@ -187,7 +196,9 @@ public class ConsoleController {
     @PostMapping("/merchants/{merchantId}/api-keys")
     @ResponseStatus(HttpStatus.CREATED)
     public ConsoleViews.CreateApiKeyResponse createApiKey(
-            @PathVariable String merchantId, @RequestBody ConsoleViews.CreateApiKeyRequest request) {
+            @PathVariable String merchantId,
+            @RequestBody ConsoleViews.CreateApiKeyRequest request,
+            Authentication authentication) {
         if (!adminRepository.merchantExists(merchantId)) {
             throw new IllegalArgumentException("商户不存在: " + merchantId);
         }
@@ -197,15 +208,21 @@ public class ConsoleController {
         String id = "KEY-" + UUID.randomUUID().toString().replace("-", "");
         Instant now = clock.instant();
         merchantApiKeyRepository.insert(id, merchantId, name, keyPrefix, ApiKeyHasher.sha256Hex(plaintext), now);
+        audit(authentication, "API_KEY_ISSUE", "API_KEY", id, merchantId, "name=" + name);
         return new ConsoleViews.CreateApiKeyResponse(id, merchantId, name, keyPrefix, "ACTIVE", now, plaintext);
     }
 
     @PostMapping("/api-keys/{id}/revoke")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void revokeApiKey(@PathVariable String id) {
+    public void revokeApiKey(@PathVariable String id, Authentication authentication) {
+        String merchantId = merchantApiKeyRepository
+                .findById(id)
+                .map(MerchantApiKeyRepository.ApiKeyRecord::merchantId)
+                .orElse("");
         if (!merchantApiKeyRepository.revoke(id, clock.instant())) {
             throw new NoSuchElementException("API Key 不存在或已吊销: " + id);
         }
+        audit(authentication, "API_KEY_REVOKE", "API_KEY", id, merchantId, "");
     }
 
     /** 商户 Webhook 配置；secret 不回显，只返回是否已配置。 */
@@ -221,7 +238,9 @@ public class ConsoleController {
     /** 首次配置必须提供密钥；后续更新密钥留空表示沿用原密钥。 */
     @PutMapping("/merchants/{merchantId}/webhook")
     public ConsoleViews.WebhookConfigView updateWebhookConfig(
-            @PathVariable String merchantId, @RequestBody ConsoleViews.UpdateWebhookConfigRequest request) {
+            @PathVariable String merchantId,
+            @RequestBody ConsoleViews.UpdateWebhookConfigRequest request,
+            Authentication authentication) {
         requireMerchant(merchantId);
         String endpoint = requireText(request.endpoint(), "Webhook 地址不能为空");
         if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
@@ -237,6 +256,13 @@ public class ConsoleController {
         }
         boolean enabled = request.enabled() == null || request.enabled();
         webhookConfigRepository.upsert(merchantId, endpoint, secret, enabled, clock.instant());
+        audit(
+                authentication,
+                "WEBHOOK_CONFIG_UPDATE",
+                "MERCHANT_WEBHOOK",
+                merchantId,
+                merchantId,
+                "enabled=" + enabled);
         return webhookConfigRepository
                 .find(merchantId)
                 .map(ConsoleController::toWebhookView)
@@ -320,8 +346,11 @@ public class ConsoleController {
     /** 平台管理员手动触发指定业务日对账；同一业务日重复触发返回已有批次。 */
     @PostMapping("/reconciliation/batches")
     public ReconciliationService.BatchSummary reconcileReconciliationBatch(
-            @RequestParam("bizDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate bizDate) {
-        return reconciliationService.reconcile(bizDate);
+            @RequestParam("bizDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate bizDate,
+            Authentication authentication) {
+        ReconciliationService.BatchSummary summary = reconciliationService.reconcile(bizDate);
+        audit(authentication, "RECON_BATCH_TRIGGER", "RECON_BATCH", summary.id(), "", "bizDate=" + bizDate);
+        return summary;
     }
 
     /** 平台管理员查看指定业务日的渠道流水，provider 为空表示全部渠道。 */
@@ -341,21 +370,101 @@ public class ConsoleController {
     @PostMapping("/reconciliation/statements")
     public ChannelStatementImportService.ImportResult importChannelStatements(
             @RequestParam(required = false) String provider,
-            @RequestBody List<ChannelStatementImportService.StatementInput> statements) {
-        return statementImportService.importStatements(provider, statements);
+            @RequestBody List<ChannelStatementImportService.StatementInput> statements,
+            Authentication authentication) {
+        ChannelStatementImportService.ImportResult result =
+                statementImportService.importStatements(provider, statements);
+        audit(
+                authentication,
+                "RECON_STATEMENT_IMPORT",
+                "CHANNEL_STATEMENT",
+                provider == null ? "" : provider,
+                "",
+                "imported=" + result.imported() + ",skipped=" + result.skipped());
+        return result;
     }
 
     /** 平台管理员重跑批次：删除旧批次后按同一业务日复算，用于补录流水后闭合差异。 */
     @PostMapping("/reconciliation/batches/{batchId}/rerun")
-    public ReconciliationService.BatchSummary rerunReconciliationBatch(@PathVariable String batchId) {
-        return reconciliationService.rerunBatch(batchId);
+    public ReconciliationService.BatchSummary rerunReconciliationBatch(
+            @PathVariable String batchId, Authentication authentication) {
+        ReconciliationService.BatchSummary summary = reconciliationService.rerunBatch(batchId);
+        audit(authentication, "RECON_BATCH_RERUN", "RECON_BATCH", batchId, "", "newBatchId=" + summary.id());
+        return summary;
     }
 
     /** 平台管理员处理差错工单；已处理的工单重复提交不会再次变更。 */
     @PostMapping("/reconciliation/tickets/{ticketId}/resolve")
     public ReconciliationService.ReconTicket resolveReconciliationTicket(
-            @PathVariable String ticketId, @RequestBody ConsoleViews.ResolveTicketRequest request) {
-        return reconciliationService.resolveTicket(ticketId, request.remark());
+            @PathVariable String ticketId,
+            @RequestBody ConsoleViews.ResolveTicketRequest request,
+            Authentication authentication) {
+        ReconciliationService.ReconTicket ticket = reconciliationService.resolveTicket(ticketId, request.remark());
+        audit(
+                authentication,
+                "RECON_TICKET_RESOLVE",
+                "RECON_TICKET",
+                ticketId,
+                "",
+                request.remark() == null ? "" : request.remark());
+        return ticket;
+    }
+
+    /** 平台管理员查询审计日志，可按操作人、动作与商户过滤。 */
+    @GetMapping("/audit-logs")
+    public ConsoleViews.PageResponse<ConsoleViews.AuditLogRow> listAuditLogs(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String actor,
+            @RequestParam(required = false) String action,
+            @RequestParam(required = false) String merchantId) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        AuditLogRepository.AuditLogPage result = auditLogRepository.list(
+                blankToNull(actor), blankToNull(action), blankToNull(merchantId), safePage, safeSize);
+        List<ConsoleViews.AuditLogRow> rows = result.items().stream()
+                .map(entry -> new ConsoleViews.AuditLogRow(
+                        entry.id(),
+                        entry.actor(),
+                        entry.action(),
+                        entry.targetType(),
+                        entry.targetId(),
+                        entry.merchantId(),
+                        entry.detail(),
+                        entry.createdAt()))
+                .toList();
+        return new ConsoleViews.PageResponse<>(rows, result.total(), safePage, safeSize);
+    }
+
+    /**
+     * 审计为尽力而为：动作已成功时审计失败只记错误日志，不反向失败主流程。
+     */
+    private void audit(
+            Authentication authentication,
+            String action,
+            String targetType,
+            String targetId,
+            String merchantId,
+            String detail) {
+        try {
+            auditLogRepository.insert(
+                    authentication.getName(),
+                    action,
+                    targetType,
+                    targetId,
+                    merchantId,
+                    truncate(detail),
+                    clock.instant());
+        } catch (RuntimeException e) {
+            LOG.error("写入审计日志失败: action={}, targetId={}", action, targetId, e);
+        }
+    }
+
+    private static String truncate(String detail) {
+        if (detail == null) {
+            return "";
+        }
+        return detail.length() <= AUDIT_DETAIL_MAX_LENGTH ? detail : detail.substring(0, AUDIT_DETAIL_MAX_LENGTH);
     }
 
     /** 导出批次明细 CSV，按登录用户租户范围切片；带 BOM 便于 Excel 识别 UTF-8。 */

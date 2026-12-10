@@ -1,5 +1,6 @@
 import { http } from './http'
 import type {
+  AuditLogRow,
   BatchDetail,
   ChannelStatement,
   ConsolePayment,
@@ -223,5 +224,18 @@ export async function importChannelStatements(
   const { data } = await http.post<StatementImportResult>('/reconciliation/statements', inputs, {
     params: provider ? { provider } : undefined
   })
+  return data
+}
+
+export interface AuditLogQuery {
+  page: number
+  size: number
+  actor?: string
+  action?: string
+  merchantId?: string
+}
+
+export async function listAuditLogs(query: AuditLogQuery): Promise<PageResult<AuditLogRow>> {
+  const { data } = await http.get<PageResult<AuditLogRow>>('/audit-logs', { params: query })
   return data
 }

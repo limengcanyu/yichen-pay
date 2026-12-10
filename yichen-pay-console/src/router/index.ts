@@ -34,6 +34,12 @@ const router = createRouter({
           component: () => import('@/views/WebhookDeliveryView.vue')
         },
         {
+          path: 'audit-logs',
+          name: 'audit-logs',
+          component: () => import('@/views/AuditLogView.vue'),
+          meta: { admin: true }
+        },
+        {
           path: 'merchants',
           name: 'merchants',
           component: () => import('@/views/MerchantListView.vue'),

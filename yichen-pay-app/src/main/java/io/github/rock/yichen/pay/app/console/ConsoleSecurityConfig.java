@@ -65,6 +65,8 @@ public class ConsoleSecurityConfig {
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/reconciliation/statements")
                         .hasRole("PLATFORM_ADMIN")
+                        .requestMatchers("/api/console/audit-logs")
+                        .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/**")
                         .authenticated()
                         .anyRequest()

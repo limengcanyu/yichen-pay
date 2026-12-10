@@ -95,6 +95,7 @@ import {
   ArrowDown,
   Bell,
   DataLine,
+  Memo,
   RefreshLeft,
   Shop,
   Tickets,
@@ -118,7 +119,8 @@ const tradeNav = [
 const adminNav = [
   { path: '/reconciliation/statements', label: '渠道流水', icon: Tickets },
   { path: '/merchants', label: '商户管理', icon: Shop },
-  { path: '/users', label: '账号管理', icon: User }
+  { path: '/users', label: '账号管理', icon: User },
+  { path: '/audit-logs', label: '审计日志', icon: Memo }
 ]
 
 const pageTitle = computed(() => {
@@ -129,6 +131,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/webhooks')) return 'Webhook 投递'
   if (path.startsWith('/merchants')) return '商户管理'
   if (path.startsWith('/users')) return '账号管理'
+  if (path.startsWith('/audit-logs')) return '审计日志'
   if (path.startsWith('/reconciliation/statements')) return '渠道流水'
   if (path.startsWith('/reconciliation/')) return '对账明细'
   if (path.startsWith('/reconciliation')) return '对账批次'

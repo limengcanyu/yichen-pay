@@ -60,6 +60,18 @@ public class MerchantApiKeyRepository {
                 .list();
     }
 
+    public Optional<ApiKeyRecord> findById(String id) {
+        return jdbc.sql(
+                        """
+                        SELECT id, merchant_id, name, key_prefix, status, created_at, revoked_at
+                        FROM merchant_api_key
+                        WHERE id = :id
+                        """)
+                .param("id", id)
+                .query((rs, rowNum) -> map(rs))
+                .optional();
+    }
+
     public boolean insert(
             String id, String merchantId, String name, String keyPrefix, String keyHash, Instant createdAt) {
         int rows = jdbc.sql(

@@ -80,6 +80,7 @@ class ConsoleIntegrationTest {
     @BeforeEach
     void seed() {
         jdbc.sql("DELETE FROM channel_statement").update();
+        jdbc.sql("DELETE FROM audit_log").update();
         seedMerchant(MERCHANT_A, "a", "商户A");
         seedMerchant(MERCHANT_B, "b", "商户B");
         seedUser("USR-A", "userA", MERCHANT_A);
@@ -413,6 +414,43 @@ class ConsoleIntegrationTest {
         assertEquals(200, again.getStatusCode().value());
         assertTrue(again.getBody().contains("\"imported\":0"));
         assertTrue(again.getBody().contains("\"skipped\":1"));
+    }
+
+    @Test
+    @DisplayName("商户用户无权查看审计日志")
+    void merchantCannotViewAuditLogs() {
+        Session userA = attemptLogin("userA", PASSWORD);
+
+        assertEquals(
+                403,
+                get("/api/console/audit-logs", userA.cookieHeader())
+                        .getStatusCode()
+                        .value());
+    }
+
+    @Test
+    @DisplayName("管理员重跑与处理工单会写入审计日志并可按动作过滤")
+    void adminOperationsAreAudited() {
+        Session admin = attemptLogin("admin", "admin-pass");
+
+        ResponseEntity<String> rerun =
+                postJson("/api/console/reconciliation/batches/" + BATCH_ID + "/rerun", "", admin);
+        assertEquals(200, rerun.getStatusCode().value());
+        ResponseEntity<String> resolve =
+                postJson("/api/console/reconciliation/tickets/RT-CONSOLE-B/resolve", "{\"remark\":\"审计验收\"}", admin);
+        assertEquals(200, resolve.getStatusCode().value());
+
+        ResponseEntity<String> logs = get("/api/console/audit-logs?action=RECON_BATCH_RERUN", admin.cookieHeader());
+        assertEquals(200, logs.getStatusCode().value());
+        assertTrue(logs.getBody().contains("RECON_BATCH_RERUN"));
+        assertTrue(logs.getBody().contains(BATCH_ID));
+        assertTrue(logs.getBody().contains("admin"));
+
+        ResponseEntity<String> ticketLogs =
+                get("/api/console/audit-logs?action=RECON_TICKET_RESOLVE", admin.cookieHeader());
+        assertEquals(200, ticketLogs.getStatusCode().value());
+        assertTrue(ticketLogs.getBody().contains("RT-CONSOLE-B"));
+        assertTrue(ticketLogs.getBody().contains("审计验收"));
     }
 
     @Test
