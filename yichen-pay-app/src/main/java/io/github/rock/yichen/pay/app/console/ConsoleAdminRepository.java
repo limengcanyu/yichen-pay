@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.console;
 
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -34,6 +35,30 @@ public class ConsoleAdminRepository {
                 .param("name", name)
                 .update();
         return rows > 0;
+    }
+
+    public Optional<ConsoleViews.MerchantRow> findMerchant(String merchantId) {
+        return jdbc.sql("SELECT id, code, name, status FROM merchant WHERE id = :id")
+                .param("id", merchantId)
+                .query((rs, rowNum) -> new ConsoleViews.MerchantRow(
+                        rs.getString("id"), rs.getString("code"), rs.getString("name"), rs.getString("status")))
+                .optional();
+    }
+
+    /** 停用或恢复商户；返回 false 表示商户不存在。 */
+    public boolean updateMerchantStatus(String merchantId, String status) {
+        int rows = jdbc.sql(
+                        """
+                        UPDATE merchant SET status = :status, updated_at = now()
+                        WHERE id = :id AND status <> :status
+                        """)
+                .param("id", merchantId)
+                .param("status", status)
+                .update();
+        if (rows > 0) {
+            return true;
+        }
+        return merchantExists(merchantId);
     }
 
     public boolean insertUser(String id, String merchantId, String username, String passwordHash) {

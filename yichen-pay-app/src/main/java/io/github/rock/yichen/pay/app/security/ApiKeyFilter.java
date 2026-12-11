@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,7 +23,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   <li>全局密钥 {@code YICHEN_API_KEY}：映射到默认商户，可访问全部受保护接口；</li>
  *   <li>商户密钥：由控制台签发，只能访问 {@code /api/payments}，数据归属签发商户。</li>
  * </ul>
- * 两者都未配置（或无 ACTIVE 商户密钥）时保持开放模式，兼容本地开发。
+ * 商户密钥还要求所属商户为 ACTIVE 且未过期；两者都未配置（或无 ACTIVE 商户密钥）时
+ * 保持开放模式，兼容本地开发。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 30)
@@ -32,20 +34,26 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     public static final String MERCHANT_ATTRIBUTE = "yichen.merchantId";
     private static final List<String> PROTECTED_PREFIXES = List.of("/api/payments", "/api/reconciliation", "/api/dev");
     private static final String PAYMENTS_PATH = "/api/payments";
+    private static final String MERCHANT_STATUS_ACTIVE = "ACTIVE";
     private static final String UNAUTHORIZED_BODY = "{\"message\":\"API Key 缺失或无效\"}";
+    private static final String EXPIRED_BODY = "{\"message\":\"API Key 已过期\"}";
+    private static final String MERCHANT_SUSPENDED_BODY = "{\"message\":\"商户已停用，API Key 暂不可用\"}";
     private static final String FORBIDDEN_BODY = "{\"message\":\"该 API Key 无权访问此接口\"}";
 
     private final byte[] globalKey;
     private final String defaultMerchantId;
     private final MerchantApiKeyRepository merchantKeys;
+    private final Clock clock;
 
     public ApiKeyFilter(
             @Value("${yichen.security.api-key:}") String apiKey,
             @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId,
-            MerchantApiKeyRepository merchantKeys) {
+            MerchantApiKeyRepository merchantKeys,
+            Clock clock) {
         this.globalKey = apiKey == null ? new byte[0] : apiKey.getBytes(StandardCharsets.UTF_8);
         this.defaultMerchantId = defaultMerchantId;
         this.merchantKeys = merchantKeys;
+        this.clock = clock;
     }
 
     @Override
@@ -66,13 +74,23 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         }
 
         if (provided != null && !provided.isBlank()) {
-            Optional<String> merchantId = merchantKeys.findActiveMerchantId(ApiKeyHasher.sha256Hex(provided));
-            if (merchantId.isPresent()) {
+            Optional<MerchantApiKeyRepository.KeyAuth> keyAuth =
+                    merchantKeys.findActiveKey(ApiKeyHasher.sha256Hex(provided));
+            if (keyAuth.isPresent()) {
+                MerchantApiKeyRepository.KeyAuth key = keyAuth.get();
+                if (!MERCHANT_STATUS_ACTIVE.equals(key.merchantStatus())) {
+                    writeJson(response, HttpServletResponse.SC_FORBIDDEN, MERCHANT_SUSPENDED_BODY);
+                    return;
+                }
+                if (key.expiresAt() != null && !key.expiresAt().isAfter(clock.instant())) {
+                    writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, EXPIRED_BODY);
+                    return;
+                }
                 if (!isPaymentsPath(request.getRequestURI())) {
                     writeJson(response, HttpServletResponse.SC_FORBIDDEN, FORBIDDEN_BODY);
                     return;
                 }
-                request.setAttribute(MERCHANT_ATTRIBUTE, merchantId.get());
+                request.setAttribute(MERCHANT_ATTRIBUTE, key.merchantId());
                 filterChain.doFilter(request, response);
                 return;
             }

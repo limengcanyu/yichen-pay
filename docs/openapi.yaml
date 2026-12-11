@@ -479,6 +479,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/console/merchants/{merchantId}/status:
+    post:
+      tags: [控制台]
+      summary: 停用或恢复商户
+      description: 仅平台管理员可调用；停用后该商户的 API Key 调用开放接口立即被拒。
+      operationId: consoleUpdateMerchantStatus
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMerchantStatusRequest'
+      responses:
+        '200':
+          description: 更新后的商户
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Merchant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/merchants/{merchantId}/api-keys:
     get:
       tags: [控制台]
@@ -556,6 +591,45 @@ paths:
       responses:
         '204':
           description: 已吊销
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/api-keys/{id}/rotate:
+    post:
+      tags: [控制台]
+      summary: 轮换商户 API Key
+      description: 仅平台管理员可调用；吊销旧密钥后按原商户与名称签发新密钥，旧密钥立即失效，新明文只返回一次。
+      operationId: consoleRotateMerchantApiKey
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RotateApiKeyRequest'
+      responses:
+        '200':
+          description: 新密钥；key 为一次性明文
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateApiKeyResponse'
+        '400':
+          description: 密钥不是 ACTIVE 状态或过期时间无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1576,6 +1650,14 @@ components:
         name:
           type: string
           example: ACME 商城
+    UpdateMerchantStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          description: 停用后该商户的 API Key 立即无法调用开放接口
+          enum: [ACTIVE, SUSPENDED]
     MerchantApiKey:
       type: object
       required: [id, merchantId, name, keyPrefix, status, createdAt]
@@ -1599,6 +1681,11 @@ components:
         createdAt:
           type: string
           format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: 为空表示长期有效；过期后密钥被鉴权拒绝
+          nullable: true
         revokedAt:
           type: string
           format: date-time
@@ -1610,6 +1697,19 @@ components:
         name:
           type: string
           example: 生产环境
+        expiresAt:
+          type: string
+          format: date-time
+          description: 可选，必须晚于当前时间；为空表示长期有效
+          nullable: true
+    RotateApiKeyRequest:
+      type: object
+      properties:
+        expiresAt:
+          type: string
+          format: date-time
+          description: 可选，新密钥的过期时间，必须晚于当前时间；为空表示长期有效
+          nullable: true
     CreateApiKeyResponse:
       type: object
       required: [id, merchantId, name, keyPrefix, status, createdAt, key]
@@ -1628,6 +1728,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
         key:
           type: string
           description: 一次性明文密钥，仅在创建响应中返回

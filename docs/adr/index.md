@@ -19,6 +19,7 @@
 | [0013](0013-console-reconciliation-operations.md) | 控制台对账运营闭环 | 已采纳 |
 | [0014](0014-console-reconciliation-statements.md) | 控制台对账运营补完 | 已采纳 |
 | [0015](0015-audit-log.md) | 操作审计日志 | 已采纳 |
+| [0016](0016-merchant-suspension-and-key-lifecycle.md) | 商户停用与 API Key 生命周期 | 已采纳 |
 
 ## 约定
 

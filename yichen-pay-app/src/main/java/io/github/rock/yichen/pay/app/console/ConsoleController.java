@@ -34,6 +34,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -175,6 +176,25 @@ public class ConsoleController {
         return new ConsoleViews.MerchantRow(id, code, name, "ACTIVE");
     }
 
+    /** 停用或恢复商户；停用后该商户的 API Key 调用开放接口立即被拒。 */
+    @PostMapping("/merchants/{merchantId}/status")
+    public ConsoleViews.MerchantRow updateMerchantStatus(
+            @PathVariable String merchantId,
+            @RequestBody ConsoleViews.UpdateMerchantStatusRequest request,
+            Authentication authentication) {
+        String status = requireText(request.status(), "商户状态不能为空");
+        if (!"ACTIVE".equals(status) && !"SUSPENDED".equals(status)) {
+            throw new IllegalArgumentException("商户状态只能是 ACTIVE 或 SUSPENDED");
+        }
+        if (!adminRepository.updateMerchantStatus(merchantId, status)) {
+            throw new NoSuchElementException("商户不存在: " + merchantId);
+        }
+        audit(authentication, "MERCHANT_STATUS_UPDATE", "MERCHANT", merchantId, merchantId, "status=" + status);
+        return adminRepository
+                .findMerchant(merchantId)
+                .orElseThrow(() -> new IllegalStateException("商户查询失败: " + merchantId));
+    }
+
     @GetMapping("/merchants/{merchantId}/api-keys")
     public List<ConsoleViews.ApiKeyRow> listApiKeys(@PathVariable String merchantId) {
         if (!adminRepository.merchantExists(merchantId)) {
@@ -188,6 +208,7 @@ public class ConsoleController {
                         key.keyPrefix(),
                         key.status(),
                         key.createdAt(),
+                        key.expiresAt(),
                         key.revokedAt()))
                 .toList();
     }
@@ -203,13 +224,50 @@ public class ConsoleController {
             throw new IllegalArgumentException("商户不存在: " + merchantId);
         }
         String name = requireText(request.name(), "密钥名称不能为空");
+        Instant now = clock.instant();
+        Instant expiresAt = requireFutureOrNull(request.expiresAt(), now);
         String plaintext = ApiKeyHasher.generate();
         String keyPrefix = ApiKeyHasher.prefix(plaintext);
         String id = "KEY-" + UUID.randomUUID().toString().replace("-", "");
-        Instant now = clock.instant();
-        merchantApiKeyRepository.insert(id, merchantId, name, keyPrefix, ApiKeyHasher.sha256Hex(plaintext), now);
+        merchantApiKeyRepository.insert(
+                id, merchantId, name, keyPrefix, ApiKeyHasher.sha256Hex(plaintext), now, expiresAt);
         audit(authentication, "API_KEY_ISSUE", "API_KEY", id, merchantId, "name=" + name);
-        return new ConsoleViews.CreateApiKeyResponse(id, merchantId, name, keyPrefix, "ACTIVE", now, plaintext);
+        return new ConsoleViews.CreateApiKeyResponse(
+                id, merchantId, name, keyPrefix, "ACTIVE", now, expiresAt, plaintext);
+    }
+
+    /** 轮换密钥：吊销旧密钥后按原商户与名称签发新密钥，旧密钥立即失效。 */
+    @PostMapping("/api-keys/{id}/rotate")
+    @Transactional
+    public ConsoleViews.CreateApiKeyResponse rotateApiKey(
+            @PathVariable String id,
+            @RequestBody(required = false) ConsoleViews.RotateApiKeyRequest request,
+            Authentication authentication) {
+        MerchantApiKeyRepository.ApiKeyRecord existing = merchantApiKeyRepository
+                .findById(id)
+                .orElseThrow(() -> new NoSuchElementException("API Key 不存在: " + id));
+        if (!"ACTIVE".equals(existing.status())) {
+            throw new IllegalArgumentException("仅 ACTIVE 状态的密钥可以轮换: " + id);
+        }
+        Instant now = clock.instant();
+        Instant expiresAt = requireFutureOrNull(request == null ? null : request.expiresAt(), now);
+        if (!merchantApiKeyRepository.revoke(id, now)) {
+            throw new NoSuchElementException("API Key 不存在或已吊销: " + id);
+        }
+        String plaintext = ApiKeyHasher.generate();
+        String keyPrefix = ApiKeyHasher.prefix(plaintext);
+        String newId = "KEY-" + UUID.randomUUID().toString().replace("-", "");
+        merchantApiKeyRepository.insert(
+                newId,
+                existing.merchantId(),
+                existing.name(),
+                keyPrefix,
+                ApiKeyHasher.sha256Hex(plaintext),
+                now,
+                expiresAt);
+        audit(authentication, "API_KEY_ROTATE", "API_KEY", id, existing.merchantId(), "newKeyId=" + newId);
+        return new ConsoleViews.CreateApiKeyResponse(
+                newId, existing.merchantId(), existing.name(), keyPrefix, "ACTIVE", now, expiresAt, plaintext);
     }
 
     @PostMapping("/api-keys/{id}/revoke")
@@ -545,6 +603,14 @@ public class ConsoleController {
             throw new IllegalArgumentException(message);
         }
         return value;
+    }
+
+    /** 密钥过期时间可空；非空时必须晚于当前时间，避免签发即失效的密钥。 */
+    private static Instant requireFutureOrNull(Instant expiresAt, Instant now) {
+        if (expiresAt != null && !expiresAt.isAfter(now)) {
+            throw new IllegalArgumentException("过期时间必须晚于当前时间");
+        }
+        return expiresAt;
     }
 
     private static String blankToNull(String value) {

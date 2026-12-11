@@ -163,6 +163,41 @@ class MerchantApiKeyIntegrationTest {
         assertEquals(401, response.getStatusCode().value());
     }
 
+    @Test
+    @DisplayName("停用商户后其 API Key 立即被拒")
+    void suspendedMerchantKeyRejected() {
+        String merchantId = createMerchant();
+        String key = createKey(merchantId);
+        assertTrue(adminRepository.updateMerchantStatus(merchantId, "SUSPENDED"));
+
+        ResponseEntity<String> response = rest.exchange(
+                "/api/payments/PO-missing", HttpMethod.GET, new HttpEntity<>(jsonHeaders(key)), String.class);
+
+        assertEquals(403, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("商户已停用"));
+    }
+
+    @Test
+    @DisplayName("过期 API Key 被拒")
+    void expiredKeyRejected() {
+        String merchantId = createMerchant();
+        String plaintext = ApiKeyHasher.generate();
+        assertTrue(apiKeys.insert(
+                "KEY-" + UUID.randomUUID().toString().replace("-", ""),
+                merchantId,
+                "过期密钥",
+                ApiKeyHasher.prefix(plaintext),
+                ApiKeyHasher.sha256Hex(plaintext),
+                Instant.now().minusSeconds(7200),
+                Instant.now().minusSeconds(3600)));
+
+        ResponseEntity<String> response = rest.exchange(
+                "/api/payments/PO-missing", HttpMethod.GET, new HttpEntity<>(jsonHeaders(plaintext)), String.class);
+
+        assertEquals(401, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("已过期"));
+    }
+
     private String createMerchant() {
         String id = "MRC-" + UUID.randomUUID().toString().replace("-", "");
         assertTrue(adminRepository.insertMerchant(id, "code-" + id.toLowerCase(), "测试商户"));
@@ -178,7 +213,8 @@ class MerchantApiKeyIntegrationTest {
                 "测试密钥",
                 ApiKeyHasher.prefix(plaintext),
                 ApiKeyHasher.sha256Hex(plaintext),
-                Instant.now()));
+                Instant.now(),
+                null));
         return plaintext;
     }
 

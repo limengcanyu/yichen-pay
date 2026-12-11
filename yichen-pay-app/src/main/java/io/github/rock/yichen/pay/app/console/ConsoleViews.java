@@ -39,6 +39,9 @@ public final class ConsoleViews {
 
     public record CreateMerchantRequest(String code, String name) {}
 
+    /** 停用后该商户的 API Key 立即无法调用开放接口；仅支持 ACTIVE 与 SUSPENDED。 */
+    public record UpdateMerchantStatusRequest(String status) {}
+
     public record ApiKeyRow(
             String id,
             String merchantId,
@@ -46,9 +49,14 @@ public final class ConsoleViews {
             String keyPrefix,
             String status,
             Instant createdAt,
+            Instant expiresAt,
             Instant revokedAt) {}
 
-    public record CreateApiKeyRequest(String name) {}
+    /** expiresAt 为空表示长期有效，非空时必须晚于当前时间。 */
+    public record CreateApiKeyRequest(String name, Instant expiresAt) {}
+
+    /** 轮换时可选设置新密钥的过期时间；为空表示长期有效。 */
+    public record RotateApiKeyRequest(Instant expiresAt) {}
 
     /** key 为一次性明文，只在创建响应中返回，之后无法再次获取。 */
     public record CreateApiKeyResponse(
@@ -58,6 +66,7 @@ public final class ConsoleViews {
             String keyPrefix,
             String status,
             Instant createdAt,
+            Instant expiresAt,
             String key) {}
 
     public record CreateUserRequest(String merchantId, String username, String password) {}

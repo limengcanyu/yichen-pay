@@ -71,6 +71,18 @@ export async function createMerchant(payload: { code: string; name: string }): P
   return data
 }
 
+/** 停用后该商户的 API Key 立即无法调用开放接口。 */
+export async function updateMerchantStatus(
+  merchantId: string,
+  status: 'ACTIVE' | 'SUSPENDED'
+): Promise<Merchant> {
+  const { data } = await http.post<Merchant>(
+    `/merchants/${encodeURIComponent(merchantId)}/status`,
+    { status }
+  )
+  return data
+}
+
 export async function listApiKeys(merchantId: string): Promise<MerchantApiKey[]> {
   const { data } = await http.get<MerchantApiKey[]>(
     `/merchants/${encodeURIComponent(merchantId)}/api-keys`
@@ -78,16 +90,27 @@ export async function listApiKeys(merchantId: string): Promise<MerchantApiKey[]>
   return data
 }
 
-export async function createApiKey(merchantId: string, name: string): Promise<CreateApiKeyResult> {
+/** expiresAt 为空表示长期有效。 */
+export async function createApiKey(
+  merchantId: string,
+  name: string,
+  expiresAt?: string
+): Promise<CreateApiKeyResult> {
   const { data } = await http.post<CreateApiKeyResult>(
     `/merchants/${encodeURIComponent(merchantId)}/api-keys`,
-    { name }
+    { name, expiresAt }
   )
   return data
 }
 
 export async function revokeApiKey(id: string): Promise<void> {
   await http.post(`/api-keys/${encodeURIComponent(id)}/revoke`)
+}
+
+/** 轮换旧密钥：旧密钥立即失效，响应中的 key 为新密钥明文。 */
+export async function rotateApiKey(id: string): Promise<CreateApiKeyResult> {
+  const { data } = await http.post<CreateApiKeyResult>(`/api-keys/${encodeURIComponent(id)}/rotate`)
+  return data
 }
 
 export async function getMerchantWebhook(merchantId: string): Promise<MerchantWebhookConfig> {

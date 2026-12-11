@@ -25,17 +25,29 @@ public class MerchantApiKeyRepository {
             String keyPrefix,
             String status,
             Instant createdAt,
+            Instant expiresAt,
             Instant revokedAt) {}
 
-    /** 按明文摘要查找 ACTIVE 密钥所属商户。 */
-    public Optional<String> findActiveMerchantId(String keyHash) {
+    /** 鉴权所需的密钥上下文；商户状态与过期时间由调用方分别判定。 */
+    public record KeyAuth(String merchantId, String merchantStatus, Instant expiresAt) {}
+
+    /** 按明文摘要查找 ACTIVE 密钥及其商户状态，过期判定交由鉴权过滤器完成。 */
+    public Optional<KeyAuth> findActiveKey(String keyHash) {
         return jdbc.sql(
                         """
-                        SELECT merchant_id FROM merchant_api_key
-                        WHERE key_hash = :keyHash AND status = 'ACTIVE'
+                        SELECT k.merchant_id, m.status AS merchant_status, k.expires_at
+                        FROM merchant_api_key k
+                        JOIN merchant m ON m.id = k.merchant_id
+                        WHERE k.key_hash = :keyHash AND k.status = 'ACTIVE'
                         """)
                 .param("keyHash", keyHash)
-                .query(String.class)
+                .query((rs, rowNum) -> {
+                    var expiresAt = rs.getTimestamp("expires_at");
+                    return new KeyAuth(
+                            rs.getString("merchant_id"),
+                            rs.getString("merchant_status"),
+                            expiresAt == null ? null : expiresAt.toInstant());
+                })
                 .optional();
     }
 
@@ -50,7 +62,7 @@ public class MerchantApiKeyRepository {
     public List<ApiKeyRecord> listByMerchant(String merchantId) {
         return jdbc.sql(
                         """
-                        SELECT id, merchant_id, name, key_prefix, status, created_at, revoked_at
+                        SELECT id, merchant_id, name, key_prefix, status, created_at, expires_at, revoked_at
                         FROM merchant_api_key
                         WHERE merchant_id = :merchantId
                         ORDER BY created_at DESC
@@ -63,7 +75,7 @@ public class MerchantApiKeyRepository {
     public Optional<ApiKeyRecord> findById(String id) {
         return jdbc.sql(
                         """
-                        SELECT id, merchant_id, name, key_prefix, status, created_at, revoked_at
+                        SELECT id, merchant_id, name, key_prefix, status, created_at, expires_at, revoked_at
                         FROM merchant_api_key
                         WHERE id = :id
                         """)
@@ -72,13 +84,20 @@ public class MerchantApiKeyRepository {
                 .optional();
     }
 
+    /** expiresAt 为空表示长期有效。 */
     public boolean insert(
-            String id, String merchantId, String name, String keyPrefix, String keyHash, Instant createdAt) {
+            String id,
+            String merchantId,
+            String name,
+            String keyPrefix,
+            String keyHash,
+            Instant createdAt,
+            Instant expiresAt) {
         int rows = jdbc.sql(
                         """
                         INSERT INTO merchant_api_key (id, merchant_id, name, key_prefix, key_hash,
-                                                      status, created_at)
-                        VALUES (:id, :merchantId, :name, :keyPrefix, :keyHash, 'ACTIVE', :createdAt)
+                                                      status, created_at, expires_at)
+                        VALUES (:id, :merchantId, :name, :keyPrefix, :keyHash, 'ACTIVE', :createdAt, :expiresAt)
                         """)
                 .param("id", id)
                 .param("merchantId", merchantId)
@@ -86,6 +105,7 @@ public class MerchantApiKeyRepository {
                 .param("keyPrefix", keyPrefix)
                 .param("keyHash", keyHash)
                 .param("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
+                .param("expiresAt", expiresAt == null ? null : OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC))
                 .update();
         return rows > 0;
     }
@@ -105,6 +125,7 @@ public class MerchantApiKeyRepository {
     }
 
     private static ApiKeyRecord map(java.sql.ResultSet rs) throws java.sql.SQLException {
+        var expiresAt = rs.getTimestamp("expires_at");
         var revokedAt = rs.getTimestamp("revoked_at");
         return new ApiKeyRecord(
                 rs.getString("id"),
@@ -113,6 +134,7 @@ public class MerchantApiKeyRepository {
                 rs.getString("key_prefix"),
                 rs.getString("status"),
                 rs.getTimestamp("created_at").toInstant(),
+                expiresAt == null ? null : expiresAt.toInstant(),
                 revokedAt == null ? null : revokedAt.toInstant());
     }
 }

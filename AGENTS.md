@@ -50,6 +50,7 @@
 | M12 | 对账运营闭环 | ✅ 已完成 |
 | M13 | 对账运营补完 | ✅ 已完成 |
 | M14 | 操作审计日志 | ✅ 已完成 |
+| M15 | 商户与密钥治理 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -241,7 +242,7 @@ M6-4 发布工程已交付：
 - 设计取舍见 `docs/adr/0007-m6-tag-release-channels.md`
 - 远端 GHCR 权限、Release 创建与 Trivy 扫描需在首次推送标签时验证
 
-M0-M14 均已完成。
+M0-M15 均已完成。
 
 M7 对账真实化已完成：
 
@@ -266,11 +267,13 @@ M7-C3 自动调度与差错闭环已交付：
 - `ReconciliationScheduler`：`@Scheduled(cron=...)` 默认上海时区 01:30 跑前一业务日；`yichen.reconciliation.scheduler-enabled` 默认关闭，异常只记日志
 - 测试：`ReconciliationIntegrationTest` 验证补录后重跑差异闭合；`ReconciliationSchedulerTest` 验证业务日计算与异常吞掉
 
-M8-M14 摘要：
+M8-M15 摘要：
 
 - M8 控制台会话与多租户隔离；M9 商户 API Key；M10 对账数据商户化；M11 Webhook 商户化
 - M12 对账运营闭环（重跑、工单处理、CSV 导出）；M13 手动触发对账与渠道流水导入
 - M14 操作审计日志：重跑、工单、密钥、Webhook 与流水导入留痕，仅平台管理员可查询
+- M15 商户停用/恢复与密钥生命周期：停用后开放 API 立即拒绝，密钥支持过期与轮换，
+  鉴权同时校验密钥状态、过期时间与商户状态
 
 ## 合规红线（不可突破）
 

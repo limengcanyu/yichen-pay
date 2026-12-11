@@ -55,6 +55,7 @@ export interface MerchantApiKey {
   keyPrefix: string
   status: 'ACTIVE' | 'REVOKED'
   createdAt: string
+  expiresAt?: string | null
   revokedAt?: string | null
 }
 
@@ -87,6 +88,7 @@ export interface CreateApiKeyResult {
   keyPrefix: string
   status: 'ACTIVE' | 'REVOKED'
   createdAt: string
+  expiresAt?: string | null
   key: string
 }
 

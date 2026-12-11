@@ -32,11 +32,18 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="320" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="Key" @click="openKeys(row)">API Key</el-button>
             <el-button link type="primary" :icon="Connection" @click="openWebhook(row)">
               Webhook
+            </el-button>
+            <el-button
+              link
+              :type="row.status === 'ACTIVE' ? 'danger' : 'success'"
+              @click="toggleStatus(row)"
+            >
+              {{ row.status === 'ACTIVE' ? '停用' : '恢复' }}
             </el-button>
           </template>
         </el-table-column>
@@ -52,16 +59,23 @@
       <div class="key-create">
         <el-input
           v-model="keyName"
+          class="key-name-input"
           maxlength="64"
           placeholder="密钥名称，如：生产环境"
           @keyup.enter="submitKey"
+        />
+        <el-date-picker
+          v-model="keyExpiresAt"
+          type="datetime"
+          placeholder="过期时间（留空长期有效）"
+          class="key-expiry"
         />
         <el-button type="primary" :loading="keySubmitting" @click="submitKey">签发密钥</el-button>
       </div>
 
       <div v-if="newKey" class="new-key-banner">
         <div class="new-key-text">
-          <span class="new-key-label">密钥仅显示一次，请立即保存</span>
+          <span class="new-key-label">新密钥仅显示一次，请立即保存</span>
           <code class="mono">{{ newKey }}</code>
         </div>
         <el-button size="small" type="primary" plain :icon="CopyDocument" @click="copyText(newKey)">
@@ -86,11 +100,17 @@
         <el-table-column label="创建时间" width="170">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="90">
+        <el-table-column label="过期时间" width="170">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'ACTIVE'" link type="danger" @click="revoke(row)">
-              吊销
-            </el-button>
+            {{ row.expiresAt ? formatTime(row.expiresAt) : '长期有效' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="140">
+          <template #default="{ row }">
+            <template v-if="row.status === 'ACTIVE'">
+              <el-button link type="primary" @click="rotate(row)">轮换</el-button>
+              <el-button link type="danger" @click="revoke(row)">吊销</el-button>
+            </template>
             <span v-else class="muted">已吊销</span>
           </template>
         </el-table-column>
@@ -166,6 +186,8 @@ import {
   listApiKeys,
   listMerchants,
   revokeApiKey,
+  rotateApiKey,
+  updateMerchantStatus,
   updateMerchantWebhook
 } from '@/api/console'
 import { errorMessage } from '@/api/http'
@@ -186,6 +208,7 @@ const keys = ref<MerchantApiKey[]>([])
 const keyLoading = ref(false)
 const keySubmitting = ref(false)
 const keyName = ref('')
+const keyExpiresAt = ref<Date | null>(null)
 const newKey = ref('')
 
 const webhookDialogVisible = ref(false)
@@ -249,12 +272,36 @@ async function submit(): Promise<void> {
   }
 }
 
+async function toggleStatus(merchant: Merchant): Promise<void> {
+  const suspend = merchant.status === 'ACTIVE'
+  const label = suspend ? '停用' : '恢复'
+  try {
+    await ElMessageBox.confirm(
+      suspend
+        ? `停用后商户「${merchant.name}」的 API Key 将立即无法调用开放接口，确认继续？`
+        : `恢复后商户「${merchant.name}」的 API Key 可继续调用开放接口，确认继续？`,
+      `${label}商户`,
+      { type: 'warning', confirmButtonText: `确认${label}`, cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await updateMerchantStatus(merchant.id, suspend ? 'SUSPENDED' : 'ACTIVE')
+    ElMessage.success(`商户已${label}`)
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
+
 onMounted(load)
 
 function openKeys(merchant: Merchant): void {
   currentMerchant.value = merchant
   newKey.value = ''
   keyName.value = ''
+  keyExpiresAt.value = null
   keys.value = []
   keyDialogVisible.value = true
   void loadKeys()
@@ -285,15 +332,40 @@ async function submitKey(): Promise<void> {
   }
   keySubmitting.value = true
   try {
-    const created = await createApiKey(currentMerchant.value.id, name)
+    const created = await createApiKey(
+      currentMerchant.value.id,
+      name,
+      keyExpiresAt.value ? keyExpiresAt.value.toISOString() : undefined
+    )
     newKey.value = created.key
     keyName.value = ''
+    keyExpiresAt.value = null
     ElMessage.success('密钥已签发')
     await loadKeys()
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
     keySubmitting.value = false
+  }
+}
+
+async function rotate(row: MerchantApiKey): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `轮换后密钥「${row.name}」的旧值立即失效，需将新密钥同步到调用方，确认继续？`,
+      '轮换 API Key',
+      { type: 'warning', confirmButtonText: '确认轮换', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const rotated = await rotateApiKey(row.id)
+    newKey.value = rotated.key
+    ElMessage.success('密钥已轮换，请立即保存新密钥')
+    await loadKeys()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
   }
 }
 
@@ -320,6 +392,7 @@ function resetKeys(): void {
   currentMerchant.value = null
   keys.value = []
   keyName.value = ''
+  keyExpiresAt.value = null
   newKey.value = ''
 }
 
@@ -404,6 +477,14 @@ function resetWebhook(): void {
   display: flex;
   gap: 12px;
   margin-bottom: 16px;
+}
+
+.key-name-input {
+  flex: 1;
+}
+
+.key-expiry {
+  width: 240px;
 }
 
 .new-key-banner {

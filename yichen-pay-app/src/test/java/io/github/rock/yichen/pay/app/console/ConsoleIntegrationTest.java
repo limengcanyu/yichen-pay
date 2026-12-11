@@ -2,9 +2,11 @@ package io.github.rock.yichen.pay.app.console;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
@@ -81,6 +83,7 @@ class ConsoleIntegrationTest {
     void seed() {
         jdbc.sql("DELETE FROM channel_statement").update();
         jdbc.sql("DELETE FROM audit_log").update();
+        jdbc.sql("DELETE FROM merchant_api_key").update();
         seedMerchant(MERCHANT_A, "a", "商户A");
         seedMerchant(MERCHANT_B, "b", "商户B");
         seedUser("USR-A", "userA", MERCHANT_A);
@@ -515,6 +518,100 @@ class ConsoleIntegrationTest {
         assertEquals(400, response.getStatusCode().value());
     }
 
+    @Test
+    @DisplayName("商户用户不能停用或恢复商户")
+    void merchantCannotUpdateMerchantStatus() {
+        Session userA = attemptLogin("userA", PASSWORD);
+
+        ResponseEntity<String> response =
+                postJson("/api/console/merchants/" + MERCHANT_A + "/status", "{\"status\":\"SUSPENDED\"}", userA);
+
+        assertEquals(403, response.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("管理员停用商户后其密钥被拒，恢复后可用并写入审计")
+    void adminSuspendsMerchantAndKeyIsRejected() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        ResponseEntity<String> created =
+                postJson("/api/console/merchants/" + MERCHANT_A + "/api-keys", "{\"name\":\"停用验证\"}", admin);
+        assertEquals(201, created.getStatusCode().value());
+        String apiKey = jsonField(created.getBody(), "key");
+        assertEquals(404, openApiWithKey(apiKey).getStatusCode().value());
+
+        ResponseEntity<String> suspended =
+                postJson("/api/console/merchants/" + MERCHANT_A + "/status", "{\"status\":\"SUSPENDED\"}", admin);
+        assertEquals(200, suspended.getStatusCode().value());
+        assertTrue(suspended.getBody().contains("SUSPENDED"));
+
+        ResponseEntity<String> rejected = openApiWithKey(apiKey);
+        assertEquals(403, rejected.getStatusCode().value());
+        assertTrue(rejected.getBody().contains("商户已停用"));
+
+        ResponseEntity<String> resumed =
+                postJson("/api/console/merchants/" + MERCHANT_A + "/status", "{\"status\":\"ACTIVE\"}", admin);
+        assertEquals(200, resumed.getStatusCode().value());
+        assertEquals(404, openApiWithKey(apiKey).getStatusCode().value());
+
+        ResponseEntity<String> logs =
+                get("/api/console/audit-logs?action=MERCHANT_STATUS_UPDATE", admin.cookieHeader());
+        assertEquals(200, logs.getStatusCode().value());
+        assertTrue(logs.getBody().contains(MERCHANT_A));
+    }
+
+    @Test
+    @DisplayName("轮换密钥后旧密钥失效，新密钥可用并写入审计")
+    void adminRotatesApiKey() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        ResponseEntity<String> created =
+                postJson("/api/console/merchants/" + MERCHANT_B + "/api-keys", "{\"name\":\"轮换源\"}", admin);
+        assertEquals(201, created.getStatusCode().value());
+        String oldId = jsonField(created.getBody(), "id");
+        String oldKey = jsonField(created.getBody(), "key");
+        assertEquals(404, openApiWithKey(oldKey).getStatusCode().value());
+
+        ResponseEntity<String> rotated = postJson("/api/console/api-keys/" + oldId + "/rotate", "", admin);
+        assertEquals(200, rotated.getStatusCode().value());
+        String newId = jsonField(rotated.getBody(), "id");
+        String newKey = jsonField(rotated.getBody(), "key");
+        assertNotNull(newId);
+        assertNotNull(newKey);
+        assertNotEquals(oldId, newId);
+        assertNotEquals(oldKey, newKey);
+        assertEquals(401, openApiWithKey(oldKey).getStatusCode().value());
+        assertEquals(404, openApiWithKey(newKey).getStatusCode().value());
+
+        ResponseEntity<String> logs = get("/api/console/audit-logs?action=API_KEY_ROTATE", admin.cookieHeader());
+        assertEquals(200, logs.getStatusCode().value());
+        assertTrue(logs.getBody().contains(oldId));
+
+        assertEquals(
+                400,
+                postJson("/api/console/api-keys/" + oldId + "/rotate", "", admin)
+                        .getStatusCode()
+                        .value());
+    }
+
+    @Test
+    @DisplayName("签发密钥支持过期时间，过去时间返回 400")
+    void createApiKeyValidatesExpiry() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        String path = "/api/console/merchants/" + MERCHANT_A + "/api-keys";
+
+        ResponseEntity<String> rejected =
+                postJson(path, "{\"name\":\"过去\",\"expiresAt\":\"2020-01-01T00:00:00Z\"}", admin);
+        assertEquals(400, rejected.getStatusCode().value());
+
+        ResponseEntity<String> created =
+                postJson(path, "{\"name\":\"临时\",\"expiresAt\":\"2099-01-01T00:00:00Z\"}", admin);
+        assertEquals(201, created.getStatusCode().value());
+        assertTrue(created.getBody().contains("2099-01-01T00:00:00Z"));
+
+        ResponseEntity<String> list = get(path, admin.cookieHeader());
+        assertEquals(200, list.getStatusCode().value());
+        assertTrue(list.getBody().contains("2099-01-01T00:00:00Z"));
+    }
+
     private String login(String username, String password) {
         Session session = attemptLogin(username, password);
         assertEquals(200, session.status(), "登录失败: " + session.body());
@@ -555,7 +652,7 @@ class ConsoleIntegrationTest {
                         """
                         INSERT INTO merchant (id, code, name, status, created_at, updated_at)
                         VALUES (:id, :code, :name, 'ACTIVE', now(), now())
-                        ON CONFLICT (id) DO NOTHING
+                        ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE'
                         """)
                 .param("id", id)
                 .param("code", code)
@@ -625,6 +722,13 @@ class ConsoleIntegrationTest {
         headers.add(HttpHeaders.COOKIE, session.cookieHeader());
         headers.add("X-XSRF-TOKEN", session.csrfToken());
         return rest.exchange(path, HttpMethod.PUT, new HttpEntity<>(body, headers), String.class);
+    }
+
+    /** 开放 API 调用：支付单不存在返回 404 说明鉴权已通过，用于验证密钥可用性。 */
+    private ResponseEntity<String> openApiWithKey(String apiKey) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(ApiKeyFilter.HEADER_NAME, apiKey);
+        return rest.exchange("/api/payments/PO-missing", HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 
     private void seedRefund(String id, String paymentOrderId) {
