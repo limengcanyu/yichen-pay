@@ -68,6 +68,8 @@ class ConsoleIntegrationTest {
     private static final String BATCH_ID_B = "RB-CONSOLE-2";
     private static final String OUTBOX_A = "EV-CONSOLE-A";
     private static final String OUTBOX_B = "EV-CONSOLE-B";
+    private static final String OUTBOX_DEAD_A = "EV-CONSOLE-DEAD-A";
+    private static final String OUTBOX_DEAD_B = "EV-CONSOLE-DEAD-B";
     private static final String PASSWORD = "merchant-pass";
 
     @Autowired
@@ -95,6 +97,8 @@ class ConsoleIntegrationTest {
         seedBatch();
         seedOutboxEvent(OUTBOX_A, MERCHANT_A);
         seedOutboxEvent(OUTBOX_B, MERCHANT_B);
+        seedDeadOutboxEvent(OUTBOX_DEAD_A, MERCHANT_A);
+        seedDeadOutboxEvent(OUTBOX_DEAD_B, MERCHANT_B);
     }
 
     @Test
@@ -473,6 +477,43 @@ class ConsoleIntegrationTest {
     }
 
     @Test
+    @DisplayName("平台管理员可重试 DEAD 投递，重试后回到待投递并清零次数")
+    void adminRetriesDeadWebhookDelivery() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        String path = "/api/console/webhook/deliveries/" + OUTBOX_DEAD_A + "/retry";
+
+        ResponseEntity<String> retried = postJson(path, "", admin);
+        assertEquals(204, retried.getStatusCode().value());
+        assertEquals("PENDING", outboxStatus(OUTBOX_DEAD_A));
+        assertEquals(0, outboxAttempts(OUTBOX_DEAD_A));
+
+        // 重置后不再是 DEAD，重复重试按 400 处理
+        ResponseEntity<String> again = postJson(path, "", admin);
+        assertEquals(400, again.getStatusCode().value());
+
+        ResponseEntity<String> logs =
+                get("/api/console/audit-logs?action=WEBHOOK_DELIVERY_RETRY", admin.cookieHeader());
+        assertEquals(200, logs.getStatusCode().value());
+        assertTrue(logs.getBody().contains(OUTBOX_DEAD_A));
+    }
+
+    @Test
+    @DisplayName("商户只能重试本商户 DEAD 投递，越权按不存在处理")
+    void merchantRetriesOnlyOwnDeadWebhookDelivery() {
+        Session userA = attemptLogin("userA", PASSWORD);
+
+        ResponseEntity<String> other =
+                postJson("/api/console/webhook/deliveries/" + OUTBOX_DEAD_B + "/retry", "", userA);
+        assertEquals(404, other.getStatusCode().value());
+        assertEquals("DEAD", outboxStatus(OUTBOX_DEAD_B));
+
+        ResponseEntity<String> mine =
+                postJson("/api/console/webhook/deliveries/" + OUTBOX_DEAD_A + "/retry", "", userA);
+        assertEquals(204, mine.getStatusCode().value());
+        assertEquals("PENDING", outboxStatus(OUTBOX_DEAD_A));
+    }
+
+    @Test
     @DisplayName("平台管理员可配置商户 Webhook，secret 不回显且商户无权访问")
     void adminConfiguresWebhookWithoutEchoingSecret() {
         Session admin = attemptLogin("admin", "admin-pass");
@@ -794,6 +835,36 @@ class ConsoleIntegrationTest {
                 .param("id", id)
                 .param("merchantId", merchantId)
                 .update();
+    }
+
+    private void seedDeadOutboxEvent(String id, String merchantId) {
+        jdbc.sql(
+                        """
+                        INSERT INTO outbox_event (id, aggregate_type, aggregate_id, event_type, merchant_id,
+                                                  payload_json, status, attempts, next_attempt_at,
+                                                  created_at, last_error)
+                        VALUES (:id, 'PAYMENT', :id, 'payment.succeeded', :merchantId, '{}', 'DEAD', 5,
+                                now(), now(), 'HTTP 500')
+                        ON CONFLICT (id) DO UPDATE
+                        SET status = 'DEAD', attempts = 5, last_error = 'HTTP 500', claimed_at = NULL
+                        """)
+                .param("id", id)
+                .param("merchantId", merchantId)
+                .update();
+    }
+
+    private String outboxStatus(String id) {
+        return jdbc.sql("SELECT status FROM outbox_event WHERE id = :id")
+                .param("id", id)
+                .query(String.class)
+                .single();
+    }
+
+    private int outboxAttempts(String id) {
+        return jdbc.sql("SELECT attempts FROM outbox_event WHERE id = :id")
+                .param("id", id)
+                .query(Integer.class)
+                .single();
     }
 
     private ResponseEntity<String> postJson(String path, String body, Session session) {

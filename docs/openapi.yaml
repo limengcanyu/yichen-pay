@@ -753,6 +753,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/webhook/deliveries/{id}/retry:
+    post:
+      tags: [控制台]
+      summary: 重新投递失败的 Webhook 事件
+      description: 仅 DEAD 状态可重试，重置为待投递并清零尝试次数；商户用户只能重试本商户事件，越权按不存在处理。
+      operationId: consoleRetryWebhookDelivery
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: 已重新入队
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/users:
     get:
       tags: [控制台]

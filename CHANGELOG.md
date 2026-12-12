@@ -30,6 +30,8 @@
 - 商户维度限流配额：新增 `MerchantRateLimitFilter` 按商户令牌桶计数，只约束商户密钥，
   超限返回 429、`Retry-After` 与固定错误体；配置 `YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE`
   默认 0（关闭），平台全局密钥与控制台接口不受影响，指标 `yichen_merchant_rate_limit_rejected_total`
+- Webhook 死信重试：控制台可将 `DEAD` 事件重新入队（重置为 `PENDING` 并清零尝试次数），
+  商户用户只能重试本商户事件，越权返回 404，操作写入审计 `WEBHOOK_DELIVERY_RETRY`
 
 ### 变更
 

@@ -65,6 +65,20 @@
             <span class="time">{{ formatTime(row.sentAt) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="操作" width="90" align="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'DEAD'"
+              link
+              type="primary"
+              :loading="retryingId === row.id"
+              @click="retryRow(row)"
+            >
+              重试
+            </el-button>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
       </el-table>
 
       <div class="table-footer">
@@ -87,11 +101,11 @@
 <script setup lang="ts">
 // 投递记录来自 Outbox，后端已按登录商户过滤；平台管理员可见全量。
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listWebhookDeliveries } from '@/api/console'
+import { listWebhookDeliveries, retryWebhookDelivery } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { WebhookDelivery } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
@@ -110,6 +124,7 @@ const size = ref(20)
 const total = ref(0)
 const rows = ref<WebhookDelivery[]>([])
 const loading = ref(false)
+const retryingId = ref('')
 
 async function load(): Promise<void> {
   loading.value = true
@@ -150,6 +165,29 @@ function onSizeChange(value: number): void {
   size.value = value
   page.value = 0
   load()
+}
+
+/** 仅 DEAD 事件可重试：后端重置为待投递并清零次数，投递器下一轮按当前配置重发。 */
+async function retryRow(row: WebhookDelivery): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '重试会把该事件重置为待投递并清零投递次数，由投递器按当前商户配置重新发送。确认继续？',
+      '重新投递',
+      { type: 'warning', confirmButtonText: '确认重试', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  retryingId.value = row.id
+  try {
+    await retryWebhookDelivery(row.id)
+    ElMessage.success('已重新入队')
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    retryingId.value = ''
+  }
 }
 
 onMounted(load)

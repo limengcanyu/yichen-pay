@@ -163,6 +163,23 @@ public class JdbcOutboxRepository implements OutboxPort {
                 .update();
     }
 
+    /**
+     * 手动重试死信：仅 DEAD 事件可重置为待投递，清零尝试次数并立刻到期。
+     * 保留 last_error 便于对照上次失败原因，投递成功后由 markSent 清除。
+     */
+    public boolean requeueDead(String id, Instant now) {
+        return jdbc.sql(
+                                """
+                                UPDATE outbox_event
+                                SET status = 'PENDING', attempts = 0, next_attempt_at = :now, claimed_at = NULL
+                                WHERE id = :id AND status = 'DEAD'
+                                """)
+                        .param("id", id)
+                        .param("now", Timestamp.from(now))
+                        .update()
+                == 1;
+    }
+
     /** 删除指定状态且创建时间早于阈值的事件，返回删除条数，供保留策略清理使用。 */
     public int deleteOlderThan(String status, Instant createdBefore) {
         return jdbc.sql(

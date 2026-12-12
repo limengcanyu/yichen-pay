@@ -153,6 +153,11 @@ export async function listWebhookDeliveries(
   return data
 }
 
+/** 重试 DEAD 投递：后端重置为待投递并清零次数，由投递器重新发送。 */
+export async function retryWebhookDelivery(id: string): Promise<void> {
+  await http.post(`/webhook/deliveries/${encodeURIComponent(id)}/retry`)
+}
+
 export async function listUsers(merchantId?: string): Promise<ConsoleUserRow[]> {
   const { data } = await http.get<ConsoleUserRow[]>('/users', {
     params: merchantId ? { merchantId } : undefined

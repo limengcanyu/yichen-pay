@@ -5,6 +5,7 @@ import io.github.rock.yichen.pay.app.reconciliation.ChannelStatementImportServic
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
 import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
 import io.github.rock.yichen.pay.app.webhook.MerchantWebhookConfigRepository;
+import io.github.rock.yichen.pay.app.webhook.WebhookDeliveryRetryService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -63,6 +64,7 @@ public class ConsoleController {
     private final ConsoleAdminRepository adminRepository;
     private final MerchantApiKeyRepository merchantApiKeyRepository;
     private final MerchantWebhookConfigRepository webhookConfigRepository;
+    private final WebhookDeliveryRetryService webhookDeliveryRetryService;
     private final PasswordEncoder passwordEncoder;
     private final ReconciliationService reconciliationService;
     private final ChannelStatementImportService statementImportService;
@@ -77,6 +79,7 @@ public class ConsoleController {
             ConsoleAdminRepository adminRepository,
             MerchantApiKeyRepository merchantApiKeyRepository,
             MerchantWebhookConfigRepository webhookConfigRepository,
+            WebhookDeliveryRetryService webhookDeliveryRetryService,
             PasswordEncoder passwordEncoder,
             ReconciliationService reconciliationService,
             ChannelStatementImportService statementImportService,
@@ -89,6 +92,7 @@ public class ConsoleController {
         this.adminRepository = adminRepository;
         this.merchantApiKeyRepository = merchantApiKeyRepository;
         this.webhookConfigRepository = webhookConfigRepository;
+        this.webhookDeliveryRetryService = webhookDeliveryRetryService;
         this.passwordEncoder = passwordEncoder;
         this.reconciliationService = reconciliationService;
         this.statementImportService = statementImportService;
@@ -363,6 +367,15 @@ public class ConsoleController {
             @RequestParam(required = false) String status) {
         return queryRepository.listWebhookDeliveries(
                 tenantScope(user), blankToNull(status), Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+    }
+
+    /** 重新投递 DEAD 事件；商户用户只能重试本商户事件，越权按不存在处理。 */
+    @PostMapping("/webhook/deliveries/{id}/retry")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void retryWebhookDelivery(
+            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+        String merchantId = webhookDeliveryRetryService.retry(id, tenantScope(user));
+        audit(authentication, "WEBHOOK_DELIVERY_RETRY", "OUTBOX_EVENT", id, merchantId, "手动重新入队");
     }
 
     private void requireMerchant(String merchantId) {
