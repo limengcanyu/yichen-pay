@@ -612,6 +612,94 @@ class ConsoleIntegrationTest {
         assertTrue(list.getBody().contains("2099-01-01T00:00:00Z"));
     }
 
+    @Test
+    @DisplayName("商户用户只看到本商户密钥")
+    void merchantSeesOnlyOwnApiKeys() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        assertEquals(
+                201,
+                postJson("/api/console/merchants/" + MERCHANT_A + "/api-keys", "{\"name\":\"A 密钥\"}", admin)
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                201,
+                postJson("/api/console/merchants/" + MERCHANT_B + "/api-keys", "{\"name\":\"B 密钥\"}", admin)
+                        .getStatusCode()
+                        .value());
+
+        Session userA = attemptLogin("userA", PASSWORD);
+        ResponseEntity<String> mine = get("/api/console/api-keys", userA.cookieHeader());
+        assertEquals(200, mine.getStatusCode().value());
+        assertTrue(mine.getBody().contains("A 密钥"));
+        assertFalse(mine.getBody().contains("B 密钥"));
+        assertTrue(mine.getBody().contains(MERCHANT_A));
+        assertFalse(mine.getBody().contains(MERCHANT_B));
+
+        // 平台管理员没有商户归属，需按商户查询
+        assertEquals(
+                403,
+                get("/api/console/api-keys", admin.cookieHeader())
+                        .getStatusCode()
+                        .value());
+    }
+
+    @Test
+    @DisplayName("商户用户可轮换与吊销本商户密钥并写入审计")
+    void merchantManagesOwnApiKey() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        ResponseEntity<String> created =
+                postJson("/api/console/merchants/" + MERCHANT_A + "/api-keys", "{\"name\":\"自助轮换\"}", admin);
+        assertEquals(201, created.getStatusCode().value());
+        String keyId = jsonField(created.getBody(), "id");
+        String oldKey = jsonField(created.getBody(), "key");
+        assertEquals(404, openApiWithKey(oldKey).getStatusCode().value());
+
+        Session userA = attemptLogin("userA", PASSWORD);
+        ResponseEntity<String> rotated = postJson("/api/console/api-keys/" + keyId + "/rotate", "", userA);
+        assertEquals(200, rotated.getStatusCode().value());
+        String newId = jsonField(rotated.getBody(), "id");
+        String newKey = jsonField(rotated.getBody(), "key");
+        assertNotNull(newKey);
+        assertEquals(401, openApiWithKey(oldKey).getStatusCode().value());
+        assertEquals(404, openApiWithKey(newKey).getStatusCode().value());
+
+        assertEquals(
+                204,
+                postJson("/api/console/api-keys/" + newId + "/revoke", "", userA)
+                        .getStatusCode()
+                        .value());
+        assertEquals(401, openApiWithKey(newKey).getStatusCode().value());
+
+        ResponseEntity<String> logs = get("/api/console/audit-logs?action=API_KEY_ROTATE", admin.cookieHeader());
+        assertEquals(200, logs.getStatusCode().value());
+        assertTrue(logs.getBody().contains("userA"));
+        assertTrue(logs.getBody().contains(keyId));
+    }
+
+    @Test
+    @DisplayName("商户用户不能操作他商户密钥，越权按不存在处理")
+    void merchantCannotTouchOtherMerchantKeys() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        ResponseEntity<String> created =
+                postJson("/api/console/merchants/" + MERCHANT_B + "/api-keys", "{\"name\":\"B 密钥\"}", admin);
+        String keyId = jsonField(created.getBody(), "id");
+        String otherKey = jsonField(created.getBody(), "key");
+
+        Session userA = attemptLogin("userA", PASSWORD);
+        assertEquals(
+                404,
+                postJson("/api/console/api-keys/" + keyId + "/rotate", "", userA)
+                        .getStatusCode()
+                        .value());
+        assertEquals(
+                404,
+                postJson("/api/console/api-keys/" + keyId + "/revoke", "", userA)
+                        .getStatusCode()
+                        .value());
+        // 越权请求未生效，他商户密钥仍可用
+        assertEquals(404, openApiWithKey(otherKey).getStatusCode().value());
+    }
+
     private String login(String username, String password) {
         Session session = attemptLogin(username, password);
         assertEquals(200, session.status(), "登录失败: " + session.body());

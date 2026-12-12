@@ -578,7 +578,7 @@ paths:
     post:
       tags: [控制台]
       summary: 吊销商户 API Key
-      description: 仅平台管理员可调用，吊销后该密钥立即失效。
+      description: 管理员可吊销全部密钥，商户用户只能吊销本商户密钥，越权按不存在处理；吊销后该密钥立即失效。
       operationId: consoleRevokeMerchantApiKey
       security:
         - ConsoleSession: []
@@ -597,11 +597,36 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/api-keys:
+    get:
+      tags: [控制台]
+      summary: 查询本人商户的 API Key
+      description: 商户用户查看本商户密钥；平台管理员无商户归属，请按商户查询。只返回前缀与状态。
+      operationId: consoleListOwnMerchantApiKeys
+      security:
+        - ConsoleSession: []
+      responses:
+        '200':
+          description: 密钥列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MerchantApiKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 平台管理员无商户归属
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/api-keys/{id}/rotate:
     post:
       tags: [控制台]
       summary: 轮换商户 API Key
-      description: 仅平台管理员可调用；吊销旧密钥后按原商户与名称签发新密钥，旧密钥立即失效，新明文只返回一次。
+      description: 仅 ACTIVE 密钥可轮换；平台管理员可操作全部密钥，商户用户只能操作本商户密钥。吊销旧密钥后按原商户与名称签发新密钥，旧密钥立即失效，新明文只返回一次。
       operationId: consoleRotateMerchantApiKey
       security:
         - ConsoleSession: []

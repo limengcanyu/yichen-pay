@@ -90,6 +90,12 @@ export async function listApiKeys(merchantId: string): Promise<MerchantApiKey[]>
   return data
 }
 
+/** 商户用户查看本商户密钥；平台管理员请使用 listApiKeys 按商户查询。 */
+export async function listMyApiKeys(): Promise<MerchantApiKey[]> {
+  const { data } = await http.get<MerchantApiKey[]>('/api-keys')
+  return data
+}
+
 /** expiresAt 为空表示长期有效。 */
 export async function createApiKey(
   merchantId: string,

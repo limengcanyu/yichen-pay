@@ -23,6 +23,19 @@
             <span>{{ item.label }}</span>
           </RouterLink>
         </div>
+        <div v-if="!auth.isAdmin" class="nav-group">
+          <div class="nav-group-title">接入管理</div>
+          <RouterLink
+            v-for="item in accessNav"
+            :key="item.path"
+            :to="item.path"
+            class="nav-item"
+            :class="{ active: isActive(item.path) }"
+          >
+            <el-icon><component :is="item.icon" /></el-icon>
+            <span>{{ item.label }}</span>
+          </RouterLink>
+        </div>
         <div v-if="auth.isAdmin" class="nav-group">
           <div class="nav-group-title">平台管理</div>
           <RouterLink
@@ -95,6 +108,7 @@ import {
   ArrowDown,
   Bell,
   DataLine,
+  Key,
   Memo,
   RefreshLeft,
   Shop,
@@ -116,6 +130,8 @@ const tradeNav = [
   { path: '/reconciliation', label: '对账批次', icon: DataLine }
 ]
 
+const accessNav = [{ path: '/api-keys', label: '我的 API Key', icon: Key }]
+
 const adminNav = [
   { path: '/reconciliation/statements', label: '渠道流水', icon: Tickets },
   { path: '/merchants', label: '商户管理', icon: Shop },
@@ -128,6 +144,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/payments/')) return '支付单详情'
   if (path.startsWith('/payments')) return '支付单'
   if (path.startsWith('/refunds')) return '退款单'
+  if (path.startsWith('/api-keys')) return '我的 API Key'
   if (path.startsWith('/webhooks')) return 'Webhook 投递'
   if (path.startsWith('/merchants')) return '商户管理'
   if (path.startsWith('/users')) return '账号管理'

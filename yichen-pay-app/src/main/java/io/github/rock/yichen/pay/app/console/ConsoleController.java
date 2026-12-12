@@ -200,7 +200,21 @@ public class ConsoleController {
         if (!adminRepository.merchantExists(merchantId)) {
             throw new NoSuchElementException("商户不存在: " + merchantId);
         }
-        return merchantApiKeyRepository.listByMerchant(merchantId).stream()
+        return toApiKeyRows(merchantApiKeyRepository.listByMerchant(merchantId));
+    }
+
+    /** 商户用户查看本商户密钥；平台管理员按商户查询，见上方接口。 */
+    @GetMapping("/api-keys")
+    public List<ConsoleViews.ApiKeyRow> listOwnApiKeys(@AuthenticationPrincipal ConsoleUser user) {
+        String merchantId = tenantScope(user);
+        if (merchantId == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "平台管理员请按商户查询密钥");
+        }
+        return toApiKeyRows(merchantApiKeyRepository.listByMerchant(merchantId));
+    }
+
+    private static List<ConsoleViews.ApiKeyRow> toApiKeyRows(List<MerchantApiKeyRepository.ApiKeyRecord> keys) {
+        return keys.stream()
                 .map(key -> new ConsoleViews.ApiKeyRow(
                         key.id(),
                         key.merchantId(),
@@ -242,10 +256,12 @@ public class ConsoleController {
     public ConsoleViews.CreateApiKeyResponse rotateApiKey(
             @PathVariable String id,
             @RequestBody(required = false) ConsoleViews.RotateApiKeyRequest request,
+            @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         MerchantApiKeyRepository.ApiKeyRecord existing = merchantApiKeyRepository
                 .findById(id)
                 .orElseThrow(() -> new NoSuchElementException("API Key 不存在: " + id));
+        requireKeyOwner(user, existing.merchantId(), id);
         if (!"ACTIVE".equals(existing.status())) {
             throw new IllegalArgumentException("仅 ACTIVE 状态的密钥可以轮换: " + id);
         }
@@ -272,15 +288,26 @@ public class ConsoleController {
 
     @PostMapping("/api-keys/{id}/revoke")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void revokeApiKey(@PathVariable String id, Authentication authentication) {
-        String merchantId = merchantApiKeyRepository
+    public void revokeApiKey(
+            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+        MerchantApiKeyRepository.ApiKeyRecord existing = merchantApiKeyRepository
                 .findById(id)
-                .map(MerchantApiKeyRepository.ApiKeyRecord::merchantId)
-                .orElse("");
+                .orElseThrow(() -> new NoSuchElementException("API Key 不存在: " + id));
+        requireKeyOwner(user, existing.merchantId(), id);
         if (!merchantApiKeyRepository.revoke(id, clock.instant())) {
             throw new NoSuchElementException("API Key 不存在或已吊销: " + id);
         }
-        audit(authentication, "API_KEY_REVOKE", "API_KEY", id, merchantId, "");
+        audit(authentication, "API_KEY_REVOKE", "API_KEY", id, existing.merchantId(), "");
+    }
+
+    /** 平台管理员可操作全部密钥；商户用户只能操作本商户密钥，越权按不存在处理。 */
+    private static void requireKeyOwner(ConsoleUser user, String keyMerchantId, String keyId) {
+        if (user.platformAdmin()) {
+            return;
+        }
+        if (user.merchantId() == null || !user.merchantId().equals(keyMerchantId)) {
+            throw new NoSuchElementException("API Key 不存在: " + keyId);
+        }
     }
 
     /** 商户 Webhook 配置；secret 不回显，只返回是否已配置。 */

@@ -54,10 +54,14 @@ public class ConsoleSecurityConfig {
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/console/merchants")
                         .hasRole("PLATFORM_ADMIN")
+                        .requestMatchers("/api/console/merchants/*/api-keys", "/api/console/merchants/*/webhook")
+                        .hasRole("PLATFORM_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/console/api-keys")
+                        .authenticated()
                         .requestMatchers(
-                                "/api/console/merchants/*/api-keys",
-                                "/api/console/merchants/*/webhook",
-                                "/api/console/api-keys/**")
+                                HttpMethod.POST, "/api/console/api-keys/*/rotate", "/api/console/api-keys/*/revoke")
+                        .authenticated()
+                        .requestMatchers("/api/console/api-keys/**")
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers(
                                 HttpMethod.POST,
