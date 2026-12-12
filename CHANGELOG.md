@@ -27,6 +27,9 @@
   新明文只返回一次；以上动作写入审计 `MERCHANT_STATUS_UPDATE` / `API_KEY_ROTATE`
 - 商户自助密钥治理：新增 `GET /api/console/api-keys` 查询本商户密钥，商户用户可轮换与吊销
   本商户密钥（越权返回 404，签发仍由管理员执行），控制台新增「我的 API Key」页面
+- 商户维度限流配额：新增 `MerchantRateLimitFilter` 按商户令牌桶计数，只约束商户密钥，
+  超限返回 429、`Retry-After` 与固定错误体；配置 `YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE`
+  默认 0（关闭），平台全局密钥与控制台接口不受影响，指标 `yichen_merchant_rate_limit_rejected_total`
 
 ### 变更
 
@@ -34,6 +37,7 @@
 - 全局 `YICHEN_API_KEY` 保留并映射默认商户；商户密钥仅可访问 `/api/payments**`，
   对账与调试接口仍要求全局密钥
 - 未配置全局密钥且无 ACTIVE 商户密钥时维持开放模式
+- 限流新增商户维度：商户密钥请求同时受来源 IP 与商户两层约束，平台全局密钥仅受 IP 限流约束
 
 ## [0.1.0] - 2026-12-05
 

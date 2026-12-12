@@ -32,6 +32,9 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 
     public static final String HEADER_NAME = "X-API-Key";
     public static final String MERCHANT_ATTRIBUTE = "yichen.merchantId";
+    /** 标记本次请求使用了控制台签发的商户密钥，平台全局密钥不设置该属性。 */
+    public static final String MERCHANT_KEY_ATTRIBUTE = "yichen.merchantKey";
+
     private static final List<String> PROTECTED_PREFIXES = List.of("/api/payments", "/api/reconciliation", "/api/dev");
     private static final String PAYMENTS_PATH = "/api/payments";
     private static final String MERCHANT_STATUS_ACTIVE = "ACTIVE";
@@ -91,6 +94,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
                     return;
                 }
                 request.setAttribute(MERCHANT_ATTRIBUTE, key.merchantId());
+                request.setAttribute(MERCHANT_KEY_ATTRIBUTE, Boolean.TRUE);
                 filterChain.doFilter(request, response);
                 return;
             }

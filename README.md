@@ -78,6 +78,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 
 **M16 完成**：商户可自助查看、轮换与吊销本商户 API Key（签发仍由平台管理员执行）。
 
+**M17 完成**：支持按商户维度的每分钟调用配额，只约束商户密钥，超限返回 429；平台全局密钥豁免。
+
 ## Roadmap
 
 - [x] M0 规划与骨架
@@ -134,6 +136,9 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [x] M16 商户自助密钥治理
   - [x] 商户用户查看本商户 API Key（仅前缀、状态与过期时间）
   - [x] 商户用户自助轮换与吊销，越权按不存在处理，签发仍由管理员执行
+- [x] M17 商户维度限流配额
+  - [x] 按商户令牌桶计数，仅约束商户密钥，超限 429 + `Retry-After`
+  - [x] 独立开关与指标，平台全局密钥、控制台接口不受影响
 
 ## API 契约
 
@@ -308,13 +313,17 @@ curl -s localhost:8080/api/payments/PO-xxx -H "X-API-Key: $YICHEN_API_KEY"
 export YICHEN_RATE_LIMIT_ENABLED=true
 export YICHEN_RATE_LIMIT_REQUESTS_PER_MINUTE=120  # 单实例、每来源 IP 的额度
 export YICHEN_RATE_LIMIT_MAX_CLIENTS=10000       # 客户端表上限，空闲桶自动清理
+export YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE=0  # 每商户配额，<=0 关闭
 export YICHEN_MAX_REQUEST_BODY_BYTES=1048576      # 默认 1 MiB，<=0 关闭
 ```
 
 - 限流默认关闭，仅作用于支付、退款、对账与调试接口；超限返回 `429`、`Retry-After` 与固定错误体
+- 商户配额独立开关，只约束控制台签发的商户密钥；平台全局密钥与控制台接口不受影响
 - 使用单实例内存令牌桶，多实例总额度会随副本数放大；生产全局限流仍应在网关实施
 - 所有接口的请求体默认限制 1 MiB，同时覆盖 `Content-Length` 与 chunked 请求，超限返回 `413`
-- 限流指标：`yichen_rate_limit_rejected_total`；详细取舍见 [ADR 0005](docs/adr/0005-m6-rate-limit-and-body-limit.md)
+- 限流指标：`yichen_rate_limit_rejected_total`、`yichen_merchant_rate_limit_rejected_total`；
+  取舍见 [ADR 0005](docs/adr/0005-m6-rate-limit-and-body-limit.md) 与
+  [ADR 0018](docs/adr/0018-merchant-rate-limit-quota.md)
 
 ### 可观测性
 

@@ -71,6 +71,7 @@ curl -s -X POST localhost:8080/api/payments/<id>/refunds \
 | `YICHEN_RATE_LIMIT_ENABLED` | `false` | 是否开启单实例、按来源 IP 的业务接口限流 |
 | `YICHEN_RATE_LIMIT_REQUESTS_PER_MINUTE` | `120` | 每来源 IP 的分钟额度与令牌桶容量 |
 | `YICHEN_RATE_LIMIT_MAX_CLIENTS` | `10000` | 限流客户端表最大容量 |
+| `YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE` | `0` | 每商户分钟配额，仅约束商户密钥；`<=0` 关闭 |
 | `YICHEN_WEBHOOK_ENABLED` | `false` | 是否投递出站 Webhook |
 | `STRIPE_SECRET_KEY` | 空 | Stripe 测试密钥 |
 | `STRIPE_WEBHOOK_SECRET` | 空 | Stripe 回调验签密钥 |

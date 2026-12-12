@@ -49,6 +49,8 @@ yichen:
     enabled: ${YICHEN_RATE_LIMIT_ENABLED:false}
     requests-per-minute: ${YICHEN_RATE_LIMIT_REQUESTS_PER_MINUTE:120}
     max-clients: ${YICHEN_RATE_LIMIT_MAX_CLIENTS:10000}
+    # 按商户维度的开放接口配额，仅约束商户密钥；<=0 表示关闭，与 enabled 相互独立
+    merchant-requests-per-minute: ${YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE:0}
   reconciliation:
     zone: ${YICHEN_RECON_ZONE:Asia/Shanghai}
     # 对账使用的流水渠道，缺省与默认路由渠道一致

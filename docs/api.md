@@ -50,7 +50,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `404` | 支付单、批次或工单不存在 | `{"message":"支付单不存在: PO-xxx"}` |
 | `409` | 并发退款冲突（乐观锁） | `{"message":"支付单已被并发修改"}` |
 | `413` | 请求体超过配置上限 | `{"message":"请求体超过允许大小"}` |
-| `429` | 业务接口超过来源 IP 的限流额度 | `{"message":"请求过于频繁，请稍后重试"}` |
+| `429` | 业务接口超过来源 IP 或商户配额 | `{"message":"请求过于频繁，请稍后重试"}` / `{"message":"商户请求超出配额，请稍后重试"}` |
 | `502` | 渠道返回错误 | `{"message":"所有渠道下单失败: ..."}` |
 
 ## 限流与请求体
@@ -59,6 +59,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 单实例内存实现，多实例与代理后的全局限流由网关负责；渠道通知不在应用内限流
 - 请求体默认最大 1 MiB，可用 `YICHEN_MAX_REQUEST_BODY_BYTES` 调整；chunked 请求同样受限
 - 429 响应包含 `Retry-After`，限流拒绝数通过 `yichen_rate_limit_rejected_total` 暴露
+- 可按商户维度设置配额：`YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE`（默认 0 关闭），
+  仅约束商户密钥，平台全局密钥与控制台接口不受影响；拒绝数见 `yichen_merchant_rate_limit_rejected_total`
 
 ## 支付状态
 
