@@ -146,4 +146,8 @@ public final class ConsoleViews {
             String lastError,
             Instant createdAt,
             Instant sentAt) {}
+
+    /** 投递积压概览：各状态计数与最老待投递事件时间，按登录商户切片。 */
+    public record WebhookDeliverySummary(
+            long pending, long sending, long sent, long dead, Instant oldestPendingCreatedAt) {}
 }

@@ -7,6 +7,40 @@
     </PageHeader>
 
     <div class="panel">
+      <div class="section">
+        <h3 class="section-title">投递概览</h3>
+        <div class="detail-grid">
+          <div class="detail-item">
+            <div class="label">待投递</div>
+            <div class="value strong">{{ summary.pending }}</div>
+          </div>
+          <div class="detail-item">
+            <div class="label">投递中</div>
+            <div class="value">{{ summary.sending }}</div>
+          </div>
+          <div class="detail-item">
+            <div class="label">已投递</div>
+            <div class="value">{{ summary.sent }}</div>
+          </div>
+          <div class="detail-item">
+            <div class="label">投递失败</div>
+            <div class="value" :class="summary.dead > 0 ? 'text-danger' : ''">
+              {{ summary.dead }}
+            </div>
+          </div>
+          <div class="detail-item">
+            <div class="label">最老待投递</div>
+            <div class="value">
+              {{
+                summary.oldestPendingCreatedAt ? formatTime(summary.oldestPendingCreatedAt) : '-'
+              }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
       <div class="filter-bar">
         <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 150px">
           <el-option
@@ -105,9 +139,13 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listWebhookDeliveries, retryWebhookDelivery } from '@/api/console'
+import {
+  getWebhookDeliverySummary,
+  listWebhookDeliveries,
+  retryWebhookDelivery
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { WebhookDelivery } from '@/api/types'
+import type { WebhookDelivery, WebhookDeliverySummary } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
@@ -125,18 +163,29 @@ const total = ref(0)
 const rows = ref<WebhookDelivery[]>([])
 const loading = ref(false)
 const retryingId = ref('')
+const summary = ref<WebhookDeliverySummary>({
+  pending: 0,
+  sending: 0,
+  sent: 0,
+  dead: 0,
+  oldestPendingCreatedAt: null
+})
 
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const data = await listWebhookDeliveries({
-      page: page.value,
-      size: size.value,
-      // 空字符串不传，避免后端按空状态过滤
-      status: filters.status || undefined
-    })
+    const [data, overview] = await Promise.all([
+      listWebhookDeliveries({
+        page: page.value,
+        size: size.value,
+        // 空字符串不传，避免后端按空状态过滤
+        status: filters.status || undefined
+      }),
+      getWebhookDeliverySummary()
+    ])
     rows.value = data.items
     total.value = data.total
+    summary.value = overview
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {

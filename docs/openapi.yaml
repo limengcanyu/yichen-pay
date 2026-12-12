@@ -721,6 +721,25 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/webhook/deliveries/summary:
+    get:
+      tags: [控制台]
+      summary: 查询 Webhook 投递积压概览
+      description: 按状态返回投递计数与最老待投递事件时间；商户用户只看本商户，平台管理员看全平台。
+      operationId: consoleGetWebhookDeliverySummary
+      security:
+        - ConsoleSession: []
+      responses:
+        '200':
+          description: 投递积压概览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliverySummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/webhook/deliveries:
     get:
       tags: [控制台]
@@ -1876,6 +1895,27 @@ components:
           type: integer
         size:
           type: integer
+    WebhookDeliverySummary:
+      type: object
+      required: [pending, sending, sent, dead]
+      description: 按状态的投递计数；oldestPendingCreatedAt 无待投递事件时为空。
+      properties:
+        pending:
+          type: integer
+          format: int64
+        sending:
+          type: integer
+          format: int64
+        sent:
+          type: integer
+          format: int64
+        dead:
+          type: integer
+          format: int64
+        oldestPendingCreatedAt:
+          type: string
+          format: date-time
+          nullable: true
     CreateUserRequest:
       type: object
       required: [merchantId, username, password]

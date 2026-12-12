@@ -358,6 +358,12 @@ public class ConsoleController {
                 .orElseThrow(() -> new IllegalStateException("Webhook 配置保存失败: " + merchantId));
     }
 
+    /** 投递积压概览：按状态计数与最老待投递时间；商户用户只看本商户。 */
+    @GetMapping("/webhook/deliveries/summary")
+    public ConsoleViews.WebhookDeliverySummary webhookDeliverySummary(@AuthenticationPrincipal ConsoleUser user) {
+        return queryRepository.webhookDeliverySummary(tenantScope(user));
+    }
+
     /** 平台管理员看全量，商户用户只看本商户事件的投递状态。 */
     @GetMapping("/webhook/deliveries")
     public ConsoleViews.PageResponse<ConsoleViews.WebhookDeliveryRow> listWebhookDeliveries(

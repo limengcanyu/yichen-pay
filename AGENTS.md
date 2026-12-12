@@ -54,6 +54,7 @@
 | M16 | 商户自助密钥治理 | ✅ 已完成 |
 | M17 | 商户维度限流配额 | ✅ 已完成 |
 | M18 | Webhook 死信重试 | ✅ 已完成 |
+| M19 | Webhook 投递积压概览 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -245,7 +246,7 @@ M6-4 发布工程已交付：
 - 设计取舍见 `docs/adr/0007-m6-tag-release-channels.md`
 - 远端 GHCR 权限、Release 创建与 Trivy 扫描需在首次推送标签时验证
 
-M0-M18 均已完成。
+M0-M19 均已完成。
 
 M7 对账真实化已完成：
 
@@ -270,7 +271,7 @@ M7-C3 自动调度与差错闭环已交付：
 - `ReconciliationScheduler`：`@Scheduled(cron=...)` 默认上海时区 01:30 跑前一业务日；`yichen.reconciliation.scheduler-enabled` 默认关闭，异常只记日志
 - 测试：`ReconciliationIntegrationTest` 验证补录后重跑差异闭合；`ReconciliationSchedulerTest` 验证业务日计算与异常吞掉
 
-M8-M18 摘要：
+M8-M19 摘要：
 
 - M8 控制台会话与多租户隔离；M9 商户 API Key；M10 对账数据商户化；M11 Webhook 商户化
 - M12 对账运营闭环（重跑、工单处理、CSV 导出）；M13 手动触发对账与渠道流水导入
@@ -287,6 +288,9 @@ M8-M18 摘要：
   PENDING 并清零 attempts，由投递器下一轮重发；管理员可重试全部，商户用户仅本商户（越权 404），
   审计 `WEBHOOK_DELIVERY_RETRY`；控制台投递页对 DEAD 行提供重试按钮；
   设计取舍见 `docs/adr/0019-webhook-dead-letter-retry.md`
+- M19 Webhook 投递积压概览：`GET /api/console/webhook/deliveries/summary` 一次聚合返回
+  PENDING/SENDING/SENT/DEAD 计数与最老待投递时间，按登录商户切片；投递页顶部展示，
+  不内置告警规则；设计取舍见 `docs/adr/0020-webhook-delivery-backlog.md`
 
 ## 合规红线（不可突破）
 

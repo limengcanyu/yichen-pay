@@ -225,6 +225,36 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
+    /** 投递积压概览：按状态计数并给出最老待投递事件时间；merchantId 为 null 表示全平台。 */
+    public ConsoleViews.WebhookDeliverySummary webhookDeliverySummary(String merchantId) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) FILTER (WHERE status = 'PENDING') AS pending,
+                               COUNT(*) FILTER (WHERE status = 'SENDING') AS sending,
+                               COUNT(*) FILTER (WHERE status = 'SENT') AS sent,
+                               COUNT(*) FILTER (WHERE status = 'DEAD') AS dead,
+                               MIN(created_at) FILTER (WHERE status = 'PENDING') AS oldest_pending
+                        FROM outbox_event"""
+                                + where)
+                .params(params)
+                .query((rs, rowNum) -> {
+                    Timestamp oldest = rs.getTimestamp("oldest_pending");
+                    return new ConsoleViews.WebhookDeliverySummary(
+                            rs.getLong("pending"),
+                            rs.getLong("sending"),
+                            rs.getLong("sent"),
+                            rs.getLong("dead"),
+                            oldest == null ? null : oldest.toInstant());
+                })
+                .single();
+    }
+
     /** 渠道流水按业务日区间查询，provider 为空表示不区分渠道。 */
     public ConsoleViews.PageResponse<ConsoleViews.ChannelStatementRow> listChannelStatements(
             Instant fromInclusive, Instant toExclusive, String provider, int page, int size) {

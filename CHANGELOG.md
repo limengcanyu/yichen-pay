@@ -32,6 +32,8 @@
   默认 0（关闭），平台全局密钥与控制台接口不受影响，指标 `yichen_merchant_rate_limit_rejected_total`
 - Webhook 死信重试：控制台可将 `DEAD` 事件重新入队（重置为 `PENDING` 并清零尝试次数），
   商户用户只能重试本商户事件，越权返回 404，操作写入审计 `WEBHOOK_DELIVERY_RETRY`
+- Webhook 投递积压概览：新增 `GET /api/console/webhook/deliveries/summary`，按状态返回计数与
+  最老待投递时间，按登录商户切片，控制台投递页顶部展示
 
 ### 变更
 

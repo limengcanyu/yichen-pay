@@ -16,7 +16,8 @@ import type {
   ReconTicket,
   StatementImportInput,
   StatementImportResult,
-  WebhookDelivery
+  WebhookDelivery,
+  WebhookDeliverySummary
 } from './types'
 
 export async function login(username: string, password: string): Promise<ConsoleUser> {
@@ -156,6 +157,12 @@ export async function listWebhookDeliveries(
 /** 重试 DEAD 投递：后端重置为待投递并清零次数，由投递器重新发送。 */
 export async function retryWebhookDelivery(id: string): Promise<void> {
   await http.post(`/webhook/deliveries/${encodeURIComponent(id)}/retry`)
+}
+
+/** 投递积压概览：按状态计数与最老待投递时间，后端已按登录商户切片。 */
+export async function getWebhookDeliverySummary(): Promise<WebhookDeliverySummary> {
+  const { data } = await http.get<WebhookDeliverySummary>('/webhook/deliveries/summary')
+  return data
 }
 
 export async function listUsers(merchantId?: string): Promise<ConsoleUserRow[]> {

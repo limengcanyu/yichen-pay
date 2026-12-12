@@ -70,6 +70,8 @@ class ConsoleIntegrationTest {
     private static final String OUTBOX_B = "EV-CONSOLE-B";
     private static final String OUTBOX_DEAD_A = "EV-CONSOLE-DEAD-A";
     private static final String OUTBOX_DEAD_B = "EV-CONSOLE-DEAD-B";
+    private static final String OUTBOX_PENDING_B = "EV-CONSOLE-PENDING-B";
+    private static final String OUTBOX_EXTRA_B = "EV-CONSOLE-EXTRA-B";
     private static final String PASSWORD = "merchant-pass";
 
     @Autowired
@@ -99,6 +101,8 @@ class ConsoleIntegrationTest {
         seedOutboxEvent(OUTBOX_B, MERCHANT_B);
         seedDeadOutboxEvent(OUTBOX_DEAD_A, MERCHANT_A);
         seedDeadOutboxEvent(OUTBOX_DEAD_B, MERCHANT_B);
+        seedPendingOutboxEvent(OUTBOX_PENDING_B, MERCHANT_B);
+        seedOutboxEvent(OUTBOX_EXTRA_B, MERCHANT_B);
     }
 
     @Test
@@ -477,6 +481,26 @@ class ConsoleIntegrationTest {
     }
 
     @Test
+    @DisplayName("投递概览按登录商户统计状态与最老待投递时间")
+    void webhookDeliverySummaryIsScopedToMerchant() {
+        Session userA = attemptLogin("userA", PASSWORD);
+        ResponseEntity<String> mine = get("/api/console/webhook/deliveries/summary", userA.cookieHeader());
+        assertEquals(200, mine.getStatusCode().value());
+        assertTrue(mine.getBody().contains("\"pending\":0"));
+        assertTrue(mine.getBody().contains("\"sent\":1"));
+        assertTrue(mine.getBody().contains("\"dead\":1"));
+        assertTrue(mine.getBody().contains("\"oldestPendingCreatedAt\":null"));
+
+        Session admin = attemptLogin("admin", "admin-pass");
+        ResponseEntity<String> all = get("/api/console/webhook/deliveries/summary", admin.cookieHeader());
+        assertEquals(200, all.getStatusCode().value());
+        assertTrue(all.getBody().contains("\"pending\":1"));
+        assertTrue(all.getBody().contains("\"sent\":3"));
+        assertTrue(all.getBody().contains("\"dead\":2"));
+        assertFalse(all.getBody().contains("\"oldestPendingCreatedAt\":null"));
+    }
+
+    @Test
     @DisplayName("平台管理员可重试 DEAD 投递，重试后回到待投递并清零次数")
     void adminRetriesDeadWebhookDelivery() {
         Session admin = attemptLogin("admin", "admin-pass");
@@ -847,6 +871,21 @@ class ConsoleIntegrationTest {
                                 now(), now(), 'HTTP 500')
                         ON CONFLICT (id) DO UPDATE
                         SET status = 'DEAD', attempts = 5, last_error = 'HTTP 500', claimed_at = NULL
+                        """)
+                .param("id", id)
+                .param("merchantId", merchantId)
+                .update();
+    }
+
+    private void seedPendingOutboxEvent(String id, String merchantId) {
+        jdbc.sql(
+                        """
+                        INSERT INTO outbox_event (id, aggregate_type, aggregate_id, event_type, merchant_id,
+                                                  payload_json, status, attempts, next_attempt_at, created_at)
+                        VALUES (:id, 'PAYMENT', :id, 'payment.succeeded', :merchantId, '{}', 'PENDING', 0,
+                                now(), now() - interval '2 hours')
+                        ON CONFLICT (id) DO UPDATE
+                        SET status = 'PENDING', attempts = 0, next_attempt_at = now(), claimed_at = NULL
                         """)
                 .param("id", id)
                 .param("merchantId", merchantId)

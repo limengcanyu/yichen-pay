@@ -81,6 +81,14 @@ export interface WebhookDelivery {
   sentAt?: string | null
 }
 
+export interface WebhookDeliverySummary {
+  pending: number
+  sending: number
+  sent: number
+  dead: number
+  oldestPendingCreatedAt?: string | null
+}
+
 export interface CreateApiKeyResult {
   id: string
   merchantId: string
