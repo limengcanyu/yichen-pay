@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ChannelStatementImportService {
 
     private final JdbcChannelStatementRepository repository;
+    /** 导入请求未指定渠道时使用的默认渠道。 */
     private final String defaultProvider;
 
     public ChannelStatementImportService(

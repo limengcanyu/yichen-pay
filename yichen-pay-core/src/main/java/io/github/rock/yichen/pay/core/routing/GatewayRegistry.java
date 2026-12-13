@@ -16,8 +16,11 @@ import java.util.Objects;
  */
 public final class GatewayRegistry {
 
+    /** 默认渠道标识，路由时优先尝试。 */
     private final String preferredProvider;
+    /** 已注册渠道，保持注入顺序作为兜底路由顺序。 */
     private final List<PaymentGateway> gateways;
+    /** 按渠道标识索引，退款与回调按支付单记录的渠道精确回查。 */
     private final Map<String, PaymentGateway> byProvider;
 
     public GatewayRegistry(String preferredProvider, List<PaymentGateway> gateways) {

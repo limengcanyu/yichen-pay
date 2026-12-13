@@ -14,8 +14,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public class FakePaymentGateway implements PaymentGateway {
 
     private final FakeChannelStatementProvider statements;
+    /** 假渠道侧订单，模拟渠道交易状态。 */
     private final Map<String, ChannelOrder> orders = new ConcurrentHashMap<>();
+    /** 创建请求留档，用于回放与调试。 */
     private final Map<String, CreateRequest> requests = new ConcurrentHashMap<>();
+    /** 假渠道侧退款，按退款单号索引。 */
     private final Map<String, ChannelRefund> refunds = new ConcurrentHashMap<>();
 
     public FakePaymentGateway(FakeChannelStatementProvider statements) {

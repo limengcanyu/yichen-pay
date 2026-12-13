@@ -36,8 +36,11 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     private static final String RESOLVED = "RESOLVED";
 
     private final JdbcReconciliationRepository repository;
+    /** 按配置渠道选中的流水端口，对账期间不再切换。 */
     private final ChannelStatementPort statements;
+
     private final Clock clock;
+    /** 业务日归属时区，决定每日对账的起止边界。 */
     private final ZoneId zone;
 
     public ReconciliationServiceImpl(

@@ -31,8 +31,11 @@ public class WebhookBacklogMonitor {
     private final JdbcOutboxRepository outbox;
     private final WebhookProperties properties;
     private final Clock clock;
+    /** 进入告警的次数，只在无告警切换到告警时累加。 */
     private final Counter alerts;
+    /** 最近一次检查的告警状态，1 为告警、0 为正常。 */
     private final AtomicInteger alertingGauge = new AtomicInteger();
+    /** 最近一次检查结果，用于判断状态切换；仅在单实例内存中保留。 */
     private volatile BacklogStatus status = new BacklogStatus(0, 0, 0, false);
 
     public WebhookBacklogMonitor(

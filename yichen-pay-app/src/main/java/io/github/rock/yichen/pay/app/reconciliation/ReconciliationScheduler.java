@@ -24,6 +24,7 @@ public class ReconciliationScheduler {
 
     private final ReconciliationService service;
     private final Clock clock;
+    /** 与手动对账一致的业务日时区。 */
     private final ZoneId zone;
 
     public ReconciliationScheduler(

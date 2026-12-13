@@ -20,6 +20,7 @@ public class ActuatorSecurityFilter extends OncePerRequestFilter {
 
     public static final String HEADER_NAME = "X-Actuator-Key";
 
+    /** 运维密钥字节；为空表示不启用 Actuator 鉴权。 */
     private final byte[] expectedKey;
 
     public ActuatorSecurityFilter(@Value("${yichen.security.actuator-api-key:}") String apiKey) {

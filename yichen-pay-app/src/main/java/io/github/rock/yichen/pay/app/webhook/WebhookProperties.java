@@ -17,13 +17,18 @@ public class WebhookProperties {
     /** HMAC-SHA256 签名密钥。 */
     private String secret = "";
 
+    /** 投递失败的最大尝试次数，超过后置为 DEAD。 */
     private int maxAttempts = 5;
+    /** 单轮最多抢占的事件数。 */
     private int batchSize = 20;
+    /** 单次 HTTP 投递超时秒数。 */
     private int timeoutSeconds = 5;
     /** SENDING 超过该秒数视为进程崩溃遗留，回收为 PENDING 重新投递。 */
     private long sendingTimeoutSeconds = 300;
 
+    /** 首次重试的退避秒数，后续按指数增长。 */
     private long baseBackoffSeconds = 30;
+    /** 重试退避上限秒数，避免退避时间无限增长。 */
     private long maxBackoffSeconds = 3600;
     /** SENT 事件保留天数，到期删除；<=0 表示不清理。 */
     private long sentRetentionDays = 7;

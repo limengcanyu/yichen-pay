@@ -45,8 +45,11 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     private static final String MERCHANT_SUSPENDED_BODY = "{\"message\":\"商户已停用，API Key 暂不可用\"}";
     private static final String FORBIDDEN_BODY = "{\"message\":\"该 API Key 无权访问此接口\"}";
 
+    /** 平台全局密钥；为空表示未配置，此时仅依赖商户密钥或开放模式。 */
     private final byte[] globalKey;
+    /** 全局密钥映射的默认商户，用于开放 API 写入归属。 */
     private final String defaultMerchantId;
+
     private final MerchantApiKeyRepository merchantKeys;
     private final Clock clock;
 

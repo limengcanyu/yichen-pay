@@ -72,7 +72,9 @@ public class ConsoleController {
     private final ReconciliationService reconciliationService;
     private final ChannelStatementImportService statementImportService;
     private final AuditLogRepository auditLogRepository;
+    /** 控制台对账展示与 CSV 导出的业务日时区。 */
     private final ZoneId reconciliationZone;
+
     private final Clock clock;
 
     public ConsoleController(

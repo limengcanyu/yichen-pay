@@ -25,10 +25,15 @@ public class PayMetrics {
     private final JdbcOutboxRepository outbox;
     private final Clock clock;
 
+    /** 支付创建次数。 */
     private final Counter paymentsCreated;
+    /** 支付成功次数。 */
     private final Counter paymentsSucceeded;
+    /** 支付失败次数。 */
     private final Counter paymentsFailed;
+    /** 退款成功次数。 */
     private final Counter refundsSucceeded;
+    /** 退款失败次数。 */
     private final Counter refundsFailed;
 
     public PayMetrics(MeterRegistry registry, JdbcOutboxRepository outbox, Clock clock) {

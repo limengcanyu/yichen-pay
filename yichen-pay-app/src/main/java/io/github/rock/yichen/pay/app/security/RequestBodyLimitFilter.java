@@ -22,6 +22,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class RequestBodyLimitFilter extends OncePerRequestFilter {
 
+    /** 请求体上限（字节）；<=0 表示关闭该过滤器。 */
     private final long maxBytes;
 
     public RequestBodyLimitFilter(@Value("${yichen.security.max-request-body-bytes:1048576}") long maxBytes) {
@@ -78,7 +79,9 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
     }
 
     private static final class LimitedRequest extends HttpServletRequestWrapper {
+        /** 与过滤器一致的上限，透传给输入流包装。 */
         private final long maxBytes;
+        /** 惰性创建的限流输入流，保证多次 getInputStream 返回同一实例。 */
         private ServletInputStream stream;
 
         private LimitedRequest(HttpServletRequest request, long maxBytes) {
@@ -103,8 +106,11 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
     }
 
     private static final class LimitedInputStream extends ServletInputStream {
+        /** 原始请求输入流。 */
         private final ServletInputStream delegate;
+        /** 本次请求允许读取的最大字节数。 */
         private final long maxBytes;
+        /** 已读取字节数，超过上限时抛出 413 异常。 */
         private long count;
 
         private LimitedInputStream(ServletInputStream delegate, long maxBytes) {

@@ -10,8 +10,11 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class TokenBucketRegistry {
 
+    /** 桶表上限，防止任意 key 撑大内存。 */
     private final int maxClients;
+    /** 空闲桶的淘汰阈值（纳秒）。 */
     private final long idleNanos;
+    /** 按 key 索引的令牌桶。 */
     private final ConcurrentHashMap<String, TokenBucket> buckets = new ConcurrentHashMap<>();
 
     TokenBucketRegistry(int maxClients, Duration idle) {

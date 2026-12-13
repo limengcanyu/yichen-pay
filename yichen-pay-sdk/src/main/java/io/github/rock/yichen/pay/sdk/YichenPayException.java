@@ -5,6 +5,7 @@ package io.github.rock.yichen.pay.sdk;
  */
 public class YichenPayException extends RuntimeException {
 
+    /** HTTP 状态码；0 表示请求未到达服务端（网络或超时）。 */
     private final int statusCode;
 
     public YichenPayException(int statusCode, String message) {

@@ -20,7 +20,9 @@ public final class StripeSignatureVerifier {
 
     private static final String HMAC_ALGORITHM = "HmacSHA256";
 
+    /** Stripe Webhook 签名密钥，用于计算 HMAC。 */
     private final String webhookSecret;
+    /** 允许的时间戳偏差，超出视为重放攻击。 */
     private final Duration tolerance;
 
     public StripeSignatureVerifier(String webhookSecret, Duration tolerance) {

@@ -11,6 +11,7 @@ public class ConsoleProperties {
     /** 通过开放 API 创建的支付单默认归属商户。 */
     private String defaultMerchantId = "MRC-DEFAULT";
 
+    /** 平台管理员引导账号配置。 */
     private final Admin admin = new Admin();
 
     public String getDefaultMerchantId() {
@@ -28,7 +29,9 @@ public class ConsoleProperties {
     /** 平台管理员账号，密码为空时跳过初始化。 */
     public static class Admin {
 
+        /** 管理员登录名。 */
         private String username = "admin";
+        /** 管理员密码；为空时跳过管理员初始化，生产必须通过环境变量注入。 */
         private String password = "";
 
         public String getUsername() {

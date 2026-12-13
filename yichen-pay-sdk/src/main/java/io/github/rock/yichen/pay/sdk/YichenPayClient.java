@@ -170,11 +170,17 @@ public final class YichenPayClient {
 
     public static final class Builder {
 
+        /** 服务端地址，构建客户端时去除末尾斜杠。 */
         private String baseUrl;
+        /** 可选的自定义 HTTP 客户端；为空时使用默认配置。 */
         private HttpClient http;
+        /** 单次请求超时，默认 10 秒。 */
         private Duration requestTimeout = Duration.ofSeconds(10);
+        /** 可重试失败的最大重试次数，默认 2 次。 */
         private int maxRetries = 2;
+        /** 重试退避基数，默认 200 毫秒。 */
         private Duration retryBackoff = Duration.ofMillis(200);
+        /** 服务端配置的 API Key；为空时不发送鉴权头。 */
         private String apiKey;
 
         private Builder() {}

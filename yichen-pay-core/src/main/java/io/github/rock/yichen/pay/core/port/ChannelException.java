@@ -5,6 +5,7 @@ package io.github.rock.yichen.pay.core.port;
  */
 public class ChannelException extends RuntimeException {
 
+    /** 是否为可重试错误：仅在渠道尚未受理、未取得交易号时允许换渠道。 */
     private final boolean retryable;
 
     public ChannelException(String message, boolean retryable) {

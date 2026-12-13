@@ -46,6 +46,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final RefundProperties refundProperties;
     private final PayMetrics metrics;
     private final TransactionTemplate transactions;
+    /** 未携带商户密钥时支付单归属的默认商户。 */
     private final String defaultMerchantId;
 
     public PaymentApplicationServiceImpl(
