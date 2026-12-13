@@ -88,6 +88,7 @@ export interface WebhookDeliverySummary {
   sent: number
   dead: number
   oldestPendingCreatedAt?: string | null
+  alerting: boolean
 }
 
 export interface CreateApiKeyResult {

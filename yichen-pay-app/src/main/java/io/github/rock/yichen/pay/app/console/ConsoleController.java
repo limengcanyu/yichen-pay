@@ -6,11 +6,13 @@ import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
 import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
 import io.github.rock.yichen.pay.app.webhook.MerchantWebhookConfigRepository;
 import io.github.rock.yichen.pay.app.webhook.WebhookDeliveryRetryService;
+import io.github.rock.yichen.pay.app.webhook.WebhookProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -65,6 +67,7 @@ public class ConsoleController {
     private final MerchantApiKeyRepository merchantApiKeyRepository;
     private final MerchantWebhookConfigRepository webhookConfigRepository;
     private final WebhookDeliveryRetryService webhookDeliveryRetryService;
+    private final WebhookProperties webhookProperties;
     private final PasswordEncoder passwordEncoder;
     private final ReconciliationService reconciliationService;
     private final ChannelStatementImportService statementImportService;
@@ -80,6 +83,7 @@ public class ConsoleController {
             MerchantApiKeyRepository merchantApiKeyRepository,
             MerchantWebhookConfigRepository webhookConfigRepository,
             WebhookDeliveryRetryService webhookDeliveryRetryService,
+            WebhookProperties webhookProperties,
             PasswordEncoder passwordEncoder,
             ReconciliationService reconciliationService,
             ChannelStatementImportService statementImportService,
@@ -93,6 +97,7 @@ public class ConsoleController {
         this.merchantApiKeyRepository = merchantApiKeyRepository;
         this.webhookConfigRepository = webhookConfigRepository;
         this.webhookDeliveryRetryService = webhookDeliveryRetryService;
+        this.webhookProperties = webhookProperties;
         this.passwordEncoder = passwordEncoder;
         this.reconciliationService = reconciliationService;
         this.statementImportService = statementImportService;
@@ -384,10 +389,27 @@ public class ConsoleController {
                 .orElseThrow(() -> new IllegalStateException("Webhook 配置保存失败: " + merchantId));
     }
 
-    /** 投递积压概览：按状态计数与最老待投递时间；商户用户只看本商户。 */
+    /** 投递积压概览：按状态计数、最老待投递时间与是否达到告警阈值；商户用户只看本商户。 */
     @GetMapping("/webhook/deliveries/summary")
     public ConsoleViews.WebhookDeliverySummary webhookDeliverySummary(@AuthenticationPrincipal ConsoleUser user) {
-        return queryRepository.webhookDeliverySummary(tenantScope(user));
+        ConsoleViews.WebhookDeliverySummary summary = queryRepository.webhookDeliverySummary(tenantScope(user));
+        long oldestSeconds = summary.oldestPendingCreatedAt() == null
+                ? 0
+                : Math.max(
+                        Duration.between(summary.oldestPendingCreatedAt(), clock.instant())
+                                .getSeconds(),
+                        0);
+        boolean pendingBreach = webhookProperties.getAlertPendingSeconds() > 0
+                && oldestSeconds >= webhookProperties.getAlertPendingSeconds();
+        boolean deadBreach = webhookProperties.getAlertDeadThreshold() > 0
+                && summary.dead() >= webhookProperties.getAlertDeadThreshold();
+        return new ConsoleViews.WebhookDeliverySummary(
+                summary.pending(),
+                summary.sending(),
+                summary.sent(),
+                summary.dead(),
+                summary.oldestPendingCreatedAt(),
+                pendingBreach || deadBreach);
     }
 
     /** 平台管理员看全量，商户用户只看本商户事件的投递状态。 */

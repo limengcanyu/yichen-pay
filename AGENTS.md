@@ -56,6 +56,7 @@
 | M18 | Webhook 死信重试 | ✅ 已完成 |
 | M19 | Webhook 投递积压概览 | ✅ 已完成 |
 | M20 | 商户配额按商户配置 | ✅ 已完成 |
+| M21 | Webhook 积压告警 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -297,6 +298,11 @@ M8-M19 摘要：
   `MerchantRateLimitFilter` 按商户容量取桶；`POST /api/console/merchants/{merchantId}/quota`
   仅平台管理员，负数 400、0 与空值存 NULL，审计 `MERCHANT_QUOTA_UPDATE`；控制台商户列表展示与编辑；
   设计取舍见 `docs/adr/0021-per-merchant-quota.md`
+- M21 Webhook 积压告警：`WebhookBacklogMonitor` 按 `alert-interval-ms` 检查最老 PENDING 等待时间与
+  DEAD 数量，达到 `alert-pending-seconds` / `alert-dead-threshold` 时写 WARN 日志并置 Gauge
+  `yichen.webhook.backlog.alerting`、累加 `yichen.webhook.backlog.alerts`；只在状态切换时记录与计数；
+  概览接口新增 `alerting`，投递页顶部提示，不自动重发；设计取舍见
+  `docs/adr/0022-webhook-backlog-alert.md`
 
 ## 合规红线（不可突破）
 

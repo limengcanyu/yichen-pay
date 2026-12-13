@@ -6,6 +6,16 @@
       </template>
     </PageHeader>
 
+    <el-alert
+      v-if="summary.alerting"
+      class="backlog-alert"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="投递积压已达告警阈值"
+      description="存在待投递积压或死信，请结合下方投递记录排查；阈值由 YICHEN_WEBHOOK_ALERT_* 配置。"
+    />
+
     <div class="panel">
       <div class="section">
         <h3 class="section-title">投递概览</h3>
@@ -168,7 +178,8 @@ const summary = ref<WebhookDeliverySummary>({
   sending: 0,
   sent: 0,
   dead: 0,
-  oldestPendingCreatedAt: null
+  oldestPendingCreatedAt: null,
+  alerting: false
 })
 
 async function load(): Promise<void> {
@@ -241,3 +252,9 @@ async function retryRow(row: WebhookDelivery): Promise<void> {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.backlog-alert {
+  margin-bottom: 16px;
+}
+</style>

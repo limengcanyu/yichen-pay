@@ -152,6 +152,9 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [x] M20 商户配额按商户配置
   - [x] 平台管理员可按商户设置每分钟配额，空值或 0 跟随全局
   - [x] 配额变更即时生效并写入审计，控制台商户列表展示与编辑
+- [x] M21 Webhook 积压告警
+  - [x] 定时检查最老 PENDING 等待时间与 DEAD 数量，达到阈值写日志并置指标
+  - [x] 控制台投递概览返回告警状态并展示提示，不自动重发
 
 ## API 契约
 
@@ -361,6 +364,11 @@ curl -s localhost:8080/actuator/prometheus \
 - 退款：`yichen_refunds_total{result="succeeded|failed"}`
 - 渠道异常：`yichen_channel_errors_total{provider,retryable}`
 - Outbox 积压：`yichen_outbox_events{status}`、`yichen_outbox_oldest_pending_seconds`
+- Webhook 积压告警：`yichen_webhook_backlog_alerting`（1/0）、`yichen_webhook_backlog_alerts_total`
+
+积压告警阈值通过 `YICHEN_WEBHOOK_ALERT_PENDING_SECONDS`（默认 900 秒）与
+`YICHEN_WEBHOOK_ALERT_DEAD_THRESHOLD`（默认 50）配置，`<=0` 关闭对应条件；
+取舍见 [ADR 0022](docs/adr/0022-webhook-backlog-alert.md)。
 
 以 `--spring.profiles.active=json-logs` 启动时输出 JSON 结构化日志。
 

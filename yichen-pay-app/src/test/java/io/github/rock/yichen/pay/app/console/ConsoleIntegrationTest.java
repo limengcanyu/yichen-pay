@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
+import io.github.rock.yichen.pay.app.webhook.WebhookProperties;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
@@ -43,6 +44,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.console.admin.username=admin",
             "yichen.console.admin.password=admin-pass",
             "yichen.webhook.enabled=false",
+            "yichen.webhook.alert-dead-threshold=1",
+            "yichen.webhook.alert-interval-ms=3600000",
+            "yichen.webhook.alert-initial-delay-ms=3600000",
             "yichen.refund.recovery-initial-delay-ms=3600000"
         })
 @Testcontainers
@@ -82,6 +86,9 @@ class ConsoleIntegrationTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private WebhookProperties webhookProperties;
 
     @BeforeEach
     void seed() {
@@ -490,6 +497,7 @@ class ConsoleIntegrationTest {
         assertTrue(mine.getBody().contains("\"sent\":1"));
         assertTrue(mine.getBody().contains("\"dead\":1"));
         assertTrue(mine.getBody().contains("\"oldestPendingCreatedAt\":null"));
+        assertTrue(mine.getBody().contains("\"alerting\":true"));
 
         Session admin = attemptLogin("admin", "admin-pass");
         ResponseEntity<String> all = get("/api/console/webhook/deliveries/summary", admin.cookieHeader());
@@ -498,6 +506,26 @@ class ConsoleIntegrationTest {
         assertTrue(all.getBody().contains("\"sent\":3"));
         assertTrue(all.getBody().contains("\"dead\":2"));
         assertFalse(all.getBody().contains("\"oldestPendingCreatedAt\":null"));
+        assertTrue(all.getBody().contains("\"alerting\":true"));
+    }
+
+    @Test
+    @DisplayName("积压告警阈值关闭时概览不再提示")
+    void webhookDeliverySummaryAlertingDisabledByThreshold() {
+        long pendingThreshold = webhookProperties.getAlertPendingSeconds();
+        long deadThreshold = webhookProperties.getAlertDeadThreshold();
+        webhookProperties.setAlertPendingSeconds(0);
+        webhookProperties.setAlertDeadThreshold(0);
+        try {
+            Session userA = attemptLogin("userA", PASSWORD);
+            ResponseEntity<String> mine = get("/api/console/webhook/deliveries/summary", userA.cookieHeader());
+
+            assertEquals(200, mine.getStatusCode().value());
+            assertTrue(mine.getBody().contains("\"alerting\":false"));
+        } finally {
+            webhookProperties.setAlertPendingSeconds(pendingThreshold);
+            webhookProperties.setAlertDeadThreshold(deadThreshold);
+        }
     }
 
     @Test

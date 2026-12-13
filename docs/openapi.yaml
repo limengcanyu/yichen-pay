@@ -1946,7 +1946,7 @@ components:
           type: integer
     WebhookDeliverySummary:
       type: object
-      required: [pending, sending, sent, dead]
+      required: [pending, sending, sent, dead, alerting]
       description: 按状态的投递计数；oldestPendingCreatedAt 无待投递事件时为空。
       properties:
         pending:
@@ -1965,6 +1965,9 @@ components:
           type: string
           format: date-time
           nullable: true
+        alerting:
+          type: boolean
+          description: 最老 PENDING 等待时间或 DEAD 数量达到阈值时为 true；阈值为 0 表示关闭对应条件
     CreateUserRequest:
       type: object
       required: [merchantId, username, password]

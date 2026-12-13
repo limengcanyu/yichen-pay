@@ -25,6 +25,7 @@
 | [0019](0019-webhook-dead-letter-retry.md) | Webhook 死信重试 | 已采纳 |
 | [0020](0020-webhook-delivery-backlog.md) | Webhook 投递积压概览 | 已采纳 |
 | [0021](0021-per-merchant-quota.md) | 商户配额按商户配置 | 已采纳 |
+| [0022](0022-webhook-backlog-alert.md) | Webhook 积压告警 | 已采纳 |
 
 ## 约定
 

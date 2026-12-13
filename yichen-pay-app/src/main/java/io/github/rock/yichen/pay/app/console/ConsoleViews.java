@@ -151,7 +151,7 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant sentAt) {}
 
-    /** 投递积压概览：各状态计数与最老待投递事件时间，按登录商户切片。 */
+    /** 投递积压概览：各状态计数与最老待投递事件时间，按登录商户切片；alerting 表示是否达到告警阈值。 */
     public record WebhookDeliverySummary(
-            long pending, long sending, long sent, long dead, Instant oldestPendingCreatedAt) {}
+            long pending, long sending, long sent, long dead, Instant oldestPendingCreatedAt, boolean alerting) {}
 }

@@ -32,6 +32,11 @@ public class WebhookProperties {
     /** PENDING 事件保留天数，避免 Webhook 长期关闭时事件无限堆积；<=0 表示不清理。 */
     private long pendingRetentionDays = 30;
 
+    /** 积压告警：最老 PENDING 等待秒数达到该值即告警；<=0 关闭该条件。 */
+    private long alertPendingSeconds = 900;
+    /** 积压告警：DEAD 数量达到该值即告警；<=0 关闭该条件。 */
+    private long alertDeadThreshold = 50;
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -126,5 +131,21 @@ public class WebhookProperties {
 
     public void setPendingRetentionDays(long pendingRetentionDays) {
         this.pendingRetentionDays = pendingRetentionDays;
+    }
+
+    public long getAlertPendingSeconds() {
+        return alertPendingSeconds;
+    }
+
+    public void setAlertPendingSeconds(long alertPendingSeconds) {
+        this.alertPendingSeconds = alertPendingSeconds;
+    }
+
+    public long getAlertDeadThreshold() {
+        return alertDeadThreshold;
+    }
+
+    public void setAlertDeadThreshold(long alertDeadThreshold) {
+        this.alertDeadThreshold = alertDeadThreshold;
     }
 }

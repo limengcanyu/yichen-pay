@@ -37,6 +37,10 @@
 - 商户配额按商户配置（V13）：`merchant.rate_limit_per_minute` 为空时回退全局配置；新增
   `POST /api/console/merchants/{merchantId}/quota`（仅平台管理员，负数 400、0 与空值存 NULL），
   配额变更即时生效并写入审计 `MERCHANT_QUOTA_UPDATE`；控制台商户列表展示配额并支持编辑
+- Webhook 积压告警：`WebhookBacklogMonitor` 定时检查最老 PENDING 等待时间与 DEAD 数量，
+  达到 `YICHEN_WEBHOOK_ALERT_PENDING_SECONDS` / `YICHEN_WEBHOOK_ALERT_DEAD_THRESHOLD` 时写日志并置
+  Gauge `yichen.webhook.backlog.alerting`、累加 `yichen.webhook.backlog.alerts`；概览接口新增
+  `alerting`，投递页顶部提示，不自动重发
 
 ### 变更
 

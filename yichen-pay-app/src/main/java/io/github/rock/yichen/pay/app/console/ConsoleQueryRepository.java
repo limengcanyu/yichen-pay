@@ -254,7 +254,8 @@ public class ConsoleQueryRepository {
                             rs.getLong("sending"),
                             rs.getLong("sent"),
                             rs.getLong("dead"),
-                            oldest == null ? null : oldest.toInstant());
+                            oldest == null ? null : oldest.toInstant(),
+                            false);
                 })
                 .single();
     }
