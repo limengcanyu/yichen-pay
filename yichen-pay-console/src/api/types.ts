@@ -46,6 +46,7 @@ export interface Merchant {
   code: string
   name: string
   status: string
+  rateLimitPerMinute?: number | null
 }
 
 export interface MerchantApiKey {

@@ -514,6 +514,41 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/merchants/{merchantId}/quota:
+    post:
+      tags: [控制台]
+      summary: 配置商户独立配额
+      description: 仅平台管理员可调用；为空或 0 表示跟随全局 `yichen.rate-limit.merchant-requests-per-minute`。
+      operationId: consoleUpdateMerchantQuota
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMerchantQuotaRequest'
+      responses:
+        '200':
+          description: 更新后的商户
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Merchant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/merchants/{merchantId}/api-keys:
     get:
       tags: [控制台]
@@ -1709,6 +1744,11 @@ components:
         status:
           type: string
           enum: [ACTIVE, SUSPENDED]
+        rateLimitPerMinute:
+          type: integer
+          nullable: true
+          description: 商户独立配额；为空表示跟随全局配置
+          example: 600
     CreateMerchantRequest:
       type: object
       required: [code, name]
@@ -1727,6 +1767,15 @@ components:
           type: string
           description: 停用后该商户的 API Key 立即无法调用开放接口
           enum: [ACTIVE, SUSPENDED]
+    UpdateMerchantQuotaRequest:
+      type: object
+      properties:
+        rateLimitPerMinute:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: 每分钟请求上限；为空或 0 表示跟随全局配置
+          example: 600
     MerchantApiKey:
       type: object
       required: [id, merchantId, name, keyPrefix, status, createdAt]

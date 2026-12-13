@@ -28,14 +28,15 @@ public class MerchantApiKeyRepository {
             Instant expiresAt,
             Instant revokedAt) {}
 
-    /** 鉴权所需的密钥上下文；商户状态与过期时间由调用方分别判定。 */
-    public record KeyAuth(String merchantId, String merchantStatus, Instant expiresAt) {}
+    /** 鉴权所需的密钥上下文；商户状态与过期时间由调用方分别判定，配额为空表示跟随全局。 */
+    public record KeyAuth(String merchantId, String merchantStatus, Instant expiresAt, Integer rateLimitPerMinute) {}
 
     /** 按明文摘要查找 ACTIVE 密钥及其商户状态，过期判定交由鉴权过滤器完成。 */
     public Optional<KeyAuth> findActiveKey(String keyHash) {
         return jdbc.sql(
                         """
-                        SELECT k.merchant_id, m.status AS merchant_status, k.expires_at
+                        SELECT k.merchant_id, m.status AS merchant_status, k.expires_at,
+                               m.rate_limit_per_minute
                         FROM merchant_api_key k
                         JOIN merchant m ON m.id = k.merchant_id
                         WHERE k.key_hash = :keyHash AND k.status = 'ACTIVE'
@@ -46,7 +47,8 @@ public class MerchantApiKeyRepository {
                     return new KeyAuth(
                             rs.getString("merchant_id"),
                             rs.getString("merchant_status"),
-                            expiresAt == null ? null : expiresAt.toInstant());
+                            expiresAt == null ? null : expiresAt.toInstant(),
+                            rs.getObject("rate_limit_per_minute", Integer.class));
                 })
                 .optional();
     }

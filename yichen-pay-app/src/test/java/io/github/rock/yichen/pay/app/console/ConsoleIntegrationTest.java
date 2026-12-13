@@ -595,6 +595,57 @@ class ConsoleIntegrationTest {
     }
 
     @Test
+    @DisplayName("平台管理员配置商户独立配额、清除回退全局并写入审计")
+    void adminUpdatesMerchantQuota() {
+        Session admin = attemptLogin("admin", "admin-pass");
+        String code = "q" + UUID.randomUUID().toString().substring(0, 8);
+        ResponseEntity<String> created =
+                postJson("/api/console/merchants", "{\"code\":\"" + code + "\",\"name\":\"配额商户\"}", admin);
+        assertEquals(201, created.getStatusCode().value());
+        String merchantId = jsonField(created.getBody(), "id");
+
+        ResponseEntity<String> updated =
+                postJson("/api/console/merchants/" + merchantId + "/quota", "{\"rateLimitPerMinute\":120}", admin);
+        assertEquals(200, updated.getStatusCode().value());
+        assertTrue(updated.getBody().contains("\"rateLimitPerMinute\":120"));
+
+        ResponseEntity<String> merchants = get("/api/console/merchants", admin.cookieHeader());
+        assertEquals(200, merchants.getStatusCode().value());
+        assertTrue(merchants.getBody().contains("\"rateLimitPerMinute\":120"));
+
+        ResponseEntity<String> cleared =
+                postJson("/api/console/merchants/" + merchantId + "/quota", "{\"rateLimitPerMinute\":0}", admin);
+        assertEquals(200, cleared.getStatusCode().value());
+        assertTrue(cleared.getBody().contains("\"rateLimitPerMinute\":null"));
+
+        ResponseEntity<String> logs = get("/api/console/audit-logs?action=MERCHANT_QUOTA_UPDATE", admin.cookieHeader());
+        assertEquals(200, logs.getStatusCode().value());
+        assertTrue(logs.getBody().contains(merchantId));
+    }
+
+    @Test
+    @DisplayName("商户用户不能配置商户配额")
+    void merchantCannotUpdateMerchantQuota() {
+        Session userA = attemptLogin("userA", PASSWORD);
+
+        ResponseEntity<String> response =
+                postJson("/api/console/merchants/" + MERCHANT_A + "/quota", "{\"rateLimitPerMinute\":120}", userA);
+
+        assertEquals(403, response.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("商户配额为负数返回 400")
+    void negativeMerchantQuotaRejected() {
+        Session admin = attemptLogin("admin", "admin-pass");
+
+        ResponseEntity<String> response =
+                postJson("/api/console/merchants/" + MERCHANT_A + "/quota", "{\"rateLimitPerMinute\":-1}", admin);
+
+        assertEquals(400, response.getStatusCode().value());
+    }
+
+    @Test
     @DisplayName("管理员停用商户后其密钥被拒，恢复后可用并写入审计")
     void adminSuspendsMerchantAndKeyIsRejected() {
         Session admin = attemptLogin("admin", "admin-pass");

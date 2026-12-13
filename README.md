@@ -149,6 +149,9 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [x] M19 Webhook 投递积压概览
   - [x] 按状态返回投递计数与最老待投递时间，按登录商户切片
   - [x] 投递页顶部展示概览，配合单条重试定位积压
+- [x] M20 商户配额按商户配置
+  - [x] 平台管理员可按商户设置每分钟配额，空值或 0 跟随全局
+  - [x] 配额变更即时生效并写入审计，控制台商户列表展示与编辑
 
 ## API 契约
 
@@ -331,11 +334,14 @@ export YICHEN_MAX_REQUEST_BODY_BYTES=1048576      # 默认 1 MiB，<=0 关闭
 
 - 限流默认关闭，仅作用于支付、退款、对账与调试接口；超限返回 `429`、`Retry-After` 与固定错误体
 - 商户配额独立开关，只约束控制台签发的商户密钥；平台全局密钥与控制台接口不受影响
+- 商户可在商户表配置独立配额（控制台「商户管理 → 配额」），为空或 0 时回退全局值；
+  变更即时生效并写入审计 `MERCHANT_QUOTA_UPDATE`
 - 使用单实例内存令牌桶，多实例总额度会随副本数放大；生产全局限流仍应在网关实施
 - 所有接口的请求体默认限制 1 MiB，同时覆盖 `Content-Length` 与 chunked 请求，超限返回 `413`
 - 限流指标：`yichen_rate_limit_rejected_total`、`yichen_merchant_rate_limit_rejected_total`；
-  取舍见 [ADR 0005](docs/adr/0005-m6-rate-limit-and-body-limit.md) 与
-  [ADR 0018](docs/adr/0018-merchant-rate-limit-quota.md)
+  取舍见 [ADR 0005](docs/adr/0005-m6-rate-limit-and-body-limit.md)、
+  [ADR 0018](docs/adr/0018-merchant-rate-limit-quota.md) 与
+  [ADR 0021](docs/adr/0021-per-merchant-quota.md)
 
 ### 可观测性
 

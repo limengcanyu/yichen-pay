@@ -52,6 +52,8 @@ public class ConsoleSecurityConfig {
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/console/merchants/*/status")
                         .hasRole("PLATFORM_ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/console/merchants/*/quota")
+                        .hasRole("PLATFORM_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/console/merchants")
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/merchants/*/api-keys", "/api/console/merchants/*/webhook")

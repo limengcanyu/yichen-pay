@@ -32,12 +32,18 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="320" fixed="right">
+        <el-table-column label="配额" width="130">
+          <template #default="{ row }">
+            {{ row.rateLimitPerMinute ? `${row.rateLimitPerMinute}/分钟` : '跟随全局' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="390" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="Key" @click="openKeys(row)">API Key</el-button>
             <el-button link type="primary" :icon="Connection" @click="openWebhook(row)">
               Webhook
             </el-button>
+            <el-button link type="primary" :icon="Odometer" @click="openQuota(row)">配额</el-button>
             <el-button
               link
               :type="row.status === 'ACTIVE' ? 'danger' : 'success'"
@@ -155,6 +161,30 @@
       </template>
     </el-dialog>
 
+    <el-dialog
+      v-model="quotaDialogVisible"
+      :title="quotaMerchant ? `配额 · ${quotaMerchant.name}` : '配额'"
+      width="420px"
+      @closed="resetQuota"
+    >
+      <el-form label-width="110px">
+        <el-form-item label="每分钟上限">
+          <el-input-number
+            v-model="quotaValue"
+            :min="0"
+            :max="1000000"
+            :step="60"
+            controls-position="right"
+          />
+        </el-form-item>
+      </el-form>
+      <div class="quota-hint">0 表示跟随全局配置；修改后新请求立即按新配额计数。</div>
+      <template #footer>
+        <el-button @click="quotaDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="quotaSubmitting" @click="submitQuota">保存</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="dialogVisible" title="开通商户" width="460px" @closed="resetForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="商户编码" prop="code">
@@ -175,7 +205,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CopyDocument, Connection, Key, Plus, Refresh } from '@element-plus/icons-vue'
+import { CopyDocument, Connection, Key, Odometer, Plus, Refresh } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules } from 'element-plus'
 
 import PageHeader from '@/components/PageHeader.vue'
@@ -187,6 +217,7 @@ import {
   listMerchants,
   revokeApiKey,
   rotateApiKey,
+  updateMerchantQuota,
   updateMerchantStatus,
   updateMerchantWebhook
 } from '@/api/console'
@@ -224,6 +255,11 @@ const webhook = reactive<MerchantWebhookConfig>({
   updatedAt: null
 })
 const webhookForm = reactive({ endpoint: '', secret: '', enabled: true })
+
+const quotaDialogVisible = ref(false)
+const quotaMerchant = ref<Merchant | null>(null)
+const quotaSubmitting = ref(false)
+const quotaValue = ref(0)
 
 const rules: FormRules = {
   code: [{ required: true, message: '请输入商户编码', trigger: 'blur' }],
@@ -296,6 +332,34 @@ async function toggleStatus(merchant: Merchant): Promise<void> {
 }
 
 onMounted(load)
+
+function openQuota(merchant: Merchant): void {
+  quotaMerchant.value = merchant
+  quotaValue.value = merchant.rateLimitPerMinute ?? 0
+  quotaDialogVisible.value = true
+}
+
+async function submitQuota(): Promise<void> {
+  if (!quotaMerchant.value) {
+    return
+  }
+  quotaSubmitting.value = true
+  try {
+    await updateMerchantQuota(quotaMerchant.value.id, quotaValue.value || null)
+    ElMessage.success('商户配额已更新')
+    quotaDialogVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    quotaSubmitting.value = false
+  }
+}
+
+function resetQuota(): void {
+  quotaMerchant.value = null
+  quotaValue.value = 0
+}
 
 function openKeys(merchant: Merchant): void {
   currentMerchant.value = merchant
@@ -473,6 +537,12 @@ function resetWebhook(): void {
 </script>
 
 <style scoped>
+.quota-hint {
+  margin-top: -8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
 .key-create {
   display: flex;
   gap: 12px;

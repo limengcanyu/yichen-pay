@@ -69,9 +69,13 @@ public class ConsoleQueryRepository {
     }
 
     public List<ConsoleViews.MerchantRow> listMerchants() {
-        return jdbc.sql("SELECT id, code, name, status FROM merchant ORDER BY created_at, id")
+        return jdbc.sql("SELECT id, code, name, status, rate_limit_per_minute FROM merchant ORDER BY created_at, id")
                 .query((rs, rowNum) -> new ConsoleViews.MerchantRow(
-                        rs.getString("id"), rs.getString("code"), rs.getString("name"), rs.getString("status")))
+                        rs.getString("id"),
+                        rs.getString("code"),
+                        rs.getString("name"),
+                        rs.getString("status"),
+                        rs.getObject("rate_limit_per_minute", Integer.class)))
                 .list();
     }
 

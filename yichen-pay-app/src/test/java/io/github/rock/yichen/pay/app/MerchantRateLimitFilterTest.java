@@ -67,6 +67,49 @@ class MerchantRateLimitFilterTest {
         assertEquals(429, invoke(filter, merchantRequest("MRC-A")));
     }
 
+    @Test
+    @DisplayName("商户独立配额覆盖全局配额")
+    void merchantQuotaOverridesGlobal() throws Exception {
+        MerchantRateLimitFilter filter = filter(1, 100);
+
+        assertEquals(200, invoke(filter, merchantRequest("MRC-A", 3)));
+        assertEquals(200, invoke(filter, merchantRequest("MRC-A", 3)));
+        assertEquals(200, invoke(filter, merchantRequest("MRC-A", 3)));
+
+        MockHttpServletResponse limited = new MockHttpServletResponse();
+        filter.doFilter(merchantRequest("MRC-A", 3), limited, new MockFilterChain());
+        assertEquals(429, limited.getStatus());
+        assertEquals("20", limited.getHeader("Retry-After"));
+
+        assertEquals(200, invoke(filter, merchantRequest("MRC-B")));
+        MockHttpServletResponse fallback = new MockHttpServletResponse();
+        filter.doFilter(merchantRequest("MRC-B"), fallback, new MockFilterChain());
+        assertEquals(429, fallback.getStatus());
+        assertEquals("60", fallback.getHeader("Retry-After"));
+    }
+
+    @Test
+    @DisplayName("全局关闭时商户独立配额仍然生效")
+    void merchantQuotaWorksWhenGlobalDisabled() throws Exception {
+        MerchantRateLimitFilter filter = filter(0, 100);
+
+        assertEquals(200, invoke(filter, merchantRequest("MRC-A", 2)));
+        assertEquals(200, invoke(filter, merchantRequest("MRC-A", 2)));
+        assertEquals(429, invoke(filter, merchantRequest("MRC-A", 2)));
+
+        assertEquals(200, invoke(filter, merchantRequest("MRC-B")));
+    }
+
+    @Test
+    @DisplayName("商户配额为 0 时回退全局配置")
+    void zeroMerchantQuotaFallsBackToGlobal() throws Exception {
+        MerchantRateLimitFilter filter = filter(2, 100);
+
+        assertEquals(200, invoke(filter, merchantRequest("MRC-A", 0)));
+        assertEquals(200, invoke(filter, merchantRequest("MRC-A", 0)));
+        assertEquals(429, invoke(filter, merchantRequest("MRC-A", 0)));
+    }
+
     private static MerchantRateLimitFilter filter(int quota, int maxClients) {
         return new MerchantRateLimitFilter(quota, maxClients, new SimpleMeterRegistry());
     }
@@ -81,6 +124,12 @@ class MerchantRateLimitFilterTest {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/payments/PO-1");
         request.setAttribute(ApiKeyFilter.MERCHANT_ATTRIBUTE, merchantId);
         request.setAttribute(ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, Boolean.TRUE);
+        return request;
+    }
+
+    private static MockHttpServletRequest merchantRequest(String merchantId, int quota) {
+        MockHttpServletRequest request = merchantRequest(merchantId);
+        request.setAttribute(ApiKeyFilter.MERCHANT_QUOTA_ATTRIBUTE, quota);
         return request;
     }
 

@@ -24,6 +24,7 @@
 | [0018](0018-merchant-rate-limit-quota.md) | 商户维度限流配额 | 已采纳 |
 | [0019](0019-webhook-dead-letter-retry.md) | Webhook 死信重试 | 已采纳 |
 | [0020](0020-webhook-delivery-backlog.md) | Webhook 投递积压概览 | 已采纳 |
+| [0021](0021-per-merchant-quota.md) | 商户配额按商户配置 | 已采纳 |
 
 ## 约定
 

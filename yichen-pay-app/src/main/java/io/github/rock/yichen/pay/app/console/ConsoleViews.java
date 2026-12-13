@@ -35,7 +35,11 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant updatedAt) {}
 
-    public record MerchantRow(String id, String code, String name, String status) {}
+    /** rateLimitPerMinute 为空表示跟随全局商户配额配置。 */
+    public record MerchantRow(String id, String code, String name, String status, Integer rateLimitPerMinute) {}
+
+    /** 配额为空或 0 表示跟随全局配置；负数非法。 */
+    public record UpdateMerchantQuotaRequest(Integer rateLimitPerMinute) {}
 
     public record CreateMerchantRequest(String code, String name) {}
 

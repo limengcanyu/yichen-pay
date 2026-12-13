@@ -34,6 +34,9 @@
   商户用户只能重试本商户事件，越权返回 404，操作写入审计 `WEBHOOK_DELIVERY_RETRY`
 - Webhook 投递积压概览：新增 `GET /api/console/webhook/deliveries/summary`，按状态返回计数与
   最老待投递时间，按登录商户切片，控制台投递页顶部展示
+- 商户配额按商户配置（V13）：`merchant.rate_limit_per_minute` 为空时回退全局配置；新增
+  `POST /api/console/merchants/{merchantId}/quota`（仅平台管理员，负数 400、0 与空值存 NULL），
+  配额变更即时生效并写入审计 `MERCHANT_QUOTA_UPDATE`；控制台商户列表展示配额并支持编辑
 
 ### 变更
 

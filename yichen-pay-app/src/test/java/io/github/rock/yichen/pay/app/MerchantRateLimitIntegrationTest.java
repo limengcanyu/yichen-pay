@@ -99,6 +99,39 @@ class MerchantRateLimitIntegrationTest {
     }
 
     @Test
+    @DisplayName("商户独立配额覆盖全局：较小配额先触发 429，较大配额可用满")
+    void merchantQuotaOverridesGlobal() {
+        String strictMerchant = createMerchant();
+        assertTrue(adminRepository.updateMerchantQuota(strictMerchant, 1));
+        String strictKey = createKey(strictMerchant);
+
+        assertEquals(404, get(strictKey, "PO-strict-1"));
+        assertEquals(429, get(strictKey, "PO-strict-2"));
+
+        String generousMerchant = createMerchant();
+        assertTrue(adminRepository.updateMerchantQuota(generousMerchant, 5));
+        String generousKey = createKey(generousMerchant);
+        for (int i = 0; i < 5; i++) {
+            assertEquals(404, get(generousKey, "PO-generous-" + i));
+        }
+        assertEquals(429, get(generousKey, "PO-generous-over"));
+    }
+
+    @Test
+    @DisplayName("清除商户独立配额后回退全局配额")
+    void clearedMerchantQuotaFallsBackToGlobal() {
+        String merchant = createMerchant();
+        assertTrue(adminRepository.updateMerchantQuota(merchant, 5));
+        String apiKey = createKey(merchant);
+        assertTrue(adminRepository.updateMerchantQuota(merchant, null));
+
+        for (int i = 0; i < 3; i++) {
+            assertEquals(404, get(apiKey, "PO-fallback-" + i));
+        }
+        assertEquals(429, get(apiKey, "PO-fallback-over"));
+    }
+
+    @Test
     @DisplayName("控制台接口不消耗商户配额")
     void consoleRequestsAreNotLimited() {
         for (int i = 0; i < 5; i++) {

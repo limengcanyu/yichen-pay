@@ -34,7 +34,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             @Value("${yichen.rate-limit.max-clients:10000}") int maxClients,
             MeterRegistry registry) {
         this.requestsPerMinute = Math.max(1, requestsPerMinute);
-        this.clients = new TokenBucketRegistry(this.requestsPerMinute, maxClients, Duration.ofMinutes(5));
+        this.clients = new TokenBucketRegistry(maxClients, Duration.ofMinutes(5));
         this.rejected = Counter.builder("yichen.rate_limit.rejected")
                 .description("业务接口被限流的请求数")
                 .register(registry);
@@ -50,7 +50,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String client = request.getRemoteAddr() == null ? "unknown" : request.getRemoteAddr();
-        if (!clients.tryAcquire(client)) {
+        if (!clients.tryAcquire(client, requestsPerMinute)) {
             rejected.increment();
             response.setStatus(429);
             response.setHeader("Retry-After", String.valueOf((long) Math.ceil(60.0 / requestsPerMinute)));

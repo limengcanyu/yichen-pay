@@ -31,4 +31,8 @@ final class TokenBucket {
     long lastUsedNanos() {
         return lastUsedNanos;
     }
+
+    int capacity() {
+        return capacity;
+    }
 }

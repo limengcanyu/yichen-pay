@@ -177,7 +177,7 @@ public class ConsoleController {
         if (!adminRepository.insertMerchant(id, code, name)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "商户编码已存在");
         }
-        return new ConsoleViews.MerchantRow(id, code, name, "ACTIVE");
+        return new ConsoleViews.MerchantRow(id, code, name, "ACTIVE", null);
     }
 
     /** 停用或恢复商户；停用后该商户的 API Key 调用开放接口立即被拒。 */
@@ -194,6 +194,32 @@ public class ConsoleController {
             throw new NoSuchElementException("商户不存在: " + merchantId);
         }
         audit(authentication, "MERCHANT_STATUS_UPDATE", "MERCHANT", merchantId, merchantId, "status=" + status);
+        return adminRepository
+                .findMerchant(merchantId)
+                .orElseThrow(() -> new IllegalStateException("商户查询失败: " + merchantId));
+    }
+
+    /** 配置商户独立配额；为空或 0 表示跟随全局配置，负数非法。 */
+    @PostMapping("/merchants/{merchantId}/quota")
+    public ConsoleViews.MerchantRow updateMerchantQuota(
+            @PathVariable String merchantId,
+            @RequestBody ConsoleViews.UpdateMerchantQuotaRequest request,
+            Authentication authentication) {
+        Integer quota = request.rateLimitPerMinute();
+        if (quota != null && quota < 0) {
+            throw new IllegalArgumentException("商户配额不能为负数");
+        }
+        Integer normalized = quota == null || quota == 0 ? null : quota;
+        if (!adminRepository.updateMerchantQuota(merchantId, normalized)) {
+            throw new NoSuchElementException("商户不存在: " + merchantId);
+        }
+        audit(
+                authentication,
+                "MERCHANT_QUOTA_UPDATE",
+                "MERCHANT",
+                merchantId,
+                merchantId,
+                "rateLimitPerMinute=" + (normalized == null ? "global" : normalized));
         return adminRepository
                 .findMerchant(merchantId)
                 .orElseThrow(() -> new IllegalStateException("商户查询失败: " + merchantId));

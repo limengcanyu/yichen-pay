@@ -38,11 +38,28 @@ public class ConsoleAdminRepository {
     }
 
     public Optional<ConsoleViews.MerchantRow> findMerchant(String merchantId) {
-        return jdbc.sql("SELECT id, code, name, status FROM merchant WHERE id = :id")
+        return jdbc.sql("SELECT id, code, name, status, rate_limit_per_minute FROM merchant WHERE id = :id")
                 .param("id", merchantId)
                 .query((rs, rowNum) -> new ConsoleViews.MerchantRow(
-                        rs.getString("id"), rs.getString("code"), rs.getString("name"), rs.getString("status")))
+                        rs.getString("id"),
+                        rs.getString("code"),
+                        rs.getString("name"),
+                        rs.getString("status"),
+                        rs.getObject("rate_limit_per_minute", Integer.class)))
                 .optional();
+    }
+
+    /** 设置商户独立配额；quota 为空表示清除配置、跟随全局。返回 false 表示商户不存在。 */
+    public boolean updateMerchantQuota(String merchantId, Integer quota) {
+        int rows = jdbc.sql(
+                        """
+                        UPDATE merchant SET rate_limit_per_minute = :quota, updated_at = now()
+                        WHERE id = :id
+                        """)
+                .param("id", merchantId)
+                .param("quota", quota, java.sql.Types.INTEGER)
+                .update();
+        return rows > 0;
     }
 
     /** 停用或恢复商户；返回 false 表示商户不存在。 */

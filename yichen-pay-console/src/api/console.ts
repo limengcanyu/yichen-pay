@@ -84,6 +84,17 @@ export async function updateMerchantStatus(
   return data
 }
 
+/** 商户独立配额；为空或 0 表示跟随全局配置。 */
+export async function updateMerchantQuota(
+  merchantId: string,
+  rateLimitPerMinute: number | null
+): Promise<Merchant> {
+  const { data } = await http.post<Merchant>(`/merchants/${encodeURIComponent(merchantId)}/quota`, {
+    rateLimitPerMinute
+  })
+  return data
+}
+
 export async function listApiKeys(merchantId: string): Promise<MerchantApiKey[]> {
   const { data } = await http.get<MerchantApiKey[]>(
     `/merchants/${encodeURIComponent(merchantId)}/api-keys`

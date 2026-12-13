@@ -55,6 +55,7 @@
 | M17 | 商户维度限流配额 | ✅ 已完成 |
 | M18 | Webhook 死信重试 | ✅ 已完成 |
 | M19 | Webhook 投递积压概览 | ✅ 已完成 |
+| M20 | 商户配额按商户配置 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -291,6 +292,11 @@ M8-M19 摘要：
 - M19 Webhook 投递积压概览：`GET /api/console/webhook/deliveries/summary` 一次聚合返回
   PENDING/SENDING/SENT/DEAD 计数与最老待投递时间，按登录商户切片；投递页顶部展示，
   不内置告警规则；设计取舍见 `docs/adr/0020-webhook-delivery-backlog.md`
+- M20 商户配额按商户配置：`merchant.rate_limit_per_minute`（V13，可空）为空时回退
+  `yichen.rate-limit.merchant-requests-per-minute`；`ApiKeyFilter` 鉴权时顺带取出配额写入请求属性，
+  `MerchantRateLimitFilter` 按商户容量取桶；`POST /api/console/merchants/{merchantId}/quota`
+  仅平台管理员，负数 400、0 与空值存 NULL，审计 `MERCHANT_QUOTA_UPDATE`；控制台商户列表展示与编辑；
+  设计取舍见 `docs/adr/0021-per-merchant-quota.md`
 
 ## 合规红线（不可突破）
 
