@@ -9,18 +9,30 @@ import java.util.Objects;
  */
 public final class PaymentOrder {
 
+    /** 支付单号，平台内全局唯一。 */
     private final String id;
+    /** 商户侧订单号；与幂等键共同保证同一商户内重复创建返回同一支付单。 */
     private final String merchantOrderNo;
+    /** 商户提供的幂等键，按商户维度唯一。 */
     private final String idempotencyKey;
+    /** 应付金额，同时作为退款累计上限。 */
     private final Money amount;
+    /** 创建时间，回调与对账按此归档。 */
     private final Instant createdAt;
 
+    /** 当前状态，只能通过状态机迁移。 */
     private PaymentStatus status;
+    /** 当前承接渠道；创建时绑定，退款与回调按此回到原渠道。 */
     private String provider;
+    /** 渠道交易号，渠道受理后写入。 */
     private String channelTradeNo;
+    /** 已退款金额，不会超过应付金额。 */
     private Money refundedAmount;
+    /** 最近一次失败原因，仅用于排查，不直接返回调用方。 */
     private String failureReason;
+    /** 最近一次状态变更时间。 */
     private Instant updatedAt;
+    /** 乐观锁版本号，持久化更新成功时递增。 */
     private long version;
 
     private PaymentOrder(String id, String merchantOrderNo, String idempotencyKey, Money amount, Instant createdAt) {

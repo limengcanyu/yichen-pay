@@ -9,16 +9,26 @@ import java.util.Objects;
  */
 public final class RefundOrder {
 
+    /** 退款单号，平台内全局唯一。 */
     private final String id;
+    /** 所属支付单号，退款成功后回写该支付单已退金额。 */
     private final String paymentOrderId;
+    /** 商户提供的幂等键，按商户维度唯一。 */
     private final String idempotencyKey;
+    /** 本次退款金额，必须大于 0 且累计不超过支付金额。 */
     private final Money amount;
+    /** 创建时间，用于对账与超时回收。 */
     private final Instant createdAt;
 
+    /** 当前状态，只能通过状态机迁移。 */
     private RefundStatus status;
+    /** 渠道退款号，退款成功时写入。 */
     private String channelRefundNo;
+    /** 最近一次失败原因，仅用于排查，不直接返回调用方。 */
     private String failureReason;
+    /** 最近一次状态变更时间。 */
     private Instant updatedAt;
+    /** 乐观锁版本号，持久化更新成功时递增。 */
     private long version;
 
     private RefundOrder(String id, String paymentOrderId, String idempotencyKey, Money amount, Instant createdAt) {

@@ -10,20 +10,34 @@ import java.util.Objects;
  */
 public final class Invoice {
 
+    /** 账单号，平台内全局唯一。 */
     private final String id;
+    /** 所属订阅号，一张订阅可按账期生成多张账单。 */
     private final String subscriptionId;
+    /** 本账期应收金额。 */
     private final Money amount;
+    /** 账期开始时间（含）。 */
     private final Instant periodStart;
+    /** 账期结束时间（不含），必须晚于开始时间。 */
     private final Instant periodEnd;
+    /** 缴费到期时间，用于逾期判断。 */
     private final Instant dueAt;
+    /** 创建时间。 */
     private final Instant createdAt;
 
+    /** 当前状态，只能通过状态机迁移。 */
     private InvoiceStatus status;
+    /** 出账时间，草稿阶段为空。 */
     private Instant issuedAt;
+    /** 支付完成时间，未支付时为空。 */
     private Instant paidAt;
+    /** 回写支付结果的支付单号，未支付时为空。 */
     private String paymentOrderId;
+    /** 作废原因，仅作废时写入。 */
     private String voidReason;
+    /** 最近一次状态变更时间。 */
     private Instant updatedAt;
+    /** 乐观锁版本号，持久化更新成功时递增。 */
     private long version;
 
     private Invoice(

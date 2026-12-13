@@ -12,18 +12,30 @@ import java.util.Objects;
  */
 public final class Subscription {
 
+    /** 订阅号，平台内全局唯一。 */
     private final String id;
+    /** 外部客户标识，用于聚合同一客户的订阅。 */
     private final String customerId;
+    /** 套餐编码，决定计费规则与价格。 */
     private final String planCode;
+    /** 每期扣款金额。 */
     private final Money amount;
+    /** 试用结束时间，必须晚于创建时间。 */
     private final Instant trialEnd;
+    /** 创建时间。 */
     private final Instant createdAt;
 
+    /** 当前状态，只能通过状态机迁移。 */
     private SubscriptionStatus status;
+    /** 当前账期开始时间（含）。 */
     private Instant currentPeriodStart;
+    /** 当前账期结束时间（不含），推进账期时整体替换。 */
     private Instant currentPeriodEnd;
+    /** 到期取消标记：ACTIVE 时取消不立即生效，待账期推进后转为 CANCELED。 */
     private boolean cancelAtPeriodEnd;
+    /** 最近一次状态变更时间。 */
     private Instant updatedAt;
+    /** 乐观锁版本号，持久化更新成功时递增。 */
     private long version;
 
     private Subscription(
