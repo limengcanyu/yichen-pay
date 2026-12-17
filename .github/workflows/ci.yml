@@ -19,7 +19,8 @@ jobs:
           java-version: '21'
           cache: maven
       - name: 全量测试
-        run: mvn -B verify
+        # 前端构建由下方 console 任务与 docker 任务覆盖，这里跳过以缩短反馈时间
+        run: ./mvnw -B -Dskip.console=true verify
       - name: 上传覆盖率报告
         if: always()
         uses: actions/upload-artifact@v4

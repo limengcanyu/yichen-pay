@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if ! mvn -B org.codehaus.mojo:versions-maven-plugin:2.18.0:set \
+          if ! ./mvnw -B org.codehaus.mojo:versions-maven-plugin:2.18.0:set \
               -DnewVersion="${{ steps.version.outputs.version }}" \
               -DprocessAllModules=true -DgenerateBackupPoms=false 2>&1 | tee mvn-set-version.log; then
             grep -E "^\[ERROR\]|BUILD FAILURE" mvn-set-version.log | head -10 | while IFS= read -r line; do
@@ -47,7 +47,8 @@ jobs:
           fi
 
       - name: 发布前全量验证
-        run: mvn -B verify
+        # 控制台在下面的镜像构建阶段统一构建，这里只验证后端与 SDK
+        run: ./mvnw -B -Dskip.console=true verify
 
       - name: 生成 SDK 校验和
         shell: bash

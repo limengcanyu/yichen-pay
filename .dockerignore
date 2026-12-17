@@ -7,3 +7,9 @@
 *.log
 .env
 .DS_Store
+
+# 控制台依赖与旧构建产物：镜像内由 Maven 重新构建，避免把工作区残留物带进镜像
+yichen-pay-console/node_modules/
+yichen-pay-console/dist/
+yichen-pay-app/src/main/resources/static/
+site/

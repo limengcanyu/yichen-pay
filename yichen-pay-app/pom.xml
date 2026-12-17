@@ -13,6 +13,11 @@
   <artifactId>yichen-pay-app</artifactId>
   <name>Yichen Pay :: Application</name>
 
+  <properties>
+    <!-- 只跑后端测试或离线构建时可 -Dskip.console=true 跳过控制台构建 -->
+    <skip.console>false</skip.console>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>io.github.rock</groupId>
@@ -121,6 +126,54 @@
 
   <build>
     <plugins>
+      <!--
+        控制台由 Maven 统一构建：全新 checkout 下 mvn package 即可产出带前端的 jar，
+        构建机无需预装 Node。产物写入 yichen-pay-console/vite.config.ts 约定的 static 目录，
+        紧随其后的 process-resources 会打进 target/classes。
+      -->
+      <plugin>
+        <groupId>com.github.eirslett</groupId>
+        <artifactId>frontend-maven-plugin</artifactId>
+        <version>1.15.1</version>
+        <configuration>
+          <workingDirectory>../yichen-pay-console</workingDirectory>
+          <installDirectory>${project.build.directory}</installDirectory>
+          <skip>${skip.console}</skip>
+        </configuration>
+        <executions>
+          <execution>
+            <id>install-node-and-npm</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>install-node-and-npm</goal>
+            </goals>
+            <configuration>
+              <nodeVersion>v20.18.1</nodeVersion>
+              <npmVersion>10.8.2</npmVersion>
+            </configuration>
+          </execution>
+          <execution>
+            <id>npm-ci</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>npm</goal>
+            </goals>
+            <configuration>
+              <arguments>ci</arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>npm-build</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>npm</goal>
+            </goals>
+            <configuration>
+              <arguments>run build</arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
@@ -141,6 +194,10 @@
           <systemPropertyVariables>
             <api.version>1.44</api.version>
           </systemPropertyVariables>
+          <!-- Docker Desktop 网络抖动时 Ryuk 默认 10s 会误判会话结束并回收测试容器 -->
+          <environmentVariables>
+            <TESTCONTAINERS_RYUK_RECONNECTION_TIMEOUT>120s</TESTCONTAINERS_RYUK_RECONNECTION_TIMEOUT>
+          </environmentVariables>
         </configuration>
       </plugin>
     </plugins>
