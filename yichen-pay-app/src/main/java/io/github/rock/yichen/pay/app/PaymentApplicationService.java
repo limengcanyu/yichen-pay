@@ -10,7 +10,16 @@ import java.util.Map;
 public interface PaymentApplicationService {
 
     /** 创建支付单，返回支付单号。幂等键冲突时返回已存在的支付单号。 */
-    String createPayment(CreatePaymentCommand command);
+    default String createPayment(CreatePaymentCommand command) {
+        return createPayment(command, null);
+    }
+
+    /**
+     * 创建支付单并关联账单，返回支付单号。
+     *
+     * @param invoiceId 账单号，普通支付单为空；用于账单侧回写与在途单唯一约束
+     */
+    String createPayment(CreatePaymentCommand command, String invoiceId);
 
     /** 发起退款，返回退款单号。 */
     String refund(RefundCommand command);

@@ -61,6 +61,21 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
     }
 
     @Override
+    public List<Invoice> findOpenDueBefore(Instant asOf, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM invoice
+                        WHERE status = 'OPEN' AND due_at <= :asOf
+                        ORDER BY due_at ASC, id ASC
+                        LIMIT :limit
+                        """)
+                .param("asOf", Timestamp.from(asOf))
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
     public void insert(Invoice invoice) {
         jdbc.sql(
                         """

@@ -2,6 +2,8 @@ package io.github.rock.yichen.pay.app;
 
 import io.github.rock.yichen.pay.app.metrics.PayMetrics;
 import io.github.rock.yichen.pay.app.refund.RefundProperties;
+import io.github.rock.yichen.pay.core.billing.Invoice;
+import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
@@ -9,6 +11,7 @@ import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
 import io.github.rock.yichen.pay.core.payment.RefundStatus;
 import io.github.rock.yichen.pay.core.port.ChannelException;
+import io.github.rock.yichen.pay.core.port.InvoiceRepository;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.OutboxPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
@@ -41,6 +44,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     private final PaymentOrderRepository paymentOrders;
     private final RefundOrderRepository refundOrders;
+    private final InvoiceRepository invoices;
     private final GatewayRegistry gateways;
     private final LedgerPort ledger;
     private final OutboxPort outbox;
@@ -54,6 +58,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     public PaymentApplicationServiceImpl(
             PaymentOrderRepository paymentOrders,
             RefundOrderRepository refundOrders,
+            InvoiceRepository invoices,
             GatewayRegistry gateways,
             LedgerPort ledger,
             OutboxPort outbox,
@@ -64,6 +69,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
+        this.invoices = invoices;
         this.gateways = gateways;
         this.ledger = ledger;
         this.outbox = outbox;
@@ -81,7 +87,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
      * 保证失败不占用幂等键，调用方可以用同一键重试。</p>
      */
     @Override
-    public String createPayment(CreatePaymentCommand command) {
+    public String createPayment(CreatePaymentCommand command, String invoiceId) {
         String merchantId = resolveMerchantId(command.merchantId());
         Optional<PaymentOrder> existing = paymentOrders.findByMerchantOrderNoAndIdempotencyKey(
                 merchantId, command.merchantOrderNo(), command.idempotencyKey());
@@ -92,8 +98,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         String orderNo = newId("PO");
         PaymentOrder reservation = PaymentOrder.create(
                 orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), clock.instant());
-        boolean reserved =
-                Boolean.TRUE.equals(transactions.execute(status -> paymentOrders.insert(reservation, merchantId)));
+        boolean reserved = Boolean.TRUE.equals(
+                transactions.execute(status -> paymentOrders.insert(reservation, merchantId, invoiceId)));
         if (!reserved) {
             // 并发下幂等键冲突：以库中已存在的单为准，不再调用渠道
             return paymentOrders
@@ -371,6 +377,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             ledger.post(PaymentPosting.paymentSucceeded(order.id(), order.amount(), now));
             outbox.append(paymentEvent(order, "payment.succeeded", now));
             paymentOrders.update(order);
+            markInvoicePaid(order.id(), now);
             metrics.paymentSucceeded();
         } else {
             order.markFailed("渠道通知支付失败", now);
@@ -378,6 +385,25 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             paymentOrders.update(order);
             metrics.paymentFailed();
         }
+    }
+
+    /**
+     * 账单支付成功回写。只有 {@code OPEN} 账单才转 {@code PAID}，重复通知与
+     * 已作废账单都跳过，保证回调幂等。
+     */
+    private void markInvoicePaid(String paymentOrderId, Instant now) {
+        Optional<String> invoiceId = paymentOrders.findInvoiceId(paymentOrderId);
+        if (invoiceId.isEmpty()) {
+            return;
+        }
+        Invoice invoice = invoices.findById(invoiceId.get())
+                .orElseThrow(() -> new IllegalStateException("支付单关联的账单不存在: " + invoiceId.get()));
+        if (invoice.status() != InvoiceStatus.OPEN) {
+            log.info("账单非待支付状态，跳过回写: invoiceId={}, status={}", invoice.id(), invoice.status());
+            return;
+        }
+        invoice.markPaid(paymentOrderId, now);
+        invoices.update(invoice);
     }
 
     @Override

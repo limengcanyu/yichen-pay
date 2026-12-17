@@ -24,6 +24,11 @@
 
 ### 新增
 
+- 账单收款与逾期（M30-3）：`POST /api/invoices/{id}/payments` 为 `OPEN` 账单创建支付单，
+  同账单在途单复用不重复下单，账单不可收款返回 409；支付成功回调在同一事务内回写账单
+  `PAID` 与支付单号；`InvoiceOverdueJob` 每日扫描逾期账单把 `ACTIVE` 订阅置 `PAST_DUE`，
+  可重跑、不改账单状态，指标 `yichen.billing.overdue*`
+
 - 订阅计费任务（M30-2）：`SubscriptionBillingJob` 按等长账期推进到期订阅并自动出账，
   `cancelAtPeriodEnd` 在账期结束时生效；任务可重跑不重复出账，默认不开启调度，
   指标 `yichen.billing.*` 可在 Grafana 上确认任务是否在跑

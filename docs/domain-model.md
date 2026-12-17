@@ -91,6 +91,11 @@
 3. `PAID` / `VOID` 为终态
 4. `(subscriptionId, periodStart)` 唯一，同一账期出账幂等（由唯一索引兜底）
 
+支付单关联：账单不在自身聚合上存支付单字段，由 `payment_order.invoice_id` 反向关联；
+部分唯一索引 `uk_payment_invoice_active`（`invoice_id IS NOT NULL AND status IN ('CREATED','PAYING')`）
+保证同一账单最多一张在途支付单。支付成功后同一事务内回写账单 `PAID` 与 `paymentOrderId`，
+仅 `OPEN` 账单可转 `PAID`；账单逾期不改账单状态，只把 `ACTIVE` 订阅置 `PAST_DUE`。
+
 ## OutboxEvent 出站事件
 
 支付/退款状态变更时，在同一数据库事务内写入 `outbox_event`，由后台投递器异步推送给商户。

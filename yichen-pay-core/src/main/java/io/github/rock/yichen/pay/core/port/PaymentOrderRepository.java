@@ -20,7 +20,22 @@ public interface PaymentOrderRepository {
     /**
      * 插入支付单并写入归属商户。幂等冲突时返回 false，不抛异常。
      */
-    boolean insert(PaymentOrder order, String merchantId);
+    default boolean insert(PaymentOrder order, String merchantId) {
+        return insert(order, merchantId, null);
+    }
+
+    /**
+     * 插入支付单并写入归属商户与账单关联。幂等冲突时返回 false，不抛异常。
+     *
+     * @param invoiceId 关联账单号，普通支付单为空
+     */
+    boolean insert(PaymentOrder order, String merchantId, String invoiceId);
+
+    /** 查询账单的在途支付单（{@code CREATED} / {@code PAYING}）。 */
+    Optional<PaymentOrder> findActiveByInvoiceId(String invoiceId);
+
+    /** 查询支付单关联的账单号，普通支付单为空。 */
+    Optional<String> findInvoiceId(String paymentOrderId);
 
     /**
      * 删除仍处于 {@code CREATED} 的预占单；状态已推进时返回 false，不删除任何数据。

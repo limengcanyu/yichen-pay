@@ -30,13 +30,19 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/subscriptions/{id}/invoices` | 按当前账期出账（同账期幂等） |
 | `GET` | `/api/subscriptions/{id}/invoices?limit=50` | 查询订阅账单 |
 | `GET` | `/api/invoices/{id}` | 查询账单 |
+| `POST` | `/api/invoices/{id}/payments` | 为账单创建支付单（在途单复用，返回 201 + `{id}`） |
 
 ## 订阅与账单
 
 - 账期 `[periodStart, periodEnd)` 与 `trialEnd` 由调用方显式给定，服务端不做自然月推算
 - 创建订阅即 `TRIALING`；激活是显式动作，不因 `trialEnd` 到点自动触发
 - 出账按 `(subscriptionId, periodStart)` 幂等，重复调用返回既有账单号；`dueAt` 省略时为账期结束 + 7 天
-- 订阅与账单接口暂不挂商户，仅平台全局密钥（或未配置密钥的开放模式）可调用
+- 账单收款：`POST /api/invoices/{id}/payments` 校验账单为 `OPEN`，已有在途支付单（`CREATED` / `PAYING`）
+  时直接返回该单号，不重复下单；账单非 `OPEN` 返回 409，账单不存在返回 404
+- 支付成功回调在同一事务内把账单置 `PAID` 并回写支付单号；重复通知幂等，退款不回退账单状态
+- 账单逾期：`InvoiceOverdueJob` 扫描 `OPEN` 且 `due_at <= now` 的账单，把对应 `ACTIVE` 订阅置
+  `PAST_DUE`，不改账单状态（仍可收款），可重复执行
+- 订阅与账单接口暂不挂商户，仅平台全局密钥（或未配置密钥的开放模式）可调用；账单收款单归默认商户
 
 ## 约定
 

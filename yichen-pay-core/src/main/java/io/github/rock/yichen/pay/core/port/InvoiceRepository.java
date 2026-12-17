@@ -16,6 +16,9 @@ public interface InvoiceRepository {
     /** 同一订阅同一账期最多一张账单，用于出账幂等。 */
     Optional<Invoice> findBySubscriptionIdAndPeriodStart(String subscriptionId, Instant periodStart);
 
+    /** 逾期扫描：{@code OPEN} 且到期时间早于等于该时刻的账单，按到期时间正序。 */
+    List<Invoice> findOpenDueBefore(Instant asOf, int limit);
+
     void insert(Invoice invoice);
 
     /** 带版本条件更新，版本不匹配时抛 {@code OptimisticLockConflictException}。 */

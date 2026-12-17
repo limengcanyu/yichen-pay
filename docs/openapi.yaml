@@ -1210,6 +1210,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/invoices/{id}/payments:
+    post:
+      tags: [订阅]
+      summary: 为账单创建支付单
+      description: |
+        账单必须是 `OPEN`；同一账单已有在途支付单（`CREATED` / `PAYING`）时返回该单号，
+        不重复下单。支付成功后由渠道回调把账单回写为 `PAID`。
+      operationId: createInvoicePayment
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '201':
+          description: 已创建或返回在途支付单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/subscriptions:
     post:
       tags: [订阅]

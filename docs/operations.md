@@ -83,11 +83,18 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_billing_canceled_total` | Counter | 到期取消生效的订阅数 |
 | `yichen_billing_skipped_total` | Counter | 并发冲突跳过的订阅数 |
 | `yichen_billing_failures_total` | Counter | 处理失败的订阅数 |
+| `yichen_billing_overdue_total` | Counter | 因账单逾期转入 `PAST_DUE` 的订阅数 |
+| `yichen_billing_overdue_failures_total` | Counter | 逾期任务处理失败的账单数 |
 
 任务默认不开启（`yichen.billing.scheduler-enabled=false`）。开启后按 `yichen.billing.cron`
 （默认 02:30，时区 `yichen.billing.zone` 默认 Asia/Shanghai）运行，单次最多处理
 `batch-size × max-batches` 条。计数器长期为 0 且确实有到期订阅时，先确认调度开关与 cron 时区。
 任务可重跑：`skipped` 只代表同一订阅被别的实例抢先处理，不需要人工介入。
+
+逾期检查与计费任务共用 `yichen.billing.scheduler-enabled` 开关，独立 cron `yichen.billing.overdue-cron`
+（默认 03:00）。它只扫描 `OPEN` 且 `due_at` 已过的账单，把对应 `ACTIVE` 订阅置 `PAST_DUE`；
+账单状态不变、仍可收款。`overdue` 长期为 0 但确实存在逾期账单时，先确认开关与 cron；
+`overdue.failures` 增长说明账单数据异常（如订阅缺失），按 WARN 日志里的 `invoiceId` 排查。
 
 ### 限流与审计
 

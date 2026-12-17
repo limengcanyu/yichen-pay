@@ -65,7 +65,7 @@
 | M27 | 控制台会话加固 | ✅ 已完成 |
 | M28 | 镜像安全基线与 CI 修复 | ✅ 已完成 |
 | M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
-| M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | 🚧 进行中（M30-1、M30-2 已完成） |
+| M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -325,6 +325,13 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M30-3 账单收款与逾期：`payment_order.invoice_id`（V15，可空，FK→invoice）反向关联账单，
+  部分唯一索引 `uk_payment_invoice_active` 保证同账单最多一张在途单；`POST /api/invoices/{id}/payments`
+  在途单复用、账单非 `OPEN` 返回 409（`InvoiceNotPayableException`）；支付成功回调在同一事务内
+  把 `OPEN` 账单回写 `PAID` 与 `paymentOrderId`，重复通知幂等；`InvoiceOverdueJob` 扫描
+  `OPEN` 且 `due_at <= asOf` 的账单，只把 `ACTIVE` 订阅置 `PAST_DUE`（不改账单状态，可重跑），
+  与计费任务共用 `yichen.billing.scheduler-enabled`，独立 `overdue-cron` 默认 03:00，指标
+  `yichen.billing.overdue`、`overdue.failures`；设计取舍见 `docs/adr/0032-invoice-payment-and-overdue.md`
 - M30-2 订阅计费任务：`SubscriptionBillingJob` 扫描 `ACTIVE` 且 `current_period_end <= asOf` 的订阅，
   按等长账期推进（`nextStart = 当前账期结束`，`nextEnd = nextStart + 当前账期长度`），推进后调用
   `InvoiceWriter` 按新账期出账（`OPEN`，`dueAt` 默认账期结束 + 7 天）；`cancelAtPeriodEnd` 的订阅在

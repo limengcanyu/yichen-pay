@@ -79,6 +79,8 @@ yichen:
     # 订阅计费任务：默认关闭；开启后按 cron 推进到期账期并自动出账（见 ADR 0031）
     scheduler-enabled: ${YICHEN_BILLING_SCHEDULER_ENABLED:false}
     cron: ${YICHEN_BILLING_CRON:0 30 2 * * ?}
+    # 账单逾期检查（与计费任务共用 scheduler-enabled）
+    overdue-cron: ${YICHEN_BILLING_OVERDUE_CRON:0 0 3 * * ?}
     zone: ${YICHEN_BILLING_ZONE:Asia/Shanghai}
     # 单批扫描条数与单次运行最大批次数，用于限定一次任务的总量
     batch-size: ${YICHEN_BILLING_BATCH_SIZE:100}

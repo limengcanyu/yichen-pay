@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.api;
 
+import io.github.rock.yichen.pay.app.billing.InvoiceNotPayableException;
 import io.github.rock.yichen.pay.app.security.LoginAttemptsExceededException;
 import io.github.rock.yichen.pay.app.security.RequestBodyLimitFilter;
 import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
@@ -28,6 +29,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(OptimisticLockConflictException.class)
     public ResponseEntity<Map<String, String>> conflict(OptimisticLockConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(InvoiceNotPayableException.class)
+    public ResponseEntity<Map<String, String>> invoiceNotPayable(InvoiceNotPayableException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
     }
 

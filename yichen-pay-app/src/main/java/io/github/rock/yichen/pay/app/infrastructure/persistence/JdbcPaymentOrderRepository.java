@@ -56,19 +56,20 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
-    public boolean insert(PaymentOrder order, String merchantId) {
+    public boolean insert(PaymentOrder order, String merchantId, String invoiceId) {
         int rows = jdbc.sql(
                         """
                         INSERT INTO payment_order (
                             id, merchant_id, merchant_order_no, idempotency_key, amount_minor, currency,
                             status, provider, channel_trade_no, refunded_minor, failure_reason,
-                            created_at, updated_at)
+                            created_at, updated_at, invoice_id)
                         VALUES (
                             :id, :merchantId, :merchantOrderNo, :idempotencyKey, :amountMinor, :currency,
                             :status, :provider, :channelTradeNo, :refundedMinor, :failureReason,
-                            :createdAt, :updatedAt)
+                            :createdAt, :updatedAt, :invoiceId)
                         ON CONFLICT (merchant_id, merchant_order_no, idempotency_key) DO NOTHING
                         """)
+                .param("invoiceId", invoiceId)
                 .param("id", order.id())
                 .param("merchantId", merchantId)
                 .param("merchantOrderNo", order.merchantOrderNo())
@@ -84,6 +85,28 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
                 .param("updatedAt", Timestamp.from(order.updatedAt()))
                 .update();
         return rows > 0;
+    }
+
+    @Override
+    public Optional<PaymentOrder> findActiveByInvoiceId(String invoiceId) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM payment_order
+                        WHERE invoice_id = :invoiceId AND status IN ('CREATED', 'PAYING')
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """)
+                .param("invoiceId", invoiceId)
+                .query((rs, rowNum) -> map(rs))
+                .optional();
+    }
+
+    @Override
+    public Optional<String> findInvoiceId(String paymentOrderId) {
+        return jdbc.sql("SELECT invoice_id FROM payment_order WHERE id = :id")
+                .param("id", paymentOrderId)
+                .query(String.class)
+                .optional();
     }
 
     @Override

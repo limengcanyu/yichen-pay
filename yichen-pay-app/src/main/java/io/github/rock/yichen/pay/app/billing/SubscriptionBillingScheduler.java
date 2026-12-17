@@ -19,9 +19,11 @@ public class SubscriptionBillingScheduler {
     private static final Logger log = LoggerFactory.getLogger(SubscriptionBillingScheduler.class);
 
     private final SubscriptionBillingJob job;
+    private final InvoiceOverdueJob overdueJob;
 
-    public SubscriptionBillingScheduler(SubscriptionBillingJob job) {
+    public SubscriptionBillingScheduler(SubscriptionBillingJob job, InvoiceOverdueJob overdueJob) {
         this.job = job;
+        this.overdueJob = overdueJob;
     }
 
     @Scheduled(cron = "${yichen.billing.cron:0 30 2 * * ?}", zone = "${yichen.billing.zone:Asia/Shanghai}")
@@ -31,6 +33,17 @@ public class SubscriptionBillingScheduler {
             log.info("订阅计费自动调度完成: {}", summary);
         } catch (RuntimeException ex) {
             log.warn("订阅计费自动调度异常", ex);
+        }
+    }
+
+    /** 账单逾期检查，默认 03:00，与计费任务共用开关。 */
+    @Scheduled(cron = "${yichen.billing.overdue-cron:0 0 3 * * ?}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    public void scheduledOverdueRun() {
+        try {
+            InvoiceOverdueJob.OverdueRunSummary summary = overdueJob.runOnce();
+            log.info("账单逾期自动调度完成: {}", summary);
+        } catch (RuntimeException ex) {
+            log.warn("账单逾期自动调度异常", ex);
         }
     }
 }
