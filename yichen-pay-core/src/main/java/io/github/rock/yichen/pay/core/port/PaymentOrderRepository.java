@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.core.port;
 
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -36,6 +37,15 @@ public interface PaymentOrderRepository {
 
     /** 查询支付单关联的账单号，普通支付单为空。 */
     Optional<String> findInvoiceId(String paymentOrderId);
+
+    /**
+     * 账单下已失败的扣款次数与最近一次失败时间，用于自动扣款的重试阶梯。
+     * 没有失败记录时返回空。
+     */
+    Optional<ChargeFailureStats> chargeFailureStats(String invoiceId);
+
+    /** 扣款失败统计，该一次扣款尝试都已失败并落 {@code FAILED}。 */
+    record ChargeFailureStats(int failedAttempts, Instant lastFailedAt) {}
 
     /**
      * 删除仍处于 {@code CREATED} 的预占单；状态已推进时返回 false，不删除任何数据。

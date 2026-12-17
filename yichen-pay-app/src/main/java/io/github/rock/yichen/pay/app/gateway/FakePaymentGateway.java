@@ -69,6 +69,37 @@ public class FakePaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public boolean supportsCharge() {
+        return true;
+    }
+
+    /**
+     * 假渠道免密扣款：token 以 {@code fail_} 开头一律视为拒付，便于验证重试阶梯；
+     * 其余 token 直接成功并记入渠道流水，供对账闭环。
+     */
+    @Override
+    public ChannelCharge charge(ChargeRequest request) {
+        ChannelOrder existing = orders.get(request.orderNo());
+        if (existing != null) {
+            // 同一支付单重复扣款按已受理处理，模拟渠道幂等
+            return new ChannelCharge(
+                    request.orderNo(),
+                    existing.channelTradeNo(),
+                    "SUCCEEDED".equals(existing.status()),
+                    null,
+                    existing.rawResponse());
+        }
+        String tradeNo = "fake-" + request.orderNo();
+        if (request.token() != null && request.token().startsWith("fail_")) {
+            return new ChannelCharge(request.orderNo(), tradeNo, false, "card_declined", "{}");
+        }
+        requests.put(request.orderNo(), new CreateRequest(request.orderNo(), request.amount(), null, null, null));
+        orders.put(request.orderNo(), new ChannelOrder(request.orderNo(), tradeNo, "SUCCEEDED", "{}"));
+        recordPaymentSuccess(request.orderNo());
+        return new ChannelCharge(request.orderNo(), tradeNo, true, null, "{}");
+    }
+
+    @Override
     public ChannelNotification verifyAndParseNotification(String rawBody, Map<String, String> headers) {
         Map<String, String> params = parse(rawBody);
         String orderNo = params.getOrDefault("orderNo", "");

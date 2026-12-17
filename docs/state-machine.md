@@ -56,6 +56,11 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 
 终态：`CANCELED`。
 
+M31-2 起两个迁移的触发者不再只有人工：`SubscriptionChargeJob` 免密扣款成功即
+`PAST_DUE → ACTIVE`（试用结束首次扣款为 `TRIALING → ACTIVE`），重试阶梯耗尽则
+`ACTIVE → PAST_DUE`。任何一笔账单付清（自动扣款或人工收款）都会让 `TRIALING` / `PAST_DUE`
+的订阅回到 `ACTIVE`；`CANCELED` 与已是 `ACTIVE` 的订阅不受影响。
+
 ## 账单（M2 已建模）
 
 | 当前状态 | 目标状态 | 触发 |
@@ -66,6 +71,9 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 | `OPEN` | `VOID` | 账单作废 |
 
 终态：`PAID`、`VOID`。
+
+扣款失败不改变账单状态：自动扣款被拒后账单仍是 `OPEN`，只把支付单置 `FAILED`，
+便于继续按阶梯重试或人工收款。
 
 ## 支付方式（M31-1）
 

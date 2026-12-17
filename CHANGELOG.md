@@ -24,6 +24,13 @@
 
 ### 新增
 
+- 订阅自动扣款（M31-2）：`PaymentGateway` 增加免密扣款端口（`supportsCharge` + `charge`，
+  默认不支持，`fake` 与 Stripe 已实现）；`SubscriptionChargeJob` 扫描即将到期的 `OPEN` 账单，
+  用订阅的有效支付方式扣款，成功后账单 `PAID`、订阅恢复 `ACTIVE`，被拒按 `1/3/5/7` 天阶梯重试，
+  耗尽后订阅 `PAST_DUE`、账单保持 `OPEN`；渠道结果未知的扣款留在 `PAYING` 交给对账，不自动重扣
+- 新增指标 `yichen.billing.charge.succeeded` / `failed` / `pending` / `skipped` / `exhausted` /
+  `failures`，cron `yichen.billing.charge-cron` 默认每小时，与计费任务共用调度开关
+- 账单付清（自动扣款或人工收款）都会把 `TRIALING` / `PAST_DUE` 订阅恢复为 `ACTIVE`
 - 订阅支付方式（M31-1）：新增 `subscription_payment_method` 表（V16，只存渠道 token 与
   `brand` / `last4` / `exp_month` / `exp_year`），提供绑定、查询与解绑接口；绑定新方法自动吊销
   旧方法，同一订阅最多一个 `ACTIVE` 支付方式，查询响应不返回 token

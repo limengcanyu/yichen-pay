@@ -21,6 +21,16 @@ public interface PaymentApplicationService {
      */
     String createPayment(CreatePaymentCommand command, String invoiceId);
 
+    /**
+     * 用订阅已保存的支付方式直接扣款（免密），返回支付单号。
+     * <p>
+     * 渠道拒付时支付单落 {@code FAILED} 并照常返回单号，由调用方按重试策略决定是否再扣；
+     * 账单已有在途单时直接返回该单号，不重复扣款。
+     *
+     * @throws io.github.rock.yichen.pay.core.port.ChannelException 渠道故障或结果未知
+     */
+    String chargeInvoice(ChargeCommand command);
+
     /** 发起退款，返回退款单号。 */
     String refund(RefundCommand command);
 
@@ -32,6 +42,18 @@ public interface PaymentApplicationService {
 
     /** 按商户查询支付单详情，跨商户按不存在处理。 */
     PaymentDetail queryPayment(String merchantId, String paymentOrderId);
+
+    /**
+     * 免密扣款命令。{@code merchantOrderNo} 取账单号，{@code idempotencyKey} 由调用方按
+     * 账单与尝试序号拼装（如 {@code PAY-<账单号>-A2}），保证同一尝试重放不重复扣款。
+     */
+    record ChargeCommand(
+            String merchantOrderNo,
+            String invoiceId,
+            String provider,
+            String token,
+            Money amount,
+            String idempotencyKey) {}
 
     /** merchantId 为空时归入默认商户，兼容未开启多商户的调用方。 */
     record CreatePaymentCommand(

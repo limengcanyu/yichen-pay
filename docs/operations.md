@@ -85,6 +85,12 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_billing_failures_total` | Counter | 处理失败的订阅数 |
 | `yichen_billing_overdue_total` | Counter | 因账单逾期转入 `PAST_DUE` 的订阅数 |
 | `yichen_billing_overdue_failures_total` | Counter | 逾期任务处理失败的账单数 |
+| `yichen_billing_charge_succeeded_total` | Counter | 自动扣款成功的账单数 |
+| `yichen_billing_charge_failed_total` | Counter | 自动扣款被拒的账单数 |
+| `yichen_billing_charge_pending_total` | Counter | 渠道结果未知、留待对账的扣款数 |
+| `yichen_billing_charge_skipped_total` | Counter | 本轮跳过扣款的账单数 |
+| `yichen_billing_charge_exhausted_total` | Counter | 重试阶梯耗尽转 `PAST_DUE` 的订阅数 |
+| `yichen_billing_charge_failures_total` | Counter | 扣款任务处理异常的账单数 |
 
 任务默认不开启（`yichen.billing.scheduler-enabled=false`）。开启后按 `yichen.billing.cron`
 （默认 02:30，时区 `yichen.billing.zone` 默认 Asia/Shanghai）运行，单次最多处理
@@ -95,6 +101,20 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 （默认 03:00）。它只扫描 `OPEN` 且 `due_at` 已过的账单，把对应 `ACTIVE` 订阅置 `PAST_DUE`；
 账单状态不变、仍可收款。`overdue` 长期为 0 但确实存在逾期账单时，先确认开关与 cron；
 `overdue.failures` 增长说明账单数据异常（如订阅缺失），按 WARN 日志里的 `invoiceId` 排查。
+
+自动扣款（M31-2）与上面两个任务共用 `yichen.billing.scheduler-enabled`，独立 cron
+`yichen.billing.charge-cron`（默认每小时第 5 分钟）。参数：`yichen.billing.charge.lead-seconds`
+（提前扣款秒数，默认 86400）、`charge.batch-size`（单次扫描账单数，默认 100）、
+`charge.retry-delays-days`（失败重试间隔，默认 `1,3,5,7`，长度即重试次数）。
+
+排障要点：
+
+- `charge.skipped` 高但 `succeeded` / `failed` 都为 0：多是没有有效支付方式、订阅已取消、
+  账单已有在途单，或渠道不支持免密扣款（WARN 日志带 `invoiceId` / `provider`）
+- `charge.pending` 增长代表渠道结果未知，支付单停在 `PAYING`。这类单不会自动重扣，
+  靠渠道流水对账确认真实结果；确认后再人工关单或用对账结果收口
+- `charge.exhausted` 表示阶梯走完仍未收到款，订阅已转 `PAST_DUE`，账单仍 `OPEN`
+  等人工处理；此时再调度不会继续扣款
 
 ### 限流与审计
 

@@ -4,6 +4,8 @@ import io.github.rock.yichen.pay.app.metrics.PayMetrics;
 import io.github.rock.yichen.pay.app.refund.RefundProperties;
 import io.github.rock.yichen.pay.core.billing.Invoice;
 import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
+import io.github.rock.yichen.pay.core.billing.Subscription;
+import io.github.rock.yichen.pay.core.billing.SubscriptionStatus;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
@@ -17,6 +19,7 @@ import io.github.rock.yichen.pay.core.port.OutboxPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
+import io.github.rock.yichen.pay.core.port.SubscriptionRepository;
 import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import java.time.Clock;
@@ -45,6 +48,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final PaymentOrderRepository paymentOrders;
     private final RefundOrderRepository refundOrders;
     private final InvoiceRepository invoices;
+    private final SubscriptionRepository subscriptions;
     private final GatewayRegistry gateways;
     private final LedgerPort ledger;
     private final OutboxPort outbox;
@@ -59,6 +63,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             PaymentOrderRepository paymentOrders,
             RefundOrderRepository refundOrders,
             InvoiceRepository invoices,
+            SubscriptionRepository subscriptions,
             GatewayRegistry gateways,
             LedgerPort ledger,
             OutboxPort outbox,
@@ -70,6 +75,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
         this.invoices = invoices;
+        this.subscriptions = subscriptions;
         this.gateways = gateways;
         this.ledger = ledger;
         this.outbox = outbox;
@@ -174,6 +180,102 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             }
         }
         throw new ChannelException("所有渠道下单失败: " + String.join("; ", failures), true);
+    }
+
+    /**
+     * 免密扣款：先落一条关联账单的支付单预占幂等键，再调渠道扣款，最后在一个事务内回写结果。
+     * <p>
+     * 账单已有在途单时直接返回该单号，重复调度不会重复扣款；渠道拒付（余额不足等）落
+     * {@code FAILED} 并照常返回单号，由调用方按重试阶梯决定下一次尝试；渠道异常时按
+     * {@code retryable} 区分——拒付类直接失败，结果未知的单留在 {@code PAYING}，
+     * 不自动重扣，交给对账与人工处理（与退款补偿同一思路）。
+     */
+    @Override
+    public String chargeInvoice(ChargeCommand command) {
+        Optional<PaymentOrder> active = paymentOrders.findActiveByInvoiceId(command.invoiceId());
+        if (active.isPresent()) {
+            return active.get().id();
+        }
+
+        PaymentGateway gateway = gateways.require(command.provider());
+        if (!gateway.supportsCharge()) {
+            throw new UnsupportedOperationException("渠道不支持自动扣款: " + command.provider());
+        }
+
+        String merchantId = defaultMerchantId;
+        String orderNo = newId("PO");
+        PaymentOrder reservation = PaymentOrder.create(
+                orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), clock.instant());
+        reservation.bindProvider(command.provider());
+        boolean reserved = Boolean.TRUE.equals(
+                transactions.execute(status -> paymentOrders.insert(reservation, merchantId, command.invoiceId())));
+        if (!reserved) {
+            // 同一尝试的幂等键已存在（重放）或并发建单：以库中单据为准，不再扣款
+            return paymentOrders
+                    .findByMerchantOrderNoAndIdempotencyKey(
+                            merchantId, command.merchantOrderNo(), command.idempotencyKey())
+                    .map(PaymentOrder::id)
+                    .or(() -> paymentOrders
+                            .findActiveByInvoiceId(command.invoiceId())
+                            .map(PaymentOrder::id))
+                    .orElseThrow(() -> new IllegalStateException("扣款幂等冲突后未找到支付单: " + command.invoiceId()));
+        }
+
+        PaymentGateway.ChannelCharge charge;
+        try {
+            charge = gateway.charge(new PaymentGateway.ChargeRequest(
+                    orderNo, command.amount(), command.token(), command.idempotencyKey()));
+        } catch (ChannelException ex) {
+            metrics.channelError(command.provider(), ex.retryable());
+            if (ex.retryable()) {
+                transactions.executeWithoutResult(status -> markChargeUnknown(orderNo));
+            } else {
+                transactions.executeWithoutResult(status -> failCharge(orderNo, "渠道拒绝扣款: " + ex.getMessage()));
+            }
+            throw ex;
+        }
+
+        transactions.executeWithoutResult(status -> applyChargeResult(command.provider(), charge));
+        return orderNo;
+    }
+
+    /** 扣款结果回写：成功复用通知链路（账本 + Outbox + 账单回写），失败只记失败原因。 */
+    private void applyChargeResult(String provider, PaymentGateway.ChannelCharge charge) {
+        if (!charge.succeeded()) {
+            String code =
+                    charge.failureCode() == null || charge.failureCode().isBlank() ? "未返回失败原因" : charge.failureCode();
+            failCharge(charge.orderNo(), "渠道扣款失败: " + code);
+            return;
+        }
+        applyNotification(
+                provider,
+                new PaymentGateway.ChannelNotification(
+                        charge.orderNo(), charge.channelTradeNo(), true, charge.rawResponse()));
+    }
+
+    private void failCharge(String orderNo, String reason) {
+        PaymentOrder order = requirePaymentOrder(orderNo);
+        if (order.status() != PaymentStatus.CREATED && order.status() != PaymentStatus.PAYING) {
+            return;
+        }
+        Instant now = clock.instant();
+        order.markFailed(reason, now);
+        outbox.append(paymentEvent(order, "payment.failed", now));
+        paymentOrders.update(order);
+        metrics.paymentFailed();
+    }
+
+    /**
+     * 渠道结果未知：留在 {@code PAYING} 并由唯一在途单约束挡住后续自动重扣，
+     * 由渠道对账暴露真实结果，避免换幂等键重复扣款。
+     */
+    private void markChargeUnknown(String orderNo) {
+        PaymentOrder order = requirePaymentOrder(orderNo);
+        if (order.status() != PaymentStatus.CREATED) {
+            return;
+        }
+        order.markPaying(clock.instant());
+        paymentOrders.update(order);
     }
 
     @Override
@@ -404,6 +506,28 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         }
         invoice.markPaid(paymentOrderId, now);
         invoices.update(invoice);
+        reactivateSubscription(invoice.subscriptionId(), now);
+    }
+
+    /**
+     * 账单付清即视为订阅恢复：试用或逾期中的订阅回到 {@code ACTIVE}。
+     * 已取消或已是 {@code ACTIVE} 时不动，重复回调幂等。
+     */
+    private void reactivateSubscription(String subscriptionId, Instant now) {
+        Optional<Subscription> found = subscriptions.findById(subscriptionId);
+        if (found.isEmpty()) {
+            log.warn("账单所属订阅不存在，跳过恢复: subscriptionId={}", subscriptionId);
+            return;
+        }
+        Subscription subscription = found.get();
+        if (subscription.status() != SubscriptionStatus.TRIALING
+                && subscription.status() != SubscriptionStatus.PAST_DUE) {
+            return;
+        }
+        SubscriptionStatus previous = subscription.status();
+        subscription.activate(now);
+        subscriptions.update(subscription);
+        log.info("账单付清，订阅恢复 ACTIVE: subscriptionId={}, from={}", subscriptionId, previous);
     }
 
     @Override

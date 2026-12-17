@@ -23,6 +23,26 @@ public interface PaymentGateway {
     /** 关闭未支付的渠道订单。 */
     void close(String channelTradeNo);
 
+    /**
+     * 渠道是否支持免密扣款。默认不支持，供调用方在创建扣款单之前判断，
+     * 避免为了一个做不到的渠道先落一条支付单。
+     */
+    default boolean supportsCharge() {
+        return false;
+    }
+
+    /**
+     * 用已保存的渠道 token 直接扣款（off-session），不经收银台与客户操作。
+     * <p>
+     * 默认抛异常：只有真正支持自动扣款的渠道才覆盖该方法，业务层按渠道能力降级，
+     * 不会因为某个渠道不支持而编译失败。
+     *
+     * @throws UnsupportedOperationException 渠道不支持自动扣款
+     */
+    default ChannelCharge charge(ChargeRequest request) {
+        throw new UnsupportedOperationException("渠道不支持自动扣款: " + provider());
+    }
+
     /** 验签并解析渠道异步通知，验签失败必须抛异常。 */
     ChannelNotification verifyAndParseNotification(String rawBody, Map<String, String> headers);
 
@@ -35,4 +55,19 @@ public interface PaymentGateway {
     record ChannelRefund(String refundNo, String channelRefundNo, String status, String rawResponse) {}
 
     record ChannelNotification(String orderNo, String channelTradeNo, boolean succeeded, String rawBody) {}
+
+    /**
+     * 免密扣款请求。
+     *
+     * @param token          渠道侧返回的支付方式 token，不含卡号
+     * @param idempotencyKey 幂等键，重试同一笔扣款时必须复用
+     */
+    record ChargeRequest(String orderNo, Money amount, String token, String idempotencyKey) {}
+
+    /**
+     * 免密扣款结果。渠道拒付（如余额不足）是业务失败，用 {@code succeeded=false}
+     * 加 {@code failureCode} 表达，不抛异常；网络或渠道故障才抛 {@code ChannelException}。
+     */
+    record ChannelCharge(
+            String orderNo, String channelTradeNo, boolean succeeded, String failureCode, String rawResponse) {}
 }

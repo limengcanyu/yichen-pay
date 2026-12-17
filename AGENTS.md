@@ -66,7 +66,7 @@
 | M28 | 镜像安全基线与 CI 修复 | ✅ 已完成 |
 | M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
 | M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | ✅ 已完成 |
-| M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯 | 🚧 进行中（M31-1 已完成） |
+| M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯 | 🚧 进行中（M31-1、M31-2 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -326,6 +326,17 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M31-2 订阅自动扣款：`PaymentGateway` 增加 `supportsCharge()` 与 `charge(ChargeRequest)`
+  两个 default 方法（默认不支持，`fake` 按 token 前缀 `fail_` 模拟拒付，Stripe 走
+  `PaymentIntent` + `off_session=true` + `confirm=true` + `Idempotency-Key`，402 视为业务失败）；
+  `PaymentApplicationService.chargeInvoice` 复用「预占支付单 → 调渠道 → 事务内回写」两阶段，
+  成功走 `applyNotification` 同一回写路径；可重试渠道异常把支付单留 `PAYING` 交对账，不换幂等键重扣；
+  `SubscriptionChargeJob` 扫 `OPEN` 且 `due_at <= asOf + lead-seconds` 的账单，单批 `charge.batch-size`，
+  尝试序号由 `payment_order` 中该账单 `FAILED` 数量推导（`PaymentOrderRepository.chargeFailureStats`），
+  幂等键 `PAY-<账单号>-A<n>`，失败按 `charge.retry-delays-days`（默认 `1,3,5,7`，长度即重试次数）
+  阶梯重试，耗尽把 `ACTIVE` 订阅转 `PAST_DUE`；`markInvoicePaid` 统一在账单付清时恢复
+  `TRIALING` / `PAST_DUE` 订阅；cron `yichen.billing.charge-cron` 默认每小时第 5 分钟，
+  指标 `yichen.billing.charge.*`；设计取舍见 `docs/adr/0033-subscription-payment-method-and-auto-charge.md`
 - M31-1 订阅支付方式：`subscription_payment_method`（V16，只存渠道 token 与脱敏信息，
   部分唯一索引 `uk_payment_method_active` 保证同订阅最多一个 `ACTIVE`）；`PaymentMethod` 聚合
   仅 `ACTIVE → REVOKED`；`POST/GET /api/subscriptions/{id}/payment-methods` 与

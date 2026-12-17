@@ -110,6 +110,25 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
+    public Optional<PaymentOrderRepository.ChargeFailureStats> chargeFailureStats(String invoiceId) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS attempts, MAX(updated_at) AS last_failed_at
+                        FROM payment_order
+                        WHERE invoice_id = :invoiceId AND status = 'FAILED'
+                        """)
+                .param("invoiceId", invoiceId)
+                .query((rs, rowNum) -> {
+                    int attempts = rs.getInt("attempts");
+                    Timestamp lastFailedAt = rs.getTimestamp("last_failed_at");
+                    return new PaymentOrderRepository.ChargeFailureStats(
+                            attempts, lastFailedAt == null ? null : lastFailedAt.toInstant());
+                })
+                .optional()
+                .filter(stats -> stats.failedAttempts() > 0);
+    }
+
+    @Override
     public boolean deleteCreated(String id) {
         int rows = jdbc.sql("DELETE FROM payment_order WHERE id = :id AND status = 'CREATED'")
                 .param("id", id)

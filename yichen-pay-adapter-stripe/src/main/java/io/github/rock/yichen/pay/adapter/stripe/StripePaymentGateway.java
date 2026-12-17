@@ -108,6 +108,52 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
     }
 
     @Override
+    public boolean supportsCharge() {
+        return true;
+    }
+
+    /**
+     * 免密扣款：用已保存的 {@code payment_method} 直接确认 PaymentIntent（{@code off_session=true}）。
+     * <p>
+     * 卡被拒返回 402，属于业务失败，落 {@code succeeded=false} 并带 {@code decline_code}，
+     * 不抛异常、不触发换渠道；5xx 与 429 仍按临时故障抛出，由调用方按结果未知处理。
+     * 幂等键由调用方给出（账单号 + 尝试序号），重试同一尝试不会重复扣款。
+     */
+    @Override
+    public ChannelCharge charge(ChargeRequest request) {
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("amount", String.valueOf(request.amount().minorUnits()));
+        form.put("currency", request.amount().currency().getCurrencyCode().toLowerCase());
+        form.put("payment_method", request.token());
+        form.put("confirm", "true");
+        form.put("off_session", "true");
+        form.put("metadata[orderNo]", request.orderNo());
+
+        HttpRequest httpRequest = requestBuilder("/v1/payment_intents")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Idempotency-Key", request.idempotencyKey())
+                .POST(HttpRequest.BodyPublishers.ofString(encode(form)))
+                .build();
+        HttpResponse<String> response = sendRaw(httpRequest);
+        JsonNode body = readTree(response.body());
+
+        if (response.statusCode() == 402) {
+            JsonNode error = body.path("error");
+            String code = error.path("decline_code").asText(error.path("code").asText("card_declined"));
+            return new ChannelCharge(request.orderNo(), null, false, code, response.body());
+        }
+        if (response.statusCode() >= 300) {
+            boolean retryable = response.statusCode() >= 500 || response.statusCode() == 429;
+            throw new ChannelException("Stripe 扣款失败: " + response.statusCode() + " " + response.body(), retryable);
+        }
+
+        String status = body.path("status").asText();
+        boolean succeeded = "succeeded".equals(status);
+        return new ChannelCharge(
+                request.orderNo(), body.path("id").asText(null), succeeded, succeeded ? null : status, response.body());
+    }
+
+    @Override
     public ChannelNotification verifyAndParseNotification(String rawBody, Map<String, String> headers) {
         String signature = headers.entrySet().stream()
                 .filter(entry -> "Stripe-Signature".equalsIgnoreCase(entry.getKey()))
@@ -225,14 +271,19 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
     }
 
     private JsonNode send(HttpRequest request) {
+        HttpResponse<String> response = sendRaw(request);
+        if (response.statusCode() >= 300) {
+            // 5xx 与 429 视为临时故障，可换渠道重试；4xx 多为参数或鉴权错误，不降级
+            boolean retryable = response.statusCode() >= 500 || response.statusCode() == 429;
+            throw new ChannelException("Stripe 调用失败: " + response.statusCode() + " " + response.body(), retryable);
+        }
+        return readTree(response.body());
+    }
+
+    /** 发请求但不解释状态码，供需要区分业务失败（402）的调用方使用。 */
+    private HttpResponse<String> sendRaw(HttpRequest request) {
         try {
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 300) {
-                // 5xx 与 429 视为临时故障，可换渠道重试；4xx 多为参数或鉴权错误，不降级
-                boolean retryable = response.statusCode() >= 500 || response.statusCode() == 429;
-                throw new ChannelException("Stripe 调用失败: " + response.statusCode() + " " + response.body(), retryable);
-            }
-            return readTree(response.body());
+            return http.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (IOException ex) {
             throw new ChannelException("Stripe 调用异常", true, ex);
         } catch (InterruptedException ex) {

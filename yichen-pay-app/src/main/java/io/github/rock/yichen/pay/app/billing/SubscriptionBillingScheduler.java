@@ -20,10 +20,13 @@ public class SubscriptionBillingScheduler {
 
     private final SubscriptionBillingJob job;
     private final InvoiceOverdueJob overdueJob;
+    private final SubscriptionChargeJob chargeJob;
 
-    public SubscriptionBillingScheduler(SubscriptionBillingJob job, InvoiceOverdueJob overdueJob) {
+    public SubscriptionBillingScheduler(
+            SubscriptionBillingJob job, InvoiceOverdueJob overdueJob, SubscriptionChargeJob chargeJob) {
         this.job = job;
         this.overdueJob = overdueJob;
+        this.chargeJob = chargeJob;
     }
 
     @Scheduled(cron = "${yichen.billing.cron:0 30 2 * * ?}", zone = "${yichen.billing.zone:Asia/Shanghai}")
@@ -33,6 +36,17 @@ public class SubscriptionBillingScheduler {
             log.info("订阅计费自动调度完成: {}", summary);
         } catch (RuntimeException ex) {
             log.warn("订阅计费自动调度异常", ex);
+        }
+    }
+
+    /** 自动扣款，默认每小时第 5 分钟，与计费任务共用开关。 */
+    @Scheduled(cron = "${yichen.billing.charge-cron:0 5 * * * *}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    public void scheduledChargeRun() {
+        try {
+            SubscriptionChargeJob.ChargeRunSummary summary = chargeJob.runOnce();
+            log.info("订阅自动扣款调度完成: {}", summary);
+        } catch (RuntimeException ex) {
+            log.warn("订阅自动扣款调度异常", ex);
         }
     }
 

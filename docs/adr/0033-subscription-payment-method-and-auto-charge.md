@@ -2,7 +2,7 @@
 
 ## 状态
 
-已采纳（M31，分三期：M31-1 已交付）
+已采纳（M31，分三期：M31-1、M31-2 已交付）
 
 ## 背景
 
@@ -49,35 +49,63 @@ M30 把订阅计费做到「出账 → 收款 → 回写 → 逾期」，但整�
 
 ### 3. 离线扣款：给 `PaymentGateway` 增加带 token 的扣款
 
-`PaymentGateway.charge(ChargeRequest)` 以 `default` 方法加入端口，默认抛
-`UnsupportedOperationException`，不强迫所有渠道立刻实现：
+`PaymentGateway` 增加两个 `default` 方法，不强迫所有渠道立刻实现：
 
 ```
-ChargeRequest(orderNo, amount, token, provider, idempotencyKey)
+boolean supportsCharge()                    // 默认 false
+ChannelCharge charge(ChargeRequest request) // 默认抛 UnsupportedOperationException
+
+ChargeRequest(orderNo, amount, token, idempotencyKey)
 ChannelCharge(orderNo, channelTradeNo, succeeded, failureCode, rawResponse)
 ```
 
-- `fake` 渠道实现内存扣款：token 前缀 `fail_` 视为失败，便于测试重试阶梯
+- `supportsCharge()` 供调用方在**创建扣款单之前**判断，避免为一个做不到的渠道先落一条支付单
+- 渠道拒付是业务失败：返回 `succeeded=false` + `failureCode`，不抛异常；网络与 5xx 才抛
+  `ChannelException`，由调用方按 `retryable` 分类
+- `fake` 渠道实现内存扣款：token 前缀 `fail_` 视为拒付（`card_declined`），成功时照常记入
+  渠道流水，便于对账闭环与重试阶梯测试
 - Stripe 适配器用 `PaymentIntent` + `payment_method` + `off_session=true` + `confirm=true`，
-  `Idempotency-Key` 取 `idempotencyKey`
+  `Idempotency-Key` 取 `idempotencyKey`；402 映射为业务失败并取 `decline_code`，
+  5xx / 429 抛可重试异常
+
+### 3.1 扣款用例与结果未知的处置
+
+扣款走 `PaymentApplicationService.chargeInvoice(ChargeCommand)`，与 M30-3 的账单收款共用
+「先落支付单预占幂等键 → 调渠道 → 事务内回写」的两阶段结构：
+
+- 成功：复用渠道通知的回写路径（账本凭证、Outbox、账单 `PAID`、订阅恢复），不复制一套逻辑
+- 拒付（非可重试异常或 `succeeded=false`）：支付单置 `FAILED`，写 `payment.failed` Outbox
+- **结果未知（`ChannelException.retryable=true`）**：支付单留在 `PAYING`，不再自动重扣。
+  换幂等键重试有可能重复扣款，宁可停在待对账状态，由渠道流水对账暴露真实结果，
+  与 M4 退款「渠道结果未知保留 `PROCESSING`」同一取舍
 
 ### 4. 自动扣款：账单仍是账务主体，每次尝试一张支付单
 
 新增 `SubscriptionChargeJob`（与计费、逾期共用 `yichen.billing.scheduler-enabled`，
 独立 cron `charge-cron`，默认每小时）：
 
-1. 扫描 `OPEN` 且 `due_at <= asOf + lead`（`lead` 默认 1 天）的账单
-2. 跳过已经到期重试耗尽的账单；同一账单已有 `CREATED` / `PAYING` 在途单时复用，不重复扣款
-3. 取订阅的有效支付方式；没有支付方式则跳过并计数（不报错，人工收款仍可用）
+1. 扫描 `OPEN` 且 `due_at <= asOf + lead`（`yichen.billing.charge.lead-seconds`，默认 1 天）的账单，
+   单批 `yichen.billing.charge.batch-size`（默认 100）条，一次运行只扫一批
+2. 阶梯用尽（失败次数 > 重试次数）的账单不再扣款，只把 `ACTIVE` 订阅转 `PAST_DUE`
+3. 未到下次尝试时间的账单跳过；订阅不存在或已 `CANCELED`、没有有效支付方式、渠道不支持
+   `supportsCharge()`、已有 `CREATED` / `PAYING` 在途单一律跳过并计数（不报错，人工收款仍可用）
 4. 建支付单（`idempotencyKey = PAY-<账单号>-A<尝试序号>`）→ 调 `charge`：
    - 成功：回写账单 `PAID`、订阅 `PAST_DUE → ACTIVE`（试用结束首扣也走这条，`TRIALING → ACTIVE`），
      写账本与 Outbox，与 M30-3 回调路径共用同一段回写逻辑
-   - 失败：支付单置 `FAILED`，尝试序号 +1，按阶梯 `1 / 3 / 5 / 7` 天（可配）计算下次尝试时间；
-     阶梯用尽仍未成功 → 订阅 `PAST_DUE`，账单保持 `OPEN` 等待人工或后续补扣
-5. 指标：`yichen.billing.charge.succeeded` / `failed` / `skipped` / `exhausted`
+   - 拒付：支付单置 `FAILED`，尝试序号 +1，按阶梯 `1 / 3 / 5 / 7` 天
+     （`yichen.billing.charge.retry-delays-days`，长度即重试次数，故最多尝试 5 次）计算下次尝试时间
+   - 结果未知：支付单留 `PAYING`，按 `pending` 计数，不自动重扣
+5. 指标：`yichen.billing.charge.succeeded` / `failed` / `pending` / `skipped` / `exhausted` /
+   `failures`
+6. cron `yichen.billing.charge-cron` 默认每小时第 5 分钟，与计费、逾期共用
+   `yichen.billing.scheduler-enabled` 开关与时区
 
 尝试序号不落新表：按 `payment_order` 上 `invoice_id` 的 `FAILED` 计数推导，账单不需要新增
-「尝试次数」字段，Invoice 聚合保持不变。
+「尝试次数」字段，Invoice 聚合保持不变。一次运行只扫一批：失败账单仍留在待扣集合里，
+循环重扫只会在同一轮里重复尝试同一张账单。
+
+账单付清恢复订阅放在 `PaymentApplicationServiceImpl.markInvoicePaid`（账单回写的唯一入口），
+因此自动扣款与人工收款都会让 `TRIALING` / `PAST_DUE` 的订阅回到 `ACTIVE`，重复回调幂等。
 
 ### 5. 状态机不变
 
@@ -91,7 +119,7 @@ ChannelCharge(orderNo, channelTradeNo, succeeded, failureCode, rawResponse)
 | 期 | 内容 | 状态 |
 |---|---|---|
 | M31-1 | 支付方式落库、绑定 / 查询 / 解绑 API、安全过滤器与契约 | 已交付 |
-| M31-2 | `PaymentGateway.charge`、`SubscriptionChargeJob`、重试阶梯、指标 | 计划中 |
+| M31-2 | `PaymentGateway.charge`、`SubscriptionChargeJob`、重试阶梯、指标 | 已交付 |
 | M31-3 | 控制台展示扣款尝试、手动重扣、运维文档与告警 | 计划中 |
 
 ## 后果
@@ -101,3 +129,6 @@ ChannelCharge(orderNo, channelTradeNo, succeeded, failureCode, rawResponse)
 - 一个订阅只保留一个有效支付方式；多支付方式（备用卡、按币种选择）留待真实需求
 - 重试阶梯与耗尽后的处置（`PAST_DUE` 停留、人工介入或取消）是策略而非状态机，可调参不改模型
 - 自动扣款仍归默认商户，多商户计费上线时需要连带改造
+- 结果未知的扣款会长期占住账单的在途单名额，需要靠对账或人工关单释放；M31-3 的控制台
+  「扣款尝试」页要能把这些单暴露出来
+- 重试间隔按日历天计算，未考虑时区边界与节假日，够用即可
