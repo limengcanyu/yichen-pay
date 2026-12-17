@@ -1,7 +1,7 @@
 # 代码规范
 
 本文件补充具体编码风格。金额、状态机、幂等、模块依赖等硬性约束以
-[AGENTS.md](../AGENTS.md) 为准，两者冲突时以 AGENTS.md 为准。
+[AGENTS.md](https://github.com/limengcanyu/yichen-pay/blob/main/AGENTS.md) 为准，两者冲突时以 AGENTS.md 为准。
 
 ## 适用范围
 
