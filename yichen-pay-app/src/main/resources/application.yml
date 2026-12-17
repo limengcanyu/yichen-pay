@@ -75,6 +75,14 @@ yichen:
     max-clients: ${YICHEN_RATE_LIMIT_MAX_CLIENTS:10000}
     # 按商户维度的开放接口配额，仅约束商户密钥；<=0 表示关闭，与 enabled 相互独立
     merchant-requests-per-minute: ${YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE:0}
+  billing:
+    # 订阅计费任务：默认关闭；开启后按 cron 推进到期账期并自动出账（见 ADR 0031）
+    scheduler-enabled: ${YICHEN_BILLING_SCHEDULER_ENABLED:false}
+    cron: ${YICHEN_BILLING_CRON:0 30 2 * * ?}
+    zone: ${YICHEN_BILLING_ZONE:Asia/Shanghai}
+    # 单批扫描条数与单次运行最大批次数，用于限定一次任务的总量
+    batch-size: ${YICHEN_BILLING_BATCH_SIZE:100}
+    max-batches: ${YICHEN_BILLING_MAX_BATCHES:20}
   reconciliation:
     zone: ${YICHEN_RECON_ZONE:Asia/Shanghai}
     # 对账使用的流水渠道，缺省与默认路由渠道一致

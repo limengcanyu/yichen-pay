@@ -8,6 +8,7 @@ import io.github.rock.yichen.pay.core.port.SubscriptionRepository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
@@ -41,6 +42,21 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                         LIMIT :limit
                         """)
                 .param("customerId", customerId)
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
+    public List<Subscription> findDueForBilling(Instant asOf, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM subscription
+                        WHERE status = 'ACTIVE' AND current_period_end <= :asOf
+                        ORDER BY current_period_end ASC, id ASC
+                        LIMIT :limit
+                        """)
+                .param("asOf", Timestamp.from(asOf))
                 .param("limit", limit)
                 .query((rs, rowNum) -> map(rs))
                 .list();

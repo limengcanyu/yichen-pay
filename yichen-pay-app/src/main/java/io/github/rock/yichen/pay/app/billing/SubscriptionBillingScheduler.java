@@ -1,0 +1,36 @@
+package io.github.rock.yichen.pay.app.billing;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/**
+ * 订阅计费自动调度：按 {@code yichen.billing.cron} 推进到期账期并自动出账。
+ * <p>
+ * 默认关闭（{@code yichen.billing.scheduler-enabled=false}）。任务本身可重复执行，
+ * 多实例同时触发靠乐观锁与唯一索引收敛；调度异常只记日志，不影响其它定时任务。
+ */
+@Component
+@ConditionalOnProperty(name = "yichen.billing.scheduler-enabled", havingValue = "true")
+public class SubscriptionBillingScheduler {
+
+    private static final Logger log = LoggerFactory.getLogger(SubscriptionBillingScheduler.class);
+
+    private final SubscriptionBillingJob job;
+
+    public SubscriptionBillingScheduler(SubscriptionBillingJob job) {
+        this.job = job;
+    }
+
+    @Scheduled(cron = "${yichen.billing.cron:0 30 2 * * ?}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    public void scheduledRun() {
+        try {
+            SubscriptionBillingJob.BillingRunSummary summary = job.runOnce();
+            log.info("订阅计费自动调度完成: {}", summary);
+        } catch (RuntimeException ex) {
+            log.warn("订阅计费自动调度异常", ex);
+        }
+    }
+}

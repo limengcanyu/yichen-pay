@@ -74,6 +74,21 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 
 对账批次本身用控制台查看；指标只回答「有没有人欠处理」。
 
+### 订阅计费
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_billing_advanced_total` | Counter | 推进到下一账期的订阅数 |
+| `yichen_billing_invoices_issued_total` | Counter | 计费任务自动开出的账单数 |
+| `yichen_billing_canceled_total` | Counter | 到期取消生效的订阅数 |
+| `yichen_billing_skipped_total` | Counter | 并发冲突跳过的订阅数 |
+| `yichen_billing_failures_total` | Counter | 处理失败的订阅数 |
+
+任务默认不开启（`yichen.billing.scheduler-enabled=false`）。开启后按 `yichen.billing.cron`
+（默认 02:30，时区 `yichen.billing.zone` 默认 Asia/Shanghai）运行，单次最多处理
+`batch-size × max-batches` 条。计数器长期为 0 且确实有到期订阅时，先确认调度开关与 cron 时区。
+任务可重跑：`skipped` 只代表同一订阅被别的实例抢先处理，不需要人工介入。
+
 ### 限流与审计
 
 | 指标 | 类型 | 含义 |

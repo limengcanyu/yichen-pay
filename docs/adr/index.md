@@ -34,6 +34,7 @@
 | [0028](0028-console-session-hardening.md) | 控制台会话加固 | 已采纳 |
 | [0029](0029-observability-alerting.md) | 可观测性闭环：指标、抓取与告警 | 已采纳 |
 | [0030](0030-subscription-billing-scope.md) | 订阅计费范围与分期 | 已采纳 |
+| [0031](0031-subscription-billing-job.md) | 订阅计费任务：等长账期推进与可重跑出账 | 已采纳 |
 
 ## 约定
 

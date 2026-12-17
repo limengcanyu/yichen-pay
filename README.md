@@ -182,7 +182,7 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] compose `observability` profile：Prometheus 9 条告警规则与 Grafana 总览面板
 - [x] M30 订阅计费
   - [x] M30-1 订阅与账单落库及生命周期 API：创建/查询/激活/取消/手动出账
-  - [ ] M30-2 计费任务：账期推进、自动出账、到期取消
+  - [x] M30-2 计费任务：等长账期推进、自动出账、到期取消生效
   - [ ] M30-3 账单收款与逾期
 
 ## API 契约

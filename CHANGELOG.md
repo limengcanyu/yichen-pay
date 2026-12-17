@@ -24,6 +24,10 @@
 
 ### 新增
 
+- 订阅计费任务（M30-2）：`SubscriptionBillingJob` 按等长账期推进到期订阅并自动出账，
+  `cancelAtPeriodEnd` 在账期结束时生效；任务可重跑不重复出账，默认不开启调度，
+  指标 `yichen.billing.*` 可在 Grafana 上确认任务是否在跑
+
 - 订阅计费第一期（M30-1）：新增 `subscription` / `invoice` 表（V14），提供订阅创建（`TRIALING`）、
   查询、按客户列表、激活、取消与手动出账接口；同一订阅同一账期出账幂等，重复调用返回既有账单号；
   订阅与账单接口仅平台全局密钥可用，商户密钥仍限 `/api/payments**`

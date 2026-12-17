@@ -65,7 +65,7 @@
 | M27 | 控制台会话加固 | ✅ 已完成 |
 | M28 | 镜像安全基线与 CI 修复 | ✅ 已完成 |
 | M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
-| M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | 🚧 进行中（M30-1 已完成） |
+| M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | 🚧 进行中（M30-1、M30-2 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -325,6 +325,14 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M30-2 订阅计费任务：`SubscriptionBillingJob` 扫描 `ACTIVE` 且 `current_period_end <= asOf` 的订阅，
+  按等长账期推进（`nextStart = 当前账期结束`，`nextEnd = nextStart + 当前账期长度`），推进后调用
+  `InvoiceWriter` 按新账期出账（`OPEN`，`dueAt` 默认账期结束 + 7 天）；`cancelAtPeriodEnd` 的订阅在
+  结束时间点直接转 `CANCELED` 且不再出账；`TRIALING` / `PAST_DUE` 不参与；重跑安全（账期推进后
+  不再命中、出账由 `uk_invoice_period` 兜底），并发撞乐观锁计入 `skipped` 不重试；开关
+  `yichen.billing.scheduler-enabled` 默认关闭，cron/时区/批量上限可配；指标
+  `yichen.billing.advanced`、`invoices.issued`、`canceled`、`skipped`、`failures`；
+  设计取舍见 `docs/adr/0031-subscription-billing-job.md`
 - M30-1 订阅与账单落库及生命周期 API：`subscription` / `invoice` 两表（V14，含
   `uk_invoice_period` 唯一索引），`SubscriptionRepository` / `InvoiceRepository` 端口与 JDBC 实现
   按 `version` 乐观锁更新；`SubscriptionApplicationService` 提供创建（`TRIALING`）、查询、按客户

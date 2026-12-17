@@ -6,32 +6,32 @@ import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.InvoiceRepository;
 import io.github.rock.yichen.pay.core.port.SubscriptionRepository;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 @Service
 public class SubscriptionApplicationServiceImpl implements SubscriptionApplicationService {
-
-    /** 未指定到期时间时，账单在账期结束后 7 天到期。 */
-    private static final Duration DEFAULT_DUE_AFTER_PERIOD = Duration.ofDays(7);
 
     private static final int DEFAULT_LIST_LIMIT = 50;
     private static final int MAX_LIST_LIMIT = 200;
 
     private final SubscriptionRepository subscriptions;
     private final InvoiceRepository invoices;
+    private final InvoiceWriter invoiceWriter;
     private final Clock clock;
 
     public SubscriptionApplicationServiceImpl(
-            SubscriptionRepository subscriptions, InvoiceRepository invoices, Clock clock) {
+            SubscriptionRepository subscriptions,
+            InvoiceRepository invoices,
+            InvoiceWriter invoiceWriter,
+            Clock clock) {
         this.subscriptions = subscriptions;
         this.invoices = invoices;
+        this.invoiceWriter = invoiceWriter;
         this.clock = clock;
     }
 
@@ -81,34 +81,7 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     @Override
     public String issueInvoice(String subscriptionId, IssueInvoiceCommand command) {
         Subscription subscription = requireSubscription(subscriptionId);
-        return invoices.findBySubscriptionIdAndPeriodStart(subscriptionId, subscription.currentPeriodStart())
-                .map(Invoice::id)
-                .orElseGet(() -> createInvoice(subscription, command));
-    }
-
-    private String createInvoice(Subscription subscription, IssueInvoiceCommand command) {
-        Instant now = clock.instant();
-        Instant dueAt = command.dueAt() == null
-                ? subscription.currentPeriodEnd().plus(DEFAULT_DUE_AFTER_PERIOD)
-                : command.dueAt();
-        Invoice invoice = Invoice.create(
-                "INV-" + UUID.randomUUID(),
-                subscription.id(),
-                subscription.amount(),
-                subscription.currentPeriodStart(),
-                subscription.currentPeriodEnd(),
-                dueAt,
-                now);
-        invoice.issue(now);
-        try {
-            invoices.insert(invoice);
-            return invoice.id();
-        } catch (DuplicateKeyException ex) {
-            // 并发出账时唯一索引兜底，返回已经存在的那张
-            return invoices.findBySubscriptionIdAndPeriodStart(subscription.id(), subscription.currentPeriodStart())
-                    .map(Invoice::id)
-                    .orElseThrow(() -> ex);
-        }
+        return invoiceWriter.issueCurrentPeriod(subscription, command.dueAt(), clock.instant());
     }
 
     @Override
