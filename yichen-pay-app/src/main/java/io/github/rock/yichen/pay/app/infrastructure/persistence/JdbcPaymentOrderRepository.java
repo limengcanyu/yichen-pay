@@ -8,7 +8,9 @@ import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Currency;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -56,20 +58,21 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
-    public boolean insert(PaymentOrder order, String merchantId, String invoiceId) {
+    public boolean insert(PaymentOrder order, String merchantId, String invoiceId, String paymentMethodId) {
         int rows = jdbc.sql(
                         """
                         INSERT INTO payment_order (
                             id, merchant_id, merchant_order_no, idempotency_key, amount_minor, currency,
                             status, provider, channel_trade_no, refunded_minor, failure_reason,
-                            created_at, updated_at, invoice_id)
+                            created_at, updated_at, invoice_id, payment_method_id)
                         VALUES (
                             :id, :merchantId, :merchantOrderNo, :idempotencyKey, :amountMinor, :currency,
                             :status, :provider, :channelTradeNo, :refundedMinor, :failureReason,
-                            :createdAt, :updatedAt, :invoiceId)
+                            :createdAt, :updatedAt, :invoiceId, :paymentMethodId)
                         ON CONFLICT (merchant_id, merchant_order_no, idempotency_key) DO NOTHING
                         """)
                 .param("invoiceId", invoiceId)
+                .param("paymentMethodId", paymentMethodId)
                 .param("id", order.id())
                 .param("merchantId", merchantId)
                 .param("merchantOrderNo", order.merchantOrderNo())
@@ -99,6 +102,45 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
                 .param("invoiceId", invoiceId)
                 .query((rs, rowNum) -> map(rs))
                 .optional();
+    }
+
+    @Override
+    public Optional<String> findPaymentMethodId(String paymentOrderId) {
+        return jdbc.sql("SELECT payment_method_id FROM payment_order WHERE id = :id")
+                .param("id", paymentOrderId)
+                .query(String.class)
+                .optional();
+    }
+
+    @Override
+    public List<PaymentOrder> findUnknownCharges(Instant updatedAtOrAfter, Instant updatedAtOrBefore, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM payment_order
+                        WHERE invoice_id IS NOT NULL
+                          AND status = 'PAYING'
+                          AND updated_at >= :after
+                          AND updated_at <= :before
+                        ORDER BY updated_at
+                        LIMIT :limit
+                        """)
+                .param("after", Timestamp.from(updatedAtOrAfter))
+                .param("before", Timestamp.from(updatedAtOrBefore))
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
+    public long countUnknownChargesBefore(Instant updatedAtBefore) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM payment_order
+                        WHERE invoice_id IS NOT NULL AND status = 'PAYING' AND updated_at <= :before
+                        """)
+                .param("before", Timestamp.from(updatedAtBefore))
+                .query(Long.class)
+                .single();
     }
 
     @Override

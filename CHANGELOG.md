@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 新增
+
+- M32-1 扣款结果未知的自动收口：`payment_order` 新增 `payment_method_id`（Flyway `V17`），
+  `ChargeUnknownResolveJob` 在安静 10 分钟后用原幂等键重放渠道确认结果，成功即回写账本、
+  账单 `PAID` 与订阅状态；24 小时窗口外不再重放，以 Gauge `yichen.billing.charge.unknown.parked`
+  暴露悬置单。fake 渠道新增 `unknown_` 前缀 token 模拟「渠道已扣款但响应超时」
+
 ### 修复
 
 - Actuator 保护兼容 HTTP Basic（密码为运维密钥），供 Prometheus 抓取；Webhook 关闭时

@@ -31,6 +31,15 @@ public interface PaymentApplicationService {
      */
     String chargeInvoice(ChargeCommand command);
 
+    /**
+     * 收口「结果未知」的扣款单：用原支付方式与原幂等键重放一次渠道调用，拿到确定结果后
+     * 走正常回写路径（成功回写账单、失败落 {@code FAILED}）。重放不重复扣款，语义见 ADR 0035。
+     *
+     * @return 收口结果；单已不是 {@code PAYING} 时按当前状态返回，历史单缺支付方式时返回
+     *         {@link SettlementOutcome#UNRESOLVABLE}
+     */
+    SettlementOutcome settleUnknownCharge(String paymentOrderId);
+
     /** 发起退款，返回退款单号。 */
     String refund(RefundCommand command);
 
@@ -53,7 +62,8 @@ public interface PaymentApplicationService {
             String provider,
             String token,
             Money amount,
-            String idempotencyKey) {}
+            String idempotencyKey,
+            String paymentMethodId) {}
 
     /** merchantId 为空时归入默认商户，兼容未开启多商户的调用方。 */
     record CreatePaymentCommand(
@@ -62,6 +72,20 @@ public interface PaymentApplicationService {
     /** merchantId 非空时校验支付单归属，跨商户按不存在处理。 */
     record RefundCommand(
             String merchantId, String paymentOrderId, Money amount, String idempotencyKey, String reason) {}
+
+    /** 结果未知扣款单的收口结果。 */
+    enum SettlementOutcome {
+        /** 重放得到成功结果，账单已回写。 */
+        SUCCEEDED,
+        /** 重放得到失败结果，支付单已落 {@code FAILED}。 */
+        FAILED,
+        /** 重放仍未知，单保持 {@code PAYING}，下一轮再试。 */
+        STILL_UNKNOWN,
+        /** 不是扣款单、已不是 {@code PAYING}，或缺少支付方式无法安全重放。 */
+        SKIPPED,
+        /** 缺支付方式等历史数据，无法重放，需要人工核对。 */
+        UNRESOLVABLE
+    }
 
     record PaymentDetail(
             String id,

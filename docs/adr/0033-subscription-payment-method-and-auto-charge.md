@@ -78,6 +78,8 @@ ChannelCharge(orderNo, channelTradeNo, succeeded, failureCode, rawResponse)
 - **结果未知（`ChannelException.retryable=true`）**：支付单留在 `PAYING`，不再自动重扣。
   换幂等键重试有可能重复扣款，宁可停在待对账状态，由渠道流水对账暴露真实结果，
   与 M4 退款「渠道结果未知保留 `PROCESSING`」同一取舍
+- 该状态的自动收口见 [ADR 0035](0035-charge-unknown-resolution.md)：安静 10 分钟后用原幂等键
+  重放渠道确认结果，24 小时内自愈，不再依赖人工
 
 ### 4. 自动扣款：账单仍是账务主体，每次尝试一张支付单
 

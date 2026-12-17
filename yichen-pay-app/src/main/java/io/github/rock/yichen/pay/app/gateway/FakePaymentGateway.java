@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.gateway;
 
+import io.github.rock.yichen.pay.core.port.ChannelException;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import java.time.Instant;
@@ -74,8 +75,13 @@ public class FakePaymentGateway implements PaymentGateway {
     }
 
     /**
-     * 假渠道免密扣款：token 以 {@code fail_} 开头一律视为拒付，便于验证重试阶梯；
-     * 其余 token 直接成功并记入渠道流水，供对账闭环。
+     * 假渠道免密扣款：
+     * <ul>
+     *   <li>token 以 {@code fail_} 开头一律视为拒付，便于验证重试阶梯</li>
+     *   <li>token 以 {@code unknown_} 开头模拟「渠道已扣款但响应超时」：渠道侧记为成功并抛可重试异常，
+     *       用同一支付单号重放即返回成功，用于验证结果未知的自动收口</li>
+     *   <li>其余 token 直接成功并记入渠道流水，供对账闭环</li>
+     * </ul>
      */
     @Override
     public ChannelCharge charge(ChargeRequest request) {
@@ -92,6 +98,13 @@ public class FakePaymentGateway implements PaymentGateway {
         String tradeNo = "fake-" + request.orderNo();
         if (request.token() != null && request.token().startsWith("fail_")) {
             return new ChannelCharge(request.orderNo(), tradeNo, false, "card_declined", "{}");
+        }
+        if (request.token() != null && request.token().startsWith("unknown_")) {
+            // 渠道侧已完成扣款，但响应超时：调用方看到可重试异常，重放同一支付单号能拿到成功结果
+            requests.put(request.orderNo(), new CreateRequest(request.orderNo(), request.amount(), null, null, null));
+            orders.put(request.orderNo(), new ChannelOrder(request.orderNo(), tradeNo, "SUCCEEDED", "{}"));
+            recordPaymentSuccess(request.orderNo());
+            throw new ChannelException("渠道响应超时，扣款结果未知", true);
         }
         requests.put(request.orderNo(), new CreateRequest(request.orderNo(), request.amount(), null, null, null));
         orders.put(request.orderNo(), new ChannelOrder(request.orderNo(), tradeNo, "SUCCEEDED", "{}"));

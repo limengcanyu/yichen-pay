@@ -207,9 +207,10 @@ public class SubscriptionChargeJob {
                     method.get().provider(),
                     method.get().token(),
                     invoice.amount(),
-                    "PAY-" + invoice.id() + "-A" + (attempts + 1)));
+                    "PAY-" + invoice.id() + "-A" + (attempts + 1),
+                    method.get().id()));
         } catch (ChannelException ex) {
-            // retryable 表示渠道结果未知，支付单留在 PAYING，等对账与人工处理
+            // retryable 表示渠道结果未知，支付单留在 PAYING，由 ChargeUnknownResolveJob 重放收口
             return ex.retryable() ? Outcome.PENDING : Outcome.FAILED;
         }
 

@@ -38,6 +38,7 @@
 | [0032](0032-invoice-payment-and-overdue.md) | 账单收款、支付回写与逾期判定 | 已采纳 |
 | [0033](0033-subscription-payment-method-and-auto-charge.md) | 订阅支付方式与自动扣款（M31 三期） | 已采纳 |
 | [0034](0034-charge-attempt-console-and-manual-retry.md) | 扣款尝试读模型与控制台手动重扣（M31-3） | 已采纳 |
+| [0035](0035-charge-unknown-resolution.md) | 扣款结果未知的自动收口：原幂等键重放（M32-1） | 已采纳 |
 
 ## 约定
 

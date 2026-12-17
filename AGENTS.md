@@ -67,6 +67,7 @@
 | M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
 | M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | ✅ 已完成 |
 | M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯、控制台重扣 | ✅ 已完成 |
+| M32 | 扣款结果收口：结果未知单自动重放、悬置暴露 | 🔄 进行中（M32-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -326,6 +327,17 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M32-1 扣款结果未知的自动收口：`payment_order` 新增可空 `payment_method_id`（V17，FK→
+  `subscription_payment_method`）记住发起时用的支付方式；`ChargeCommand` 增加 `paymentMethodId`，
+  `ChargeUnknownResolveJob` 扫 `invoice_id IS NOT NULL` + `PAYING` + 安静 10 分钟
+  （`charge.resolve-after-seconds`）的单，按 24 小时窗口（`charge.resolve-window-seconds`，
+  对应 Stripe 幂等键有效期）用**原单号、原金额、原 token、原幂等键**重放 `gateway.charge`
+  确认结果：成功走 `applyNotification`（账本 + 账单 `PAID` + 订阅恢复），拒付走 `failCharge`，
+  渠道再抛可重试异常保持 `PAYING`（`STILL_UNKNOWN`），缺支付方式记 `UNRESOLVABLE`；
+  超窗口不重放，只以 Gauge `unknown.parked` 暴露悬置量。不做盲判失败：盲判会释放账单在途名额，
+  存在「渠道已扣款却本地置失败 → 二次扣款」风险。cron `yichen.billing.charge-resolve-cron`
+  默认每 10 分钟，与计费任务共用 `yichen.billing.scheduler-enabled`；设计取舍见
+  `docs/adr/0035-charge-unknown-resolution.md`
 - M31-3 扣款尝试与手动重扣：不新增表，`ConsoleQueryRepository.listChargeAttempts` 用
   `payment_order` join `invoice`（LEFT JOIN `subscription`）做只读模型，`ROW_NUMBER()` 给出
   同账单内尝试序号，支持按 `status` / `invoiceId` 过滤与倒序分页；`ChargeAttemptRetryService`

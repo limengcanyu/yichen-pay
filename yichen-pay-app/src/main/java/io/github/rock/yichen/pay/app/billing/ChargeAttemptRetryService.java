@@ -95,7 +95,8 @@ public class ChargeAttemptRetryService {
                 method.provider(),
                 method.token(),
                 invoice.amount(),
-                "PAY-" + invoice.id() + "-M" + (failedAttempts + 1)));
+                "PAY-" + invoice.id() + "-M" + (failedAttempts + 1),
+                method.id()));
         manualRetryCounter.increment();
         return new RetryResult(orderNo, payments.queryPayment(orderNo).status());
     }

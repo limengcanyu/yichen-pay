@@ -92,6 +92,11 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_billing_charge_exhausted_total` | Counter | 重试阶梯耗尽转 `PAST_DUE` 的订阅数 |
 | `yichen_billing_charge_failures_total` | Counter | 扣款任务处理异常的账单数 |
 | `yichen_billing_charge_manual_retry_total` | Counter | 控制台手动重扣次数 |
+| `yichen_billing_charge_unknown_succeeded_total` | Counter | 结果未知单重放后确认成功的笔数 |
+| `yichen_billing_charge_unknown_failed_total` | Counter | 结果未知单重放后确认被拒的笔数 |
+| `yichen_billing_charge_unknown_unresolvable_total` | Counter | 缺支付方式引用、无法重放的未知单笔数 |
+| `yichen_billing_charge_unknown_failures_total` | Counter | 收口任务处理异常的未知单笔数 |
+| `yichen_billing_charge_unknown_parked` | Gauge | 超出重放窗口、只能人工处理的悬置单数 |
 
 任务默认不开启（`yichen.billing.scheduler-enabled=false`）。开启后按 `yichen.billing.cron`
 （默认 02:30，时区 `yichen.billing.zone` 默认 Asia/Shanghai）运行，单次最多处理
@@ -112,12 +117,26 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 
 - `charge.skipped` 高但 `succeeded` / `failed` 都为 0：多是没有有效支付方式、订阅已取消、
   账单已有在途单，或渠道不支持免密扣款（WARN 日志带 `invoiceId` / `provider`）
-- `charge.pending` 增长代表渠道结果未知，支付单停在 `PAYING`。这类单不会自动重扣，
-  靠渠道流水对账确认真实结果；确认后再人工关单或用对账结果收口
+- `charge.pending` 增长代表渠道结果未知，支付单停在 `PAYING`。这类单由结果未知收口任务
+  （M32-1）在安静 10 分钟后用**原幂等键**重放渠道确认结果，不会换键重扣
 - `charge.exhausted` 表示阶梯走完仍未收到款，订阅已转 `PAST_DUE`，账单仍 `OPEN`
   等人工处理；此时再调度不会继续扣款
 - 阶梯耗尽或结果未知时，可在控制台「扣款尝试」页按账单查失败原因，改绑有效支付方式后手动重扣；
   `charge.manual_retry` 只统计手动动作，失败仍按 `charge.failed` 计入
+
+结果未知收口任务（M32-1，ADR 0035）与其它计费任务共用 `yichen.billing.scheduler-enabled`，
+独立 cron `yichen.billing.charge-resolve-cron`（默认每 10 分钟）。参数：
+`charge.resolve-after-seconds`（安静期，默认 600，短于渠道回调窗口的历史单才会被碰到）、
+`charge.resolve-window-seconds`（重放上限，默认 86400，对应 Stripe 幂等键 24 小时有效期）、
+`charge.resolve-batch-size`（单批处理数，默认 20）。
+
+排障要点：
+
+- `unknown.succeeded` 增长是正常收敛：支付单转 `SUCCEEDED`，账本、账单 `PAID`、订阅恢复一并回写
+- `unknown.failures` 或单笔反复 `stillUnknown`：渠道持续不可用，单留在 `PAYING` 等下一轮，
+  先看 `yichen.channel.errors` 与渠道侧状态
+- `unknown.unresolvable`：`payment_method_id` 为空的历史单，无法重放，需人工在渠道后台核对后关单
+- Gauge `unknown.parked` 大于 0 说明有单超出 24 小时仍未确认，必须人工处理（这部分不在自动收口范围）
 
 ### 限流与审计
 

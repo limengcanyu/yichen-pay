@@ -10,8 +10,8 @@
 | `CREATED` | `PAYING` | 用户发起支付 |
 | `CREATED` | `CLOSED` | 超时关单或商户主动关单 |
 | `CREATED` | `FAILED` | 预下单失败 |
-| `PAYING` | `SUCCEEDED` | 渠道回调成功，或主动查询确认成功 |
-| `PAYING` | `FAILED` | 渠道回调失败，或查询确认失败 |
+| `PAYING` | `SUCCEEDED` | 渠道回调成功、主动查询确认成功，或结果未知收口任务重放确认成功 |
+| `PAYING` | `FAILED` | 渠道回调失败、查询确认失败，或收口任务重放确认被拒 |
 | `PAYING` | `CLOSED` | 支付超时关单 |
 | `SUCCEEDED` | `REFUNDING` | 商户发起退款 |
 | `REFUNDING` | `SUCCEEDED` | 退款失败，回到原状态 |

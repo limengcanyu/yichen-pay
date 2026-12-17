@@ -4,6 +4,7 @@ import io.github.rock.yichen.pay.app.metrics.PayMetrics;
 import io.github.rock.yichen.pay.app.refund.RefundProperties;
 import io.github.rock.yichen.pay.core.billing.Invoice;
 import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
+import io.github.rock.yichen.pay.core.billing.PaymentMethod;
 import io.github.rock.yichen.pay.core.billing.Subscription;
 import io.github.rock.yichen.pay.core.billing.SubscriptionStatus;
 import io.github.rock.yichen.pay.core.money.Money;
@@ -17,6 +18,7 @@ import io.github.rock.yichen.pay.core.port.InvoiceRepository;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.OutboxPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
+import io.github.rock.yichen.pay.core.port.PaymentMethodRepository;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
 import io.github.rock.yichen.pay.core.port.SubscriptionRepository;
@@ -49,6 +51,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final RefundOrderRepository refundOrders;
     private final InvoiceRepository invoices;
     private final SubscriptionRepository subscriptions;
+    private final PaymentMethodRepository paymentMethods;
     private final GatewayRegistry gateways;
     private final LedgerPort ledger;
     private final OutboxPort outbox;
@@ -64,6 +67,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             RefundOrderRepository refundOrders,
             InvoiceRepository invoices,
             SubscriptionRepository subscriptions,
+            PaymentMethodRepository paymentMethods,
             GatewayRegistry gateways,
             LedgerPort ledger,
             OutboxPort outbox,
@@ -76,6 +80,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         this.refundOrders = refundOrders;
         this.invoices = invoices;
         this.subscriptions = subscriptions;
+        this.paymentMethods = paymentMethods;
         this.gateways = gateways;
         this.ledger = ledger;
         this.outbox = outbox;
@@ -207,8 +212,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         PaymentOrder reservation = PaymentOrder.create(
                 orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), clock.instant());
         reservation.bindProvider(command.provider());
-        boolean reserved = Boolean.TRUE.equals(
-                transactions.execute(status -> paymentOrders.insert(reservation, merchantId, command.invoiceId())));
+        boolean reserved = Boolean.TRUE.equals(transactions.execute(status ->
+                paymentOrders.insert(reservation, merchantId, command.invoiceId(), command.paymentMethodId())));
         if (!reserved) {
             // 同一尝试的幂等键已存在（重放）或并发建单：以库中单据为准，不再扣款
             return paymentOrders
@@ -276,6 +281,63 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         }
         order.markPaying(clock.instant());
         paymentOrders.update(order);
+    }
+
+    /**
+     * 结果未知的扣款单收口：原幂等键 + 原 token 重放一次渠道调用。
+     * <p>
+     * Stripe 的幂等键重放返回同一 PaymentIntent，fake 按支付单号幂等，二者都不会二次扣款；
+     * 拿到确定结果后复用通知回写路径。缺支付方式的历史单不猜测，交人工核对。
+     */
+    @Override
+    public SettlementOutcome settleUnknownCharge(String paymentOrderId) {
+        PaymentOrder order = requirePaymentOrder(paymentOrderId);
+        if (order.status() != PaymentStatus.PAYING) {
+            return SettlementOutcome.SKIPPED;
+        }
+        Optional<String> methodId = paymentOrders.findPaymentMethodId(paymentOrderId);
+        if (methodId.isEmpty()) {
+            log.warn("扣款单缺少支付方式，无法重放收口，需人工核对: orderNo={}", paymentOrderId);
+            return SettlementOutcome.UNRESOLVABLE;
+        }
+        Optional<PaymentMethod> method = paymentMethods.findById(methodId.get());
+        if (method.isEmpty()) {
+            log.warn("扣款单引用的支付方式不存在，需人工核对: orderNo={}, paymentMethodId={}", paymentOrderId, methodId.get());
+            return SettlementOutcome.UNRESOLVABLE;
+        }
+        PaymentGateway gateway = gateways.require(method.get().provider());
+        if (!gateway.supportsCharge()) {
+            log.warn(
+                    "渠道不支持免密扣款，无法重放收口: orderNo={}, provider={}",
+                    paymentOrderId,
+                    method.get().provider());
+            return SettlementOutcome.UNRESOLVABLE;
+        }
+
+        PaymentGateway.ChannelCharge charge;
+        try {
+            charge = gateway.charge(new PaymentGateway.ChargeRequest(
+                    order.id(), order.amount(), method.get().token(), order.idempotencyKey()));
+        } catch (ChannelException ex) {
+            metrics.channelError(method.get().provider(), ex.retryable());
+            log.info("扣款结果仍未知，保留 PAYING 待下一轮: orderNo={}, retryable={}", paymentOrderId, ex.retryable());
+            return ex.retryable() ? SettlementOutcome.STILL_UNKNOWN : SettlementOutcome.UNRESOLVABLE;
+        }
+
+        transactions.executeWithoutResult(status -> {
+            applyChargeResult(method.get().provider(), charge);
+        });
+        // 结果回写后重新读取，确认落到的终态
+        PaymentStatus settled = requirePaymentOrder(paymentOrderId).status();
+        if (settled == PaymentStatus.SUCCEEDED) {
+            log.info("扣款结果未知已收口为成功: orderNo={}, tradeNo={}", paymentOrderId, charge.channelTradeNo());
+            return SettlementOutcome.SUCCEEDED;
+        }
+        if (settled == PaymentStatus.FAILED) {
+            log.info("扣款结果未知已收口为失败: orderNo={}, reason={}", paymentOrderId, charge.failureCode());
+            return SettlementOutcome.FAILED;
+        }
+        return SettlementOutcome.STILL_UNKNOWN;
     }
 
     @Override

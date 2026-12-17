@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.core.port;
 
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -30,7 +31,30 @@ public interface PaymentOrderRepository {
      *
      * @param invoiceId 关联账单号，普通支付单为空
      */
-    boolean insert(PaymentOrder order, String merchantId, String invoiceId);
+    default boolean insert(PaymentOrder order, String merchantId, String invoiceId) {
+        return insert(order, merchantId, invoiceId, null);
+    }
+
+    /**
+     * 插入支付单并写入归属商户、账单关联与本次扣款使用的支付方式。幂等冲突时返回 false，不抛异常。
+     *
+     * @param paymentMethodId 扣款使用的支付方式号，普通支付单为空；结果未知时按它取回 token 重放
+     */
+    boolean insert(PaymentOrder order, String merchantId, String invoiceId, String paymentMethodId);
+
+    /** 查询扣款单使用的支付方式号，普通支付单为空。 */
+    Optional<String> findPaymentMethodId(String paymentOrderId);
+
+    /**
+     * 查询结果未知的扣款单：关联账单、状态 {@code PAYING}，更新时间落在
+     * {@code [updatedAtOrAfter, updatedAtOrBefore]} 区间内，按更新时间升序。
+     * <p>
+     * 区间下界用于跳过还没「安静」够的单，上界用于放弃超过重放窗口的历史单。
+     */
+    List<PaymentOrder> findUnknownCharges(Instant updatedAtOrAfter, Instant updatedAtOrBefore, int limit);
+
+    /** 统计已超过重放窗口、仍停在 {@code PAYING} 的扣款单数量，用于告警与人工核对。 */
+    long countUnknownChargesBefore(Instant updatedAtBefore);
 
     /** 查询账单的在途支付单（{@code CREATED} / {@code PAYING}）。 */
     Optional<PaymentOrder> findActiveByInvoiceId(String invoiceId);
