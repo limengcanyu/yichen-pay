@@ -1,0 +1,110 @@
+# 运维手册：指标、告警与排障
+
+本文是运行态的唯一说明：指标含义、告警阈值、收到告警后的第一步动作。新增指标或告警必须同步本文。
+设计取舍见 [ADR 0029](adr/0029-observability-alerting.md)。
+
+## 本地启动观测栈
+
+```bash
+docker compose --profile observability up -d --build
+```
+
+| 组件 | 地址 | 说明 |
+|---|---|---|
+| 应用 | http://127.0.0.1:8080 | 控制台与开放 API |
+| Prometheus | http://127.0.0.1:9090 | 目标、规则、`/alerts` 告警状态 |
+| Grafana | http://127.0.0.1:3000 | 总览面板，匿名只读 |
+
+默认 `docker compose up -d` 不带 `--profile observability`，只起数据库与应用。三个端口都只绑
+`127.0.0.1`，不对局域网暴露。
+
+Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，仅限本地。面板与数据源由
+`deploy/observability/grafana/provisioning/` 自动装载，容器重建后仍在。
+
+应用配置了 `YICHEN_ACTUATOR_API_KEY` 时，Prometheus 抓取需要同一个值，已在
+`deploy/observability/prometheus.yml` 里通过 `X-Actuator-Key` 头引用该环境变量。
+
+## 指标字典
+
+抓取间隔 15 秒。计数器带 `_total` 后缀，Gauge 为瞬时值。
+
+### 支付与退款
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_payments_total{result="created"}` | Counter | 支付单创建次数 |
+| `yichen_payments_total{result="succeeded"}` | Counter | 支付成功次数 |
+| `yichen_payments_total{result="failed"}` | Counter | 支付失败次数 |
+| `yichen_refunds_total{result="succeeded"}` | Counter | 退款成功次数 |
+| `yichen_refunds_total{result="failed"}` | Counter | 退款失败次数 |
+| `yichen_refund_processing` | Gauge | `PROCESSING` 状态退款单数量 |
+| `yichen_refund_processing_oldest_seconds` | Gauge | 最老 `PROCESSING` 退款单已等待秒数 |
+
+`PROCESSING` 超过 `yichen.refund.processing-timeout-seconds`（默认 60 秒）视为卡单，后台补偿任务
+会重放渠道调用；Gauge 用于确认补偿是否真的在推进，而不是只看日志。
+
+### 渠道
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_channel_errors_total{provider,retryable}` | Counter | 渠道调用异常次数，按渠道与是否可重试 |
+
+正常情况只应在故障注入或渠道维护时增长。`retryable="true"` 增长说明路由已尝试降级；
+`retryable="false"` 增长通常是参数或凭据问题，需要看服务端日志里的渠道错误体。
+
+### Outbox 与 Webhook
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_outbox_events{status="PENDING|SENDING|SENT|DEAD"}` | Gauge | 各状态事件数量 |
+| `yichen_outbox_oldest_pending_seconds` | Gauge | 最老 `PENDING` 事件已等待秒数 |
+| `yichen_webhook_backlog_alerting` | Gauge | 1 表示积压告警条件成立 |
+| `yichen_webhook_backlog_alerts_total` | Counter | 积压告警状态切换次数 |
+
+`SENDING` 长期不为 0 说明投递进程可能反复崩溃或超时回收阈值过大（`sending-timeout-seconds`，默认 300 秒）。
+
+### 对账
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_reconciliation_tickets{status="OPEN|RESOLVED"}` | Gauge | 差错工单数量 |
+| `yichen_reconciliation_tickets_oldest_open_seconds` | Gauge | 最老 `OPEN` 工单已存在秒数 |
+
+对账批次本身用控制台查看；指标只回答「有没有人欠处理」。
+
+### 限流与审计
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_rate_limit_rejected_total` | Counter | 按来源 IP 限流拒绝次数 |
+| `yichen_merchant_rate_limit_rejected_total` | Counter | 按商户配额拒绝次数 |
+| `yichen_audit_purged_total` | Counter | 审计日志清理删除行数 |
+
+## 告警与处置
+
+规则文件：`deploy/observability/alerts.yml`。本地无 Alertmanager，告警状态在 Prometheus
+`/alerts` 与 Grafana 面板查看；生产可把同一份规则挂给 Alertmanager。
+
+| 告警 | 触发条件 | 先做什么 |
+|---|---|---|
+| `YichenAppDown` | 抓取失败 2 分钟 | `docker compose ps` 看容器状态；`/actuator/health` 是否 `UP`；再查启动日志与数据库连通性 |
+| `YichenOutboxPendingStuck` | 最老 PENDING 超 900 秒 | 看 `YICHEN_WEBHOOK_ENABLED` 是否关闭、端点是否可达、`yichen.webhook` 投递日志；关闭 Webhook 时积压属预期，应调大阈值或关闭该告警 |
+| `YichenOutboxDeadBacklog` | DEAD 超过 50 条 | 控制台投递页按 DEAD 过滤，修复对端后单条重试；确认是签名失败还是持续 5xx |
+| `YichenWebhookBacklogAlerting` | `backlog.alerting=1` | 与应用日志里 `WebhookBacklogMonitor` 的 WARN 对照，确认是最老等待还是 DEAD 数量触发 |
+| `YichenRefundProcessingStuck` | 最老 PROCESSING 超 300 秒 | 查补偿任务是否在跑（`yichen.refund.recovery-interval-ms`）、渠道退款是否幂等、是否有行锁或长事务 |
+| `YichenReconciliationTicketsOpen` | 最老 OPEN 工单超 24 小时 | 控制台对账页确认差异类型；补录流水后重跑批次，或按工单结论关闭 |
+| `YichenChannelErrors` | 10 分钟新增超 10 次 | 按 `provider` 定位渠道，看 Stripe 返回码与网络；确认降级是否生效 |
+| `YichenRateLimitRejected` | 5 分钟拒绝超 50 次 | 区分真实攻击与阈值过低；代理后注意取到的是真实客户端 IP |
+| `YichenMerchantQuotaRejected` | 5 分钟拒绝超 50 次 | 查是否某商户流量突增，或配额配置过低；平台全局密钥不受该限制 |
+
+阈值是默认起点，不是契约。业务量变化后直接改 `alerts.yml`，不要为了「不告警」把阈值调到失效。
+
+## 排障捷径
+
+- **指标返回 401**：`YICHEN_ACTUATOR_API_KEY` 与 Prometheus 的 `X-Actuator-Key` 不一致
+- **Prometheus 目标 `DOWN`**：确认应用与 Prometheus 在同一 compose 网络、端口为容器内 8080，
+  不要填 `127.0.0.1:8080`
+- **Grafana 面板无数据**：先看 Prometheus `/targets`，再看数据源 URL 是否为 `http://prometheus:9090`
+- **Gauge 恒为 0 但确实有积压**：数据库查询异常时 Gauge 返回 0，查应用日志里的
+  `查询 Outbox 状态指标失败` 一类 debug 日志；同时以 `/actuator/health` 判断数据库是否可用
+- **告警不触发**：规则文件改动后需要 `POST /-/reload` 或重启 Prometheus；确认 `rule_files` 路径已挂载

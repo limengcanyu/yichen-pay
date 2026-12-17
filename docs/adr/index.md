@@ -32,6 +32,7 @@
 | [0026](0026-audit-log-retention.md) | 审计日志保留与清理 | 已采纳 |
 | [0027](0027-console-controller-split.md) | 控制台接口按职责拆分控制器 | 已采纳 |
 | [0028](0028-console-session-hardening.md) | 控制台会话加固 | 已采纳 |
+| [0029](0029-observability-alerting.md) | 可观测性闭环：指标、抓取与告警 | 已采纳 |
 
 ## 约定
 
