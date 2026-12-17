@@ -1,0 +1,211 @@
+<template>
+  <div>
+    <PageHeader title="扣款尝试" description="查看订阅自动扣款的每次尝试与失败原因，必要时手动重扣">
+      <template #actions>
+        <el-button :icon="Refresh" @click="load">刷新</el-button>
+      </template>
+    </PageHeader>
+
+    <div class="panel">
+      <div class="filter-bar">
+        <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 140px">
+          <el-option
+            v-for="item in STATUS_OPTIONS"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
+        <el-input
+          v-model="filters.invoiceId"
+          placeholder="账单号（精确匹配）"
+          clearable
+          style="width: 260px"
+        />
+        <el-button type="primary" @click="search">查询</el-button>
+        <el-button @click="reset">重置</el-button>
+      </div>
+
+      <el-table v-loading="loading" :data="rows" empty-text="暂无扣款尝试">
+        <el-table-column label="支付单" min-width="220">
+          <template #default="{ row }">
+            <el-link type="primary" class="mono" @click="openPayment(row.paymentOrderId)">
+              {{ shortId(row.paymentOrderId) }}
+            </el-link>
+            <div class="cell-sub mono">{{ row.provider || '-' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="账单 / 订阅" min-width="220">
+          <template #default="{ row }">
+            <div class="mono">{{ row.invoiceId }}</div>
+            <div class="cell-sub mono">{{ row.subscriptionId || '-' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="客户" min-width="150">
+          <template #default="{ row }">
+            <span class="mono muted">{{ row.customerId || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="attemptNo" label="序号" width="80" align="right" />
+        <el-table-column label="金额" width="130" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.amountMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">
+            <span class="status-pill" :class="statusClass(row.status)">
+              {{ statusLabel(row.status) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="失败原因" min-width="220">
+          <template #default="{ row }">
+            <span :class="row.failureReason ? 'text-danger' : 'muted'">
+              {{ row.failureReason || '-' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="创建时间" min-width="160">
+          <template #default="{ row }">
+            <span class="time">{{ formatTime(row.createdAt) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="100" align="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'FAILED'"
+              link
+              type="primary"
+              :loading="retryingId === row.paymentOrderId"
+              @click="retryRow(row)"
+            >
+              重扣
+            </el-button>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="table-footer">
+        <span class="hint">共 {{ total }} 条 · 第 {{ page + 1 }} 页 · 每页 {{ size }} 条</span>
+        <el-pagination
+          background
+          layout="sizes, prev, pager, next"
+          :total="total"
+          :current-page="page + 1"
+          :page-size="size"
+          :page-sizes="[10, 20, 50, 100]"
+          @current-change="onPageChange"
+          @size-change="onSizeChange"
+        />
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+// 订阅与账单暂不挂商户，扣款尝试只对平台管理员开放；数据来自 payment_order 与账单的读模型。
+import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
+
+import PageHeader from '@/components/PageHeader.vue'
+import { listChargeAttempts, retryChargeAttempt } from '@/api/console'
+import { errorMessage } from '@/api/http'
+import type { ChargeAttempt } from '@/api/types'
+import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
+
+const STATUS_OPTIONS = [
+  { value: 'CREATED', label: '待支付' },
+  { value: 'PAYING', label: '支付中' },
+  { value: 'SUCCEEDED', label: '已成功' },
+  { value: 'FAILED', label: '已失败' }
+]
+
+const router = useRouter()
+const filters = reactive({ status: '', invoiceId: '' })
+const page = ref(0)
+const size = ref(20)
+const total = ref(0)
+const rows = ref<ChargeAttempt[]>([])
+const loading = ref(false)
+const retryingId = ref('')
+
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    const data = await listChargeAttempts({
+      page: page.value,
+      size: size.value,
+      // 空字符串不传，避免后端按空值过滤
+      status: filters.status || undefined,
+      invoiceId: filters.invoiceId.trim() || undefined
+    })
+    rows.value = data.items
+    total.value = data.total
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    loading.value = false
+  }
+}
+
+function search(): void {
+  page.value = 0
+  load()
+}
+
+function reset(): void {
+  filters.status = ''
+  filters.invoiceId = ''
+  page.value = 0
+  load()
+}
+
+function onPageChange(current: number): void {
+  // Element 分页从 1 开始，接口页码从 0 开始
+  page.value = current - 1
+  load()
+}
+
+function onSizeChange(value: number): void {
+  size.value = value
+  page.value = 0
+  load()
+}
+
+function openPayment(paymentOrderId: string): void {
+  router.push({ name: 'payment-detail', params: { id: paymentOrderId } })
+}
+
+/** 手动重扣：后端只允许失败尝试、账单待支付、订阅未取消且有有效支付方式。 */
+async function retryRow(row: ChargeAttempt): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '将用订阅当前绑定的支付方式立即再扣一次，不使用自动阶梯的时间窗口。确认继续？',
+      '手动重扣',
+      { type: 'warning', confirmButtonText: '确认重扣', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  retryingId.value = row.paymentOrderId
+  try {
+    const result = await retryChargeAttempt(row.paymentOrderId)
+    if (result.status === 'SUCCEEDED') {
+      ElMessage.success('重扣成功，账单已收妥')
+    } else {
+      ElMessage.warning(`重扣结果：${statusLabel(result.status)}，请查看新尝试的失败原因`)
+    }
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    retryingId.value = ''
+  }
+}
+
+onMounted(load)
+</script>

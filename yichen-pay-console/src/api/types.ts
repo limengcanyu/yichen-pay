@@ -189,3 +189,26 @@ export interface AuditLogRow {
   detail: string
   createdAt: string
 }
+
+/** 一次订阅扣款尝试，即一条关联账单的支付单。 */
+export interface ChargeAttempt {
+  paymentOrderId: string
+  invoiceId: string
+  subscriptionId?: string | null
+  customerId?: string | null
+  attemptNo: number
+  amountMinor: number
+  currency: string
+  provider?: string | null
+  status: string
+  channelTradeNo?: string | null
+  failureReason?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** 手动重扣结果：新支付单号与落库后的状态。 */
+export interface ChargeRetryResult {
+  paymentOrderId: string
+  status: string
+}

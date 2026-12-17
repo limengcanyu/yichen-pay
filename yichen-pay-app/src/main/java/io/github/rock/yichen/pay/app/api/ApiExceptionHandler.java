@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.api;
 
+import io.github.rock.yichen.pay.app.billing.ChargeNotRetryableException;
 import io.github.rock.yichen.pay.app.billing.InvoiceNotPayableException;
 import io.github.rock.yichen.pay.app.security.LoginAttemptsExceededException;
 import io.github.rock.yichen.pay.app.security.RequestBodyLimitFilter;
@@ -34,6 +35,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(InvoiceNotPayableException.class)
     public ResponseEntity<Map<String, String>> invoiceNotPayable(InvoiceNotPayableException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(ChargeNotRetryableException.class)
+    public ResponseEntity<Map<String, String>> chargeNotRetryable(ChargeNotRetryableException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
     }
 

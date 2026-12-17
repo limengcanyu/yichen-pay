@@ -1,0 +1,136 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+import { createPinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { listChargeAttemptsMock, retryChargeAttemptMock, pushMock } = vi.hoisted(() => ({
+  listChargeAttemptsMock: vi.fn(),
+  retryChargeAttemptMock: vi.fn(),
+  pushMock: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: pushMock }),
+  useRoute: () => ({ query: {} })
+}))
+
+vi.mock('@/api/console', () => ({
+  listChargeAttempts: listChargeAttemptsMock,
+  retryChargeAttempt: retryChargeAttemptMock,
+  login: vi.fn(),
+  logout: vi.fn(),
+  fetchMe: vi.fn()
+}))
+
+import ChargeAttemptView from './ChargeAttemptView.vue'
+
+const attempts = [
+  {
+    paymentOrderId: 'PO-FAILED-1',
+    invoiceId: 'INV-1',
+    subscriptionId: 'SUB-1',
+    customerId: 'C-1',
+    attemptNo: 1,
+    amountMinor: 19900,
+    currency: 'CNY',
+    provider: 'fake',
+    status: 'FAILED',
+    channelTradeNo: null,
+    failureReason: '渠道扣款失败: card_declined',
+    createdAt: '2026-12-17T10:00:00Z',
+    updatedAt: '2026-12-17T10:00:00Z'
+  },
+  {
+    paymentOrderId: 'PO-PAID-1',
+    invoiceId: 'INV-2',
+    subscriptionId: 'SUB-2',
+    customerId: 'C-2',
+    attemptNo: 1,
+    amountMinor: 9900,
+    currency: 'CNY',
+    provider: 'fake',
+    status: 'SUCCEEDED',
+    channelTradeNo: 'fake-1',
+    failureReason: null,
+    createdAt: '2026-12-17T09:00:00Z',
+    updatedAt: '2026-12-17T09:00:00Z'
+  }
+]
+
+function mountView() {
+  return mount(ChargeAttemptView, {
+    global: { plugins: [createPinia(), ElementPlus] }
+  })
+}
+
+describe('ChargeAttemptView', () => {
+  beforeEach(() => {
+    listChargeAttemptsMock
+      .mockReset()
+      .mockResolvedValue({ items: attempts, total: 2, page: 0, size: 20 })
+    retryChargeAttemptMock.mockReset()
+    pushMock.mockReset()
+  })
+
+  it('展示扣款尝试、失败原因与分页信息', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listChargeAttemptsMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      invoiceId: undefined
+    })
+    expect(wrapper.text()).toContain('INV-1')
+    expect(wrapper.text()).toContain('渠道扣款失败: card_declined')
+    expect(wrapper.text()).toContain('199.00 CNY')
+    expect(wrapper.text()).toContain('共 2 条 · 第 1 页 · 每页 20 条')
+  })
+
+  it('只有失败尝试显示重扣按钮', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button').filter((button) => button.text() === '重扣')
+    expect(buttons).toHaveLength(1)
+  })
+
+  it('点击重扣二次确认后调用接口并刷新列表', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    retryChargeAttemptMock.mockResolvedValue({ paymentOrderId: 'PO-NEW-1', status: 'SUCCEEDED' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const retry = wrapper.findAll('button').find((button) => button.text() === '重扣')
+    await retry!.trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(retryChargeAttemptMock).toHaveBeenCalledWith('PO-FAILED-1')
+    expect(listChargeAttemptsMock).toHaveBeenCalledTimes(2)
+    confirm.mockRestore()
+  })
+
+  it('取消确认时不发起重扣', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue(new Error('cancel'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const retry = wrapper.findAll('button').find((button) => button.text() === '重扣')
+    await retry!.trigger('click')
+    await flushPromises()
+
+    expect(retryChargeAttemptMock).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('没有尝试时展示空状态', async () => {
+    listChargeAttemptsMock.mockResolvedValue({ items: [], total: 0, page: 0, size: 20 })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('暂无扣款尝试')
+    expect(wrapper.text()).toContain('共 0 条')
+  })
+})

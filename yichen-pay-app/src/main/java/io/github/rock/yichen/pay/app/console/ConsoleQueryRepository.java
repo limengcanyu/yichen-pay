@@ -229,6 +229,59 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
+    /** 扣款尝试：只取关联账单的支付单，按创建时间倒序；status 与 invoiceId 为可选过滤。 */
+    public ConsoleViews.PageResponse<ConsoleViews.ChargeAttemptRow> listChargeAttempts(
+            String status, String invoiceId, int page, int size) {
+        StringBuilder where = new StringBuilder(" WHERE po.invoice_id IS NOT NULL");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (status != null) {
+            where.append(" AND po.status = :status");
+            params.put("status", status);
+        }
+        if (invoiceId != null) {
+            where.append(" AND po.invoice_id = :invoiceId");
+            params.put("invoiceId", invoiceId);
+        }
+
+        long total = jdbc.sql("SELECT COUNT(*) FROM payment_order po" + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.ChargeAttemptRow> items = jdbc.sql(
+                        """
+                        SELECT po.id, po.invoice_id, i.subscription_id, s.customer_id,
+                               ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
+                               po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
+                               po.failure_reason, po.created_at, po.updated_at
+                        FROM payment_order po
+                        JOIN invoice i ON i.id = po.invoice_id
+                        LEFT JOIN subscription s ON s.id = i.subscription_id
+                        """
+                                + where
+                                + " ORDER BY po.created_at DESC, po.id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ChargeAttemptRow(
+                        rs.getString("id"),
+                        rs.getString("invoice_id"),
+                        rs.getString("subscription_id"),
+                        rs.getString("customer_id"),
+                        rs.getInt("attempt_no"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("provider"),
+                        rs.getString("status"),
+                        rs.getString("channel_trade_no"),
+                        rs.getString("failure_reason"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()))
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
     /** 投递积压概览：按状态计数并给出最老待投递事件时间；merchantId 为 null 表示全平台。 */
     public ConsoleViews.WebhookDeliverySummary webhookDeliverySummary(String merchantId) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");

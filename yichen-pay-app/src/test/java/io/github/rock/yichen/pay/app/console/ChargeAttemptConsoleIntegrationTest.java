@@ -1,0 +1,357 @@
+package io.github.rock.yichen.pay.app.console;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+import io.github.rock.yichen.pay.app.PaymentApplicationService;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
+import io.github.rock.yichen.pay.app.billing.SubscriptionChargeJob;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@AutoConfigureTestRestTemplate
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "yichen.webhook.enabled=false",
+            "yichen.refund.recovery-initial-delay-ms=3600000",
+            "yichen.console.admin.username=admin",
+            "yichen.console.admin.password=admin-pass"
+        })
+@Testcontainers
+class ChargeAttemptConsoleIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    private static final Instant BASE = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    private static final Instant PERIOD_START = BASE.minus(10, ChronoUnit.DAYS);
+    private static final Instant PERIOD_END = BASE.plus(20, ChronoUnit.DAYS);
+    private static final Instant TRIAL_END = BASE.plus(5, ChronoUnit.DAYS);
+    private static final Instant DUE_AT = BASE.minus(2, ChronoUnit.DAYS);
+    private static final String MERCHANT_ID = "MRC-CHARGE";
+    private static final String MERCHANT_USER = "chargeUser";
+    private static final String PASSWORD = "pass-123";
+
+    @DynamicPropertySource
+    static void datasource(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Autowired
+    private TestRestTemplate rest;
+
+    @Autowired
+    private SubscriptionApplicationService subscriptions;
+
+    @Autowired
+    private SubscriptionChargeJob chargeJob;
+
+    @Autowired
+    private PaymentApplicationService payments;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Test
+    @DisplayName("平台管理员按账单查看扣款尝试，包含失败尝试与失败原因")
+    void listsChargeAttemptsOfInvoice() {
+        String subscriptionId = newSubscription();
+        String invoiceId = issueInvoice(subscriptionId);
+        bindPaymentMethod(subscriptionId, "fail_card");
+        chargeJob.runAt(BASE);
+
+        String paymentOrderId = latestAttemptId(invoiceId);
+        Session admin = login("admin", "admin-pass");
+
+        Map<String, Object> page =
+                getJson("/api/console/billing/charge-attempts?invoiceId=" + invoiceId, admin.cookieHeader());
+
+        assertEquals(1, ((Number) page.get("total")).intValue());
+        List<Map<String, Object>> items = items(page);
+        assertEquals(1, items.size());
+        Map<String, Object> row = items.get(0);
+        assertEquals(paymentOrderId, row.get("paymentOrderId"));
+        assertEquals(invoiceId, row.get("invoiceId"));
+        assertEquals(subscriptionId, row.get("subscriptionId"));
+        assertEquals(1, ((Number) row.get("attemptNo")).intValue());
+        assertEquals("FAILED", row.get("status"));
+        assertEquals("fake", row.get("provider"));
+        assertNotNull(row.get("failureReason"));
+
+        Map<String, Object> succeeded = getJson(
+                "/api/console/billing/charge-attempts?invoiceId=" + invoiceId + "&status=SUCCEEDED",
+                admin.cookieHeader());
+        assertEquals(0, ((Number) succeeded.get("total")).intValue());
+    }
+
+    @Test
+    @DisplayName("改绑有效支付方式后手动重扣成功，账单转已支付、订阅转正并记录审计")
+    void retrySucceedsAfterRebindingPaymentMethod() {
+        String subscriptionId = newSubscription();
+        String invoiceId = issueInvoice(subscriptionId);
+        bindPaymentMethod(subscriptionId, "fail_card");
+        chargeJob.runAt(BASE);
+        String failedOrderId = latestAttemptId(invoiceId);
+        assertEquals("OPEN", subscriptions.queryInvoice(invoiceId).status());
+
+        bindPaymentMethod(subscriptionId, "tok_visa");
+        Session admin = login("admin", "admin-pass");
+
+        ResponseEntity<String> response =
+                postRetry("/api/console/billing/charge-attempts/" + failedOrderId + "/retry", admin);
+
+        assertEquals(200, response.getStatusCode().value());
+        String newOrderNo = jsonField(response.getBody(), "paymentOrderId");
+        assertNotNull(newOrderNo);
+        assertEquals("SUCCEEDED", jsonField(response.getBody(), "status"));
+        // 手动重扣用 M 序号幂等键，与自动阶梯的 A 序号区分
+        assertEquals("PAY-" + invoiceId + "-M2", idempotencyKey(newOrderNo));
+        assertEquals("PAY-" + invoiceId + "-A1", idempotencyKey(failedOrderId));
+        assertEquals("PAID", subscriptions.queryInvoice(invoiceId).status());
+        assertEquals("ACTIVE", subscriptions.querySubscription(subscriptionId).status());
+        assertEquals("SUCCEEDED", payments.queryPayment(newOrderNo).status());
+
+        Map<String, Object> page =
+                getJson("/api/console/billing/charge-attempts?invoiceId=" + invoiceId, admin.cookieHeader());
+        assertEquals(2, ((Number) page.get("total")).intValue());
+
+        Integer audits = jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE action = 'CHARGE_RETRY' AND target_id = :id")
+                .param("id", failedOrderId)
+                .query(Integer.class)
+                .single();
+        assertEquals(1, audits);
+    }
+
+    @Test
+    @DisplayName("对已成功的支付单重扣返回 409，支付单不存在返回 404")
+    void rejectsRetryOnSucceededOrder() {
+        String subscriptionId = newSubscription();
+        String invoiceId = issueInvoice(subscriptionId);
+        bindPaymentMethod(subscriptionId, "tok_visa");
+        chargeJob.runAt(BASE);
+        String paidOrderId = subscriptions.queryInvoice(invoiceId).paymentOrderId();
+        assertNotNull(paidOrderId);
+        assertEquals("SUCCEEDED", payments.queryPayment(paidOrderId).status());
+
+        Session admin = login("admin", "admin-pass");
+
+        ResponseEntity<String> conflict =
+                postRetry("/api/console/billing/charge-attempts/" + paidOrderId + "/retry", admin);
+        assertEquals(409, conflict.getStatusCode().value());
+
+        ResponseEntity<String> missing = postRetry("/api/console/billing/charge-attempts/PO-NOT-EXISTS/retry", admin);
+        assertEquals(404, missing.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("商户账号不能查看或重扣扣款尝试")
+    void merchantUserIsForbidden() {
+        seedMerchantUser();
+        String subscriptionId = newSubscription();
+        String invoiceId = issueInvoice(subscriptionId);
+        bindPaymentMethod(subscriptionId, "fail_card");
+        chargeJob.runAt(BASE);
+        String failedOrderId = latestAttemptId(invoiceId);
+
+        Session merchant = login(MERCHANT_USER, PASSWORD);
+        assertEquals(200, merchant.status());
+
+        ResponseEntity<String> list = get("/api/console/billing/charge-attempts", merchant.cookieHeader());
+        assertEquals(403, list.getStatusCode().value());
+
+        ResponseEntity<String> retry =
+                postRetry("/api/console/billing/charge-attempts/" + failedOrderId + "/retry", merchant);
+        assertEquals(403, retry.getStatusCode().value());
+        assertFalse(merchant.cookieHeader().isBlank());
+    }
+
+    private String newSubscription() {
+        return subscriptions.createSubscription(new CreateSubscriptionCommand(
+                "C-" + UUID.randomUUID(), "PRO", 19900, "CNY", PERIOD_START, PERIOD_END, TRIAL_END));
+    }
+
+    private String issueInvoice(String subscriptionId) {
+        return subscriptions.issueInvoice(subscriptionId, new IssueInvoiceCommand(DUE_AT));
+    }
+
+    private void bindPaymentMethod(String subscriptionId, String token) {
+        Map<String, Object> body = Map.of("provider", "fake", "token", token, "brand", "visa", "last4", "4242");
+        ResponseEntity<Map> response =
+                rest.postForEntity("/api/subscriptions/" + subscriptionId + "/payment-methods", body, Map.class);
+        assertEquals(201, response.getStatusCode().value());
+    }
+
+    /** 失败的扣款单不是「在途」单，直接按账单取最近一条尝试。 */
+    private String latestAttemptId(String invoiceId) {
+        return jdbc.sql("SELECT id FROM payment_order WHERE invoice_id = :invoiceId ORDER BY created_at DESC LIMIT 1")
+                .param("invoiceId", invoiceId)
+                .query(String.class)
+                .single();
+    }
+
+    private String idempotencyKey(String paymentOrderId) {
+        return jdbc.sql("SELECT idempotency_key FROM payment_order WHERE id = :id")
+                .param("id", paymentOrderId)
+                .query(String.class)
+                .single();
+    }
+
+    private void seedMerchantUser() {
+        jdbc.sql(
+                        """
+                        INSERT INTO merchant (id, code, name, status, created_at, updated_at)
+                        VALUES (:id, :code, :name, 'ACTIVE', now(), now())
+                        ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE'
+                        """)
+                .param("id", MERCHANT_ID)
+                .param("code", "charge")
+                .param("name", "扣款商户")
+                .update();
+        jdbc.sql(
+                        """
+                        INSERT INTO app_user (id, merchant_id, username, password_hash, role, enabled,
+                                              created_at, updated_at)
+                        VALUES (:id, :merchantId, :username, :passwordHash, 'MERCHANT_USER', true, now(), now())
+                        ON CONFLICT (username) DO NOTHING
+                        """)
+                .param("id", "USR-CHARGE")
+                .param("merchantId", MERCHANT_ID)
+                .param("username", MERCHANT_USER)
+                .param("passwordHash", passwordEncoder.encode(PASSWORD))
+                .update();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> items(Map<String, Object> page) {
+        return (List<Map<String, Object>>) page.get("items");
+    }
+
+    private Map<String, Object> getJson(String path, String cookie) {
+        ResponseEntity<Map> response =
+                rest.exchange(path, HttpMethod.GET, new HttpEntity<>(headers(cookie)), Map.class);
+        assertEquals(200, response.getStatusCode().value());
+        return response.getBody();
+    }
+
+    private ResponseEntity<String> get(String path, String cookie) {
+        return rest.exchange(path, HttpMethod.GET, new HttpEntity<>(headers(cookie)), String.class);
+    }
+
+    private ResponseEntity<String> postRetry(String path, Session session) {
+        HttpHeaders headers = headers(session.cookieHeader());
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.add("X-XSRF-TOKEN", session.csrfToken());
+        return rest.exchange(path, HttpMethod.POST, new HttpEntity<>("{}", headers), String.class);
+    }
+
+    private static HttpHeaders headers(String cookie) {
+        HttpHeaders headers = new HttpHeaders();
+        if (cookie != null && !cookie.isBlank()) {
+            headers.add(HttpHeaders.COOKIE, cookie);
+        }
+        return headers;
+    }
+
+    private Session login(String username, String password) {
+        ResponseEntity<String> csrf = rest.getForEntity("/api/console/auth/csrf", String.class);
+        Map<String, String> cookies = new HashMap<>();
+        collectCookies(csrf, cookies);
+        String token = jsonField(csrf.getBody(), "token");
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.add(HttpHeaders.COOKIE, cookieHeader(cookies));
+        headers.add("X-XSRF-TOKEN", token);
+
+        ResponseEntity<String> response = rest.postForEntity(
+                "/api/console/auth/login",
+                new HttpEntity<>("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}", headers),
+                String.class);
+        collectCookies(response, cookies);
+        return new Session(
+                response.getStatusCode().value(),
+                response.getBody(),
+                cookieHeader(cookies),
+                cookies.getOrDefault("XSRF-TOKEN", token));
+    }
+
+    private static void collectCookies(ResponseEntity<?> response, Map<String, String> cookies) {
+        List<String> setCookies = response.getHeaders().get(HttpHeaders.SET_COOKIE);
+        if (setCookies == null) {
+            return;
+        }
+        for (String setCookie : setCookies) {
+            String pair = setCookie.split(";", 2)[0];
+            int idx = pair.indexOf('=');
+            if (idx > 0) {
+                cookies.put(pair.substring(0, idx), pair.substring(idx + 1));
+            }
+        }
+    }
+
+    private static String cookieHeader(Map<String, String> cookies) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> entry : cookies.entrySet()) {
+            if (!sb.isEmpty()) {
+                sb.append("; ");
+            }
+            sb.append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        return sb.toString();
+    }
+
+    private static String jsonField(String body, String field) {
+        if (body == null) {
+            return null;
+        }
+        String needle = "\"" + field + "\":";
+        int idx = body.indexOf(needle);
+        if (idx < 0) {
+            return null;
+        }
+        int start = idx + needle.length();
+        char first = body.charAt(start);
+        if (first == '"') {
+            int end = body.indexOf('"', start + 1);
+            return body.substring(start + 1, end);
+        }
+        int end = start;
+        while (end < body.length() && ",}".indexOf(body.charAt(end)) < 0) {
+            end++;
+        }
+        return body.substring(start, end).trim();
+    }
+
+    private record Session(int status, String body, String cookieHeader, String csrfToken) {}
+}

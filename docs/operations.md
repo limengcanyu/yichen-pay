@@ -91,6 +91,7 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_billing_charge_skipped_total` | Counter | 本轮跳过扣款的账单数 |
 | `yichen_billing_charge_exhausted_total` | Counter | 重试阶梯耗尽转 `PAST_DUE` 的订阅数 |
 | `yichen_billing_charge_failures_total` | Counter | 扣款任务处理异常的账单数 |
+| `yichen_billing_charge_manual_retry_total` | Counter | 控制台手动重扣次数 |
 
 任务默认不开启（`yichen.billing.scheduler-enabled=false`）。开启后按 `yichen.billing.cron`
 （默认 02:30，时区 `yichen.billing.zone` 默认 Asia/Shanghai）运行，单次最多处理
@@ -115,6 +116,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
   靠渠道流水对账确认真实结果；确认后再人工关单或用对账结果收口
 - `charge.exhausted` 表示阶梯走完仍未收到款，订阅已转 `PAST_DUE`，账单仍 `OPEN`
   等人工处理；此时再调度不会继续扣款
+- 阶梯耗尽或结果未知时，可在控制台「扣款尝试」页按账单查失败原因，改绑有效支付方式后手动重扣；
+  `charge.manual_retry` 只统计手动动作，失败仍按 `charge.failed` 计入
 
 ### 限流与审计
 

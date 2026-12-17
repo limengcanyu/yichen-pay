@@ -834,6 +834,73 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/billing/charge-attempts:
+    get:
+      tags: [控制台]
+      summary: 分页查询订阅扣款尝试
+      description: 一条扣款尝试即一条关联账单的支付单；仅平台管理员可访问。
+      operationId: consoleListChargeAttempts
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: status
+          in: query
+          description: 支付单状态过滤
+          schema:
+            type: string
+            enum: [CREATED, PAYING, SUCCEEDED, FAILED, CLOSED]
+        - name: invoiceId
+          in: query
+          description: 只看某张账单的尝试
+          schema: {type: string}
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeAttemptPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/console/billing/charge-attempts/{paymentOrderId}/retry:
+    post:
+      tags: [控制台]
+      summary: 手动重扣一笔失败的扣款尝试
+      description: 仅 FAILED 且账单仍待支付、订阅未取消、有有效支付方式时可重扣；返回新支付单号与状态。
+      operationId: consoleRetryChargeAttempt
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: paymentOrderId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 重扣结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeRetryResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/ChannelError'
   /api/console/users:
     get:
       tags: [控制台]
@@ -2279,6 +2346,72 @@ components:
           type: string
           format: date-time
           nullable: true
+    ChargeAttempt:
+      type: object
+      description: 一次订阅扣款尝试，即一条关联账单的支付单。
+      required: [paymentOrderId, invoiceId, attemptNo, amountMinor, currency, status, createdAt, updatedAt]
+      properties:
+        paymentOrderId:
+          type: string
+        invoiceId:
+          type: string
+        subscriptionId:
+          type: string
+          nullable: true
+        customerId:
+          type: string
+          nullable: true
+        attemptNo:
+          type: integer
+          description: 同一账单内按创建顺序的序号，手动重扣也占一个序号
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        provider:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [CREATED, PAYING, SUCCEEDED, FAILED, CLOSED]
+        channelTradeNo:
+          type: string
+          nullable: true
+        failureReason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ChargeAttemptPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChargeAttempt'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
+    ChargeRetryResult:
+      type: object
+      required: [paymentOrderId, status]
+      properties:
+        paymentOrderId:
+          type: string
+          description: 重扣产生的支付单号；账单已有在途单时为该单号
+        status:
+          type: string
+          description: 支付单落库后的状态，SUCCEEDED 表示本次扣款成功
     WebhookDeliveryPage:
       type: object
       required: [items, total, page, size]

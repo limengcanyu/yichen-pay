@@ -3,6 +3,8 @@ import type {
   AuditLogRow,
   BatchDetail,
   ChannelStatement,
+  ChargeAttempt,
+  ChargeRetryResult,
   ConsolePayment,
   ConsoleRefund,
   ConsoleUser,
@@ -289,5 +291,30 @@ export interface AuditLogQuery {
 
 export async function listAuditLogs(query: AuditLogQuery): Promise<PageResult<AuditLogRow>> {
   const { data } = await http.get<PageResult<AuditLogRow>>('/audit-logs', { params: query })
+  return data
+}
+
+export interface ChargeAttemptQuery {
+  page: number
+  size: number
+  status?: string
+  invoiceId?: string
+}
+
+/** 扣款尝试分页查询，仅平台管理员可访问。 */
+export async function listChargeAttempts(
+  query: ChargeAttemptQuery
+): Promise<PageResult<ChargeAttempt>> {
+  const { data } = await http.get<PageResult<ChargeAttempt>>('/billing/charge-attempts', {
+    params: query
+  })
+  return data
+}
+
+/** 手动重扣一笔失败的扣款尝试，返回新支付单号与状态。 */
+export async function retryChargeAttempt(paymentOrderId: string): Promise<ChargeRetryResult> {
+  const { data } = await http.post<ChargeRetryResult>(
+    `/billing/charge-attempts/${encodeURIComponent(paymentOrderId)}/retry`
+  )
   return data
 }

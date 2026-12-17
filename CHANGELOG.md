@@ -24,6 +24,12 @@
 
 ### 新增
 
+- 扣款尝试与控制台手动重扣（M31-3）：`GET /api/console/billing/charge-attempts` 分页查看
+  订阅扣款尝试（按账单 / 状态过滤，含失败原因与同账单内的尝试序号），
+  `POST /api/console/billing/charge-attempts/{paymentOrderId}/retry` 对失败尝试立即重扣一次，
+  幂等键 `PAY-<账单号>-M<n>`、不重置阶梯，重扣成功同样把账单置 `PAID` 并恢复订阅；
+  两个端点仅平台管理员可访问，重扣写审计 `CHARGE_RETRY`，新增指标
+  `yichen.billing.charge.manual_retry`，控制台新增「扣款尝试」页面
 - 订阅自动扣款（M31-2）：`PaymentGateway` 增加免密扣款端口（`supportsCharge` + `charge`，
   默认不支持，`fake` 与 Stripe 已实现）；`SubscriptionChargeJob` 扫描即将到期的 `OPEN` 账单，
   用订阅的有效支付方式扣款，成功后账单 `PAID`、订阅恢复 `ACTIVE`，被拒按 `1/3/5/7` 天阶梯重试，

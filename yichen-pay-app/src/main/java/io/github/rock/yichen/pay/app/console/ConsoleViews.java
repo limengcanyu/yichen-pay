@@ -154,4 +154,23 @@ public final class ConsoleViews {
     /** 投递积压概览：各状态计数与最老待投递事件时间，按登录商户切片；alerting 表示是否达到告警阈值。 */
     public record WebhookDeliverySummary(
             long pending, long sending, long sent, long dead, Instant oldestPendingCreatedAt, boolean alerting) {}
+
+    /** 扣款尝试：一条关联账单的支付单，attemptNo 为同一账单内按创建顺序的序号。 */
+    public record ChargeAttemptRow(
+            String paymentOrderId,
+            String invoiceId,
+            String subscriptionId,
+            String customerId,
+            int attemptNo,
+            long amountMinor,
+            String currency,
+            String provider,
+            String status,
+            String channelTradeNo,
+            String failureReason,
+            Instant createdAt,
+            Instant updatedAt) {}
+
+    /** 手动重扣结果：新支付单号与实际状态，前端据此提示成功或仍失败。 */
+    public record ChargeRetryResponse(String paymentOrderId, String status) {}
 }

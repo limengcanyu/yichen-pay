@@ -66,7 +66,7 @@
 | M28 | 镜像安全基线与 CI 修复 | ✅ 已完成 |
 | M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
 | M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | ✅ 已完成 |
-| M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯 | 🚧 进行中（M31-1、M31-2 已完成） |
+| M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯、控制台重扣 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -326,6 +326,14 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M31-3 扣款尝试与手动重扣：不新增表，`ConsoleQueryRepository.listChargeAttempts` 用
+  `payment_order` join `invoice`（LEFT JOIN `subscription`）做只读模型，`ROW_NUMBER()` 给出
+  同账单内尝试序号，支持按 `status` / `invoiceId` 过滤与倒序分页；`ChargeAttemptRetryService`
+  只允许 `FAILED` 尝试、账单 `OPEN`、订阅未 `CANCELED`、有 `ACTIVE` 支付方式时重扣，
+  幂等键 `PAY-<账单号>-M<n>`（与自动阶梯 `A<n>` 区分），不重置阶梯；控制台两个端点挂在
+  `/api/console/billing/**` 且仅 `PLATFORM_ADMIN` 可访问，重扣写审计 `CHARGE_RETRY`，
+  指标 `yichen.billing.charge.manual_retry`；前端 `/billing/charge-attempts` 页面；
+  设计取舍见 `docs/adr/0034-charge-attempt-console-and-manual-retry.md`
 - M31-2 订阅自动扣款：`PaymentGateway` 增加 `supportsCharge()` 与 `charge(ChargeRequest)`
   两个 default 方法（默认不支持，`fake` 按 token 前缀 `fail_` 模拟拒付，Stripe 走
   `PaymentIntent` + `off_session=true` + `confirm=true` + `Idempotency-Key`，402 视为业务失败）；

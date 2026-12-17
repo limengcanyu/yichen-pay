@@ -107,6 +107,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   ArrowDown,
   Bell,
+  CreditCard,
   DataLine,
   Key,
   Memo,
@@ -133,6 +134,7 @@ const tradeNav = [
 const accessNav = [{ path: '/api-keys', label: '我的 API Key', icon: Key }]
 
 const adminNav = [
+  { path: '/billing/charge-attempts', label: '扣款尝试', icon: CreditCard },
   { path: '/reconciliation/statements', label: '渠道流水', icon: Tickets },
   { path: '/merchants', label: '商户管理', icon: Shop },
   { path: '/users', label: '账号管理', icon: User },
@@ -148,6 +150,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/webhooks')) return 'Webhook 投递'
   if (path.startsWith('/merchants')) return '商户管理'
   if (path.startsWith('/users')) return '账号管理'
+  if (path.startsWith('/billing/charge-attempts')) return '扣款尝试'
   if (path.startsWith('/audit-logs')) return '审计日志'
   if (path.startsWith('/reconciliation/statements')) return '渠道流水'
   if (path.startsWith('/reconciliation/')) return '对账明细'
