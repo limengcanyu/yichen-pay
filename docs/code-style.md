@@ -98,9 +98,9 @@
 本地命令：
 
 ```bash
-mvn spotless:apply                          # 格式化 Java
-mvn spotless:check                          # 校验 Java 格式（mvn verify 已包含）
-mvn verify                                  # 测试 + 格式 + ArchUnit 架构约束
+./mvnw spotless:apply                          # 格式化 Java
+./mvnw spotless:check                          # 校验 Java 格式（./mvnw verify 已包含）
+./mvnw verify                                  # 测试 + 格式 + ArchUnit 架构约束
 cd yichen-pay-console
 npm run test                                # Vitest 单元测试
 npm run lint                                # 前端 ESLint 静态检查
@@ -108,8 +108,8 @@ npm run format                              # 格式化前端 TS / Vue
 npm run format:check                        # 校验前端格式
 ```
 
-CI 门禁：`mvn -B verify` 执行 `spotless:check`、全量测试与 `ArchitectureTest`；
-`console` 作业执行 `npm run lint`、`npm run format:check` 与 `npm run build`（含 `vue-tsc` 类型检查）。
+CI 门禁：`./mvnw -B verify`（Maven Wrapper 固定 3.9.9）执行 `spotless:check`、全量测试与 `ArchitectureTest`；
+`console` 作业执行 `npm run test`、`npm run lint`、`npm run format:check` 与 `npm run build`（含 `vue-tsc` 类型检查）。
 提交前先本地格式化并跑 lint，避免 CI 因格式或规则失败。
 
 ## 评审清单

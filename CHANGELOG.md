@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+### 修复
+
+- 控制台构建接入 Maven（`frontend-maven-plugin`）：全新 checkout 下 `mvn package` 即可产出带
+  控制台的 jar，发布镜像不再因缺少前端产物而打开空白页；`-Dskip.console=true` 可跳过，
+  `.dockerignore` 排除本地产物，保证本地、CI 与镜像构建一致
+- 控制台 SPA 深链回退改为资源解析器，`/api-keys`、`/webhooks`、`/audit-logs` 等页面刷新不再 404；
+  前端新增页面无需再同步后端路由清单，开放接口与 Actuator 路径仍保持 404
+- 创建支付改为先落库 `CREATED` 预占幂等键、再调用渠道：同一幂等键并发请求只产生一条支付单、
+  只调用一次渠道；渠道未受理时删除预占单，仍可用同一幂等键重试
+- 渠道回调可从 `CREATED` 状态直接推进，覆盖「渠道已受理、本地尚未回写」的窗口；
+  并发重复回调按有界重试收敛，不再向渠道返回 409，账本与 Outbox 不会半写
+- 账本写入改用注入的 `Clock`（原 `Instant.now()`），凭证创建时间在测试中可固定
+
 ### 新增
 
 - 新增 Vue3 商户控制台：会话登录、商户与账号管理、支付/退款/对账查询，数据按登录商户隔离
@@ -27,6 +40,22 @@
   新明文只返回一次；以上动作写入审计 `MERCHANT_STATUS_UPDATE` / `API_KEY_ROTATE`
 - 商户自助密钥治理：新增 `GET /api/console/api-keys` 查询本商户密钥，商户用户可轮换与吊销
   本商户密钥（越权返回 404，签发仍由管理员执行），控制台新增「我的 API Key」页面
+- 控制台登录失败限制：按来源 IP 统计失败次数（默认 10 次 / 5 分钟），超限返回 429 与
+  `Retry-After`，登录成功即清零；默认开启，可用 `YICHEN_CONSOLE_LOGIN_LIMIT_ENABLED` 关闭
+- 审计日志保留策略：每天分批删除超过保留期（默认 180 天）的 `audit_log` 记录，
+  单次运行有批次上限，删除量计入 `yichen.audit.purged`；可用 `YICHEN_AUDIT_RETENTION_DAYS`
+  调整，`<=0` 表示永久保留
+- 控制台接口按职责拆分：登录、支付/退款查询、对账、商户治理、Webhook、审计日志各自独立控制器，
+  抽出共享的租户切片与审计写入组件；对外路径与响应不变
+- 控制台会话加固：登录成功后换发会话 ID（防会话固定），会话与 CSRF Cookie 显式声明
+  `HttpOnly` 与 `SameSite=Lax`，`Secure` 由 `YICHEN_SESSION_COOKIE_SECURE` 控制，
+  会话超时默认 30 分钟
+- 新增 `scripts/e2e.sh` 端到端验收脚本：覆盖健康检查、支付创建与幂等、模拟回调、部分/全额退款、
+  超额退款拒绝、流水导入、对账重跑与差异工单处理，共 30 项检查
+- 前端补齐登录、商户管理、对账批次三个核心视图的 Vitest 用例（登录校验与跳转、商户停用确认、
+  批次展示与管理员入口），前端单测增至 26 个；补齐 jsdom 下的 `ResizeObserver` / `matchMedia` 测试环境
+- 新增 Maven Wrapper（`mvnw` / `mvnw.cmd`，固定 Maven 3.9.9），新环境克隆后无需预装 Maven；
+  README、快速开始、贡献指南与 CI/发布工作流统一改用 `./mvnw`
 - 商户维度限流配额：新增 `MerchantRateLimitFilter` 按商户令牌桶计数，只约束商户密钥，
   超限返回 429、`Retry-After` 与固定错误体；配置 `YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE`
   默认 0（关闭），平台全局密钥与控制台接口不受影响，指标 `yichen_merchant_rate_limit_rejected_total`

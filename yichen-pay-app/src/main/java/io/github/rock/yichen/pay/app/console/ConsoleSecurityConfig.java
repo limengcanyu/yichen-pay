@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.console;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -32,9 +33,13 @@ public class ConsoleSecurityConfig {
 
     @Bean
     public SecurityFilterChain consoleSecurityFilterChain(
-            HttpSecurity http, SecurityContextRepository contextRepository) throws Exception {
+            HttpSecurity http,
+            SecurityContextRepository contextRepository,
+            @Value("${server.servlet.session.cookie.same-site:Lax}") String cookieSameSite,
+            @Value("${server.servlet.session.cookie.secure:false}") boolean cookieSecure)
+            throws Exception {
         http.securityContext(security -> security.securityContextRepository(contextRepository))
-                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository())
+                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository(cookieSameSite, cookieSecure))
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         .ignoringRequestMatchers(
                                 "/api/payments/**",
@@ -105,8 +110,11 @@ public class ConsoleSecurityConfig {
         return configuration.getAuthenticationManager();
     }
 
-    private CookieCsrfTokenRepository csrfTokenRepository() {
-        return CookieCsrfTokenRepository.withHttpOnlyFalse();
+    private CookieCsrfTokenRepository csrfTokenRepository(String cookieSameSite, boolean cookieSecure) {
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        repository.setCookieCustomizer(
+                cookie -> cookie.sameSite(cookieSameSite).secure(cookieSecure).path("/"));
+        return repository;
     }
 
     private static void writeJson(HttpServletResponse response, int status, String message) throws IOException {

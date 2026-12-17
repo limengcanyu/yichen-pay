@@ -2,7 +2,7 @@ package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
 import io.github.rock.yichen.pay.core.port.LedgerPort;
 import java.sql.Timestamp;
-import java.time.Instant;
+import java.time.Clock;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -13,9 +13,11 @@ import org.springframework.stereotype.Repository;
 public class JdbcLedgerRepository implements LedgerPort {
 
     private final JdbcClient jdbc;
+    private final Clock clock;
 
-    public JdbcLedgerRepository(JdbcClient jdbc) {
+    public JdbcLedgerRepository(JdbcClient jdbc, Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
     }
 
     @Override
@@ -28,7 +30,7 @@ public class JdbcLedgerRepository implements LedgerPort {
                         """)
                 .param("entryNo", entry.entryNo())
                 .param("occurredAt", Timestamp.from(entry.occurredAt()))
-                .param("createdAt", Timestamp.from(Instant.now()))
+                .param("createdAt", Timestamp.from(clock.instant()))
                 .update();
         if (inserted == 0) {
             return;

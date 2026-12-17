@@ -187,7 +187,7 @@ String refundId = client.refund(paymentId,
 
 - 网络异常与 5xx 默认重试 2 次；4xx 直接抛 `YichenPayException`（含 HTTP 状态码与服务端 message）
 - `WebhookSignatureVerifier` 校验出站 Webhook 的 `X-Yichen-Signature`（HMAC + 时间窗口）
-- 安装到本地仓库：`mvn -pl yichen-pay-sdk install`；尚未发布到中央仓库
+- 安装到本地仓库：`./mvnw -pl yichen-pay-sdk install`；尚未发布到中央仓库
 
 ## 文档站
 
@@ -204,20 +204,33 @@ python3 -m venv .venv-docs
 
 ## 开发
 
-需要 JDK 21 + Maven 3.9+。
+需要 JDK 21 + Maven 3.9+。仓库自带 Maven Wrapper（`./mvnw` 固定 3.9.9），本机无需另装 Maven。
 
 ```bash
-mvn test          # 运行单元测试与集成测试
-mvn package       # 编译打包
+./mvnw test          # 运行单元测试与集成测试
+./mvnw package       # 编译打包
 ```
+
+控制台（`yichen-pay-console`）由 Maven 在 `generate-resources` 阶段自动构建，Node 由
+`frontend-maven-plugin` 下载到模块 `target/`，构建机无需预装 Node；只跑后端时可加
+`-Dskip.console=true` 跳过。单独开发前端：
+
+```bash
+cd yichen-pay-console
+npm ci
+npm run dev       # http://localhost:5173，/api 代理到 8080
+```
+
+打包后的控制台由应用直接托管，启动后访问 `http://localhost:8080`，首次登录需设置
+`YICHEN_ADMIN_PASSWORD`（未设置时跳过管理员初始化）。
 
 ### 本地运行
 
 ```bash
 docker compose up -d
 export YICHEN_DEV_ENDPOINTS_ENABLED=true   # 演示接口 /api/dev/... 默认关闭
-mvn -DskipTests install
-mvn -pl yichen-pay-app spring-boot:run
+./mvnw -DskipTests install
+./mvnw -pl yichen-pay-app spring-boot:run
 ```
 
 ### 一键部署（Docker Compose）
@@ -239,6 +252,8 @@ YICHEN_GATEWAY=stripe STRIPE_SECRET_KEY=sk_test_xxx docker compose up --build -d
 > 这套 Compose 面向本地演示：默认使用 `fake` 渠道并开启 `/api/dev` 模拟回调端点，
 > 8080 直接对外暴露。生产部署请设置 `YICHEN_DEV_ENDPOINTS_ENABLED=false`、配置高强度
 > `YICHEN_API_KEY` 与独立的 `YICHEN_ACTUATOR_API_KEY`、开启 `YICHEN_RATE_LIMIT_ENABLED=true`、
+> 经 TLS 暴露时设置 `YICHEN_SESSION_COOKIE_SECURE=true`、按合规要求调整
+> `YICHEN_AUDIT_RETENTION_DAYS`（默认 180 天，`<=0` 永久保留）、
 > 改用真实渠道，并置于带全局限流与 TLS 的 API 网关 / 反向代理之后。
 > 详细结论见 [安全审计](docs/security-audit.md)。
 
@@ -268,7 +283,7 @@ curl -s -X POST localhost:8080/api/payments/<id>/refunds \
 export YICHEN_GATEWAY=stripe
 export STRIPE_SECRET_KEY=sk_test_xxx
 export STRIPE_WEBHOOK_SECRET=whsec_xxx
-mvn -pl yichen-pay-app spring-boot:run
+./mvnw -pl yichen-pay-app spring-boot:run
 ```
 
 Webhook 地址填 `https://你的域名/api/notifications/stripe`。
@@ -397,6 +412,20 @@ docker run --rm -i \
 
 结果只用于本机回归对比，不代表生产容量。注意 `YICHEN_WEBHOOK_ENABLED=false` 时事件会一直停留在
 `outbox_event` 的 `PENDING`；压测后可用 `docker compose down -v` 重置数据，或开启 Webhook 让投递器消费。
+
+### 端到端验收
+
+服务启动后（`docker compose up -d --build`，默认 fake 渠道并开启 `/api/dev` 调试端点）执行：
+
+```bash
+./scripts/e2e.sh                                   # 默认 http://localhost:8080
+BASE_URL=http://localhost:18080 ./scripts/e2e.sh   # 指定地址
+```
+
+脚本依赖 `curl` 与 `jq`，共 30 项检查：健康检查、创建支付与幂等、模拟回调、支付查询、
+部分退款与 `PARTIALLY_REFUNDED`、超额退款被拒、退款幂等、全额退款、渠道流水导入、
+对账触发与重跑、渠道独有差异识别、差错工单生成与关闭。每次运行生成独立商户单号，
+可重复执行；库中已有生效商户密钥时需传 `YICHEN_API_KEY=你的密钥`。
 
 ### 退款卡单补偿
 

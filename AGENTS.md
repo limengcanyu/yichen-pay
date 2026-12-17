@@ -154,7 +154,7 @@ M4-2 一键部署已交付：
 - `docker-compose.yml` 增加 `app` 服务：`depends_on` 等待 PostgreSQL 健康，`DB_URL` 指向
   `postgres:5432`，暴露 8080，并配置 `/actuator/health` 健康检查
 - 新增 `.dockerignore`，避免把 `target/`、IDE 配置、日志打进构建上下文
-- 验收：`docker compose up --build -d` 后 `/actuator/health` 为 `UP`，e2e 脚本 12 项全部通过
+- 验收：`docker compose up --build -d` 后 `/actuator/health` 为 `UP`，`scripts/e2e.sh` 30 项全部通过
 
 M4-3 压测已交付：
 
@@ -303,6 +303,19 @@ M8-M19 摘要：
   `yichen.webhook.backlog.alerting`、累加 `yichen.webhook.backlog.alerts`；只在状态切换时记录与计数；
   概览接口新增 `alerting`，投递页顶部提示，不自动重发；设计取舍见
   `docs/adr/0022-webhook-backlog-alert.md`
+- 控制台登录失败限制：`ConsoleLoginAttemptLimiter` 按来源 IP 统计认证失败次数（默认 10 次 /
+  5 分钟），超限返回 429 + `Retry-After`，登录成功清零；`yichen.console-login-limit.*` 可调，
+  多实例与代理后仍需网关兜底；设计取舍见 `docs/adr/0025-console-login-failure-limit.md`
+- 审计日志保留：`AuditLogRetentionJob` 每天 03:30 分批删除超过保留期（默认 180 天）的
+  `audit_log`，单次最多 50 批 × 1000 行，删除量计入 `yichen.audit.purged`；
+  `yichen.audit.retention.*` 可调，`days<=0` 永久保留；设计取舍见 `docs/adr/0026-audit-log-retention.md`
+- 控制台接口拆分：原 730 行 `ConsoleController` 按职责拆为 `ConsoleAuthController`、
+  `ConsolePaymentQueryController`、`ConsoleReconciliationController`、`ConsoleMerchantController`、
+  `ConsoleWebhookController`、`ConsoleAuditLogController`，共享 `ConsoleSupport` / `ConsoleAuditRecorder`；
+  路径与契约不变，设计取舍见 `docs/adr/0027-console-controller-split.md`
+- 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
+  `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
+  设计取舍见 `docs/adr/0028-console-session-hardening.md`
 
 ## 合规红线（不可突破）
 
@@ -316,7 +329,7 @@ M8-M19 摘要：
 | 项 | 选择 |
 |---|---|
 | 语言 | Java 21 |
-| 构建 | Maven 3.9+，多模块 |
+| 构建 | Maven 3.9+（`./mvnw` 固定 3.9.9），多模块 |
 | 框架 | Spring Boot 4（M1 引入，领域层保持纯 Java；M7 后升级以修复依赖漏洞） |
 | 数据库 | PostgreSQL，迁移用 Flyway |
 | 数据访问 | Spring `JdbcClient` 手写 SQL，不用 JPA |
@@ -400,19 +413,20 @@ io.github.rock.yichen.pay.<module>.<layer>
 
 ## 常用命令
 
-本机默认 JDK 为 25，编译与测试必须使用 JDK 21：
+本机默认 JDK 为 25，编译与测试必须使用 JDK 21；Maven 通过仓库自带 `./mvnw` 调用，无需本机安装：
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 
-mvn test                                                    # 全部测试（含 Testcontainers 集成测试）
-mvn -pl yichen-pay-core test                                # 单模块测试
-mvn -pl yichen-pay-core -Dtest=PaymentOrderTest test        # 单个测试类
-mvn package -DskipTests                                     # 打包
-mvn spotless:apply                                          # 格式化 Java（palantir-java-format）
-mvn spotless:check                                          # 校验 Java 格式（verify 阶段自动执行）
+./mvnw test                                                    # 全部测试（含 Testcontainers 集成测试）
+./mvnw -pl yichen-pay-core test                                # 单模块测试
+./mvnw -pl yichen-pay-core -Dtest=PaymentOrderTest test        # 单个测试类
+./mvnw package -DskipTests                                     # 打包
+./mvnw spotless:apply                                          # 格式化 Java（palantir-java-format）
+./mvnw spotless:check                                          # 校验 Java 格式（verify 阶段自动执行）
+./mvnw -Dskip.console=true test                                # 跳过控制台构建，只跑后端（首次构建会下载 Node 并 npm ci）
 docker compose up -d                                        # 启动本地 PostgreSQL
-mvn -pl yichen-pay-app spring-boot:run                      # 启动服务
+./mvnw -pl yichen-pay-app spring-boot:run                      # 启动服务
 .venv-docs/bin/mkdocs build --strict                        # 构建文档站（需先 pip install -r requirements-docs.txt）
 ```
 
@@ -427,7 +441,8 @@ npm run build          # vue-tsc 类型检查 + 构建
 ```
 
 > 本机 Docker 为 29，已不支持 Docker API 1.32。surefire 里固定 `api.version=1.44`，
-> 如换到旧版 Docker 需下调该值。
+> 如换到旧版 Docker 需下调该值。surefire 同时把 Ryuk 重连超时调到 120s，避免 Docker Desktop
+> 网络抖动被误判为测试会话结束、把 PostgreSQL 测试容器提前回收。
 
 ## 文档索引
 

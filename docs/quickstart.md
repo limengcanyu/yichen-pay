@@ -3,19 +3,23 @@
 ## 环境要求
 
 - JDK 21
-- Maven 3.9+
+- Maven 3.9+（可选；仓库自带 `./mvnw`，固定 3.9.9）
 - Docker（本地 PostgreSQL 或一键部署）
 
 > 本机默认 JDK 若为其他版本，编译与测试前执行
 > `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`。
 
+控制台由 Maven 自动构建（`frontend-maven-plugin` 会下载 Node，无需预装）；只跑后端测试时
+可加 `-Dskip.console=true`。纯前端开发在 `yichen-pay-console/` 下执行 `npm ci && npm run dev`，
+访问 `http://localhost:5173`，`/api` 会代理到 8080。
+
 ## 本地运行
 
 ```bash
 docker compose up -d                 # 启动 PostgreSQL
-mvn -DskipTests install
+./mvnw -DskipTests install
 export YICHEN_DEV_ENDPOINTS_ENABLED=true   # 演示接口 /api/dev/... 默认关闭
-mvn -pl yichen-pay-app spring-boot:run
+./mvnw -pl yichen-pay-app spring-boot:run
 ```
 
 服务默认监听 `8080`，健康检查：
@@ -81,6 +85,6 @@ curl -s -X POST localhost:8080/api/payments/<id>/refunds \
 ## 测试
 
 ```bash
-mvn test                  # 全量测试（含 Testcontainers 集成测试）
-mvn -pl yichen-pay-core test
+./mvnw test                  # 全量测试（含 Testcontainers 集成测试）
+./mvnw -pl yichen-pay-core test
 ```

@@ -4,7 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.rock.yichen.pay.app.console.ConsoleController;
+import io.github.rock.yichen.pay.app.console.ConsoleAuditLogController;
+import io.github.rock.yichen.pay.app.console.ConsoleAuthController;
+import io.github.rock.yichen.pay.app.console.ConsoleMerchantController;
+import io.github.rock.yichen.pay.app.console.ConsolePaymentQueryController;
+import io.github.rock.yichen.pay.app.console.ConsoleReconciliationController;
+import io.github.rock.yichen.pay.app.console.ConsoleWebhookController;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.parser.OpenAPIV3Parser;
 import io.swagger.v3.parser.core.models.ParseOptions;
@@ -66,7 +71,12 @@ class OpenApiContractTest {
                 NotificationController.class,
                 ReconciliationController.class,
                 DevPaymentController.class,
-                ConsoleController.class)) {
+                ConsoleAuthController.class,
+                ConsolePaymentQueryController.class,
+                ConsoleReconciliationController.class,
+                ConsoleMerchantController.class,
+                ConsoleWebhookController.class,
+                ConsoleAuditLogController.class)) {
             String base = "";
             RequestMapping root = controller.getAnnotation(RequestMapping.class);
             if (root != null && root.value().length > 0) {

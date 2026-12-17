@@ -26,6 +26,12 @@
 | [0020](0020-webhook-delivery-backlog.md) | Webhook 投递积压概览 | 已采纳 |
 | [0021](0021-per-merchant-quota.md) | 商户配额按商户配置 | 已采纳 |
 | [0022](0022-webhook-backlog-alert.md) | Webhook 积压告警 | 已采纳 |
+| [0023](0023-console-build-and-spa-fallback.md) | 控制台构建接入与 SPA 深链回退 | 已采纳 |
+| [0024](0024-payment-creation-reservation-and-callback-retry.md) | 支付创建的本地预占与回调并发处理 | 已采纳 |
+| [0025](0025-console-login-failure-limit.md) | 控制台登录失败次数限制 | 已采纳 |
+| [0026](0026-audit-log-retention.md) | 审计日志保留与清理 | 已采纳 |
+| [0027](0027-console-controller-split.md) | 控制台接口按职责拆分控制器 | 已采纳 |
+| [0028](0028-console-session-hardening.md) | 控制台会话加固 | 已采纳 |
 
 ## 约定
 

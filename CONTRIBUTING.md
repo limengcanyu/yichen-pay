@@ -8,19 +8,19 @@
 ## 开发环境
 
 - JDK 21（本机默认 JDK 若非 21，先 `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`）
-- Maven 3.9+
+- Maven 3.9+（可选；直接用仓库自带 `./mvnw` 即可）
 - Docker（Testcontainers 集成测试与本地 PostgreSQL 需要）
 
 ```bash
 docker compose up -d
-mvn test
+./mvnw test
 ```
 
 ## 流程
 
 1. Fork 仓库并从 `main` 切出功能分支，例如 `feat/refund-retry`
 2. 小步提交，提交信息使用 `<type>: <中文描述>`，`type` 取 `feat` / `fix` / `docs` / `test` / `chore`
-3. 提交 PR 前确保 `mvn verify` 通过；前端运行 `npm run format:check` 与 `npm run build`；涉及文档时运行 `mkdocs build --strict`
+3. 提交 PR 前确保 `./mvnw verify` 通过；前端运行 `npm run format:check` 与 `npm run build`；涉及文档时运行 `mkdocs build --strict`
 4. PR 描述写清动机、行为变化与验证方式，并关联对应 Issue
 
 ## 硬性要求
