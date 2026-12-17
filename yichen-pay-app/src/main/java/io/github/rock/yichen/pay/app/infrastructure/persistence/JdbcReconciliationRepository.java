@@ -282,6 +282,26 @@ public class JdbcReconciliationRepository {
                 rs.getTimestamp("updated_at").toInstant());
     }
 
+    /** 指定状态的差错工单数量，供积压指标使用。 */
+    public long countTicketsByStatus(String status) {
+        Long count = jdbc.sql("SELECT COUNT(*) FROM recon_diff_ticket WHERE status = :status")
+                .param("status", status)
+                .query(Long.class)
+                .single();
+        return count == null ? 0 : count;
+    }
+
+    /** 指定状态中最早创建的工单时间；无记录时为空。 */
+    public Optional<Instant> oldestTicketCreatedAt(String status) {
+        List<Timestamp> rows = jdbc.sql("SELECT MIN(created_at) FROM recon_diff_ticket WHERE status = :status")
+                .param("status", status)
+                .query((rs, rowNum) -> rs.getTimestamp(1))
+                .list();
+        return rows.isEmpty()
+                ? Optional.empty()
+                : Optional.ofNullable(rows.get(0)).map(Timestamp::toInstant);
+    }
+
     /** 本地成功流水，{@code bizNo} 为渠道交易号，{@code merchantId} 为支付单归属商户。 */
     public record LocalRecord(
             ChannelStatementPort.Kind kind,

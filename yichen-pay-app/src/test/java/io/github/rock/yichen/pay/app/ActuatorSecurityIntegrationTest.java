@@ -81,6 +81,31 @@ class ActuatorSecurityIntegrationTest {
         assertTrue(response.getBody().contains("yichen_payments_total"));
     }
 
+    @Test
+    @DisplayName("HTTP Basic 密码为运维密钥时可读取指标，供 Prometheus 抓取")
+    void prometheusAcceptsBasicAuthWithKeyAsPassword() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBasicAuth("prometheus", "ops-secret");
+
+        ResponseEntity<String> response =
+                rest.exchange("/actuator/prometheus", HttpMethod.GET, new HttpEntity<>(headers), String.class);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("yichen_payments_total"));
+    }
+
+    @Test
+    @DisplayName("HTTP Basic 密码错误仍返回 401")
+    void prometheusRejectsBasicAuthWithWrongPassword() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBasicAuth("prometheus", "wrong");
+
+        ResponseEntity<String> response =
+                rest.exchange("/actuator/prometheus", HttpMethod.GET, new HttpEntity<>(headers), String.class);
+
+        assertEquals(401, response.getStatusCode().value());
+    }
+
     private ResponseEntity<String> requestWithKey(String path, String key) {
         HttpHeaders headers = new HttpHeaders();
         headers.set(ActuatorSecurityFilter.HEADER_NAME, key);

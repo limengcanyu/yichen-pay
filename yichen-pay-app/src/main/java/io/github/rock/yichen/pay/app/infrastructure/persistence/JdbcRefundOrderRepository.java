@@ -110,6 +110,26 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
                 .list();
     }
 
+    /** 指定状态的退款单数量，供积压指标使用。 */
+    public long countByStatus(RefundStatus status) {
+        Long count = jdbc.sql("SELECT COUNT(*) FROM refund_order WHERE status = :status")
+                .param("status", status.name())
+                .query(Long.class)
+                .single();
+        return count == null ? 0 : count;
+    }
+
+    /** 指定状态中最早创建的时间；无记录时为空。 */
+    public Optional<Instant> oldestCreatedAtByStatus(RefundStatus status) {
+        List<Timestamp> rows = jdbc.sql("SELECT MIN(created_at) FROM refund_order WHERE status = :status")
+                .param("status", status.name())
+                .query((rs, rowNum) -> rs.getTimestamp(1))
+                .list();
+        return rows.isEmpty()
+                ? Optional.empty()
+                : Optional.ofNullable(rows.get(0)).map(Timestamp::toInstant);
+    }
+
     private RefundOrder map(ResultSet rs) throws SQLException {
         Currency currency = Currency.getInstance(rs.getString("currency"));
         return RefundOrder.restore(

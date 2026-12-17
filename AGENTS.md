@@ -64,7 +64,7 @@
 | M26 | 控制台控制器拆分 | ✅ 已完成 |
 | M27 | 控制台会话加固 | ✅ 已完成 |
 | M28 | 镜像安全基线与 CI 修复 | ✅ 已完成 |
-| M29 | 可观测性闭环：指标补齐、抓取与告警 | 🚧 进行中 |
+| M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -324,6 +324,13 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M29 可观测性闭环：新增 `BacklogMetrics` 采集退款卡单（数量、最老等待）与对账工单
+  （`OPEN`/`RESOLVED` 数量、最老 `OPEN` 等待）；`PayMetrics` 增加 `yichen.webhook.enabled`，
+  关闭 Webhook 时 Outbox 积压告警不再误报；`ActuatorSecurityFilter` 兼容 HTTP Basic
+  （密码为运维密钥，用户名忽略），供 Prometheus `basic_auth` 抓取；compose 新增
+  `observability` profile（Prometheus 3.17 + Grafana 13.4，端口仅绑 127.0.0.1），
+  规则与面板在 `deploy/observability/`，说明见 `docs/operations.md`；设计取舍见
+  `docs/adr/0029-observability-alerting.md`
 
 ## 合规红线（不可突破）
 

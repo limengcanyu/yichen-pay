@@ -176,10 +176,10 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [x] M28 镜像安全基线与 CI 修复
   - [x] 运行镜像升级 Ubuntu 安全补丁，移除基础镜像自带的 `pebble`
   - [x] 文档站链接改为站外绝对地址，CI 四个任务全绿
-- [ ] M29 可观测性闭环
+- [x] M29 可观测性闭环
   - [x] 设计文档与运维手册：ADR 0029、`docs/operations.md`
-  - [ ] 补齐退款卡单、对账工单四个积压指标
-  - [ ] compose `observability` profile：Prometheus 规则与 Grafana 总览面板
+  - [x] 补齐退款卡单、对账工单四个积压指标
+  - [x] compose `observability` profile：Prometheus 9 条告警规则与 Grafana 总览面板
 
 ## API 契约
 

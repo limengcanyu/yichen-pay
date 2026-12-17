@@ -7,6 +7,8 @@
 
 ### 修复
 
+- Actuator 保护兼容 HTTP Basic（密码为运维密钥），供 Prometheus 抓取；Webhook 关闭时
+  Outbox 积压告警不再误报
 - 发布镜像运行阶段升级 Ubuntu 安全补丁（glibc 2.43-2ubuntu2.8）并移除基础镜像自带、未被 dpkg
   管理的 `pebble`（Go 二进制），清除 Trivy 阻断的 `libc-bin` 与 `stdlib` 两条 HIGH 漏洞
 - 控制台构建接入 Maven（`frontend-maven-plugin`）：全新 checkout 下 `mvn package` 即可产出带
@@ -22,7 +24,10 @@
 
 ### 新增
 
-- 新增 Vue3 商户控制台：会话登录、商户与账号管理、支付/退款/对账查询，数据按登录商户隔离
+- 可观测性闭环：新增退款卡单与对账工单四个积压指标，`docker compose --profile observability`
+  可一键拉起 Prometheus 与 Grafana，内置 9 条告警规则与一张总览面板，指标与处置步骤见
+  `docs/operations.md`
+- Vue3 商户控制台：会话登录、商户与账号管理、支付/退款/对账查询，数据按登录商户隔离
 - 新增多商户 API Key：控制台签发与吊销，明文仅返回一次，库中仅保存 SHA-256 摘要
 - 开放 API 按密钥归属写入支付单，跨商户查询与退款统一返回 404
 - 新增 `merchant`、`app_user`、`merchant_api_key` 迁移（V7/V8）

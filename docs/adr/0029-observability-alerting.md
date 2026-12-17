@@ -16,7 +16,7 @@ M4 已经把业务指标埋进 `/actuator/prometheus`，但仓库里只有「暴
 
 已有指标（M4 起）：`yichen_payments_total`、`yichen_refunds_total`、`yichen_channel_errors_total`、
 `yichen_outbox_events{status}`、`yichen_outbox_oldest_pending_seconds`、
-`yichen_webhook_backlog_alerting`、`yichen_webhook_backlog_alerts_total`、
+`yichen_webhook_backlog_alerting`、`yichen_webhook_backlog_alerts_total`、`yichen_webhook_enabled`、
 `yichen_rate_limit_rejected_total`、`yichen_merchant_rate_limit_rejected_total`、`yichen_audit_purged_total`。
 
 ## 决策
@@ -37,8 +37,10 @@ Gauge 沿用现有 `PayMetrics` 的做法：在 scrape 时回调查库，查询�
 
 ### 2. 抓取与展示放进 compose 的 `observability` profile
 
-- 新增 `deploy/observability/prometheus.yml`：15 秒抓取 `app:8080/actuator/prometheus`，
-  通过 `X-Actuator-Key` 头携带 `YICHEN_ACTUATOR_API_KEY`（为空时后端本就放开，不影响本地）
+- 新增 `deploy/observability/prometheus.yml`：15 秒抓取 `app:8080/actuator/prometheus`
+- Prometheus 抓取配置不支持自定义请求头，`X-Actuator-Key` 无法直接发送；`ActuatorSecurityFilter`
+  增加 HTTP Basic 兼容：密码即 `YICHEN_ACTUATOR_API_KEY`，用户名忽略，仍用常量时间比较。
+  抓取侧通过 `basic_auth` 携带同一个密钥（为空时后端本就放开，不影响本地）
 - 新增 `deploy/observability/alerts.yml`：告警规则，见下节
 - 新增 `deploy/observability/grafana/`：provisioning 数据源 + 仪表盘 JSON，Grafana 启动即就绪，
   不依赖手工点选

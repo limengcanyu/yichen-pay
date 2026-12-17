@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.metrics;
 
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcOutboxRepository;
+import io.github.rock.yichen.pay.app.webhook.WebhookProperties;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -36,7 +37,7 @@ public class PayMetrics {
     /** 退款失败次数。 */
     private final Counter refundsFailed;
 
-    public PayMetrics(MeterRegistry registry, JdbcOutboxRepository outbox, Clock clock) {
+    public PayMetrics(MeterRegistry registry, JdbcOutboxRepository outbox, WebhookProperties webhook, Clock clock) {
         this.registry = registry;
         this.outbox = outbox;
         this.clock = clock;
@@ -55,6 +56,9 @@ public class PayMetrics {
         }
         Gauge.builder("yichen.outbox.oldest.pending.seconds", outbox, this::oldestPendingSeconds)
                 .description("最老 PENDING 事件的等待秒数")
+                .register(registry);
+        Gauge.builder("yichen.webhook.enabled", webhook, props -> props.isEnabled() ? 1 : 0)
+                .description("Webhook 投递是否启用（1 启用）；关闭时 Outbox 积压属预期")
                 .register(registry);
     }
 

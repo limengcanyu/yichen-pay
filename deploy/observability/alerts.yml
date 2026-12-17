@@ -1,0 +1,81 @@
+groups:
+  - name: yichen-pay
+    rules:
+      - alert: YichenAppDown
+        expr: up{job="yichen-pay"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "支付服务抓取失败"
+          description: "Prometheus 连续 2 分钟无法抓取 app:8080，先看容器状态与 /actuator/health。"
+
+      - alert: YichenOutboxPendingStuck
+        # Webhook 关闭时事件只写不投，积压属预期，因此仅在投递启用时告警
+        expr: max_over_time(yichen_outbox_oldest_pending_seconds[5m]) > 900 and on() yichen_webhook_enabled == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox 最老待投递事件超过 15 分钟"
+          description: "检查 Webhook 是否关闭、端点是否可达；关闭 Webhook 时积压属预期，应调大阈值或关闭本告警。"
+
+      - alert: YichenOutboxDeadBacklog
+        expr: yichen_outbox_events{status="DEAD"} > 50
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Webhook 死信超过 50 条"
+          description: "在控制台投递页按 DEAD 过滤，修复对端后单条重试；确认是签名失败还是持续 5xx。"
+
+      - alert: YichenWebhookBacklogAlerting
+        expr: yichen_webhook_backlog_alerting > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Webhook 积压告警条件成立"
+          description: "与 WebhookBacklogMonitor 的 WARN 日志对照，确认由最老等待还是 DEAD 数量触发。"
+
+      - alert: YichenRefundProcessingStuck
+        expr: yichen_refund_processing_oldest_seconds > 300
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "退款长时间停留在 PROCESSING"
+          description: "超过默认超时 60 秒的 5 倍，检查补偿任务是否在跑、渠道退款是否幂等、是否有长事务或行锁。"
+
+      - alert: YichenReconciliationTicketsOpen
+        expr: yichen_reconciliation_tickets_oldest_open_seconds > 86400
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "存在超过 24 小时未处理的差错工单"
+          description: "控制台对账页确认差异类型；补录流水后重跑批次，或按工单结论关闭。"
+
+      - alert: YichenChannelErrors
+        expr: increase(yichen_channel_errors_total[10m]) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "10 分钟内渠道错误超过 10 次"
+          description: "按 provider 定位渠道，查看 Stripe 返回码与网络；确认路由降级是否生效。"
+
+      - alert: YichenRateLimitRejected
+        expr: increase(yichen_rate_limit_rejected_total[5m]) > 50
+        labels:
+          severity: warning
+        annotations:
+          summary: "5 分钟内按 IP 限流拒绝超过 50 次"
+          description: "区分真实攻击与阈值过低；代理后确认取到的是真实客户端 IP。"
+
+      - alert: YichenMerchantQuotaRejected
+        expr: increase(yichen_merchant_rate_limit_rejected_total[5m]) > 50
+        labels:
+          severity: warning
+        annotations:
+          summary: "5 分钟内按商户配额拒绝超过 50 次"
+          description: "确认是否某商户流量突增，或配额配置过低；平台全局密钥不受该限制。"

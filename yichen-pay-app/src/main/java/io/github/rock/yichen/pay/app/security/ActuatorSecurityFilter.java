@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Base64;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -42,8 +43,7 @@ public class ActuatorSecurityFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        String provided = request.getHeader(HEADER_NAME);
-        byte[] providedKey = provided == null ? new byte[0] : provided.getBytes(StandardCharsets.UTF_8);
+        byte[] providedKey = resolveProvidedKey(request).getBytes(StandardCharsets.UTF_8);
         if (!MessageDigest.isEqual(expectedKey, providedKey)) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -52,5 +52,28 @@ public class ActuatorSecurityFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * 优先读 {@code X-Actuator-Key}；同时接受 HTTP Basic，密码即运维密钥，用户名忽略。
+     * Prometheus 的抓取配置不支持自定义请求头，只能通过 {@code basic_auth} 携带密钥。
+     */
+    private String resolveProvidedKey(HttpServletRequest request) {
+        String header = request.getHeader(HEADER_NAME);
+        if (header != null && !header.isEmpty()) {
+            return header;
+        }
+        String authorization = request.getHeader("Authorization");
+        if (authorization == null || !authorization.regionMatches(true, 0, "Basic ", 0, 6)) {
+            return "";
+        }
+        try {
+            String decoded = new String(
+                    Base64.getDecoder().decode(authorization.substring(6).trim()), StandardCharsets.UTF_8);
+            int separator = decoded.indexOf(':');
+            return separator < 0 ? "" : decoded.substring(separator + 1);
+        } catch (IllegalArgumentException ex) {
+            return "";
+        }
     }
 }

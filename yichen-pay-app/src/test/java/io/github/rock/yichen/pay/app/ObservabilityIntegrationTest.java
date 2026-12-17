@@ -76,6 +76,7 @@ class ObservabilityIntegrationTest {
         assertTrue(body.contains("yichen_outbox_events"));
         assertTrue(body.contains("status=\"PENDING\""));
         assertTrue(body.contains("yichen_outbox_oldest_pending_seconds"));
+        assertTrue(body.contains("yichen_webhook_enabled"));
     }
 
     private String unique(String prefix) {

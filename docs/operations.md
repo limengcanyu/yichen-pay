@@ -21,8 +21,9 @@ docker compose --profile observability up -d --build
 Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，仅限本地。面板与数据源由
 `deploy/observability/grafana/provisioning/` 自动装载，容器重建后仍在。
 
-应用配置了 `YICHEN_ACTUATOR_API_KEY` 时，Prometheus 抓取需要同一个值，已在
-`deploy/observability/prometheus.yml` 里通过 `X-Actuator-Key` 头引用该环境变量。
+应用配置了 `YICHEN_ACTUATOR_API_KEY` 时，Prometheus 抓取需要同一个值：Prometheus 不支持自定义
+请求头，`prometheus.yml` 用 `basic_auth` 把密钥放在密码位（用户名忽略），后端同时接受
+`X-Actuator-Key` 与这种 Basic 认证。
 
 ## 指标字典
 
@@ -58,6 +59,7 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 |---|---|---|
 | `yichen_outbox_events{status="PENDING|SENDING|SENT|DEAD"}` | Gauge | 各状态事件数量 |
 | `yichen_outbox_oldest_pending_seconds` | Gauge | 最老 `PENDING` 事件已等待秒数 |
+| `yichen_webhook_enabled` | Gauge | 1 表示 Webhook 投递启用；关闭时 Outbox 积压属预期 |
 | `yichen_webhook_backlog_alerting` | Gauge | 1 表示积压告警条件成立 |
 | `yichen_webhook_backlog_alerts_total` | Counter | 积压告警状态切换次数 |
 
@@ -101,7 +103,7 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 
 ## 排障捷径
 
-- **指标返回 401**：`YICHEN_ACTUATOR_API_KEY` 与 Prometheus 的 `X-Actuator-Key` 不一致
+- **指标返回 401**：`YICHEN_ACTUATOR_API_KEY` 与 Prometheus `basic_auth.password` 不一致
 - **Prometheus 目标 `DOWN`**：确认应用与 Prometheus 在同一 compose 网络、端口为容器内 8080，
   不要填 `127.0.0.1:8080`
 - **Grafana 面板无数据**：先看 Prometheus `/targets`，再看数据源 URL 是否为 `http://prometheus:9090`

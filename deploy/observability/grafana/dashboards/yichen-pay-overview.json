@@ -1,0 +1,150 @@
+{
+  "uid": "yichen-pay-overview",
+  "title": "Yichen Pay 总览",
+  "tags": ["yichen-pay"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-6h", "to": "now"},
+  "editable": true,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "支付速率",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "reqps", "custom": {"fillOpacity": 10, "showPoints": "never"}},
+        "overrides": []
+      },
+      "targets": [
+        {"refId": "A", "expr": "sum(rate(yichen_payments_total{result=\"created\"}[5m]))", "legendFormat": "created"},
+        {"refId": "B", "expr": "sum(rate(yichen_payments_total{result=\"succeeded\"}[5m]))", "legendFormat": "succeeded"},
+        {"refId": "C", "expr": "sum(rate(yichen_payments_total{result=\"failed\"}[5m]))", "legendFormat": "failed"}
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "退款速率",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "reqps", "custom": {"fillOpacity": 10, "showPoints": "never"}},
+        "overrides": []
+      },
+      "targets": [
+        {"refId": "A", "expr": "sum(rate(yichen_refunds_total{result=\"succeeded\"}[5m]))", "legendFormat": "succeeded"},
+        {"refId": "B", "expr": "sum(rate(yichen_refunds_total{result=\"failed\"}[5m]))", "legendFormat": "failed"}
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "渠道错误",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "reqps", "custom": {"fillOpacity": 10, "showPoints": "never"}},
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (provider, retryable) (rate(yichen_channel_errors_total[5m]))",
+          "legendFormat": "{{provider}} retryable={{retryable}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Outbox 事件状态",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "short", "custom": {"fillOpacity": 10, "showPoints": "never"}},
+        "overrides": []
+      },
+      "targets": [
+        {"refId": "A", "expr": "yichen_outbox_events", "legendFormat": "{{status}}"}
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Outbox 最老 PENDING 等待",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "s", "custom": {"fillOpacity": 10, "showPoints": "never"}},
+        "overrides": []
+      },
+      "targets": [
+        {"refId": "A", "expr": "yichen_outbox_oldest_pending_seconds", "legendFormat": "{{instance}}"}
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "退款卡单",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "short", "custom": {"fillOpacity": 10, "showPoints": "never"}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "最老等待"},
+            "properties": [{"id": "unit", "value": "s"}]
+          }
+        ]
+      },
+      "targets": [
+        {"refId": "A", "expr": "yichen_refund_processing", "legendFormat": "PROCESSING"},
+        {"refId": "B", "expr": "yichen_refund_processing_oldest_seconds", "legendFormat": "最老等待"}
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "对账工单",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "short", "custom": {"fillOpacity": 10, "showPoints": "never"}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "最老 OPEN"},
+            "properties": [{"id": "unit", "value": "s"}]
+          }
+        ]
+      },
+      "targets": [
+        {"refId": "A", "expr": "yichen_reconciliation_tickets", "legendFormat": "{{status}}"},
+        {"refId": "B", "expr": "yichen_reconciliation_tickets_oldest_open_seconds", "legendFormat": "最老 OPEN"}
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "抓取状态",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "DOWN", "color": "red"}, "1": {"text": "UP", "color": "green"}}}
+          ],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}
+        },
+        "overrides": []
+      },
+      "targets": [
+        {"refId": "A", "expr": "up{job=\"yichen-pay\"}", "legendFormat": "{{instance}}"}
+      ]
+    }
+  ]
+}
