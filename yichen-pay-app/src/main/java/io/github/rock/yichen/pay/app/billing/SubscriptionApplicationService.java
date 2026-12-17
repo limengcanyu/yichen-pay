@@ -25,6 +25,11 @@ public interface SubscriptionApplicationService {
 
     List<InvoiceDetail> listInvoices(String subscriptionId, int limit);
 
+    /**
+     * 创建订阅的命令。
+     *
+     * @param merchantId 订阅归属商户；为空时由调用方的默认商户兜底（ADR 0037）
+     */
     record CreateSubscriptionCommand(
             String customerId,
             String planCode,
@@ -32,7 +37,21 @@ public interface SubscriptionApplicationService {
             String currency,
             Instant periodStart,
             Instant periodEnd,
-            Instant trialEnd) {}
+            Instant trialEnd,
+            String merchantId) {
+
+        /** 兼容不带商户的调用方，归属落到默认商户。 */
+        public CreateSubscriptionCommand(
+                String customerId,
+                String planCode,
+                long amountMinor,
+                String currency,
+                Instant periodStart,
+                Instant periodEnd,
+                Instant trialEnd) {
+            this(customerId, planCode, amountMinor, currency, periodStart, periodEnd, trialEnd, null);
+        }
+    }
 
     /** {@code dueAt} 为空时默认账期结束 + 7 天。 */
     record IssueInvoiceCommand(Instant dueAt) {}

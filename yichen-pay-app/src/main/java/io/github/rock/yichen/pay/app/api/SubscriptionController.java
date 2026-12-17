@@ -3,12 +3,14 @@ package io.github.rock.yichen.pay.app.api;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
+import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -27,7 +29,9 @@ public class SubscriptionController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public IdResponse create(@RequestBody CreateSubscriptionRequest request) {
+    public IdResponse create(
+            @RequestBody CreateSubscriptionRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         String id = service.createSubscription(new SubscriptionApplicationService.CreateSubscriptionCommand(
                 request.customerId(),
                 request.planCode(),
@@ -35,7 +39,8 @@ public class SubscriptionController {
                 request.currency(),
                 request.periodStart(),
                 request.periodEnd(),
-                request.trialEnd()));
+                request.trialEnd(),
+                merchantId));
         return new IdResponse(id);
     }
 

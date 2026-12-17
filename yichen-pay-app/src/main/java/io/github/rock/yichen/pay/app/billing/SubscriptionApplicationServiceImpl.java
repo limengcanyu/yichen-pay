@@ -11,6 +11,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -23,16 +24,20 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     private final InvoiceRepository invoices;
     private final InvoiceWriter invoiceWriter;
     private final Clock clock;
+    /** 调用方没有携带商户时的兜底归属。 */
+    private final String defaultMerchantId;
 
     public SubscriptionApplicationServiceImpl(
             SubscriptionRepository subscriptions,
             InvoiceRepository invoices,
             InvoiceWriter invoiceWriter,
-            Clock clock) {
+            Clock clock,
+            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
         this.subscriptions = subscriptions;
         this.invoices = invoices;
         this.invoiceWriter = invoiceWriter;
         this.clock = clock;
+        this.defaultMerchantId = defaultMerchantId;
     }
 
     @Override
@@ -48,8 +53,13 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
                 command.periodEnd(),
                 command.trialEnd(),
                 now);
-        subscriptions.insert(subscription);
+        subscriptions.insert(subscription, resolveMerchantId(command.merchantId()));
         return subscription.id();
+    }
+
+    /** 商户归属只认鉴权上下文与默认商户，不接受请求体自报（ADR 0037）。 */
+    private String resolveMerchantId(String merchantId) {
+        return merchantId == null || merchantId.isBlank() ? defaultMerchantId : merchantId;
     }
 
     @Override

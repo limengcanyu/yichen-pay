@@ -63,18 +63,27 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
     }
 
     @Override
-    public void insert(Subscription subscription) {
+    public Optional<String> findMerchantId(String subscriptionId) {
+        return jdbc.sql("SELECT merchant_id FROM subscription WHERE id = :id")
+                .param("id", subscriptionId)
+                .query(String.class)
+                .optional();
+    }
+
+    @Override
+    public void insert(Subscription subscription, String merchantId) {
         jdbc.sql(
                         """
                         INSERT INTO subscription (
                             id, customer_id, plan_code, amount_minor, currency, status,
                             current_period_start, current_period_end, trial_end, cancel_at_period_end,
-                            created_at, updated_at, version)
+                            created_at, updated_at, version, merchant_id)
                         VALUES (
                             :id, :customerId, :planCode, :amountMinor, :currency, :status,
                             :currentPeriodStart, :currentPeriodEnd, :trialEnd, :cancelAtPeriodEnd,
-                            :createdAt, :updatedAt, :version)
+                            :createdAt, :updatedAt, :version, :merchantId)
                         """)
+                .param("merchantId", merchantId)
                 .param("id", subscription.id())
                 .param("customerId", subscription.customerId())
                 .param("planCode", subscription.planCode())

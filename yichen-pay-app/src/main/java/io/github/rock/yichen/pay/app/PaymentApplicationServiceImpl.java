@@ -91,6 +91,19 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         this.defaultMerchantId = defaultMerchantId;
     }
 
+    /** 账单 → 订阅 → 商户；历史数据缺归属时回落默认商户并留痕。 */
+    private String resolveInvoiceMerchantId(String invoiceId) {
+        String merchantId = invoices.findById(invoiceId)
+                .map(invoice ->
+                        subscriptions.findMerchantId(invoice.subscriptionId()).orElse(null))
+                .orElse(null);
+        if (merchantId == null || merchantId.isBlank()) {
+            log.warn("账单缺少订阅商户归属，扣款单回落默认商户: invoiceId={}, merchant={}", invoiceId, defaultMerchantId);
+            return defaultMerchantId;
+        }
+        return merchantId;
+    }
+
     /**
      * 创建支付单：先落库预占幂等键，再调用渠道，最后回写提交结果。
      *
@@ -207,7 +220,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             throw new UnsupportedOperationException("渠道不支持自动扣款: " + command.provider());
         }
 
-        String merchantId = defaultMerchantId;
+        // 扣款单继承订阅的商户归属（ADR 0037），取不到时回落默认商户
+        String merchantId = resolveInvoiceMerchantId(command.invoiceId());
         String orderNo = newId("PO");
         PaymentOrder reservation = PaymentOrder.create(
                 orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), clock.instant());

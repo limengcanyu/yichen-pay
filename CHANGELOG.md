@@ -7,6 +7,9 @@
 
 ### 新增
 
+- M33-1 订阅的商户归属：`subscription` 新增 `merchant_id`（Flyway `V18`，默认 `MRC-DEFAULT`），
+  创建订阅时从 API Key 上下文记录归属，账单与自动扣款单沿订阅继承，不再统一记到默认商户
+
 - M32-2 扣款结果未知的只读回查：`PaymentGateway.queryCharge` 按渠道记录的关联单号反查结果
   （Stripe 用 PaymentIntent Search 查 `metadata.orderNo`），覆盖超过 24 小时重放窗口与缺支付方式
   的历史单；收口任务窗口外只回查、永不重放，悬置 Gauge 每轮处理完重算

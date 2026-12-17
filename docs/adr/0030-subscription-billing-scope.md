@@ -71,3 +71,8 @@ API 侧只做基本校验：金额 > 0、币种合法、`end > start`、`trialEn
 - 没有套餐目录：价格存在订阅上，改价不影响存量订阅；套餐管理需要独立决策
 - 没有 proration：账期中途升级/降级不在范围内，需要时另立 ADR
 - 没有商户归属是已知缺口：平台密钥可读写全部订阅，控制台上线前必须补齐
+
+## 后续变更
+
+订阅「暂不挂商户」的取舍已由 [ADR 0037](0037-subscription-merchant-ownership.md) 收口：
+`subscription.merchant_id` 记录归属，账单与扣款单沿订阅继承。

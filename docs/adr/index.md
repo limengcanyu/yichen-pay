@@ -40,6 +40,7 @@
 | [0034](0034-charge-attempt-console-and-manual-retry.md) | 扣款尝试读模型与控制台手动重扣（M31-3） | 已采纳 |
 | [0035](0035-charge-unknown-resolution.md) | 扣款结果未知的自动收口：原幂等键重放（M32-1） | 已采纳 |
 | [0036](0036-charge-lookup-recovery.md) | 扣款结果未知的只读回查收口（M32-2） | 已采纳 |
+| [0037](0037-subscription-merchant-ownership.md) | 订阅与账单的商户归属（M33-1） | 已采纳 |
 
 ## 约定
 

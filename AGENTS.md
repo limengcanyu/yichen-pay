@@ -68,6 +68,7 @@
 | M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | ✅ 已完成 |
 | M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯、控制台重扣 | ✅ 已完成 |
 | M32 | 扣款结果收口：结果未知单自动重放、只读回查、悬置暴露 | ✅ 已完成 |
+| M33 | 订阅商户化：订阅归属商户、扣款单继承 | 🔄 进行中（M33-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -327,6 +328,15 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M33-1 订阅的商户归属：`subscription.merchant_id`（V18，`NOT NULL DEFAULT 'MRC-DEFAULT'`，
+  FK→`merchant` + `(merchant_id, created_at DESC)` 索引），账单与支付方式沿 `subscription_id`
+  继承；`SubscriptionRepository.insert(subscription, merchantId)`（原 `insert` 变 default 方法）
+  与 `findMerchantId`；`CreateSubscriptionCommand` 加 `merchantId`（7 参构造保留、为 null），
+  商户只从 `ApiKeyFilter.MERCHANT_ATTRIBUTE` 取、不接受请求体自报；`chargeInvoice` 改为
+  `invoice → subscription → merchant` 继承商户，取不到回落默认商户并 WARN；
+  `Subscription` 聚合不加字段（同 ADR 0035 的 `payment_method_id` 取舍）；
+  控制台扣款尝试页的商户切片与越权防护留给 M33-2；设计取舍见
+  `docs/adr/0037-subscription-merchant-ownership.md`
 - M32-2 扣款结果未知的只读回查：`PaymentGateway` 增加只读的
   `default Optional<ChannelCharge> queryCharge(orderNo)`（默认空＝渠道不支持，语义是「仍未知」，
   不是失败）；Stripe 用 `GET /v1/payment_intents/search?query=metadata['orderNo']:'PO-…'` 反查，
