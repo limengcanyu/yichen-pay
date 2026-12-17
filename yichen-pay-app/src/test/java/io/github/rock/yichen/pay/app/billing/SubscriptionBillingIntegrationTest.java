@@ -35,8 +35,11 @@ class SubscriptionBillingIntegrationTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
-    /** 服务使用真实时钟，账期与试用结束必须相对当前时间，试用结束晚于创建时间。 */
-    private static final Instant BASE = Instant.now();
+    /**
+     * 服务使用真实时钟，账期与试用结束必须相对当前时间，试用结束晚于创建时间。
+     * 截断到秒：PostgreSQL 只存微秒，纳秒精度经数据库往返后会被截断。
+     */
+    private static final Instant BASE = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
     private static final Instant PERIOD_START = BASE.minus(10, ChronoUnit.DAYS);
     private static final Instant PERIOD_END = BASE.plus(20, ChronoUnit.DAYS);
