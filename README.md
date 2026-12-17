@@ -180,10 +180,14 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 设计文档与运维手册：ADR 0029、`docs/operations.md`
   - [x] 补齐退款卡单、对账工单四个积压指标
   - [x] compose `observability` profile：Prometheus 9 条告警规则与 Grafana 总览面板
+- [x] M30 订阅计费
+  - [x] M30-1 订阅与账单落库及生命周期 API：创建/查询/激活/取消/手动出账
+  - [ ] M30-2 计费任务：账期推进、自动出账、到期取消
+  - [ ] M30-3 账单收款与逾期
 
 ## API 契约
 
-HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，覆盖支付、退款、通知、对账与
+HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，覆盖支付、退款、通知、对账、订阅与账单、
 调试端点，可直接导入 Swagger Editor、Postman 或 Apifox 调试。`OpenApiContractTest` 会校验契约的
 路径与 HTTP 方法同控制器映射一致，接口改动未同步文档时测试会失败。
 

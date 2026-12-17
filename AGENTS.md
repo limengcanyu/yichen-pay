@@ -65,6 +65,7 @@
 | M27 | 控制台会话加固 | ✅ 已完成 |
 | M28 | 镜像安全基线与 CI 修复 | ✅ 已完成 |
 | M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
+| M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | 🚧 进行中（M30-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -324,6 +325,12 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M30-1 订阅与账单落库及生命周期 API：`subscription` / `invoice` 两表（V14，含
+  `uk_invoice_period` 唯一索引），`SubscriptionRepository` / `InvoiceRepository` 端口与 JDBC 实现
+  按 `version` 乐观锁更新；`SubscriptionApplicationService` 提供创建（`TRIALING`）、查询、按客户
+  列表、激活、取消、手动出账；REST 为 `/api/subscriptions**` 与 `/api/invoices/{id}`，已纳入
+  API Key、限流与 CSRF 放行范围；订阅暂不挂商户，仅平台全局密钥可用；设计取舍见
+  `docs/adr/0030-subscription-billing-scope.md`
 - M29 可观测性闭环：新增 `BacklogMetrics` 采集退款卡单（数量、最老等待）与对账工单
   （`OPEN`/`RESOLVED` 数量、最老 `OPEN` 等待）；`PayMetrics` 增加 `yichen.webhook.enabled`，
   关闭 Webhook 时 Outbox 积压告警不再误报；`ActuatorSecurityFilter` 兼容 HTTP Basic

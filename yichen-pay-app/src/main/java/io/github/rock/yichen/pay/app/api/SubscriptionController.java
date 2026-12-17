@@ -1,0 +1,92 @@
+package io.github.rock.yichen.pay.app.api;
+
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
+import java.time.Instant;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/subscriptions")
+public class SubscriptionController {
+
+    private final SubscriptionApplicationService service;
+
+    public SubscriptionController(SubscriptionApplicationService service) {
+        this.service = service;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public IdResponse create(@RequestBody CreateSubscriptionRequest request) {
+        String id = service.createSubscription(new SubscriptionApplicationService.CreateSubscriptionCommand(
+                request.customerId(),
+                request.planCode(),
+                request.amountMinor(),
+                request.currency(),
+                request.periodStart(),
+                request.periodEnd(),
+                request.trialEnd()));
+        return new IdResponse(id);
+    }
+
+    @GetMapping("/{id}")
+    public SubscriptionDetail get(@PathVariable String id) {
+        return service.querySubscription(id);
+    }
+
+    @GetMapping
+    public List<SubscriptionDetail> list(
+            @RequestParam String customerId, @RequestParam(defaultValue = "50") int limit) {
+        return service.listSubscriptions(customerId, limit);
+    }
+
+    @PostMapping("/{id}/activate")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void activate(@PathVariable String id) {
+        service.activateSubscription(id);
+    }
+
+    @PostMapping("/{id}/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancel(@PathVariable String id) {
+        service.cancelSubscription(id);
+    }
+
+    @PostMapping("/{id}/invoices")
+    @ResponseStatus(HttpStatus.CREATED)
+    public IdResponse issueInvoice(
+            @PathVariable String id, @RequestBody(required = false) IssueInvoiceRequest request) {
+        String invoiceId = service.issueInvoice(
+                id, new SubscriptionApplicationService.IssueInvoiceCommand(request == null ? null : request.dueAt()));
+        return new IdResponse(invoiceId);
+    }
+
+    @GetMapping("/{id}/invoices")
+    public List<InvoiceDetail> listInvoices(@PathVariable String id, @RequestParam(defaultValue = "50") int limit) {
+        return service.listInvoices(id, limit);
+    }
+
+    public record CreateSubscriptionRequest(
+            String customerId,
+            String planCode,
+            long amountMinor,
+            String currency,
+            Instant periodStart,
+            Instant periodEnd,
+            Instant trialEnd) {}
+
+    /** {@code dueAt} 可省略，省略时账期结束 + 7 天到期。 */
+    public record IssueInvoiceRequest(Instant dueAt) {}
+
+    public record IdResponse(String id) {}
+}

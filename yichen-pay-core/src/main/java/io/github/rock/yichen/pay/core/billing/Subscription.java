@@ -77,6 +77,29 @@ public final class Subscription {
         return new Subscription(id, customerId, planCode, amount, currentPeriodStart, currentPeriodEnd, trialEnd, now);
     }
 
+    /** 从持久化状态恢复，不再走构造期校验与初始状态。 */
+    public static Subscription restore(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant createdAt,
+            SubscriptionStatus status,
+            boolean cancelAtPeriodEnd,
+            Instant updatedAt,
+            long version) {
+        Subscription subscription = new Subscription(
+                id, customerId, planCode, amount, currentPeriodStart, currentPeriodEnd, trialEnd, createdAt);
+        subscription.status = Objects.requireNonNull(status, "订阅状态不能为空");
+        subscription.cancelAtPeriodEnd = cancelAtPeriodEnd;
+        subscription.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
+        subscription.version = version;
+        return subscription;
+    }
+
     /** 试用结束扣款成功，或逾期重试扣款成功。 */
     public void activate(Instant now) {
         transitionTo(SubscriptionStatus.ACTIVE, now);

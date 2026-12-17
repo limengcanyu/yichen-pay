@@ -30,6 +30,8 @@ tags:
     description: 仅 fake 渠道且显式开启时可用
   - name: 控制台
     description: 登录后的商户控制台接口；数据按商户隔离，平台管理员可查看全部
+  - name: 订阅
+    description: 订阅与账单；账期边界由调用方给定，账单收款见后续里程碑
 paths:
   /api/payments:
     post:
@@ -1208,6 +1210,200 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/subscriptions:
+    post:
+      tags: [订阅]
+      summary: 创建订阅
+      description: |
+        创建后为 `TRIALING`。账期 `[periodStart, periodEnd)` 与 `trialEnd` 由调用方给定，
+        服务端不做自然月推算；`trialEnd` 必须晚于创建时间。
+      operationId: createSubscription
+      security: [{ApiKeyAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubscriptionRequest'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    get:
+      tags: [订阅]
+      summary: 按客户查询订阅
+      operationId: listSubscriptions
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: customerId
+          in: query
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, default: 50, maximum: 200}
+      responses:
+        '200':
+          description: 订阅列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SubscriptionDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/subscriptions/{id}:
+    get:
+      tags: [订阅]
+      summary: 查询订阅
+      operationId: getSubscription
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 订阅详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/subscriptions/{id}/activate:
+    post:
+      tags: [订阅]
+      summary: 结束试用
+      description: 试用结束（离线收款完成或后续自动扣款成功后调用），订阅进入 `ACTIVE`。
+      operationId: activateSubscription
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '204':
+          description: 已激活
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/subscriptions/{id}/cancel:
+    post:
+      tags: [订阅]
+      summary: 取消订阅
+      description: |
+        `ACTIVE` 登记为到期取消（`cancelAtPeriodEnd=true`），`TRIALING` / `PAST_DUE` 立即取消。
+      operationId: cancelSubscription
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '204':
+          description: 已取消或已登记
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/subscriptions/{id}/invoices:
+    post:
+      tags: [订阅]
+      summary: 按当前账期出账
+      description: 同一订阅同一账期最多一张账单，重复调用返回既有账单号；`dueAt` 省略时账期结束 + 7 天。
+      operationId: issueInvoice
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueInvoiceRequest'
+      responses:
+        '201':
+          description: 已出账或命中幂等
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags: [订阅]
+      summary: 查询订阅账单
+      operationId: listInvoices
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, default: 50, maximum: 200}
+      responses:
+        '200':
+          description: 账单列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InvoiceDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/invoices/{id}:
+    get:
+      tags: [订阅]
+      summary: 查询账单
+      operationId: getInvoice
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 账单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -1263,6 +1459,12 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     Forbidden:
       description: 已登录但无权访问
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: 状态机不允许该迁移或并发冲突
       content:
         application/json:
           schema:
@@ -2058,4 +2260,52 @@ components:
           type: integer
         size:
           type: integer
-
+    CreateSubscriptionRequest:
+      type: object
+      required: [customerId, planCode, amountMinor, currency, periodStart, periodEnd, trialEnd]
+      properties:
+        customerId: {type: string, example: C-1001}
+        planCode: {type: string, example: PRO}
+        amountMinor: {type: integer, format: int64, example: 9900}
+        currency: {type: string, example: CNY}
+        periodStart: {type: string, format: date-time}
+        periodEnd: {type: string, format: date-time}
+        trialEnd: {type: string, format: date-time, description: 必须晚于创建时间}
+    IssueInvoiceRequest:
+      type: object
+      properties:
+        dueAt: {type: string, format: date-time, description: 省略时账期结束 + 7 天}
+    SubscriptionDetail:
+      type: object
+      required: [id, customerId, planCode, amountMinor, currency, status, periodStart, periodEnd, trialEnd, cancelAtPeriodEnd, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        customerId: {type: string}
+        planCode: {type: string}
+        amountMinor: {type: integer, format: int64}
+        currency: {type: string}
+        status: {type: string, enum: [TRIALING, ACTIVE, PAST_DUE, CANCELED]}
+        periodStart: {type: string, format: date-time}
+        periodEnd: {type: string, format: date-time}
+        trialEnd: {type: string, format: date-time}
+        cancelAtPeriodEnd: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    InvoiceDetail:
+      type: object
+      required: [id, subscriptionId, amountMinor, currency, status, periodStart, periodEnd, dueAt, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        subscriptionId: {type: string}
+        amountMinor: {type: integer, format: int64}
+        currency: {type: string}
+        status: {type: string, enum: [DRAFT, OPEN, PAID, VOID]}
+        periodStart: {type: string, format: date-time}
+        periodEnd: {type: string, format: date-time}
+        dueAt: {type: string, format: date-time}
+        issuedAt: {type: string, format: date-time, nullable: true}
+        paidAt: {type: string, format: date-time, nullable: true}
+        paymentOrderId: {type: string, nullable: true}
+        voidReason: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}

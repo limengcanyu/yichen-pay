@@ -67,6 +67,7 @@
 2. 账期结束时间必须晚于开始时间，试用结束时间必须晚于创建时间
 3. 状态只能按 [状态机](state-machine.md) 白名单迁移
 4. `ACTIVE` 取消仅登记 `cancelAtPeriodEnd`，推进账期时才转为 `CANCELED`
+5. 落库后按 `version` 乐观锁更新，冲突抛 `OptimisticLockConflictException`
 
 ## Invoice 账单
 
@@ -88,6 +89,7 @@
 1. `amount` 必须大于 0，账期结束时间必须晚于开始时间
 2. 只有 `OPEN` 账单可以支付成功，且必须记录支付单号
 3. `PAID` / `VOID` 为终态
+4. `(subscriptionId, periodStart)` 唯一，同一账期出账幂等（由唯一索引兜底）
 
 ## OutboxEvent 出站事件
 

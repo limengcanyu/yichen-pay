@@ -22,6 +22,21 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/reconciliation/statements?provider=fake` | 导入渠道流水（按流水号幂等） |
 | `POST` | `/api/reconciliation/tickets/{ticketId}/resolve` | 处理差错工单 |
 | `POST` | `/api/dev/payments/{orderNo}/pay` | 模拟渠道支付成功（仅调试） |
+| `POST` | `/api/subscriptions` | 创建订阅（创建即 `TRIALING`） |
+| `GET` | `/api/subscriptions?customerId=...&limit=50` | 按客户查询订阅 |
+| `GET` | `/api/subscriptions/{id}` | 查询订阅 |
+| `POST` | `/api/subscriptions/{id}/activate` | 结束试用，进入 `ACTIVE` |
+| `POST` | `/api/subscriptions/{id}/cancel` | 取消订阅（`ACTIVE` 登记为到期取消） |
+| `POST` | `/api/subscriptions/{id}/invoices` | 按当前账期出账（同账期幂等） |
+| `GET` | `/api/subscriptions/{id}/invoices?limit=50` | 查询订阅账单 |
+| `GET` | `/api/invoices/{id}` | 查询账单 |
+
+## 订阅与账单
+
+- 账期 `[periodStart, periodEnd)` 与 `trialEnd` 由调用方显式给定，服务端不做自然月推算
+- 创建订阅即 `TRIALING`；激活是显式动作，不因 `trialEnd` 到点自动触发
+- 出账按 `(subscriptionId, periodStart)` 幂等，重复调用返回既有账单号；`dueAt` 省略时为账期结束 + 7 天
+- 订阅与账单接口暂不挂商户，仅平台全局密钥（或未配置密钥的开放模式）可调用
 
 ## 约定
 

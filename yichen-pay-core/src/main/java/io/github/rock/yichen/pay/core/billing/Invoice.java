@@ -76,6 +76,33 @@ public final class Invoice {
         return new Invoice(id, subscriptionId, amount, periodStart, periodEnd, dueAt, now);
     }
 
+    /** 从持久化状态恢复，不再走构造期校验与初始状态。 */
+    public static Invoice restore(
+            String id,
+            String subscriptionId,
+            Money amount,
+            Instant periodStart,
+            Instant periodEnd,
+            Instant dueAt,
+            Instant createdAt,
+            InvoiceStatus status,
+            Instant issuedAt,
+            Instant paidAt,
+            String paymentOrderId,
+            String voidReason,
+            Instant updatedAt,
+            long version) {
+        Invoice invoice = new Invoice(id, subscriptionId, amount, periodStart, periodEnd, dueAt, createdAt);
+        invoice.status = Objects.requireNonNull(status, "账单状态不能为空");
+        invoice.issuedAt = issuedAt;
+        invoice.paidAt = paidAt;
+        invoice.paymentOrderId = paymentOrderId;
+        invoice.voidReason = voidReason;
+        invoice.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
+        invoice.version = version;
+        return invoice;
+    }
+
     /** 出账，账单进入待支付。 */
     public void issue(Instant now) {
         transitionTo(InvoiceStatus.OPEN, now);

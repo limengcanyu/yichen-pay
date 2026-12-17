@@ -24,6 +24,10 @@
 
 ### 新增
 
+- 订阅计费第一期（M30-1）：新增 `subscription` / `invoice` 表（V14），提供订阅创建（`TRIALING`）、
+  查询、按客户列表、激活、取消与手动出账接口；同一订阅同一账期出账幂等，重复调用返回既有账单号；
+  订阅与账单接口仅平台全局密钥可用，商户密钥仍限 `/api/payments**`
+
 - 可观测性闭环：新增退款卡单与对账工单四个积压指标，`docker compose --profile observability`
   可一键拉起 Prometheus 与 Grafana，内置 9 条告警规则与一张总览面板，指标与处置步骤见
   `docs/operations.md`
