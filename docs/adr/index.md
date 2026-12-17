@@ -36,6 +36,7 @@
 | [0030](0030-subscription-billing-scope.md) | 订阅计费范围与分期 | 已采纳 |
 | [0031](0031-subscription-billing-job.md) | 订阅计费任务：等长账期推进与可重跑出账 | 已采纳 |
 | [0032](0032-invoice-payment-and-overdue.md) | 账单收款、支付回写与逾期判定 | 已采纳 |
+| [0033](0033-subscription-payment-method-and-auto-charge.md) | 订阅支付方式与自动扣款（M31 三期） | 已采纳 |
 
 ## 约定
 

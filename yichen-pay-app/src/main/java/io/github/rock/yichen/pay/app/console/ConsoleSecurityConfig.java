@@ -48,6 +48,7 @@ public class ConsoleSecurityConfig {
                                 "/api/dev/**",
                                 "/api/subscriptions/**",
                                 "/api/invoices/**",
+                                "/api/payment-methods/**",
                                 "/actuator/**"))
                 .authorizeHttpRequests(auth -> auth.requestMatchers("/actuator/health", "/actuator/health/**")
                         .permitAll()

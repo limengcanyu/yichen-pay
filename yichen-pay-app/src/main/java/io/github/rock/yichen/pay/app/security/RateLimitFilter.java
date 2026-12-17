@@ -23,8 +23,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    private static final List<String> LIMITED_PREFIXES =
-            List.of("/api/payments", "/api/reconciliation", "/api/dev", "/api/subscriptions", "/api/invoices");
+    private static final List<String> LIMITED_PREFIXES = List.of(
+            "/api/payments",
+            "/api/reconciliation",
+            "/api/dev",
+            "/api/subscriptions",
+            "/api/invoices",
+            "/api/payment-methods");
 
     /** 单实例、每来源 IP 每分钟允许的请求数。 */
     private final int requestsPerMinute;

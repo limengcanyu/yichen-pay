@@ -67,6 +67,14 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 
 终态：`PAID`、`VOID`。
 
+## 支付方式（M31-1）
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `ACTIVE` | `REVOKED` | 解绑，或绑定新方法时被替换 |
+
+终态：`REVOKED`。状态只进不退，重新绑定生成新记录。
+
 ## 迁移规则
 
 1. 未列入白名单的迁移一律抛 `IllegalStateTransitionException`

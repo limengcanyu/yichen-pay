@@ -31,6 +31,9 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/subscriptions/{id}/invoices?limit=50` | 查询订阅账单 |
 | `GET` | `/api/invoices/{id}` | 查询账单 |
 | `POST` | `/api/invoices/{id}/payments` | 为账单创建支付单（在途单复用，返回 201 + `{id}`） |
+| `POST` | `/api/subscriptions/{id}/payment-methods` | 绑定支付方式（自动替换旧方法） |
+| `GET` | `/api/subscriptions/{id}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
+| `DELETE` | `/api/payment-methods/{id}` | 解绑支付方式（幂等，204） |
 
 ## 订阅与账单
 
@@ -42,6 +45,10 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 支付成功回调在同一事务内把账单置 `PAID` 并回写支付单号；重复通知幂等，退款不回退账单状态
 - 账单逾期：`InvoiceOverdueJob` 扫描 `OPEN` 且 `due_at <= now` 的账单，把对应 `ACTIVE` 订阅置
   `PAST_DUE`，不改账单状态（仍可收款），可重复执行
+- 支付方式只接受渠道签发的 token，平台不存卡号、CVV、完整 PAN；查询接口只返回 `provider` /
+  `brand` / `last4` / `expMonth` / `expYear` / `status`，永不返回 token
+- 绑定即替换：同一订阅只保留一个 `ACTIVE` 支付方式，绑定新方法会在同一事务内吊销旧方法；
+  解绑为 `ACTIVE → REVOKED`，重复解绑幂等
 - 订阅与账单接口暂不挂商户，仅平台全局密钥（或未配置密钥的开放模式）可调用；账单收款单归默认商户
 
 ## 约定

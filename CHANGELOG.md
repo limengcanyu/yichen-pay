@@ -24,6 +24,10 @@
 
 ### 新增
 
+- 订阅支付方式（M31-1）：新增 `subscription_payment_method` 表（V16，只存渠道 token 与
+  `brand` / `last4` / `exp_month` / `exp_year`），提供绑定、查询与解绑接口；绑定新方法自动吊销
+  旧方法，同一订阅最多一个 `ACTIVE` 支付方式，查询响应不返回 token
+
 - 账单收款与逾期（M30-3）：`POST /api/invoices/{id}/payments` 为 `OPEN` 账单创建支付单，
   同账单在途单复用不重复下单，账单不可收款返回 409；支付成功回调在同一事务内回写账单
   `PAID` 与支付单号；`InvoiceOverdueJob` 每日扫描逾期账单把 `ACTIVE` 订阅置 `PAST_DUE`，

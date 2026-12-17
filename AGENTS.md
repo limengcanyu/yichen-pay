@@ -66,6 +66,7 @@
 | M28 | 镜像安全基线与 CI 修复 | ✅ 已完成 |
 | M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
 | M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | ✅ 已完成 |
+| M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯 | 🚧 进行中（M31-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -325,6 +326,12 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M31-1 订阅支付方式：`subscription_payment_method`（V16，只存渠道 token 与脱敏信息，
+  部分唯一索引 `uk_payment_method_active` 保证同订阅最多一个 `ACTIVE`）；`PaymentMethod` 聚合
+  仅 `ACTIVE → REVOKED`；`POST/GET /api/subscriptions/{id}/payment-methods` 与
+  `DELETE /api/payment-methods/{id}`；绑定新方法在同一事务内吊销旧方法（绑定即替换），
+  查询永不返回 token；渠道必须已在 `GatewayRegistry` 注册；设计取舍见
+  `docs/adr/0033-subscription-payment-method-and-auto-charge.md`
 - M30-3 账单收款与逾期：`payment_order.invoice_id`（V15，可空，FK→invoice）反向关联账单，
   部分唯一索引 `uk_payment_invoice_active` 保证同账单最多一张在途单；`POST /api/invoices/{id}/payments`
   在途单复用、账单非 `OPEN` 返回 409（`InvoiceNotPayableException`）；支付成功回调在同一事务内

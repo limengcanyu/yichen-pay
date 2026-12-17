@@ -1,0 +1,144 @@
+package io.github.rock.yichen.pay.app.billing;
+
+import io.github.rock.yichen.pay.core.billing.PaymentMethod;
+import io.github.rock.yichen.pay.core.billing.PaymentMethodStatus;
+import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
+import io.github.rock.yichen.pay.core.port.PaymentMethodRepository;
+import io.github.rock.yichen.pay.core.port.SubscriptionRepository;
+import io.github.rock.yichen.pay.core.routing.GatewayRegistry;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 订阅支付方式用例：绑定（自动替换旧方法）、查询、解绑。
+ * <p>
+ * 对外只返回脱敏信息，token 只在绑定写入与后续扣款时使用，任何查询接口都不返回。
+ */
+@Service
+public class PaymentMethodApplicationService {
+
+    private static final int DEFAULT_LIST_LIMIT = 50;
+    private static final int MAX_LIST_LIMIT = 200;
+
+    private final PaymentMethodRepository paymentMethods;
+    private final SubscriptionRepository subscriptions;
+    private final GatewayRegistry gateways;
+    private final Clock clock;
+
+    public PaymentMethodApplicationService(
+            PaymentMethodRepository paymentMethods,
+            SubscriptionRepository subscriptions,
+            GatewayRegistry gateways,
+            Clock clock) {
+        this.paymentMethods = paymentMethods;
+        this.subscriptions = subscriptions;
+        this.gateways = gateways;
+        this.clock = clock;
+    }
+
+    /**
+     * 绑定支付方式。同一订阅已有有效方法时先吊销旧的，调用方无需手动解绑。
+     *
+     * @throws NoSuchElementException 订阅不存在
+     * @throws IllegalArgumentException 渠道未注册或字段不合法
+     */
+    @Transactional
+    public String bind(String subscriptionId, BindCommand command) {
+        requireSubscription(subscriptionId);
+        gateways.require(command.provider());
+        Instant now = clock.instant();
+
+        Optional<PaymentMethod> active = paymentMethods.findActiveBySubscriptionId(subscriptionId);
+        active.ifPresent(method -> {
+            method.revoke(now);
+            paymentMethods.update(method);
+        });
+
+        PaymentMethod method = PaymentMethod.create(
+                "PM-" + UUID.randomUUID(),
+                subscriptionId,
+                command.provider(),
+                command.token(),
+                command.brand(),
+                command.last4(),
+                command.expMonth(),
+                command.expYear(),
+                now);
+        try {
+            paymentMethods.insert(method);
+        } catch (DuplicateKeyException ex) {
+            // 并发绑定撞上部分唯一索引：让调用方重试，不要写成两条 ACTIVE
+            throw new OptimisticLockConflictException("支付方式并发绑定，请重试: " + subscriptionId);
+        }
+        return method.id();
+    }
+
+    public List<PaymentMethodDetail> list(String subscriptionId, int limit) {
+        requireSubscription(subscriptionId);
+        return paymentMethods.findBySubscriptionId(subscriptionId, clamp(limit)).stream()
+                .map(PaymentMethodApplicationService::toDetail)
+                .toList();
+    }
+
+    /** 解绑支付方式；已吊销时保持幂等，不报错。 */
+    public void revoke(String paymentMethodId) {
+        PaymentMethod method = paymentMethods
+                .findById(paymentMethodId)
+                .orElseThrow(() -> new NoSuchElementException("支付方式不存在: " + paymentMethodId));
+        if (method.status() == PaymentMethodStatus.REVOKED) {
+            return;
+        }
+        method.revoke(clock.instant());
+        paymentMethods.update(method);
+    }
+
+    private void requireSubscription(String subscriptionId) {
+        if (subscriptions.findById(subscriptionId).isEmpty()) {
+            throw new NoSuchElementException("订阅不存在: " + subscriptionId);
+        }
+    }
+
+    private static PaymentMethodDetail toDetail(PaymentMethod method) {
+        return new PaymentMethodDetail(
+                method.id(),
+                method.subscriptionId(),
+                method.provider(),
+                method.brand(),
+                method.last4(),
+                method.expMonth(),
+                method.expYear(),
+                method.status().name(),
+                method.createdAt(),
+                method.updatedAt());
+    }
+
+    private static int clamp(int limit) {
+        if (limit <= 0) {
+            return DEFAULT_LIST_LIMIT;
+        }
+        return Math.min(limit, MAX_LIST_LIMIT);
+    }
+
+    public record BindCommand(
+            String provider, String token, String brand, String last4, Integer expMonth, Integer expYear) {}
+
+    /** 对外展示的支付方式，刻意不包含 token。 */
+    public record PaymentMethodDetail(
+            String id,
+            String subscriptionId,
+            String provider,
+            String brand,
+            String last4,
+            Integer expMonth,
+            Integer expYear,
+            String status,
+            Instant createdAt,
+            Instant updatedAt) {}
+}

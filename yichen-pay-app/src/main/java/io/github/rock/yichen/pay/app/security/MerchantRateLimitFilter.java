@@ -28,8 +28,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE + 40)
 public class MerchantRateLimitFilter extends OncePerRequestFilter {
 
-    private static final List<String> LIMITED_PREFIXES =
-            List.of("/api/payments", "/api/reconciliation", "/api/dev", "/api/subscriptions", "/api/invoices");
+    private static final List<String> LIMITED_PREFIXES = List.of(
+            "/api/payments",
+            "/api/reconciliation",
+            "/api/dev",
+            "/api/subscriptions",
+            "/api/invoices",
+            "/api/payment-methods");
     private static final String REJECTED_BODY = "{\"message\":\"商户请求超出配额，请稍后重试\"}";
 
     /** 全局回退配额；商户未配置独立配额时使用，<=0 表示不限制。 */

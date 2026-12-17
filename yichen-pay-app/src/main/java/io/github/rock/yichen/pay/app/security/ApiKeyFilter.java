@@ -37,8 +37,13 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     /** 商户独立配额；未配置时不存在，由限流过滤器回退到全局配额。 */
     public static final String MERCHANT_QUOTA_ATTRIBUTE = "yichen.merchantQuota";
 
-    private static final List<String> PROTECTED_PREFIXES =
-            List.of("/api/payments", "/api/reconciliation", "/api/dev", "/api/subscriptions", "/api/invoices");
+    private static final List<String> PROTECTED_PREFIXES = List.of(
+            "/api/payments",
+            "/api/reconciliation",
+            "/api/dev",
+            "/api/subscriptions",
+            "/api/invoices",
+            "/api/payment-methods");
     private static final String PAYMENTS_PATH = "/api/payments";
     private static final String MERCHANT_STATUS_ACTIVE = "ACTIVE";
     private static final String UNAUTHORIZED_BODY = "{\"message\":\"API Key 缺失或无效\"}";

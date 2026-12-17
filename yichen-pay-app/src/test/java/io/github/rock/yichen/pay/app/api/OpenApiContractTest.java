@@ -73,6 +73,7 @@ class OpenApiContractTest {
                 DevPaymentController.class,
                 SubscriptionController.class,
                 InvoiceController.class,
+                PaymentMethodController.class,
                 ConsoleAuthController.class,
                 ConsolePaymentQueryController.class,
                 ConsoleReconciliationController.class,

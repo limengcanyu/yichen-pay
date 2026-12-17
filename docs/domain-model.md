@@ -96,6 +96,24 @@
 保证同一账单最多一张在途支付单。支付成功后同一事务内回写账单 `PAID` 与 `paymentOrderId`，
 仅 `OPEN` 账单可转 `PAID`；账单逾期不改账单状态，只把 `ACTIVE` 订阅置 `PAST_DUE`。
 
+## PaymentMethod 支付方式
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 支付方式号 |
+| `subscriptionId` | 关联订阅，不可变 |
+| `provider` | 渠道标识，必须是已注册渠道 |
+| `token` | 渠道返回的支付方式 token，只进不出 |
+| `brand` / `last4` / `expMonth` / `expYear` | 展示用脱敏信息，可空 |
+| `status` | `ACTIVE` → `REVOKED` |
+
+不变量：
+
+1. `provider` 与 `token` 非空；`last4` 为空或 4 位数字；`expMonth` 为 1-12
+2. 不保存卡号、CVV、完整 PAN（合规红线），token 只在扣款时读取
+3. 同一订阅最多一个 `ACTIVE` 支付方式，由部分唯一索引 `uk_payment_method_active` 兜底
+4. 更新按 `version` 乐观锁，冲突抛 `OptimisticLockConflictException`
+
 ## OutboxEvent 出站事件
 
 支付/退款状态变更时，在同一数据库事务内写入 `outbox_event`，由后台投递器异步推送给商户。
