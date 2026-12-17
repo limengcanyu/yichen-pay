@@ -72,3 +72,5 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 1. 未列入白名单的迁移一律抛 `IllegalStateTransitionException`
 2. 回调处理必须先查询当前状态，再判断是否可迁移，重复回调按幂等返回成功
 3. 状态变更与账本凭证写入必须在同一数据库事务内，或通过 Outbox 保证最终一致
+4. 回调可能早于创建方回写渠道交易号到达：`CREATED` 允许先按回调推进到 `PAYING`
+   （见 ADR 0024），并发回调冲突按有界重试收敛，不向渠道返回 409

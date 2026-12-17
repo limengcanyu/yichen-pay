@@ -1,5 +1,15 @@
 server:
   port: 8080
+  servlet:
+    session:
+      # 控制台会话超时；默认 30 分钟
+      timeout: ${YICHEN_SESSION_TIMEOUT:30m}
+      cookie:
+        http-only: true
+        # 同站部署用 Lax；跨站前端需改为 None 并同时开启 secure
+        same-site: ${YICHEN_SESSION_COOKIE_SAME_SITE:Lax}
+        # 本地 HTTP 默认关闭，生产经 TLS 暴露时必须开启
+        secure: ${YICHEN_SESSION_COOKIE_SECURE:false}
 
 spring:
   application:
@@ -44,6 +54,20 @@ yichen:
       # 平台管理员账号；密码为空时跳过初始化（生产通过环境变量注入）
       username: ${YICHEN_ADMIN_USERNAME:admin}
       password: ${YICHEN_ADMIN_PASSWORD:}
+  # 控制台登录失败次数限制：按来源 IP 计失败，成功即清零；多实例需网关兜底
+  console-login-limit:
+    enabled: ${YICHEN_CONSOLE_LOGIN_LIMIT_ENABLED:true}
+    max-failures: ${YICHEN_CONSOLE_LOGIN_LIMIT_MAX_FAILURES:10}
+    window-seconds: ${YICHEN_CONSOLE_LOGIN_LIMIT_WINDOW_SECONDS:300}
+    max-clients: ${YICHEN_CONSOLE_LOGIN_LIMIT_MAX_CLIENTS:10000}
+  # 审计日志保留策略：按天分批删除超期记录，days<=0 表示永久保留
+  audit:
+    retention:
+      enabled: ${YICHEN_AUDIT_RETENTION_ENABLED:true}
+      days: ${YICHEN_AUDIT_RETENTION_DAYS:180}
+      batch-size: ${YICHEN_AUDIT_RETENTION_BATCH_SIZE:1000}
+      max-batches: ${YICHEN_AUDIT_RETENTION_MAX_BATCHES:50}
+      cron: "${YICHEN_AUDIT_RETENTION_CRON:0 30 3 * * ?}"
   rate-limit:
     # 单实例、按直接来源 IP 限流；生产建议开启，多实例全局限流仍由网关负责
     enabled: ${YICHEN_RATE_LIMIT_ENABLED:false}

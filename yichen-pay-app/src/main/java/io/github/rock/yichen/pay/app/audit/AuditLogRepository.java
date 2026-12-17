@@ -55,6 +55,25 @@ public class AuditLogRepository {
                 .update();
     }
 
+    /**
+     * 删除创建时间早于 {@code cutoff} 的记录，单次最多 {@code limit} 行；返回实际删除行数。
+     * 分批删除避免长事务与长时间持锁，供保留策略循环调用。
+     */
+    public int deleteOlderThan(Instant cutoff, int limit) {
+        return jdbc.sql(
+                        """
+                        DELETE FROM audit_log
+                        WHERE id IN (
+                            SELECT id FROM audit_log
+                            WHERE created_at < :cutoff
+                            ORDER BY created_at, id
+                            LIMIT :limit)
+                        """)
+                .param("cutoff", Timestamp.from(cutoff))
+                .param("limit", Math.max(1, limit))
+                .update();
+    }
+
     /** 按操作人、动作与商户过滤，结果按时间倒序。 */
     public AuditLogPage list(String actor, String action, String merchantId, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");

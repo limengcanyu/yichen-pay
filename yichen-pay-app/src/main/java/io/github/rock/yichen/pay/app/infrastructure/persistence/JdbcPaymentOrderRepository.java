@@ -87,6 +87,14 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
+    public boolean deleteCreated(String id) {
+        int rows = jdbc.sql("DELETE FROM payment_order WHERE id = :id AND status = 'CREATED'")
+                .param("id", id)
+                .update();
+        return rows > 0;
+    }
+
+    @Override
     public void update(PaymentOrder order) {
         int rows = jdbc.sql(
                         """

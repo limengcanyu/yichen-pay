@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.api;
 
+import io.github.rock.yichen.pay.app.security.LoginAttemptsExceededException;
 import io.github.rock.yichen.pay.app.security.RequestBodyLimitFilter;
 import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
@@ -48,6 +49,13 @@ public class ApiExceptionHandler {
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<Map<String, String>> authenticationFailed(AuthenticationException ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "用户名或密码错误"));
+    }
+
+    @ExceptionHandler(LoginAttemptsExceededException.class)
+    public ResponseEntity<Map<String, String>> loginAttemptsExceeded(LoginAttemptsExceededException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.retryAfterSeconds()))
+                .body(Map.of("message", ex.getMessage()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

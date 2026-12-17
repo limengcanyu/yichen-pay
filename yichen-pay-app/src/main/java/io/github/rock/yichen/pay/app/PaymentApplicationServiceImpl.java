@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app;
 import io.github.rock.yichen.pay.app.metrics.PayMetrics;
 import io.github.rock.yichen.pay.app.refund.RefundProperties;
 import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
@@ -29,13 +30,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PaymentApplicationServiceImpl implements PaymentApplicationService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentApplicationServiceImpl.class);
+    /** 并发回调冲突的最大重试次数；超过后向上抛出，暴露异常并发。 */
+    private static final int MAX_NOTIFICATION_ATTEMPTS = 3;
 
     private final PaymentOrderRepository paymentOrders;
     private final RefundOrderRepository refundOrders;
@@ -72,36 +74,71 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         this.defaultMerchantId = defaultMerchantId;
     }
 
+    /**
+     * 创建支付单：先落库预占幂等键，再调用渠道，最后回写提交结果。
+     *
+     * <p>预占成功才允许调用渠道，并发请求由唯一索引去重；渠道未受理时删除预占单，
+     * 保证失败不占用幂等键，调用方可以用同一键重试。</p>
+     */
     @Override
-    @Transactional
     public String createPayment(CreatePaymentCommand command) {
         String merchantId = resolveMerchantId(command.merchantId());
-        return paymentOrders
-                .findByMerchantOrderNoAndIdempotencyKey(merchantId, command.merchantOrderNo(), command.idempotencyKey())
-                .map(PaymentOrder::id)
-                .orElseGet(() -> doCreatePayment(command, merchantId));
-    }
+        Optional<PaymentOrder> existing = paymentOrders.findByMerchantOrderNoAndIdempotencyKey(
+                merchantId, command.merchantOrderNo(), command.idempotencyKey());
+        if (existing.isPresent()) {
+            return existing.get().id();
+        }
 
-    private String doCreatePayment(CreatePaymentCommand command, String merchantId) {
-        Instant now = clock.instant();
         String orderNo = newId("PO");
-
-        PaymentOrder order = PaymentOrder.create(
-                orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), now);
-
-        PaymentGateway.ChannelOrder channelOrder = createOnChannel(command, orderNo, order);
-        order.markSubmitted(channelOrder.channelTradeNo(), now);
-
-        if (!paymentOrders.insert(order, merchantId)) {
-            // 并发下幂等键冲突：以库中已存在的单为准
+        PaymentOrder reservation = PaymentOrder.create(
+                orderNo, command.merchantOrderNo(), command.idempotencyKey(), command.amount(), clock.instant());
+        boolean reserved =
+                Boolean.TRUE.equals(transactions.execute(status -> paymentOrders.insert(reservation, merchantId)));
+        if (!reserved) {
+            // 并发下幂等键冲突：以库中已存在的单为准，不再调用渠道
             return paymentOrders
                     .findByMerchantOrderNoAndIdempotencyKey(
                             merchantId, command.merchantOrderNo(), command.idempotencyKey())
                     .map(PaymentOrder::id)
                     .orElseThrow(() -> new IllegalStateException("幂等冲突后未找到支付单"));
         }
+
+        return submitReservedPayment(reservation, command);
+    }
+
+    private String submitReservedPayment(PaymentOrder reservation, CreatePaymentCommand command) {
+        PaymentGateway.ChannelOrder channelOrder;
+        try {
+            channelOrder = createOnChannel(command, reservation.id(), reservation);
+        } catch (ChannelException ex) {
+            // 渠道未受理：释放预占，保持“失败不占用幂等键”的语义
+            transactions.executeWithoutResult(status -> paymentOrders.deleteCreated(reservation.id()));
+            throw ex;
+        }
+        markSubmitted(reservation.id(), reservation.provider(), channelOrder.channelTradeNo());
         metrics.paymentCreated();
-        return orderNo;
+        return reservation.id();
+    }
+
+    /** 回写渠道受理结果；回调已先推进状态时视为已提交，不覆盖。 */
+    private void markSubmitted(String orderNo, String provider, String channelTradeNo) {
+        try {
+            transactions.executeWithoutResult(status -> {
+                PaymentOrder current = requirePaymentOrder(orderNo);
+                if (current.status() != PaymentStatus.CREATED) {
+                    return;
+                }
+                current.bindProvider(provider);
+                current.markSubmitted(channelTradeNo, clock.instant());
+                paymentOrders.update(current);
+            });
+        } catch (OptimisticLockConflictException ex) {
+            PaymentStatus latest = requirePaymentOrder(orderNo).status();
+            if (latest == PaymentStatus.CREATED) {
+                throw ex;
+            }
+            log.info("提交支付单时状态已被回调推进，按已提交处理: orderNo={}, status={}", orderNo, latest);
+        }
     }
 
     /**
@@ -273,32 +310,74 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     }
 
     @Override
-    @Transactional
     public void handleNotification(String provider, String rawBody, Map<String, String> headers) {
         PaymentGateway gateway = gateways.require(provider);
         PaymentGateway.ChannelNotification notification = gateway.verifyAndParseNotification(rawBody, headers);
+        String orderNo = notification.orderNo();
 
+        for (int attempt = 1; ; attempt++) {
+            try {
+                transactions.executeWithoutResult(status -> applyNotification(provider, notification));
+                return;
+            } catch (OptimisticLockConflictException ex) {
+                PaymentStatus latest = requirePaymentOrder(orderNo).status();
+                // 另一并发通知已把单推进到终态，按幂等成功处理，避免渠道因 409 继续重试
+                if (latest != PaymentStatus.CREATED && latest != PaymentStatus.PAYING) {
+                    return;
+                }
+                if (attempt >= MAX_NOTIFICATION_ATTEMPTS) {
+                    throw ex;
+                }
+                log.info("渠道通知与并发写入冲突，重试应用: orderNo={}, status={}, attempt={}", orderNo, latest, attempt);
+            }
+        }
+    }
+
+    /**
+     * 在事务内应用通知。创建方尚未提交时允许从 {@code CREATED} 直接推进，
+     * 覆盖「渠道已受理但本地事务二还没提交」的窗口。
+     */
+    private void applyNotification(String provider, PaymentGateway.ChannelNotification notification) {
         PaymentOrder order = requirePaymentOrder(notification.orderNo());
+        Instant now = clock.instant();
+
+        if (order.status() == PaymentStatus.CREATED) {
+            order.bindProvider(provider);
+            if (notification.succeeded()) {
+                String tradeNo = notification.channelTradeNo();
+                if (tradeNo == null || tradeNo.isBlank()) {
+                    order.markPaying(now);
+                } else {
+                    order.markSubmitted(tradeNo, now);
+                }
+            } else {
+                order.markFailed("渠道通知支付失败", now);
+                outbox.append(paymentEvent(order, "payment.failed", now));
+                paymentOrders.update(order);
+                metrics.paymentFailed();
+                return;
+            }
+        }
 
         // 重复通知幂等：只有支付中的单才允许推进状态
         if (order.status() != PaymentStatus.PAYING) {
             return;
         }
 
-        Instant now = clock.instant();
         if (notification.succeeded()) {
             String tradeNo =
                     notification.channelTradeNo() != null ? notification.channelTradeNo() : order.channelTradeNo();
             order.markSucceeded(tradeNo, now);
             ledger.post(PaymentPosting.paymentSucceeded(order.id(), order.amount(), now));
             outbox.append(paymentEvent(order, "payment.succeeded", now));
+            paymentOrders.update(order);
             metrics.paymentSucceeded();
         } else {
             order.markFailed("渠道通知支付失败", now);
             outbox.append(paymentEvent(order, "payment.failed", now));
+            paymentOrders.update(order);
             metrics.paymentFailed();
         }
-        paymentOrders.update(order);
     }
 
     @Override

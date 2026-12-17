@@ -68,6 +68,17 @@ TLS 仍由反向代理终止，见下表保留项。
 固定后不会自动获得上游安全更新，需定期重建并同步更新 digest。
 验证：本地以固定 digest 构建临时镜像成功；compose `config` 校验通过。
 
+### M-6 控制台会话未加固
+
+登录成功后沿用登录前的会话 ID，未调用 `changeSessionId`，存在会话固定风险；`JSESSIONID`
+与 `XSRF-TOKEN` 也未显式声明 `SameSite`，`Secure` 与会话超时完全依赖容器默认值。
+
+修复：登录后先建立会话再 `changeSessionId()`；会话 Cookie 显式 `HttpOnly`、`SameSite=Lax`、
+`Secure` 可配（`YICHEN_SESSION_COOKIE_SECURE`，默认关闭以兼容本地 HTTP），超时默认 30 分钟；
+CSRF Cookie 使用同一组 `SameSite` / `Secure` 配置，保持 `HttpOnly=false` 供前端读取。
+验证：`ConsoleSessionSecurityIntegrationTest` 断言登录后会话 ID 变化、Cookie 含 `HttpOnly` 与
+`SameSite=Lax`、本地默认不带 `Secure`。
+
 ## 接受 / 待办风险
 
 | 编号 | 等级 | 风险 | 处理建议 |
@@ -75,6 +86,7 @@ TLS 仍由反向代理终止，见下表保留项。
 | M-1 | 中 | 未配置密钥时业务 API（支付、退款、对账）无认证 | M6 已提供可选 `YICHEN_API_KEY` / `X-API-Key`；生产必须启用，仍建议网关鉴权与来源 IP 限制 |
 | M-2 | 中 | 未开启限流时业务接口可被刷单 | M6 已提供单实例限流与默认 1 MiB 请求体上限（含 chunked）；生产开启限流，并在网关配置全局限流与更早的大小限制 |
 | M-4 | 中 | 未配置运维密钥时 Actuator 指标端点无鉴权 | M6 已提供独立 `YICHEN_ACTUATOR_API_KEY`；生产必须配置，并建议仅内网暴露管理端点 |
+| M-5 | 中 | 控制台登录可被无限次尝试密码（BCrypt 计算也会被放大） | 已提供按来源 IP 的失败次数限制（默认 10 次 / 5 分钟，超限 429）；多实例与代理后仍需网关按真实 IP 限流 |
 | L-3 | 低 | 固定 digest 后不会自动获取基础镜像安全更新 | 定期重建并同步更新 digest；CI 镜像扫描仍会拦截已知漏洞 |
 | L-5 | 低 | 无 TLS，明文 HTTP 暴露 | 由反向代理 / 网关终止 TLS；错误响应脱敏已完成，见上方「已修复」 |
 

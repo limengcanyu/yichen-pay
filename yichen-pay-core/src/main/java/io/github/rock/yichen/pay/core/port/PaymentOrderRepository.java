@@ -22,5 +22,11 @@ public interface PaymentOrderRepository {
      */
     boolean insert(PaymentOrder order, String merchantId);
 
+    /**
+     * 删除仍处于 {@code CREATED} 的预占单；状态已推进时返回 false，不删除任何数据。
+     * 仅用于渠道未受理时释放幂等键，已提交渠道的支付单不可删。
+     */
+    boolean deleteCreated(String id);
+
     void update(PaymentOrder order);
 }
