@@ -7,6 +7,8 @@
 
 ### 修复
 
+- 发布镜像运行阶段升级 Ubuntu 安全补丁（glibc 2.43-2ubuntu2.8）并移除基础镜像自带、未被 dpkg
+  管理的 `pebble`（Go 二进制），清除 Trivy 阻断的 `libc-bin` 与 `stdlib` 两条 HIGH 漏洞
 - 控制台构建接入 Maven（`frontend-maven-plugin`）：全新 checkout 下 `mvn package` 即可产出带
   控制台的 jar，发布镜像不再因缺少前端产物而打开空白页；`-Dskip.console=true` 可跳过，
   `.dockerignore` 排除本地产物，保证本地、CI 与镜像构建一致

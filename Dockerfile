@@ -11,11 +11,16 @@ RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -DskipTests package
 
 # 运行阶段：仅保留 JRE 与 jar，并以非 root 用户运行
-FROM eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7
+# digest 不含 pebble（Go 二进制，会带出 Go stdlib 漏洞）；升级时同步更新 digest
+FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
 ARG APP_VERSION=0.1.0-SNAPSHOT
 
+# 基础镜像的 Ubuntu 包落后于安全更新，安装 curl 时一并升级（修复 glibc 等 CVE）；
+# 基础镜像另带一份不受 dpkg 管理的 /usr/bin/pebble（Go 二进制），本镜像不使用，删除以消除 Go stdlib CVE
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl \
+    && rm -f /usr/bin/pebble \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 1001 yichen \
     && useradd --system --uid 1001 --gid yichen --create-home yichen
