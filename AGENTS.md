@@ -67,7 +67,7 @@
 | M29 | 可观测性闭环：指标补齐、抓取与告警 | ✅ 已完成 |
 | M30 | 订阅计费：落库与生命周期 API、计费任务、账单收款 | ✅ 已完成 |
 | M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯、控制台重扣 | ✅ 已完成 |
-| M32 | 扣款结果收口：结果未知单自动重放、悬置暴露 | 🔄 进行中（M32-1 已完成） |
+| M32 | 扣款结果收口：结果未知单自动重放、只读回查、悬置暴露 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -327,6 +327,15 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M32-2 扣款结果未知的只读回查：`PaymentGateway` 增加只读的
+  `default Optional<ChannelCharge> queryCharge(orderNo)`（默认空＝渠道不支持，语义是「仍未知」，
+  不是失败）；Stripe 用 `GET /v1/payment_intents/search?query=metadata['orderNo']:'PO-…'` 反查，
+  `succeeded` 判成功、`canceled` 判失败、`requires_payment_method` 只有带 `last_payment_error` 才判失败、
+  `processing` 与无记录保持未知；`ChargeUnknownResolveJob` 两段式：窗口内仍走重放（重放不可行时由
+  `settleUnknownCharge` 内部回退回查），窗口外经 `findParkedUnknownCharges` 只做回查、永不重放；
+  新增 `PaymentApplicationService.recoverUnknownCharge`、`PaymentOrderRepository.findParkedUnknownCharges`；
+  `parked` Gauge 改为每轮处理完重算，回查收敛当轮归零；不新增计数器，仍计入 `unknown.succeeded/failed`；
+  设计取舍见 `docs/adr/0036-charge-lookup-recovery.md`
 - M32-1 扣款结果未知的自动收口：`payment_order` 新增可空 `payment_method_id`（V17，FK→
   `subscription_payment_method`）记住发起时用的支付方式；`ChargeCommand` 增加 `paymentMethodId`，
   `ChargeUnknownResolveJob` 扫 `invoice_id IS NOT NULL` + `PAYING` + 安静 10 分钟

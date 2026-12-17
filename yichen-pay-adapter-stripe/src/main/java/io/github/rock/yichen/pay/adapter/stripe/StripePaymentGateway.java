@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -151,6 +152,53 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
         boolean succeeded = "succeeded".equals(status);
         return new ChannelCharge(
                 request.orderNo(), body.path("id").asText(null), succeeded, succeeded ? null : status, response.body());
+    }
+
+    /**
+     * 按 {@code metadata.orderNo} 只读回查 PaymentIntent（ADR 0036），用于结果未知的扣款收口。
+     * <p>
+     * Search 索引有分钟级延迟，调用方只在「安静 10 分钟以上」的单上使用。查不到记录、状态仍在处理中
+     * 都返回空，表示「仍然未知」；只有拿到终态才给出结论，不猜。
+     */
+    @Override
+    public Optional<ChannelCharge> queryCharge(String orderNo) {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("query", "metadata['orderNo']:'" + orderNo + "'");
+        query.put("limit", "1");
+        JsonNode page = get("/v1/payment_intents/search", query);
+        JsonNode data = page.path("data");
+        if (!data.isArray() || data.isEmpty()) {
+            return Optional.empty();
+        }
+        JsonNode intent = data.get(0);
+        String status = intent.path("status").asText();
+        String tradeNo = intent.path("id").asText(null);
+        String raw = intent.toString();
+        return switch (status) {
+            case "succeeded" -> Optional.of(new ChannelCharge(orderNo, tradeNo, true, null, raw));
+            case "canceled" -> Optional.of(new ChannelCharge(orderNo, tradeNo, false, "canceled", raw));
+            case "requires_payment_method" -> {
+                String declineCode = declineCode(intent);
+                // 没有 last_payment_error 说明这笔根本没尝试过扣款，仍按未知处理，交人工核对
+                yield declineCode == null
+                        ? Optional.empty()
+                        : Optional.of(new ChannelCharge(orderNo, tradeNo, false, declineCode, raw));
+            }
+            default -> Optional.empty();
+        };
+    }
+
+    /** 取拒付原因：优先 {@code decline_code}，其次 {@code code}；没有失败信息时返回 null。 */
+    private String declineCode(JsonNode intent) {
+        JsonNode error = intent.path("last_payment_error");
+        if (error.isMissingNode() || error.isNull()) {
+            return null;
+        }
+        String declineCode = error.path("decline_code").asText(null);
+        if (declineCode == null || declineCode.isBlank()) {
+            declineCode = error.path("code").asText(null);
+        }
+        return declineCode == null || declineCode.isBlank() ? "requires_payment_method" : declineCode;
     }
 
     @Override

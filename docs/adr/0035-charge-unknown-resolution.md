@@ -72,7 +72,8 @@ Flyway `V17__add_payment_order_payment_method.sql` 给 `payment_order` 增加可
 
 - 不改支付单状态机：`PAYING → SUCCEEDED / FAILED` 早已在白名单内
 - 不新增「结果未知」状态或独立尝试表：`payment_order` 仍是唯一事实
-- 不把超窗口的历史单强行判失败；正确做法是人工核对，M32-2 会用电渠道流水自动匹配
+- 不把超窗口的历史单强行判失败；正确做法是渠道只读回查，已由
+  [ADR 0036](0036-charge-lookup-recovery.md) 补齐（按 `metadata.orderNo` 反查，不做金额匹配）
 - 不在控制台加重放入口：手动重扣（ADR 0034）只对 `FAILED` 生效，`PAYING` 的处置交给任务
 
 ## 后果

@@ -297,21 +297,21 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         }
         Optional<String> methodId = paymentOrders.findPaymentMethodId(paymentOrderId);
         if (methodId.isEmpty()) {
-            log.warn("扣款单缺少支付方式，无法重放收口，需人工核对: orderNo={}", paymentOrderId);
-            return SettlementOutcome.UNRESOLVABLE;
+            log.warn("扣款单缺少支付方式，无法重放，改为渠道只读回查: orderNo={}", paymentOrderId);
+            return recoverUnknownCharge(paymentOrderId);
         }
         Optional<PaymentMethod> method = paymentMethods.findById(methodId.get());
         if (method.isEmpty()) {
-            log.warn("扣款单引用的支付方式不存在，需人工核对: orderNo={}, paymentMethodId={}", paymentOrderId, methodId.get());
-            return SettlementOutcome.UNRESOLVABLE;
+            log.warn("扣款单引用的支付方式不存在，改为渠道只读回查: orderNo={}, paymentMethodId={}", paymentOrderId, methodId.get());
+            return recoverUnknownCharge(paymentOrderId);
         }
         PaymentGateway gateway = gateways.require(method.get().provider());
         if (!gateway.supportsCharge()) {
             log.warn(
-                    "渠道不支持免密扣款，无法重放收口: orderNo={}, provider={}",
+                    "渠道不支持免密扣款，无法重放，改为渠道只读回查: orderNo={}, provider={}",
                     paymentOrderId,
                     method.get().provider());
-            return SettlementOutcome.UNRESOLVABLE;
+            return recoverUnknownCharge(paymentOrderId);
         }
 
         PaymentGateway.ChannelCharge charge;
@@ -335,6 +335,39 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         }
         if (settled == PaymentStatus.FAILED) {
             log.info("扣款结果未知已收口为失败: orderNo={}, reason={}", paymentOrderId, charge.failureCode());
+            return SettlementOutcome.FAILED;
+        }
+        return SettlementOutcome.STILL_UNKNOWN;
+    }
+
+    @Override
+    public SettlementOutcome recoverUnknownCharge(String paymentOrderId) {
+        PaymentOrder order = requirePaymentOrder(paymentOrderId);
+        if (order.status() != PaymentStatus.PAYING) {
+            return SettlementOutcome.SKIPPED;
+        }
+        PaymentGateway gateway = gateways.require(order.provider());
+        Optional<PaymentGateway.ChannelCharge> found;
+        try {
+            found = gateway.queryCharge(order.id());
+        } catch (ChannelException ex) {
+            metrics.channelError(order.provider(), ex.retryable());
+            log.info("渠道回查扣款结果失败，保留 PAYING 待下一轮: orderNo={}, retryable={}", paymentOrderId, ex.retryable());
+            return ex.retryable() ? SettlementOutcome.STILL_UNKNOWN : SettlementOutcome.UNRESOLVABLE;
+        }
+        if (found.isEmpty()) {
+            log.info("渠道侧暂无可确认的扣款记录，保留 PAYING: orderNo={}, provider={}", paymentOrderId, order.provider());
+            return SettlementOutcome.STILL_UNKNOWN;
+        }
+        PaymentGateway.ChannelCharge result = found.get();
+        transactions.executeWithoutResult(status -> applyChargeResult(order.provider(), result));
+        PaymentStatus settled = requirePaymentOrder(paymentOrderId).status();
+        if (settled == PaymentStatus.SUCCEEDED) {
+            log.info("扣款结果由渠道回查确认为成功: orderNo={}, tradeNo={}", paymentOrderId, result.channelTradeNo());
+            return SettlementOutcome.SUCCEEDED;
+        }
+        if (settled == PaymentStatus.FAILED) {
+            log.info("扣款结果由渠道回查确认为失败: orderNo={}, reason={}", paymentOrderId, result.failureCode());
             return SettlementOutcome.FAILED;
         }
         return SettlementOutcome.STILL_UNKNOWN;

@@ -7,6 +7,10 @@
 
 ### 新增
 
+- M32-2 扣款结果未知的只读回查：`PaymentGateway.queryCharge` 按渠道记录的关联单号反查结果
+  （Stripe 用 PaymentIntent Search 查 `metadata.orderNo`），覆盖超过 24 小时重放窗口与缺支付方式
+  的历史单；收口任务窗口外只回查、永不重放，悬置 Gauge 每轮处理完重算
+
 - M32-1 扣款结果未知的自动收口：`payment_order` 新增 `payment_method_id`（Flyway `V17`），
   `ChargeUnknownResolveJob` 在安静 10 分钟后用原幂等键重放渠道确认结果，成功即回写账本、
   账单 `PAID` 与订阅状态；24 小时窗口外不再重放，以 Gauge `yichen.billing.charge.unknown.parked`

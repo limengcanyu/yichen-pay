@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.billing;
 
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
+import io.github.rock.yichen.pay.app.PaymentApplicationService.SettlementOutcome;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
@@ -12,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,7 +25,8 @@ import org.springframework.stereotype.Service;
  * 扫描停在 {@code PAYING} 的扣款单，用原支付方式与原幂等键重放渠道调用拿到确定结果：
  * 成功回写账单、失败落 {@code FAILED}，都不重复扣款。单至少「安静」{@code resolve-after-seconds}
  * 才处理，避免与渠道回调抢同一张单；超过 {@code resolve-window-seconds}（对应 Stripe 幂等键
- * 有效期）仍未知的单不再重放，只记悬置数量交人工核对。
+ * 有效期）仍未知的单不再重放——此时改走只读回查（ADR 0036），按渠道记录的关联单号确认结果，
+ * 既不重复扣款，也能把「缺支付方式」与「超过窗口」两类单自动收敛。
  */
 @Service
 public class ChargeUnknownResolveJob {
@@ -91,52 +94,88 @@ public class ChargeUnknownResolveJob {
         Instant readyBefore = asOf.minus(readyDelay);
         Instant windowFloor = asOf.minus(replayWindow);
 
+        // 窗口内：先按原幂等键重放，重放不可行时回退只读回查
+        List<PaymentOrder> candidates = paymentOrders.findUnknownCharges(windowFloor, readyBefore, batchSize);
+        // 窗口外：幂等键可能已过期，只做只读回查，绝不重放
+        List<PaymentOrder> parkedCandidates = paymentOrders.findParkedUnknownCharges(windowFloor, batchSize);
+
+        Tally tally = new Tally();
+        for (PaymentOrder order : candidates) {
+            attempt(() -> payments.settleUnknownCharge(order.id()), order, tally);
+        }
+        for (PaymentOrder order : parkedCandidates) {
+            attempt(() -> payments.recoverUnknownCharge(order.id()), order, tally);
+        }
+
         long parked = paymentOrders.countUnknownChargesBefore(windowFloor);
         parkedCount.set(parked);
         if (parked > 0) {
             log.warn("扣款结果未知且已超过重放窗口，需人工在渠道后台核对: count={}", parked);
         }
 
-        List<PaymentOrder> candidates = paymentOrders.findUnknownCharges(windowFloor, readyBefore, batchSize);
-        int settled = 0;
-        int failed = 0;
-        int stillUnknown = 0;
-        int unresolvable = 0;
-        int failures = 0;
-
-        for (PaymentOrder order : candidates) {
-            try {
-                switch (payments.settleUnknownCharge(order.id())) {
-                    case SUCCEEDED -> {
-                        settled++;
-                        succeededCounter.increment();
-                    }
-                    case FAILED -> {
-                        failed++;
-                        failedCounter.increment();
-                    }
-                    case STILL_UNKNOWN -> stillUnknown++;
-                    case UNRESOLVABLE -> {
-                        unresolvable++;
-                        unresolvableCounter.increment();
-                    }
-                    case SKIPPED -> {
-                        // 已被回调或别的实例推进，忽略
-                    }
-                }
-            } catch (OptimisticLockConflictException ex) {
-                stillUnknown++;
-            } catch (RuntimeException ex) {
-                failures++;
-                failureCounter.increment();
-                log.warn("扣款结果收口失败: orderNo={}", order.id(), ex);
-            }
-        }
-
-        ResolveRunSummary summary =
-                new ResolveRunSummary(candidates.size(), settled, failed, stillUnknown, unresolvable, failures, parked);
+        ResolveRunSummary summary = new ResolveRunSummary(
+                candidates.size() + parkedCandidates.size(),
+                tally.settled,
+                tally.failed,
+                tally.stillUnknown,
+                tally.unresolvable,
+                tally.failures,
+                parked);
         log.info("扣款结果未知收口任务完成: {}", summary);
         return summary;
+    }
+
+    /** 单次收口动作的异常边界：单笔失败只计数，不中断整批。 */
+    private SettlementOutcome attempt(Supplier<SettlementOutcome> action, PaymentOrder order, Tally tally) {
+        try {
+            SettlementOutcome outcome = action.get();
+            switch (outcome) {
+                case SUCCEEDED -> tally.settledAndCount(succeededCounter);
+                case FAILED -> tally.failedAndCount(failedCounter);
+                case STILL_UNKNOWN -> tally.stillUnknown++;
+                case UNRESOLVABLE -> tally.unresolvableAndCount(unresolvableCounter);
+                case SKIPPED -> {
+                    // 已被回调或别的实例推进，忽略
+                }
+            }
+            return outcome;
+        } catch (OptimisticLockConflictException ex) {
+            tally.stillUnknown++;
+            return SettlementOutcome.STILL_UNKNOWN;
+        } catch (RuntimeException ex) {
+            tally.failuresAndCount(failureCounter);
+            log.warn("扣款结果收口失败: orderNo={}", order.id(), ex);
+            return SettlementOutcome.STILL_UNKNOWN;
+        }
+    }
+
+    /** 一次任务的计数累加器。 */
+    private static final class Tally {
+        private int settled;
+        private int failed;
+        private int stillUnknown;
+        private int unresolvable;
+        private int failures;
+
+        void settledAndCount(Counter counter) {
+            settled++;
+            counter.increment();
+        }
+
+        void failedAndCount(Counter counter) {
+            failed++;
+            counter.increment();
+        }
+
+        void unresolvableAndCount(Counter counter) {
+            unresolvable++;
+            counter.increment();
+        }
+
+        void failuresAndCount(Counter counter) {
+            failures++;
+            counter.increment();
+        }
     }
 
     /** 一次收口任务的统计结果。 */

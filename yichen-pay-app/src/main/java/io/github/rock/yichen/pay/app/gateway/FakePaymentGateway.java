@@ -5,6 +5,7 @@ import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.PaymentGateway;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -110,6 +111,18 @@ public class FakePaymentGateway implements PaymentGateway {
         orders.put(request.orderNo(), new ChannelOrder(request.orderNo(), tradeNo, "SUCCEEDED", "{}"));
         recordPaymentSuccess(request.orderNo());
         return new ChannelCharge(request.orderNo(), tradeNo, true, null, "{}");
+    }
+
+    /** 假渠道按支付单号回查：订单不存在即表示「渠道侧没有这张单」，调用方应保持未知。 */
+    @Override
+    public Optional<ChannelCharge> queryCharge(String orderNo) {
+        ChannelOrder order = orders.get(orderNo);
+        if (order == null) {
+            return Optional.empty();
+        }
+        boolean succeeded = "SUCCEEDED".equals(order.status());
+        return Optional.of(new ChannelCharge(
+                orderNo, order.channelTradeNo(), succeeded, succeeded ? null : order.status(), order.rawResponse()));
     }
 
     @Override

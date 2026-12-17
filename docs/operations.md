@@ -135,8 +135,10 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 - `unknown.succeeded` 增长是正常收敛：支付单转 `SUCCEEDED`，账本、账单 `PAID`、订阅恢复一并回写
 - `unknown.failures` 或单笔反复 `stillUnknown`：渠道持续不可用，单留在 `PAYING` 等下一轮，
   先看 `yichen.channel.errors` 与渠道侧状态
-- `unknown.unresolvable`：`payment_method_id` 为空的历史单，无法重放，需人工在渠道后台核对后关单
-- Gauge `unknown.parked` 大于 0 说明有单超出 24 小时仍未确认，必须人工处理（这部分不在自动收口范围）
+- `unknown.unresolvable`：渠道回查也拿不到结论（渠道不支持回查或返回非临时错误），需人工核对
+- Gauge `unknown.parked` 大于 0 说明有单超出 24 小时、且渠道侧查不到记录，只能人工在渠道后台核对
+- 超过 24 小时或缺支付方式的单不再重放，改走渠道只读回查（Stripe `metadata.orderNo` 反查
+  PaymentIntent），既不重复扣款也不按金额猜；回查收敛的单不计入 `parked`
 
 ### 限流与审计
 

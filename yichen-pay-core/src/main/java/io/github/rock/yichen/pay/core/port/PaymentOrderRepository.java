@@ -53,6 +53,12 @@ public interface PaymentOrderRepository {
      */
     List<PaymentOrder> findUnknownCharges(Instant updatedAtOrAfter, Instant updatedAtOrBefore, int limit);
 
+    /**
+     * 查询已超过重放窗口、仍停在 {@code PAYING} 的扣款单，按更新时间升序。
+     * 这类单不能再重放（幂等键可能已过期），只能做只读回查（ADR 0036）。
+     */
+    List<PaymentOrder> findParkedUnknownCharges(Instant updatedAtBefore, int limit);
+
     /** 统计已超过重放窗口、仍停在 {@code PAYING} 的扣款单数量，用于告警与人工核对。 */
     long countUnknownChargesBefore(Instant updatedAtBefore);
 

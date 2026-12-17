@@ -40,6 +40,14 @@ public interface PaymentApplicationService {
      */
     SettlementOutcome settleUnknownCharge(String paymentOrderId);
 
+    /**
+     * 只读回查收口：按渠道记录的关联单号反查扣款结果，不发起扣款、不需要幂等键。
+     * <p>
+     * 用于重放窗口外与缺支付方式的历史单（ADR 0036）；渠道不支持回查或查不到记录时返回
+     * {@link SettlementOutcome#STILL_UNKNOWN}，不会把「未知」判成失败。
+     */
+    SettlementOutcome recoverUnknownCharge(String paymentOrderId);
+
     /** 发起退款，返回退款单号。 */
     String refund(RefundCommand command);
 

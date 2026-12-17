@@ -132,6 +132,23 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
+    public List<PaymentOrder> findParkedUnknownCharges(Instant updatedAtBefore, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM payment_order
+                        WHERE invoice_id IS NOT NULL
+                          AND status = 'PAYING'
+                          AND updated_at <= :before
+                        ORDER BY updated_at
+                        LIMIT :limit
+                        """)
+                .param("before", Timestamp.from(updatedAtBefore))
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
     public long countUnknownChargesBefore(Instant updatedAtBefore) {
         return jdbc.sql(
                         """

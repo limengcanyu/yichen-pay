@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.core.port;
 
 import io.github.rock.yichen.pay.core.money.Money;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 渠道适配端口。每家支付渠道实现该接口，业务层不感知渠道差异。
@@ -41,6 +42,17 @@ public interface PaymentGateway {
      */
     default ChannelCharge charge(ChargeRequest request) {
         throw new UnsupportedOperationException("渠道不支持自动扣款: " + provider());
+    }
+
+    /**
+     * 只读回查某张扣款单在渠道侧的当前结果，按渠道自己记录的关联字段（如 Stripe 的
+     * {@code metadata.orderNo}）反查，不做金额匹配（ADR 0036）。
+     * <p>
+     * 不发起扣款、不需要幂等键、不改变渠道状态，调用任意次都安全。默认返回空，表示
+     * 渠道不支持回查，调用方应保持「结果未知」而不是判失败。
+     */
+    default Optional<ChannelCharge> queryCharge(String orderNo) {
+        return Optional.empty();
     }
 
     /** 验签并解析渠道异步通知，验签失败必须抛异常。 */
