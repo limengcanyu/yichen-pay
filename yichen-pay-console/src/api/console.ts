@@ -11,6 +11,7 @@ import type {
   ConsoleUserRow,
   CreateApiKeyResult,
   Invoice,
+  InvoiceDetail,
   InvoiceQuery,
   Merchant,
   MerchantApiKey,
@@ -21,6 +22,7 @@ import type {
   StatementImportInput,
   StatementImportResult,
   Subscription,
+  SubscriptionDetail,
   SubscriptionQuery,
   WebhookDelivery,
   WebhookDeliverySummary
@@ -336,5 +338,29 @@ export async function listSubscriptions(
 /** 账单列表：商户与客户沿订阅继承，商户用户只读。 */
 export async function listInvoices(query: InvoiceQuery): Promise<PageResult<Invoice>> {
   const { data } = await http.get<PageResult<Invoice>>('/billing/invoices', { params: query })
+  return data
+}
+
+/** 取消订阅：正常订阅登记到期取消，试用与逾期立即取消。 */
+export async function cancelSubscription(subscriptionId: string): Promise<SubscriptionDetail> {
+  const { data } = await http.post<SubscriptionDetail>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`
+  )
+  return data
+}
+
+/** 结束试用，立即转入正常计费。 */
+export async function activateSubscription(subscriptionId: string): Promise<SubscriptionDetail> {
+  const { data } = await http.post<SubscriptionDetail>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/activate`
+  )
+  return data
+}
+
+/** 按当前账期手动出账；同账期重复调用返回既有账单，不扣款。 */
+export async function issueSubscriptionInvoice(subscriptionId: string): Promise<InvoiceDetail> {
+  const { data } = await http.post<InvoiceDetail>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/invoices`
+  )
   return data
 }

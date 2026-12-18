@@ -1,6 +1,9 @@
 <template>
   <div>
-    <PageHeader title="订阅" description="查看订阅状态、账期与到期取消标记；列表按登录商户切片">
+    <PageHeader
+      title="订阅"
+      description="查看订阅状态与账期，可结束试用、手动出账或取消订阅；列表按登录商户切片"
+    >
       <template #actions>
         <el-button :icon="Refresh" @click="load">刷新</el-button>
       </template>
@@ -69,8 +72,35 @@
             <span class="time">{{ formatTime(row.updatedAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" align="right">
+        <el-table-column label="操作" width="230" align="right">
           <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'TRIALING'"
+              link
+              type="primary"
+              :loading="actingId === row.id"
+              @click="activateRow(row)"
+            >
+              结束试用
+            </el-button>
+            <el-button
+              v-if="row.status !== 'CANCELED'"
+              link
+              type="primary"
+              :loading="actingId === row.id"
+              @click="issueRow(row)"
+            >
+              出账
+            </el-button>
+            <el-button
+              v-if="row.status !== 'CANCELED'"
+              link
+              type="danger"
+              :loading="actingId === row.id"
+              @click="cancelRow(row)"
+            >
+              取消
+            </el-button>
             <el-button link type="primary" @click="openInvoices(row.id)">账单</el-button>
           </template>
         </el-table-column>
@@ -94,14 +124,19 @@
 </template>
 
 <script setup lang="ts">
-// 订阅列表只读，商户用户只看本商户数据（ADR 0040）。
+// 订阅列表可读，也能取消、结束试用与按当前账期手动出账（ADR 0040 / 0041）。
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listSubscriptions } from '@/api/console'
+import {
+  activateSubscription,
+  cancelSubscription,
+  issueSubscriptionInvoice,
+  listSubscriptions
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { Subscription } from '@/api/types'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
@@ -120,6 +155,7 @@ const size = ref(20)
 const total = ref(0)
 const rows = ref<Subscription[]>([])
 const loading = ref(false)
+const actingId = ref('')
 
 async function load(): Promise<void> {
   loading.value = true
@@ -166,6 +202,73 @@ function onSizeChange(value: number): void {
 
 function openInvoices(subscriptionId: string): void {
   router.push({ name: 'invoices', query: { subscriptionId } })
+}
+
+/** 同一行同时只允许一个动作在飞，按钮 loading 全行共享。 */
+async function runAction(id: string, action: () => Promise<string>): Promise<void> {
+  actingId.value = id
+  try {
+    ElMessage.success(await action())
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    actingId.value = ''
+  }
+}
+
+async function cancelRow(row: Subscription): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '正常订阅在当期结束时取消；试用中与逾期的订阅会立即取消，已出账的账单不会作废。确认继续？',
+      '取消订阅',
+      { type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '返回' }
+    )
+  } catch {
+    return
+  }
+  await runAction(row.id, async () => {
+    const detail = await cancelSubscription(row.id)
+    return detail.cancelAtPeriodEnd ? '已登记到期取消' : '订阅已取消'
+  })
+}
+
+async function activateRow(row: Subscription): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '结束试用后立即转入正常计费，下个账期按套餐金额出账。确认继续？',
+      '结束试用',
+      {
+        type: 'warning',
+        confirmButtonText: '确认结束',
+        cancelButtonText: '返回'
+      }
+    )
+  } catch {
+    return
+  }
+  await runAction(row.id, async () => {
+    const detail = await activateSubscription(row.id)
+    return `订阅已激活，状态：${statusLabel(detail.status)}`
+  })
+}
+
+async function issueRow(row: Subscription): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '按当前账期生成一张账单；该账期已出账时返回原账单，不会重复出账，也不会立即扣款。确认继续？',
+      '手动出账',
+      { type: 'warning', confirmButtonText: '确认出账', cancelButtonText: '返回' }
+    )
+  } catch {
+    return
+  }
+  await runAction(row.id, async () => {
+    const detail = await issueSubscriptionInvoice(row.id)
+    // 账单语境下 OPEN 是「待支付」，不能沿用全局表里的「待处理」
+    const label = detail.status === 'OPEN' ? '待支付' : statusLabel(detail.status)
+    return `已出账：${detail.id}，状态：${label}`
+  })
 }
 
 onMounted(load)

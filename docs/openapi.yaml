@@ -874,6 +874,92 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/billing/subscriptions/{subscriptionId}/cancel:
+    post:
+      tags: [控制台]
+      summary: 取消订阅
+      description: ACTIVE 只登记到期取消（订阅仍为 ACTIVE、cancelAtPeriodEnd 为 true）；TRIALING 与
+        PAST_DUE 立即转 CANCELED。商户用户只能操作本商户订阅，越权与不存在统一 404。
+      operationId: consoleCancelSubscription
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 取消后的订阅
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/billing/subscriptions/{subscriptionId}/activate:
+    post:
+      tags: [控制台]
+      summary: 结束试用
+      description: 把 TRIALING 订阅转为 ACTIVE；对非试用订阅是非法迁移，返回 400。
+      operationId: consoleActivateSubscription
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 激活后的订阅
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/billing/subscriptions/{subscriptionId}/invoices:
+    post:
+      tags: [控制台]
+      summary: 按当前账期手动出账
+      description: 同一账期重复调用返回既有账单，不产生第二张；出账本身不扣款。
+      operationId: consoleIssueInvoice
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 出账结果；重复出账返回同一张账单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/billing/invoices:
     get:
       tags: [控制台]

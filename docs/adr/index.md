@@ -44,6 +44,7 @@
 | [0038](0038-subscription-merchant-scope.md) | 订阅子树的商户级隔离与控制台切片（M33-2） | 已采纳 |
 | [0039](0039-past-due-closure.md) | 逾期订阅宽限期收口：超期转取消、账单不作废（M34-1） | 已采纳 |
 | [0040](0040-console-billing-lists.md) | 控制台订阅与账单只读列表（M35-1） | 已采纳 |
+| [0041](0041-console-subscription-actions.md) | 控制台订阅写操作：取消、结束试用与手动出账（M36-1） | 已采纳 |
 
 ## 约定
 

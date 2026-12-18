@@ -1,10 +1,19 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listSubscriptionsMock, pushMock } = vi.hoisted(() => ({
+const {
+  listSubscriptionsMock,
+  cancelSubscriptionMock,
+  activateSubscriptionMock,
+  issueSubscriptionInvoiceMock,
+  pushMock
+} = vi.hoisted(() => ({
   listSubscriptionsMock: vi.fn(),
+  cancelSubscriptionMock: vi.fn(),
+  activateSubscriptionMock: vi.fn(),
+  issueSubscriptionInvoiceMock: vi.fn(),
   pushMock: vi.fn()
 }))
 
@@ -15,6 +24,9 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/console', () => ({
   listSubscriptions: listSubscriptionsMock,
+  cancelSubscription: cancelSubscriptionMock,
+  activateSubscription: activateSubscriptionMock,
+  issueSubscriptionInvoice: issueSubscriptionInvoiceMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -69,6 +81,9 @@ describe('SubscriptionListView', () => {
       .mockReset()
       .mockResolvedValue({ items: subscriptions, total: 2, page: 0, size: 20 })
     pushMock.mockReset()
+    cancelSubscriptionMock.mockReset()
+    activateSubscriptionMock.mockReset()
+    issueSubscriptionInvoiceMock.mockReset()
   })
 
   it('展示订阅状态、账期与分页信息', async () => {
@@ -100,5 +115,70 @@ describe('SubscriptionListView', () => {
       name: 'invoices',
       query: { subscriptionId: 'SUB-TRIAL-1' }
     })
+  })
+
+  it('取消正常订阅二次确认后调用接口并刷新列表', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    cancelSubscriptionMock.mockResolvedValue({
+      id: 'SUB-TRIAL-1',
+      status: 'ACTIVE',
+      cancelAtPeriodEnd: true
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '取消')
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(cancelSubscriptionMock).toHaveBeenCalledWith('SUB-TRIAL-1')
+    expect(listSubscriptionsMock).toHaveBeenCalledTimes(2)
+    confirm.mockRestore()
+  })
+
+  it('确认框取消时不发起取消请求', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue(new Error('cancel'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '取消')
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(cancelSubscriptionMock).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('结束试用按钮只出现在试用中订阅上', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const activations = wrapper.findAll('button').filter((item) => item.text() === '结束试用')
+    expect(activations).toHaveLength(1)
+    // 已取消订阅不再提供取消与出账
+    const cancels = wrapper.findAll('button').filter((item) => item.text() === '取消')
+    const issues = wrapper.findAll('button').filter((item) => item.text() === '出账')
+    expect(cancels).toHaveLength(1)
+    expect(issues).toHaveLength(1)
+  })
+
+  it('手动出账提示按账单语境展示待支付', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    issueSubscriptionInvoiceMock.mockResolvedValue({
+      id: 'INV-9',
+      subscriptionId: 'SUB-TRIAL-1',
+      status: 'OPEN'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '出账')
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(issueSubscriptionInvoiceMock).toHaveBeenCalledWith('SUB-TRIAL-1')
+    expect(document.body.textContent).toContain('待支付')
+    confirm.mockRestore()
   })
 })

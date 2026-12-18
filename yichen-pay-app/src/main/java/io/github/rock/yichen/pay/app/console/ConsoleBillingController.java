@@ -1,6 +1,10 @@
 package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.billing.ChargeAttemptRetryService;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,10 +15,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 控制台订阅扣款：查看扣款尝试与手动重扣。
+ * 控制台订阅与账单：只读列表、扣款尝试与手动重扣，以及取消订阅、结束试用与手动出账。
  * <p>
- * 扣款尝试按登录用户所属商户切片，商户用户只读；手动重扣会真实发起渠道扣款，仍只允许平台管理员
- * （权限在安全配置中声明，见 ADR 0038）。
+ * 查询按登录用户所属商户切片；手动重扣会真实发起渠道扣款，仍只允许平台管理员（ADR 0038）。
+ * 取消、结束试用与出账不扣款，登录即可、商户自助，越权按不存在返回 404（ADR 0041）。
  */
 @RestController
 @RequestMapping("/api/console")
@@ -22,14 +26,17 @@ public class ConsoleBillingController {
 
     private final ConsoleQueryRepository queryRepository;
     private final ChargeAttemptRetryService retryService;
+    private final SubscriptionApplicationService subscriptions;
     private final ConsoleAuditRecorder auditRecorder;
 
     public ConsoleBillingController(
             ConsoleQueryRepository queryRepository,
             ChargeAttemptRetryService retryService,
+            SubscriptionApplicationService subscriptions,
             ConsoleAuditRecorder auditRecorder) {
         this.queryRepository = queryRepository;
         this.retryService = retryService;
+        this.subscriptions = subscriptions;
         this.auditRecorder = auditRecorder;
     }
 
@@ -83,6 +90,60 @@ public class ConsoleBillingController {
                 scope != null ? scope : ConsoleSupport.blankToNull(merchantId),
                 ConsoleSupport.page(page),
                 ConsoleSupport.pageSize(size));
+    }
+
+    /**
+     * 取消订阅：{@code ACTIVE} 只登记到期取消，{@code TRIALING} / {@code PAST_DUE} 立即取消。
+     * 商户用户只能取消本商户订阅，越权按不存在返回 404。
+     */
+    @PostMapping("/billing/subscriptions/{subscriptionId}/cancel")
+    public SubscriptionDetail cancelSubscription(
+            @PathVariable String subscriptionId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        subscriptions.cancelSubscription(subscriptionId, scope);
+        SubscriptionDetail detail = subscriptions.querySubscription(subscriptionId, scope);
+        auditRecorder.record(
+                authentication,
+                "SUBSCRIPTION_CANCEL",
+                "SUBSCRIPTION",
+                subscriptionId,
+                scope,
+                "控制台取消订阅，结果状态=" + detail.status() + "，到期取消=" + detail.cancelAtPeriodEnd());
+        return detail;
+    }
+
+    /** 结束试用进入正常计费；重复激活对非试用订阅是非法迁移，返回 400。 */
+    @PostMapping("/billing/subscriptions/{subscriptionId}/activate")
+    public SubscriptionDetail activateSubscription(
+            @PathVariable String subscriptionId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        subscriptions.activateSubscription(subscriptionId, scope);
+        SubscriptionDetail detail = subscriptions.querySubscription(subscriptionId, scope);
+        auditRecorder.record(authentication, "SUBSCRIPTION_ACTIVATE", "SUBSCRIPTION", subscriptionId, scope, "控制台结束试用");
+        return detail;
+    }
+
+    /** 按订阅当前账期手动出账；同账期重复调用返回既有账单，不产生第二张。 */
+    @PostMapping("/billing/subscriptions/{subscriptionId}/invoices")
+    public InvoiceDetail issueInvoice(
+            @PathVariable String subscriptionId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        String invoiceId = subscriptions.issueInvoice(subscriptionId, new IssueInvoiceCommand(null), scope);
+        InvoiceDetail detail = subscriptions.queryInvoice(invoiceId, scope);
+        auditRecorder.record(
+                authentication,
+                "INVOICE_ISSUE",
+                "INVOICE",
+                invoiceId,
+                scope,
+                "控制台手动出账，订阅=" + subscriptionId + "，账单状态=" + detail.status());
+        return detail;
     }
 
     /** 对失败的扣款尝试立即重扣一次，返回新支付单号与状态。 */

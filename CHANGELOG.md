@@ -7,6 +7,11 @@
 
 ### 新增
 
+- M36-1 控制台订阅写操作：新增 `POST /api/console/billing/subscriptions/{id}/cancel`、`/activate`、
+  `/invoices`，复用既有订阅用例并传商户作用域，三个动作只要求登录、越权统一 404，分别写审计
+  `SUBSCRIPTION_CANCEL` / `SUBSCRIPTION_ACTIVATE` / `INVOICE_ISSUE`；取消语义交给聚合（`ACTIVE` 登记
+  到期取消、`TRIALING` 与 `PAST_DUE` 立即取消），同账期重复出账返回既有账单；控制台订阅页操作列
+  新增「结束试用」「出账」「取消」（ADR 0041）
 - M35-1 控制台订阅与账单只读列表：新增 `GET /api/console/billing/subscriptions` 与
   `GET /api/console/billing/invoices`，商户用户只看本商户、平台管理员可传 `merchantId` 收窄；
   控制台新增「订阅」「账单」两页，订阅行可带订阅号跳转账单列表（ADR 0040）

@@ -71,6 +71,7 @@
 | M33 | 订阅商户化：归属、继承与商户级隔离 | ✅ 已完成 |
 | M34 | 订阅逾期收口：宽限期取消、账单不作废 | ✅ 已完成 |
 | M35 | 控制台订阅与账单只读列表 | ✅ 已完成 |
+| M36 | 控制台订阅写操作 | 🔄 进行中（M36-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -330,6 +331,18 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M36-1 控制台订阅写操作：`ConsoleBillingController` 注入 `SubscriptionApplicationService`，新增
+  `POST /api/console/billing/subscriptions/{subscriptionId}/cancel|activate|invoices` 三个端点，
+  全部复用既有用例方法（`cancelSubscription` / `activateSubscription` / `issueInvoice`）并传
+  `ConsoleSupport.tenantScope(user)`，不改领域模型与状态机；`ConsoleSecurityConfig` 必须把这三个 `POST`
+  声明成 `authenticated()` 且排在 `/api/console/billing/**` 的 `PLATFORM_ADMIN` 之前，商户自助，
+  越权由 `BillingMerchantScope` 抛 `NoSuchElementException` → 404；取消语义交给聚合
+  （`ACTIVE` 只登记 `cancelAtPeriodEnd`，`TRIALING`/`PAST_DUE` 立即 `CANCELED`），控制台不额外判断状态；
+  三动作分别写审计 `SUBSCRIPTION_CANCEL` / `SUBSCRIPTION_ACTIVATE` / `INVOICE_ISSUE`，重复出账不报错
+  （`uk_invoice_period` 兜底返回既有账单，两次请求各记一条审计）；不给账单作废（需 `OPEN → VOID` 迁移，
+  留给 M36-2）。前端 `SubscriptionListView` 操作列加「结束试用」（仅 `TRIALING`）「出账」「取消」
+  （非 `CANCELED`），都走 `ElMessageBox.confirm`，出账提示按账单语境把 `OPEN` 显示为「待支付」；
+  设计取舍见 `docs/adr/0041-console-subscription-actions.md`
 - M35-1 控制台订阅与账单只读列表：`GET /api/console/billing/subscriptions`（过滤 `status`/`customerId`/
   `merchantId`）与 `GET /api/console/billing/invoices`（过滤 `status`/`subscriptionId`/`merchantId`），
   都走 `ConsoleQueryRepository` 手写只读投影，不新增仓储端口；租户切片复用 `ConsoleSupport.tenantScope`，

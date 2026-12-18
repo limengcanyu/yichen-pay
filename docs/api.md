@@ -60,6 +60,11 @@ Swagger Editor、Postman 或 Apifox 调试。
   耗尽把 `ACTIVE` 订阅转 `PAST_DUE`
 - 手动重扣：控制台对一条 `FAILED` 尝试重扣一次，要求账单仍 `OPEN`、订阅未 `CANCELED`、有有效支付方式，
   幂等键 `PAY-<账单号>-M<n>`；不重置阶梯，重扣失败后自动任务的序号自然 +1
+- 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
+  结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
+  且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），
+  `TRIALING` 与 `PAST_DUE` 立即转 `CANCELED`；对非试用订阅调 `activate` 是非法迁移，返回 400。
+  同一账期重复出账返回既有账单，不产生第二张，两个请求各记一条审计（ADR 0041）
 - 控制台列表：`GET /api/console/billing/subscriptions` 与 `GET /api/console/billing/invoices` 只读返回
   订阅与账单分页，商户用户只能看到本商户数据，平台管理员默认全平台、可传 `merchantId` 收窄
   （ADR 0040）。账单的商户与客户沿 `subscription_id` 继承，`invoice` 表不冗余这两列

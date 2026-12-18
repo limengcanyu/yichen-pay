@@ -247,6 +247,40 @@ export interface Invoice {
   createdAt: string
 }
 
+/** 订阅写操作返回的详情：字段来自用例层，账期字段名与列表投影不同。 */
+export interface SubscriptionDetail {
+  id: string
+  customerId: string
+  planCode: string
+  amountMinor: number
+  currency: string
+  status: string
+  periodStart: string
+  periodEnd: string
+  trialEnd?: string | null
+  cancelAtPeriodEnd: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** 账单写操作返回的详情：issuedAt、paidAt、voidReason 为空表示对应动作尚未发生。 */
+export interface InvoiceDetail {
+  id: string
+  subscriptionId: string
+  amountMinor: number
+  currency: string
+  status: string
+  periodStart: string
+  periodEnd: string
+  dueAt: string
+  issuedAt?: string | null
+  paidAt?: string | null
+  paymentOrderId?: string | null
+  voidReason?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 /** 订阅列表查询参数；空字段表示不过滤。 */
 export interface SubscriptionQuery {
   page: number
