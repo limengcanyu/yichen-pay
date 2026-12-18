@@ -98,7 +98,8 @@ M34-1 起 `PAST_DUE → CANCELED` 也有了自动触发者：`PastDueClosureJob`
 | `ACTIVE` | `ARCHIVED` | 归档，归档后不能再建新订阅 |
 
 终态：`ARCHIVED`。状态只进不退，不提供恢复；套餐不做软删除，归档只影响新订阅，
-已按该套餐建好的订阅保留自己的价格快照（ADR 0043）。
+已按该套餐建好的订阅保留自己的价格快照（ADR 0043）。归档通过控制台
+`POST /api/console/plans/{planId}/archive` 触发，已归档再归档按非法迁移返回 400（ADR 0044）。
 
 ## 迁移规则
 

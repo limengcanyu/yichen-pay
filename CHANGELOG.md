@@ -7,6 +7,10 @@
 
 ### 新增
 
+- M37-2 控制台套餐管理：新增 `GET /api/console/plans`（分页，按登录商户切片）、`POST /api/console/plans`
+  （归属取登录商户，管理员可指定 `merchantId`，同商户重复 `code` 409）与
+  `POST /api/console/plans/{planId}/archive`（归档后不能再建订阅，已归档再归档 400，越权 404）；
+  两个写入口写审计 `PLAN_CREATE` / `PLAN_ARCHIVE`；领域与表结构零改动，前端页面留给 M37-3（ADR 0044）
 - M37-1 套餐主数据：新表 `plan`（Flyway `V19`，`(merchant_id, code)` 唯一，`ACTIVE → ARCHIVED`），
   新增 `POST /api/plans`、`GET /api/plans`、`GET /api/plans/{id}` 与 `POST /api/subscriptions/from-plan`；
   建订阅时金额取套餐价格快照、账期按 `periodDays` 等长推算、试用按 `trialDays`（≥ 1），

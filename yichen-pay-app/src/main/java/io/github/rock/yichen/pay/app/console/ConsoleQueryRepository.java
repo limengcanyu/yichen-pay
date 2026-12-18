@@ -350,6 +350,54 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
+    /** 套餐分页列表：商户用户按登录商户切片，管理员可传 merchantId 收窄。 */
+    public ConsoleViews.PageResponse<ConsoleViews.PlanRow> listPlans(
+            String status, String merchantId, int page, int size) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (status != null) {
+            where.append(" AND status = :status");
+            params.put("status", status);
+        }
+
+        String fromClause = " FROM plan";
+        long total = jdbc.sql("SELECT COUNT(*)" + fromClause + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.PlanRow> items = jdbc.sql(
+                        """
+                        SELECT id, merchant_id, code, name, amount_minor, currency, period_days, trial_days,
+                               status, created_at, updated_at
+                        """
+                                + fromClause
+                                + where
+                                + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.PlanRow(
+                        rs.getString("id"),
+                        rs.getString("merchant_id"),
+                        rs.getString("code"),
+                        rs.getString("name"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getInt("period_days"),
+                        rs.getInt("trial_days"),
+                        rs.getString("status"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()))
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
     /** 账单分页列表：商户与客户沿订阅继承；subscriptionId / status 为 null 表示不过滤。 */
     public ConsoleViews.PageResponse<ConsoleViews.InvoiceRow> listInvoices(
             String status, String subscriptionId, String merchantId, int page, int size) {

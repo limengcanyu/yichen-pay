@@ -834,6 +834,94 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/plans:
+    get:
+      tags: [控制台]
+      summary: 分页查询套餐
+      description: 商户用户只能看到本商户套餐；平台管理员默认全平台，可用 merchantId 收窄。
+      operationId: consoleListPlans
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: status
+          in: query
+          description: 套餐状态过滤
+          schema:
+            type: string
+            enum: [ACTIVE, ARCHIVED]
+        - name: merchantId
+          in: query
+          description: 仅平台管理员生效；商户用户的商户范围由会话决定
+          schema: {type: string}
+      responses:
+        '200':
+          description: 套餐分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [控制台]
+      summary: 创建套餐
+      description: |
+        归属取登录商户；平台管理员可在 body 里指定 merchantId，不指定落默认商户。
+        同一商户内 `code` 重复返回 409，`trialDays` 省略按 14 天（ADR 0044）。
+      operationId: consoleCreatePlan
+      security:
+        - ConsoleSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlanConsoleRequest'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/console/plans/{planId}/archive:
+    post:
+      tags: [控制台]
+      summary: 归档套餐
+      description: 归档后不能再建新订阅，存量订阅保留价格快照；已归档再归档返回 400。
+      operationId: consoleArchivePlan
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 归档后的套餐
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/billing/subscriptions:
     get:
       tags: [控制台]
@@ -2741,6 +2829,32 @@ components:
         updatedAt:
           type: string
           format: date-time
+    PlanPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanDetail'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
+    CreatePlanConsoleRequest:
+      type: object
+      required: [code, name, amountMinor, currency, periodDays]
+      properties:
+        code: {type: string, example: PRO}
+        name: {type: string, example: 专业版}
+        amountMinor: {type: integer, format: int64, minimum: 1, example: 19900}
+        currency: {type: string, example: CNY}
+        periodDays: {type: integer, minimum: 1, example: 30}
+        trialDays: {type: integer, minimum: 1, default: 14}
+        merchantId: {type: string, description: 仅平台管理员生效，商户用户忽略}
     SubscriptionPage:
       type: object
       required: [items, total, page, size]

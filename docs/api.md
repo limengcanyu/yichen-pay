@@ -38,6 +38,9 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/subscriptions/{id}/payment-methods` | 绑定支付方式（自动替换旧方法） |
 | `GET` | `/api/subscriptions/{id}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
 | `DELETE` | `/api/payment-methods/{id}` | 解绑支付方式（幂等，204） |
+| `GET` | `/api/console/plans?status=&merchantId=` | 控制台查套餐分页（按登录商户切片） |
+| `POST` | `/api/console/plans` | 控制台创建套餐（归属取登录商户，管理员可指定） |
+| `POST` | `/api/console/plans/{planId}/archive` | 控制台归档套餐（已归档再归档 400） |
 | `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（按登录商户切片，商户只读） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
@@ -79,6 +82,11 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 控制台列表：`GET /api/console/billing/subscriptions` 与 `GET /api/console/billing/invoices` 只读返回
   订阅与账单分页，商户用户只能看到本商户数据，平台管理员默认全平台、可传 `merchantId` 收窄
   （ADR 0040）。账单的商户与客户沿 `subscription_id` 继承，`invoice` 表不冗余这两列
+- 控制台套餐：`GET /api/console/plans` 分页只读投影（商户用户只能看本商户，管理员可传 `merchantId` 收窄），
+  `POST /api/console/plans` 创建时归属取登录商户、管理员可在 body 指定、不指定落默认商户，
+  `POST /api/console/plans/{planId}/archive` 归档后该套餐不能再建新订阅（返回 409），已归档再归档
+  是非法迁移（400）；创建与归档分别写审计 `PLAN_CREATE` / `PLAN_ARCHIVE`，不做套餐编辑（改价走
+  归档 + 新建，ADR 0044）
 - 逾期收口：`PastDueClosureJob` 把进入 `PAST_DUE` 超过 `yichen.billing.past-due.grace-days`（默认 7 天）
   的订阅转 `CANCELED`，账单**不作废**、仍为 `OPEN` 可人工收款；`grace-days <= 0` 只统计不取消。
   「进入逾期时间」取 `subscription.updated_at`（`PAST_DUE` 期间不写该行，扣款任务只返回 SKIPPED）。

@@ -72,7 +72,7 @@
 | M34 | 订阅逾期收口：宽限期取消、账单不作废 | ✅ 已完成 |
 | M35 | 控制台订阅与账单只读列表 | ✅ 已完成 |
 | M36 | 控制台订阅写操作 | ✅ 已完成 |
-| M37 | 套餐主数据 | 🚧 进行中（M37-1 已完成） |
+| M37 | 套餐主数据 | 🚧 进行中（M37-1、M37-2 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -477,6 +477,15 @@ M8-M19 摘要：
   本商户套餐，越权统一 404；`/api/plans` 已并入 `ApiKeyFilter` 保护与商户放行前缀、限流前缀，
   并在 `ConsoleSecurityConfig` 的 CSRF 忽略清单里（否则开放 API 的 POST 会被 CSRF 拦成 403）；
   控制台页面与归档入口留给 M37-2；设计取舍见 `docs/adr/0043-plan-catalog.md`
+
+- M37-2 控制台套餐管理：独立 `ConsolePlanController`（`/api/console/plans`），`GET` 分页只读投影
+  （`ConsoleQueryRepository.listPlans`，不往 `PlanRepository` 端口塞分页）、`POST` 创建（归属取
+  `ConsoleSupport.tenantScope`，管理员可在 body 指定 `merchantId`，不指定落默认商户）、
+  `POST /{planId}/archive` 调新增的 `PlanApplicationService.archivePlan`（先 `BillingMerchantScope.requireOwned`
+  做归属校验，越权与不存在统一 404，再走 `Plan.archive` 状态机，已归档再归档 → 400）；
+  两个写入口写审计 `PLAN_CREATE` / `PLAN_ARCHIVE`（控制台动作统一留痕，与开放 API 不审计的取舍分开）；
+  领域与表结构零改动，不做套餐编辑（改价需价目版本化，走归档 + 新建）；前端套餐页留到 M37-3；
+  设计取舍见 `docs/adr/0044-console-plan-admin.md`
 
 ## 合规红线（不可突破）
 

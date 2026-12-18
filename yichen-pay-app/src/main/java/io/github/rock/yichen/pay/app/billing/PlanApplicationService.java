@@ -20,6 +20,9 @@ public interface PlanApplicationService {
     /** 列出套餐；{@code scopeMerchantId} 为空表示全平台。 */
     List<PlanDetail> listPlans(String scopeMerchantId, int limit);
 
+    /** 归档套餐：归档后不能再建新订阅，越权与不存在统一按不存在处理。 */
+    PlanDetail archivePlan(String planId, String scopeMerchantId);
+
     /**
      * 按套餐创建订阅：账期与金额由套餐推导，创建后为 {@code TRIALING}。
      *

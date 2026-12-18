@@ -9,6 +9,7 @@ import io.github.rock.yichen.pay.app.console.ConsoleAuthController;
 import io.github.rock.yichen.pay.app.console.ConsoleBillingController;
 import io.github.rock.yichen.pay.app.console.ConsoleMerchantController;
 import io.github.rock.yichen.pay.app.console.ConsolePaymentQueryController;
+import io.github.rock.yichen.pay.app.console.ConsolePlanController;
 import io.github.rock.yichen.pay.app.console.ConsoleReconciliationController;
 import io.github.rock.yichen.pay.app.console.ConsoleWebhookController;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -77,6 +78,7 @@ class OpenApiContractTest {
                 PaymentMethodController.class,
                 PlanController.class,
                 ConsoleBillingController.class,
+                ConsolePlanController.class,
                 ConsoleAuthController.class,
                 ConsolePaymentQueryController.class,
                 ConsoleReconciliationController.class,

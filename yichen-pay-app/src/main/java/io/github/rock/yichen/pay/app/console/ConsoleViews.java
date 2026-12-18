@@ -174,6 +174,30 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant updatedAt) {}
 
+    /** 套餐行：控制台只读投影，与开放 API 的 PlanDetail 字段一致，便于前端复用类型。 */
+    public record PlanRow(
+            String id,
+            String merchantId,
+            String code,
+            String name,
+            long amountMinor,
+            String currency,
+            int periodDays,
+            int trialDays,
+            String status,
+            Instant createdAt,
+            Instant updatedAt) {}
+
+    /** 控制台创建套餐：merchantId 仅平台管理员可用来指定归属，商户用户忽略。 */
+    public record CreatePlanConsoleRequest(
+            String code,
+            String name,
+            long amountMinor,
+            String currency,
+            int periodDays,
+            Integer trialDays,
+            String merchantId) {}
+
     /** 订阅行：只读投影，用于控制台按商户查看订阅状态与账期。 */
     public record SubscriptionRow(
             String id,

@@ -71,6 +71,16 @@ public class PlanApplicationServiceImpl implements PlanApplicationService {
     }
 
     @Override
+    public PlanDetail archivePlan(String id, String scopeMerchantId) {
+        Plan plan = plans.findById(id).orElseThrow(() -> new NoSuchElementException("套餐不存在: " + id));
+        String merchantId = plans.findMerchantId(id).orElse(defaultMerchantId);
+        BillingMerchantScope.requireOwned(merchantId, scopeMerchantId, "套餐", id);
+        plan.archive(clock.instant());
+        plans.update(plan);
+        return toDetail(plan, merchantId);
+    }
+
+    @Override
     public String createSubscriptionFromPlan(
             CreateSubscriptionFromPlanCommand command, String merchantId, String scopeMerchantId) {
         String owner = scopeMerchantId != null ? scopeMerchantId : resolveMerchantId(merchantId);
