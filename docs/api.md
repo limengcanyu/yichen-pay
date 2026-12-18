@@ -34,7 +34,9 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/invoices/{id}/payments` | 为账单创建支付单（在途单复用，返回 201 + `{id}`） |
 | `POST` | `/api/plans` | 创建套餐（同商户 `code` 唯一，重复 409） |
 | `GET` | `/api/plans?limit=50` | 套餐列表（商户密钥只返回本商户） |
-| `GET` | `/api/plans/{id}` | 查询套餐 |
+| `GET` | `/api/plans/{id}` | 查询套餐（含当前在售价目版本） |
+| `POST` | `/api/plans/{id}/prices` | 改价（退役旧版本 + 新版本生效，不动存量订阅） |
+| `GET` | `/api/plans/{id}/prices?limit=50` | 价目历史（版本号倒序） |
 | `POST` | `/api/subscriptions/{id}/payment-methods` | 绑定支付方式（自动替换旧方法） |
 | `GET` | `/api/subscriptions/{id}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
 | `DELETE` | `/api/payment-methods/{id}` | 解绑支付方式（幂等，204） |
@@ -49,9 +51,12 @@ Swagger Editor、Postman 或 Apifox 调试。
 ## 订阅与账单
 
 - 账期 `[periodStart, periodEnd)` 与 `trialEnd` 由调用方显式给定，服务端不做自然月推算
-- 按套餐建订阅（`POST /api/subscriptions/from-plan`）时改由套餐推导：金额复制套餐价格作为快照，
+- 按套餐建订阅（`POST /api/subscriptions/from-plan`）时由套餐推导：金额抄**当前在售价目**作为快照，
   账期长度为 `periodDays` 天，试用期从当前时间起算 `trialDays` 天；只有 `ACTIVE` 套餐可用，
-  已归档返回 409，`startAt` 省略为当前时间（ADR 0043）
+  已归档返回 409，`startAt` 省略为当前时间；订阅同时记下价目来源 `plan_price_id`（ADR 0043 / 0046）
+- 改价（`POST /api/plans/{id}/prices`）在一个事务里退役旧价目、插入新版本并同步套餐投影：金额与币种
+  校验失败、新价与当前价相同、套餐已归档均 409，金额非正数 400；**续费出账仍按订阅金额快照**，
+  改价只影响之后新建的订阅，`effectiveFrom` 仅作记录（ADR 0046）
 - 创建订阅即 `TRIALING`；激活是显式动作，不因 `trialEnd` 到点自动触发
 - 出账按 `(subscriptionId, periodStart)` 幂等，重复调用返回既有账单号；`dueAt` 省略时为账期结束 + 7 天
 - 账单收款：`POST /api/invoices/{id}/payments` 校验账单为 `OPEN`，已有在途支付单（`CREATED` / `PAYING`）
@@ -93,8 +98,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 控制台套餐：`GET /api/console/plans` 分页只读投影（商户用户只能看本商户，管理员可传 `merchantId` 收窄），
   `POST /api/console/plans` 创建时归属取登录商户、管理员可在 body 指定、不指定落默认商户，
   `POST /api/console/plans/{planId}/archive` 归档后该套餐不能再建新订阅（返回 409），已归档再归档
-  是非法迁移（400）；创建与归档分别写审计 `PLAN_CREATE` / `PLAN_ARCHIVE`，不做套餐编辑（改价走
-  归档 + 新建，ADR 0044）
+  是非法迁移（400）；创建与归档分别写审计 `PLAN_CREATE` / `PLAN_ARCHIVE`；控制台不做套餐编辑，
+  改价走开放 API 的价目版本（ADR 0044 / 0046）
 - 逾期收口：`PastDueClosureJob` 把进入 `PAST_DUE` 超过 `yichen.billing.past-due.grace-days`（默认 7 天）
   的订阅转 `CANCELED`，账单**不作废**、仍为 `OPEN` 可人工收款；`grace-days <= 0` 只统计不取消。
   「进入逾期时间」取 `subscription.updated_at`（`PAST_DUE` 期间不写该行，扣款任务只返回 SKIPPED）。

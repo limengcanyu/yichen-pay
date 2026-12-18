@@ -101,6 +101,15 @@ M34-1 起 `PAST_DUE → CANCELED` 也有了自动触发者：`PastDueClosureJob`
 已按该套餐建好的订阅保留自己的价格快照（ADR 0043）。归档通过控制台
 `POST /api/console/plans/{planId}/archive` 触发，已归档再归档按非法迁移返回 400（ADR 0044）。
 
+## 价目版本（M39-1）
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `ACTIVE` | `RETIRED` | 改价：被新版本替换 |
+
+终态：`RETIRED`。同一套餐同时只允许一个 `ACTIVE`（部分唯一索引 `uk_plan_price_active` 兜底）；
+退役不退钱也不改存量订阅，订阅金额仍是创建时的快照，续费出账不读最新价目（ADR 0046）。
+
 ## 迁移规则
 
 1. 未列入白名单的迁移一律抛 `IllegalStateTransitionException`

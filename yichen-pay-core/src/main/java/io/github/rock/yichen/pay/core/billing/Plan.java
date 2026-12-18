@@ -19,8 +19,8 @@ public final class Plan {
     private final String code;
     /** 展示名称。 */
     private final String name;
-    /** 每期金额，创建订阅时复制进订阅。 */
-    private final Money amount;
+    /** 每期金额，创建订阅时复制进订阅；改价时同步为在售价目金额（ADR 0046）。 */
+    private Money amount;
     /** 账期长度（天），按等长账期推进。 */
     private final int periodDays;
     /** 试用天数，至少 1 天。 */
@@ -92,6 +92,24 @@ public final class Plan {
     /** 是否可以用于创建新订阅。 */
     public boolean usableForNewSubscription() {
         return status == PlanStatus.ACTIVE;
+    }
+
+    /**
+     * 同步为新的在售价（ADR 0046）：只改套餐当前价与版本号，不动存量订阅。
+     * <p>
+     * 币种不允许变更：同一套餐跨币种会让存量订阅的金额快照失去可比性。
+     * 价目版本的退役与新增由用例层在同一事务里完成，聚合只负责投影列。
+     */
+    public void reprice(Money newAmount, Instant now) {
+        Objects.requireNonNull(newAmount, "金额不能为空");
+        if (newAmount.isZero() || newAmount.minorUnits() < 0) {
+            throw new IllegalArgumentException("套餐金额必须大于 0");
+        }
+        if (!newAmount.currency().equals(amount.currency())) {
+            throw new IllegalArgumentException("套餐币种不可变更");
+        }
+        this.amount = newAmount;
+        this.updatedAt = Objects.requireNonNull(now, "变更时间不能为空");
     }
 
     private static String requireText(String value, String field) {

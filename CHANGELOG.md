@@ -7,6 +7,13 @@
 
 ### 新增
 
+- M39-1 套餐价目版本化：新增 `plan_price` 表（`(plan_id, version_no)` 唯一，部分唯一索引保证同套餐
+  只有一个在售价，迁移为存量套餐回填 v1）与 `PlanPrice` 聚合（`ACTIVE → RETIRED` 单向），
+  新增 `POST /api/plans/{id}/prices` 改价（同事务退役旧版本、插入新版本并同步 `plan` 投影）与
+  `GET /api/plans/{id}/prices` 价目历史；`PlanDetail` 增加 `priceId` / `priceVersion` /
+  `priceEffectiveFrom`；按套餐建订阅改从**在售价目**取价并写 `subscription.plan_price_id` 溯源；
+  **续费出账仍按订阅金额快照**，改价只影响之后新建的订阅；已归档套餐改价、币种变更、新价与当前价
+  相同均 409（ADR 0046）
 - M38-2 控制台订阅与账单详情页：新增 `/billing/subscriptions/:subscriptionId` 与
   `/billing/invoices/:invoiceId` 两条路由，订阅详情展示账单统计、支付方式脱敏信息与最近账单/扣款尝试，
   账单详情展示账单本体、来源订阅摘要与该账单全部扣款尝试；订阅列表与账单列表的单号可点入详情，

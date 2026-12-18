@@ -47,11 +47,20 @@ public interface SubscriptionRepository {
 
     /** 以默认商户落库，兼容未接入商户维度的调用方。 */
     default void insert(Subscription subscription) {
-        insert(subscription, "MRC-DEFAULT");
+        insert(subscription, "MRC-DEFAULT", null);
     }
 
     /** 落库并记录订阅归属的商户（ADR 0037），账单、扣款单沿订阅继承这个归属。 */
-    void insert(Subscription subscription, String merchantId);
+    default void insert(Subscription subscription, String merchantId) {
+        insert(subscription, merchantId, null);
+    }
+
+    /**
+     * 落库并记录归属商户与金额来源的价目版本（ADR 0046）。
+     * <p>
+     * {@code planPriceId} 只在表上留痕，不进聚合：订阅金额是快照，续费出账不读最新价目。
+     */
+    void insert(Subscription subscription, String merchantId, String planPriceId);
 
     /** 查询订阅归属的商户，用于扣款单继承归属。 */
     java.util.Optional<String> findMerchantId(String subscriptionId);

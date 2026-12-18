@@ -117,19 +117,20 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
     }
 
     @Override
-    public void insert(Subscription subscription, String merchantId) {
+    public void insert(Subscription subscription, String merchantId, String planPriceId) {
         jdbc.sql(
                         """
                         INSERT INTO subscription (
                             id, customer_id, plan_code, amount_minor, currency, status,
                             current_period_start, current_period_end, trial_end, cancel_at_period_end,
-                            created_at, updated_at, version, merchant_id)
+                            created_at, updated_at, version, merchant_id, plan_price_id)
                         VALUES (
                             :id, :customerId, :planCode, :amountMinor, :currency, :status,
                             :currentPeriodStart, :currentPeriodEnd, :trialEnd, :cancelAtPeriodEnd,
-                            :createdAt, :updatedAt, :version, :merchantId)
+                            :createdAt, :updatedAt, :version, :merchantId, :planPriceId)
                         """)
                 .param("merchantId", merchantId)
+                .param("planPriceId", planPriceId)
                 .param("id", subscription.id())
                 .param("customerId", subscription.customerId())
                 .param("planCode", subscription.planCode())

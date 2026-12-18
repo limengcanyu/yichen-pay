@@ -10,6 +10,7 @@
 | `Subscription` 订阅 | 周期计费关系 | M2 已建模 |
 | `Invoice` 账单 | 一次应收与发票 | M2 已建模 |
 | `Plan` 套餐 | 商户可售的计费方案主数据 | M37 已建模 |
+| `PlanPrice` 价目版本 | 套餐的价目历史，`ACTIVE` 的那一版是当前在售价 | M39 已建模 |
 
 ## PaymentOrder 支付单
 
@@ -115,9 +116,30 @@
 1. `code` 与 `name` 非空；`amountMinor > 0`；`periodDays > 0`；`trialDays >= 1`
 2. `trialDays` 不允许为 0：`Subscription` 要求 `trialEnd > createdAt`，零试用需先改聚合（ADR 0043）
 3. `(merchantId, code)` 唯一，由唯一索引 `uk_plan_merchant_code` 兜底，重复插入返回 false 后由用例转 409
-4. 价格是快照来源而非引用：订阅只保存复制后的金额，改套餐不影响存量订阅
+4. 价格是快照来源而非引用：订阅只保存复制后的金额，改价不影响存量订阅（ADR 0046）
 5. 只有 `ACTIVE` 套餐能建新订阅，`ARCHIVED` 抛 `PlanNotUsableException` → 409
 6. 更新按 `version` 乐观锁
+7. `amountMinor` / `currency` 是当前在售价的投影，唯一真相是 `PlanPrice` 里 `retired_at IS NULL` 的那行；
+   改价在同一事务里退役旧版本、插入新版本并同步投影，币种不可变更
+
+## PlanPrice 价目版本
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 价目号 |
+| `planId` | 所属套餐 |
+| `versionNo` | 套餐内版本号，从 1 递增，`(planId, versionNo)` 唯一 |
+| `amountMinor` / `currency` | 本版本金额 |
+| `effectiveFrom` | 对新建订阅生效的时间，仅作记录，不参与计费 |
+| `status` | `ACTIVE` → `RETIRED` |
+| `retiredAt` | 退役时间，`RETIRED` 时必有值 |
+
+不变量：
+
+1. `amountMinor > 0`；`versionNo >= 1`；`effectiveFrom` 非空
+2. 同一套餐同时只允许一个 `ACTIVE`，由部分唯一索引 `uk_plan_price_active` 兜底
+3. 退役只能从 `ACTIVE` 发起，重复退役抛 `IllegalStateTransitionException`
+4. 订阅通过 `subscription.plan_price_id`（可空）溯源到具体价目版本，但订阅金额仍是快照（ADR 0046）
 
 ## PaymentMethod 支付方式
 

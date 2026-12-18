@@ -70,7 +70,8 @@ public interface SubscriptionApplicationService {
     /**
      * 创建订阅的命令。
      *
-     * @param merchantId 订阅归属商户；为空时由调用方的默认商户兜底（ADR 0037）
+     * @param merchantId  订阅归属商户；为空时由调用方的默认商户兜底（ADR 0037）
+     * @param planPriceId 金额来源的价目版本；直接建订阅（不经过套餐）时为空（ADR 0046）
      */
     record CreateSubscriptionCommand(
             String customerId,
@@ -80,7 +81,21 @@ public interface SubscriptionApplicationService {
             Instant periodStart,
             Instant periodEnd,
             Instant trialEnd,
-            String merchantId) {
+            String merchantId,
+            String planPriceId) {
+
+        /** 兼容不记录价目来源的调用方。 */
+        public CreateSubscriptionCommand(
+                String customerId,
+                String planCode,
+                long amountMinor,
+                String currency,
+                Instant periodStart,
+                Instant periodEnd,
+                Instant trialEnd,
+                String merchantId) {
+            this(customerId, planCode, amountMinor, currency, periodStart, periodEnd, trialEnd, merchantId, null);
+        }
 
         /** 兼容不带商户的调用方，归属落到默认商户。 */
         public CreateSubscriptionCommand(
@@ -91,7 +106,7 @@ public interface SubscriptionApplicationService {
                 Instant periodStart,
                 Instant periodEnd,
                 Instant trialEnd) {
-            this(customerId, planCode, amountMinor, currency, periodStart, periodEnd, trialEnd, null);
+            this(customerId, planCode, amountMinor, currency, periodStart, periodEnd, trialEnd, null, null);
         }
     }
 

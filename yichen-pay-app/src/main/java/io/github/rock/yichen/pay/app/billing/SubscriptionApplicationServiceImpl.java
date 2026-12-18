@@ -60,7 +60,7 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
                 command.periodEnd(),
                 command.trialEnd(),
                 now);
-        subscriptions.insert(subscription, resolveMerchantId(command.merchantId()));
+        subscriptions.insert(subscription, resolveMerchantId(command.merchantId()), command.planPriceId());
         return subscription.id();
     }
 

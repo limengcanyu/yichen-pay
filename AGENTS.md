@@ -74,6 +74,7 @@
 | M36 | 控制台订阅写操作 | ✅ 已完成 |
 | M37 | 套餐主数据 | ✅ 已完成 |
 | M38 | 控制台详情与运营下钻 | ✅ 已完成 |
+| M39 | 套餐价目版本化 | 🚧 进行中（M39-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -518,6 +519,19 @@ M8-M19 摘要：
   那两者是写操作返回值，字段不同），`api/console.ts` 加 `getSubscriptionDetail` / `getInvoiceDetail`；
   两个 spec 共 9 例（脱敏与统计、未绑定提示、跳转、失败空态、尝试链正序、订阅摘要）
 
+- M39-1 套餐价目版本化：新表 `plan_price`（V20，`(plan_id, version_no)` 唯一 + 部分唯一索引
+  `uk_plan_price_active` 保证同套餐只有一个在售价，迁移为存量套餐回填 v1），`core.billing.PlanPrice` /
+  `PlanPriceStatus`（`ACTIVE → RETIRED` 单向）、`PlanRepository` 扩展 `findActivePrice` / `listPrices` /
+  `insertPrice` / `retirePrice` / `nextPriceVersion`（`OwnedPlan` 加 `activePrice`，列表 SQL LEFT JOIN
+  在售价）、`Plan.reprice` 只改投影；`PlanApplicationServiceImpl.createPlan` 同事务写 v1 价目，
+  新增 `addPrice`（退役旧版 + 插新版本 + 同步 `plan` 投影）与 `listPrices`，归档后改价 / 币种变更 /
+  新价与现价相同均 409（`PlanRepriceRejectedException`）；`PlanDetail` 加 `priceId` / `priceVersion` /
+  `priceEffectiveFrom`；订阅新增 `plan_price_id`（V20，可空 FK，只在表上不进聚合），
+  `SubscriptionRepository.insert(subscription, merchantId, planPriceId)`，按套餐建订阅抄**在售价目**并记来源，
+  价目缺失时回退套餐投影并 WARN；**续费出账仍按 `subscription.amount()` 快照，`SubscriptionBillingJob`
+  零改动**；REST 为 `POST /api/plans/{id}/prices` 与 `GET /api/plans/{id}/prices`；测试 core 5 例 +
+  集成 7 例；设计取舍见 `docs/adr/0046-plan-price-versioning.md`
+
 ## 合规红线（不可突破）
 
 - 本项目是技术中间件，不做资金存管、清算、备付金
@@ -571,6 +585,7 @@ io.github.rock.yichen.pay.<module>.<layer>
 | `Subscription` 订阅 | 已实现 |
 | `Invoice` 账单 | 已实现 |
 | `Plan` 套餐 | 已实现 |
+| `PlanPrice` 价目版本 | 已实现 |
 
 详见 `docs/domain-model.md`。
 

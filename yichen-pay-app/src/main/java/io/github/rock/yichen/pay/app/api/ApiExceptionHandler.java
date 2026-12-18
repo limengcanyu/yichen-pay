@@ -5,6 +5,7 @@ import io.github.rock.yichen.pay.app.billing.InvoiceNotPayableException;
 import io.github.rock.yichen.pay.app.billing.InvoiceVoidRejectedException;
 import io.github.rock.yichen.pay.app.billing.PlanDuplicateException;
 import io.github.rock.yichen.pay.app.billing.PlanNotUsableException;
+import io.github.rock.yichen.pay.app.billing.PlanRepriceRejectedException;
 import io.github.rock.yichen.pay.app.security.LoginAttemptsExceededException;
 import io.github.rock.yichen.pay.app.security.RequestBodyLimitFilter;
 import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
@@ -46,7 +47,7 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
     }
 
-    @ExceptionHandler({PlanDuplicateException.class, PlanNotUsableException.class})
+    @ExceptionHandler({PlanDuplicateException.class, PlanNotUsableException.class, PlanRepriceRejectedException.class})
     public ResponseEntity<Map<String, String>> planConflict(RuntimeException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
     }
