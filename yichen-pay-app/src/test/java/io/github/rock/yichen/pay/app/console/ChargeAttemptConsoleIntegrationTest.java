@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.console;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
@@ -208,6 +209,99 @@ class ChargeAttemptConsoleIntegrationTest {
                 postRetry("/api/console/billing/charge-attempts/" + failedOrderId + "/retry", merchant);
         assertEquals(403, retry.getStatusCode().value());
         assertFalse(merchant.cookieHeader().isBlank());
+    }
+
+    @Test
+    @DisplayName("平台管理员按客户查看订阅与账单列表，账单商户与客户沿订阅继承")
+    void adminListsSubscriptionsAndInvoices() {
+        String customerId = "C-LIST-" + UUID.randomUUID();
+        String subscriptionId = subscriptions.createSubscription(new CreateSubscriptionCommand(
+                customerId, "PRO", 19900, "CNY", PERIOD_START, PERIOD_END, TRIAL_END, "MRC-DEFAULT"));
+        String invoiceId = issueInvoice(subscriptionId);
+
+        Session admin = login("admin", "admin-pass");
+
+        Map<String, Object> subscriptionsPage =
+                getJson("/api/console/billing/subscriptions?customerId=" + customerId, admin.cookieHeader());
+        assertEquals(1, ((Number) subscriptionsPage.get("total")).intValue());
+        Map<String, Object> subscription = items(subscriptionsPage).get(0);
+        assertEquals(subscriptionId, subscription.get("id"));
+        assertEquals("MRC-DEFAULT", subscription.get("merchantId"));
+        assertEquals(customerId, subscription.get("customerId"));
+        assertEquals("PRO", subscription.get("planCode"));
+        assertEquals(19900, ((Number) subscription.get("amountMinor")).intValue());
+        assertEquals("TRIALING", subscription.get("status"));
+        assertFalse((Boolean) subscription.get("cancelAtPeriodEnd"));
+
+        Map<String, Object> invoicesPage =
+                getJson("/api/console/billing/invoices?subscriptionId=" + subscriptionId, admin.cookieHeader());
+        assertEquals(1, ((Number) invoicesPage.get("total")).intValue());
+        Map<String, Object> invoice = items(invoicesPage).get(0);
+        assertEquals(invoiceId, invoice.get("id"));
+        assertEquals(subscriptionId, invoice.get("subscriptionId"));
+        assertEquals(customerId, invoice.get("customerId"));
+        assertEquals("MRC-DEFAULT", invoice.get("merchantId"));
+        assertEquals("OPEN", invoice.get("status"));
+        assertEquals(19900, ((Number) invoice.get("amountMinor")).intValue());
+        assertEquals(null, invoice.get("paidAt"));
+    }
+
+    @Test
+    @DisplayName("商户账号只看到本商户的订阅与账单，管理员可按商户收窄")
+    void merchantUserSeesOnlyOwnBillingLists() {
+        // 用独立商户与独立用户，避免与同类其它用例共用 MRC-CHARGE 造成计数互相污染
+        String merchantId = "MRC-LIST-" + UUID.randomUUID();
+        String username = "listUser" + merchantId.substring(9, 17);
+        jdbc.sql(
+                        """
+                        INSERT INTO merchant (id, code, name, status, created_at, updated_at)
+                        VALUES (:id, :code, :name, 'ACTIVE', now(), now())
+                        """)
+                .param("id", merchantId)
+                .param("code", "list")
+                .param("name", "列表商户")
+                .update();
+        jdbc.sql(
+                        """
+                        INSERT INTO app_user (id, merchant_id, username, password_hash, role, enabled,
+                                              created_at, updated_at)
+                        VALUES (:id, :merchantId, :username, :passwordHash, 'MERCHANT_USER', true, now(), now())
+                        """)
+                .param("id", "USR-" + merchantId)
+                .param("merchantId", merchantId)
+                .param("username", username)
+                .param("passwordHash", passwordEncoder.encode(PASSWORD))
+                .update();
+
+        String ownSubscriptionId = newSubscription(merchantId);
+        String ownInvoiceId = issueInvoice(ownSubscriptionId);
+        String otherSubscriptionId = newSubscription();
+        issueInvoice(otherSubscriptionId);
+
+        Session merchant = login(username, PASSWORD);
+        assertEquals(200, merchant.status());
+
+        Map<String, Object> ownSubscriptions = getJson("/api/console/billing/subscriptions", merchant.cookieHeader());
+        assertEquals(1, ((Number) ownSubscriptions.get("total")).intValue());
+        assertEquals(ownSubscriptionId, items(ownSubscriptions).get(0).get("id"));
+        assertEquals(merchantId, items(ownSubscriptions).get(0).get("merchantId"));
+
+        Map<String, Object> otherMerchantInvoices =
+                getJson("/api/console/billing/invoices?subscriptionId=" + otherSubscriptionId, merchant.cookieHeader());
+        assertEquals(0, ((Number) otherMerchantInvoices.get("total")).intValue());
+
+        Map<String, Object> ownInvoices = getJson("/api/console/billing/invoices", merchant.cookieHeader());
+        assertEquals(1, ((Number) ownInvoices.get("total")).intValue());
+        assertEquals(ownInvoiceId, items(ownInvoices).get(0).get("id"));
+
+        // 管理员带 merchantId 只看该商户；不带参数时该商户的订阅一定在内
+        Session admin = login("admin", "admin-pass");
+        Map<String, Object> scoped =
+                getJson("/api/console/billing/subscriptions?merchantId=" + merchantId, admin.cookieHeader());
+        assertEquals(1, ((Number) scoped.get("total")).intValue());
+        assertEquals(ownSubscriptionId, items(scoped).get(0).get("id"));
+        Map<String, Object> all = getJson("/api/console/billing/subscriptions", admin.cookieHeader());
+        assertTrue(((Number) all.get("total")).intValue() >= 2);
     }
 
     private String newSubscription() {

@@ -10,6 +10,8 @@ import type {
   ConsoleUser,
   ConsoleUserRow,
   CreateApiKeyResult,
+  Invoice,
+  InvoiceQuery,
   Merchant,
   MerchantApiKey,
   MerchantWebhookConfig,
@@ -18,6 +20,8 @@ import type {
   ReconTicket,
   StatementImportInput,
   StatementImportResult,
+  Subscription,
+  SubscriptionQuery,
   WebhookDelivery,
   WebhookDeliverySummary
 } from './types'
@@ -316,5 +320,21 @@ export async function retryChargeAttempt(paymentOrderId: string): Promise<Charge
   const { data } = await http.post<ChargeRetryResult>(
     `/billing/charge-attempts/${encodeURIComponent(paymentOrderId)}/retry`
   )
+  return data
+}
+
+/** 订阅列表：按登录商户切片，商户用户只读。 */
+export async function listSubscriptions(
+  query: SubscriptionQuery
+): Promise<PageResult<Subscription>> {
+  const { data } = await http.get<PageResult<Subscription>>('/billing/subscriptions', {
+    params: query
+  })
+  return data
+}
+
+/** 账单列表：商户与客户沿订阅继承，商户用户只读。 */
+export async function listInvoices(query: InvoiceQuery): Promise<PageResult<Invoice>> {
+  const { data } = await http.get<PageResult<Invoice>>('/billing/invoices', { params: query })
   return data
 }

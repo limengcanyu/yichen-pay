@@ -70,6 +70,7 @@
 | M32 | 扣款结果收口：结果未知单自动重放、只读回查、悬置暴露 | ✅ 已完成 |
 | M33 | 订阅商户化：归属、继承与商户级隔离 | ✅ 已完成 |
 | M34 | 订阅逾期收口：宽限期取消、账单不作废 | ✅ 已完成 |
+| M35 | 控制台订阅与账单只读列表 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -329,6 +330,15 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M35-1 控制台订阅与账单只读列表：`GET /api/console/billing/subscriptions`（过滤 `status`/`customerId`/
+  `merchantId`）与 `GET /api/console/billing/invoices`（过滤 `status`/`subscriptionId`/`merchantId`），
+  都走 `ConsoleQueryRepository` 手写只读投影，不新增仓储端口；租户切片复用 `ConsoleSupport.tenantScope`，
+  商户用户强制本商户、管理员默认全平台可传 `merchantId` 收窄；账单的 `customer_id`/`merchant_id`
+  靠 `JOIN subscription` 取（`invoice` 表按 ADR 0037 不冗余）；`ConsoleSecurityConfig` 必须在
+  `/api/console/billing/**` 的 `PLATFORM_ADMIN` 之前把三个 `GET` 声明成 `authenticated()`；
+  前端 `SubscriptionListView` / `InvoiceListView` 只读、路由无 `meta.admin`，订阅行「账单」按钮带
+  `subscriptionId` 跳转账单页；查询不写审计；`OPEN` 在账单语境下前端单独映射为「待支付」
+  （全局 `statusLabel('OPEN')` 是「待处理」）；设计取舍见 `docs/adr/0040-console-billing-lists.md`
 - M34-1 逾期订阅宽限期收口：`PastDueClosureJob` 扫 `status='PAST_DUE'` 且 `updated_at <= cutoff`
   的订阅（`cutoff = asOf - grace-days`，默认 7 天），逐条 `cancel(asOf)` 转 `CANCELED`；
   「进入逾期时间」用 `updated_at`，不新增字段（`PAST_DUE` 期间扣款任务只返回 SKIPPED，不写该行）；

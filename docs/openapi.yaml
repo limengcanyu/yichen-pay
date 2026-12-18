@@ -834,11 +834,93 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/billing/subscriptions:
+    get:
+      tags: [控制台]
+      summary: 分页查询订阅
+      description: 只读投影；商户用户只能看到本商户订阅，平台管理员默认全平台、可用 merchantId 收窄。
+      operationId: consoleListSubscriptions
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: status
+          in: query
+          description: 订阅状态过滤
+          schema:
+            type: string
+            enum: [TRIALING, ACTIVE, PAST_DUE, CANCELED]
+        - name: customerId
+          in: query
+          description: 只看某个客户的订阅
+          schema: {type: string}
+        - name: merchantId
+          in: query
+          description: 仅平台管理员生效；商户用户的商户范围由会话决定
+          schema: {type: string}
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/console/billing/invoices:
+    get:
+      tags: [控制台]
+      summary: 分页查询账单
+      description: 商户与客户沿订阅继承；商户用户只能看到本商户账单，平台管理员默认全平台、可用
+        merchantId 收窄。
+      operationId: consoleListInvoices
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: status
+          in: query
+          description: 账单状态过滤
+          schema:
+            type: string
+            enum: [DRAFT, OPEN, PAID, VOID]
+        - name: subscriptionId
+          in: query
+          description: 只看某个订阅的账单
+          schema: {type: string}
+        - name: merchantId
+          in: query
+          description: 仅平台管理员生效；商户用户的商户范围由会话决定
+          schema: {type: string}
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoicePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/billing/charge-attempts:
     get:
       tags: [控制台]
       summary: 分页查询订阅扣款尝试
-      description: 一条扣款尝试即一条关联账单的支付单；仅平台管理员可访问。
+      description: 一条扣款尝试即一条关联账单的支付单；按登录商户切片，商户用户只读，平台管理员可传
+        merchantId 收窄。
       operationId: consoleListChargeAttempts
       security:
         - ConsoleSession: []
@@ -2391,6 +2473,118 @@ components:
         updatedAt:
           type: string
           format: date-time
+    Subscription:
+      type: object
+      description: 订阅只读投影，金额为最小货币单位的整数。
+      required: [id, customerId, planCode, amountMinor, currency, status, currentPeriodStart, currentPeriodEnd, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        merchantId:
+          type: string
+          nullable: true
+        customerId:
+          type: string
+        planCode:
+          type: string
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [TRIALING, ACTIVE, PAST_DUE, CANCELED]
+        currentPeriodStart:
+          type: string
+          format: date-time
+        currentPeriodEnd:
+          type: string
+          format: date-time
+        trialEnd:
+          type: string
+          format: date-time
+          nullable: true
+        cancelAtPeriodEnd:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SubscriptionPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Subscription'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
+    Invoice:
+      type: object
+      description: 账单只读投影；paidAt 与 paymentOrderId 为空表示尚未收款。
+      required: [id, subscriptionId, amountMinor, currency, status, periodStart, periodEnd, dueAt, createdAt]
+      properties:
+        id:
+          type: string
+        subscriptionId:
+          type: string
+        customerId:
+          type: string
+          nullable: true
+        merchantId:
+          type: string
+          nullable: true
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [DRAFT, OPEN, PAID, VOID]
+        periodStart:
+          type: string
+          format: date-time
+        periodEnd:
+          type: string
+          format: date-time
+        dueAt:
+          type: string
+          format: date-time
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        paymentOrderId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    InvoicePage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invoice'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
     ChargeAttemptPage:
       type: object
       required: [items, total, page, size]

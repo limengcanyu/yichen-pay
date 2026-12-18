@@ -171,6 +171,38 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant updatedAt) {}
 
+    /** 订阅行：只读投影，用于控制台按商户查看订阅状态与账期。 */
+    public record SubscriptionRow(
+            String id,
+            String merchantId,
+            String customerId,
+            String planCode,
+            long amountMinor,
+            String currency,
+            String status,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            boolean cancelAtPeriodEnd,
+            Instant createdAt,
+            Instant updatedAt) {}
+
+    /** 账单行：订阅与商户沿订阅继承，paidAt 与 paymentOrderId 为空表示尚未收款。 */
+    public record InvoiceRow(
+            String id,
+            String subscriptionId,
+            String customerId,
+            String merchantId,
+            long amountMinor,
+            String currency,
+            String status,
+            Instant periodStart,
+            Instant periodEnd,
+            Instant dueAt,
+            Instant paidAt,
+            String paymentOrderId,
+            Instant createdAt) {}
+
     /** 手动重扣结果：新支付单号与实际状态，前端据此提示成功或仍失败。 */
     public record ChargeRetryResponse(String paymentOrderId, String status) {}
 }

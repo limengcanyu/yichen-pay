@@ -7,6 +7,9 @@
 
 ### 新增
 
+- M35-1 控制台订阅与账单只读列表：新增 `GET /api/console/billing/subscriptions` 与
+  `GET /api/console/billing/invoices`，商户用户只看本商户、平台管理员可传 `merchantId` 收窄；
+  控制台新增「订阅」「账单」两页，订阅行可带订阅号跳转账单列表（ADR 0040）
 - M34-1 逾期订阅宽限期收口：新增 `PastDueClosureJob`，`PAST_DUE` 超过
   `yichen.billing.past-due.grace-days`（默认 7 天）的订阅转 `CANCELED`，账单保持 `OPEN` 可人工收款；
   进入逾期时间取 `updated_at`，`grace-days <= 0` 只统计不取消；`findOpenDueBefore` 加

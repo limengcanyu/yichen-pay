@@ -212,3 +212,55 @@ export interface ChargeRetryResult {
   paymentOrderId: string
   status: string
 }
+
+/** 订阅只读投影：金额为最小货币单位的整数。 */
+export interface Subscription {
+  id: string
+  merchantId?: string | null
+  customerId: string
+  planCode: string
+  amountMinor: number
+  currency: string
+  status: string
+  currentPeriodStart: string
+  currentPeriodEnd: string
+  trialEnd?: string | null
+  cancelAtPeriodEnd: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** 账单只读投影：paidAt 与 paymentOrderId 为空表示尚未收款。 */
+export interface Invoice {
+  id: string
+  subscriptionId: string
+  customerId?: string | null
+  merchantId?: string | null
+  amountMinor: number
+  currency: string
+  status: string
+  periodStart: string
+  periodEnd: string
+  dueAt: string
+  paidAt?: string | null
+  paymentOrderId?: string | null
+  createdAt: string
+}
+
+/** 订阅列表查询参数；空字段表示不过滤。 */
+export interface SubscriptionQuery {
+  page: number
+  size: number
+  status?: string
+  customerId?: string
+  merchantId?: string
+}
+
+/** 账单列表查询参数；空字段表示不过滤。 */
+export interface InvoiceQuery {
+  page: number
+  size: number
+  status?: string
+  subscriptionId?: string
+  merchantId?: string
+}

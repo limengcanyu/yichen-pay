@@ -39,6 +39,16 @@ const router = createRouter({
           component: () => import('@/views/WebhookDeliveryView.vue')
         },
         {
+          path: 'billing/subscriptions',
+          name: 'subscriptions',
+          component: () => import('@/views/SubscriptionListView.vue')
+        },
+        {
+          path: 'billing/invoices',
+          name: 'invoices',
+          component: () => import('@/views/InvoiceListView.vue')
+        },
+        {
           path: 'billing/charge-attempts',
           name: 'charge-attempts',
           component: () => import('@/views/ChargeAttemptView.vue')

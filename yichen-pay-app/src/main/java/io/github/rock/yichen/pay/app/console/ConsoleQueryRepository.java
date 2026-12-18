@@ -295,6 +295,122 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
+    /** 订阅分页列表：merchantId 为 null 表示全平台，status / customerId 为 null 表示不过滤。 */
+    public ConsoleViews.PageResponse<ConsoleViews.SubscriptionRow> listSubscriptions(
+            String status, String customerId, String merchantId, int page, int size) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (status != null) {
+            where.append(" AND s.status = :status");
+            params.put("status", status);
+        }
+        if (customerId != null) {
+            where.append(" AND s.customer_id = :customerId");
+            params.put("customerId", customerId);
+        }
+
+        String fromClause = " FROM subscription s";
+        long total = jdbc.sql("SELECT COUNT(*)" + fromClause + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.SubscriptionRow> items = jdbc.sql(
+                        """
+                        SELECT s.id, s.merchant_id, s.customer_id, s.plan_code, s.amount_minor, s.currency,
+                               s.status, s.current_period_start, s.current_period_end, s.trial_end,
+                               s.cancel_at_period_end, s.created_at, s.updated_at
+                        """
+                                + fromClause
+                                + where
+                                + " ORDER BY s.created_at DESC, s.id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.SubscriptionRow(
+                        rs.getString("id"),
+                        rs.getString("merchant_id"),
+                        rs.getString("customer_id"),
+                        rs.getString("plan_code"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status"),
+                        rs.getTimestamp("current_period_start").toInstant(),
+                        rs.getTimestamp("current_period_end").toInstant(),
+                        rs.getTimestamp("trial_end").toInstant(),
+                        rs.getBoolean("cancel_at_period_end"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()))
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /** 账单分页列表：商户与客户沿订阅继承；subscriptionId / status 为 null 表示不过滤。 */
+    public ConsoleViews.PageResponse<ConsoleViews.InvoiceRow> listInvoices(
+            String status, String subscriptionId, String merchantId, int page, int size) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (status != null) {
+            where.append(" AND i.status = :status");
+            params.put("status", status);
+        }
+        if (subscriptionId != null) {
+            where.append(" AND i.subscription_id = :subscriptionId");
+            params.put("subscriptionId", subscriptionId);
+        }
+
+        String fromClause =
+                """
+                FROM invoice i
+                JOIN subscription s ON s.id = i.subscription_id
+                """;
+        long total = jdbc.sql("SELECT COUNT(*)" + fromClause + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.InvoiceRow> items = jdbc.sql(
+                        """
+                        SELECT i.id, i.subscription_id, s.customer_id, s.merchant_id,
+                               i.amount_minor, i.currency, i.status, i.period_start, i.period_end,
+                               i.due_at, i.paid_at, i.payment_order_id, i.created_at
+                        """
+                                + fromClause
+                                + where
+                                + " ORDER BY i.period_start DESC, i.id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.InvoiceRow(
+                        rs.getString("id"),
+                        rs.getString("subscription_id"),
+                        rs.getString("customer_id"),
+                        rs.getString("merchant_id"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status"),
+                        rs.getTimestamp("period_start").toInstant(),
+                        rs.getTimestamp("period_end").toInstant(),
+                        rs.getTimestamp("due_at").toInstant(),
+                        rs.getTimestamp("paid_at") == null
+                                ? null
+                                : rs.getTimestamp("paid_at").toInstant(),
+                        rs.getString("payment_order_id"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
     /** 投递积压概览：按状态计数并给出最老待投递事件时间；merchantId 为 null 表示全平台。 */
     public ConsoleViews.WebhookDeliverySummary webhookDeliverySummary(String merchantId) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");

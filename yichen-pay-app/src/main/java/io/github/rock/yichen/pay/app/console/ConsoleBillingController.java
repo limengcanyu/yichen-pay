@@ -49,6 +49,42 @@ public class ConsoleBillingController {
                 ConsoleSupport.pageSize(size));
     }
 
+    /** 订阅分页列表：商户用户只看本商户，管理员可传 merchantId 收窄。 */
+    @GetMapping("/billing/subscriptions")
+    public ConsoleViews.PageResponse<ConsoleViews.SubscriptionRow> listSubscriptions(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String customerId,
+            @RequestParam(required = false) String merchantId) {
+        String scope = ConsoleSupport.tenantScope(user);
+        return queryRepository.listSubscriptions(
+                ConsoleSupport.blankToNull(status),
+                ConsoleSupport.blankToNull(customerId),
+                scope != null ? scope : ConsoleSupport.blankToNull(merchantId),
+                ConsoleSupport.page(page),
+                ConsoleSupport.pageSize(size));
+    }
+
+    /** 账单分页列表：商户与客户沿订阅继承，商户用户只看本商户。 */
+    @GetMapping("/billing/invoices")
+    public ConsoleViews.PageResponse<ConsoleViews.InvoiceRow> listInvoices(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String subscriptionId,
+            @RequestParam(required = false) String merchantId) {
+        String scope = ConsoleSupport.tenantScope(user);
+        return queryRepository.listInvoices(
+                ConsoleSupport.blankToNull(status),
+                ConsoleSupport.blankToNull(subscriptionId),
+                scope != null ? scope : ConsoleSupport.blankToNull(merchantId),
+                ConsoleSupport.page(page),
+                ConsoleSupport.pageSize(size));
+    }
+
     /** 对失败的扣款尝试立即重扣一次，返回新支付单号与状态。 */
     @PostMapping("/billing/charge-attempts/{paymentOrderId}/retry")
     public ConsoleViews.ChargeRetryResponse retryChargeAttempt(
