@@ -1414,6 +1414,8 @@ paths:
     get:
       tags: [订阅]
       summary: 按客户查询订阅
+      description: |
+        携带商户密钥时只返回该商户的订阅；平台全局密钥或开放模式返回该客户的全部订阅（ADR 0038）。
       operationId: listSubscriptions
       security: [{ApiKeyAuth: []}]
       parameters:
@@ -1440,6 +1442,8 @@ paths:
     get:
       tags: [订阅]
       summary: 查询订阅
+      description: |
+        携带商户密钥时只能查询本商户的订阅，跨商户与不存在同样返回 404（ADR 0038）。
       operationId: getSubscription
       security: [{ApiKeyAuth: []}]
       parameters:

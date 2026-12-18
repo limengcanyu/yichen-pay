@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.billing.ChargeAttemptRetryService;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,7 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 控制台订阅扣款：查看扣款尝试与手动重扣。
  * <p>
- * 订阅与账单暂不挂商户，这里没有商户维度可切，统一只允许平台管理员访问（权限在安全配置中声明）。
+ * 扣款尝试按登录用户所属商户切片，商户用户只读；手动重扣会真实发起渠道扣款，仍只允许平台管理员
+ * （权限在安全配置中声明，见 ADR 0038）。
  */
 @RestController
 @RequestMapping("/api/console")
@@ -34,6 +36,7 @@ public class ConsoleBillingController {
     /** 扣款尝试分页查询，可按状态与账单过滤。 */
     @GetMapping("/billing/charge-attempts")
     public ConsoleViews.PageResponse<ConsoleViews.ChargeAttemptRow> listChargeAttempts(
+            @AuthenticationPrincipal ConsoleUser user,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String status,
@@ -41,6 +44,7 @@ public class ConsoleBillingController {
         return queryRepository.listChargeAttempts(
                 ConsoleSupport.blankToNull(status),
                 ConsoleSupport.blankToNull(invoiceId),
+                ConsoleSupport.tenantScope(user),
                 ConsoleSupport.page(page),
                 ConsoleSupport.pageSize(size));
     }

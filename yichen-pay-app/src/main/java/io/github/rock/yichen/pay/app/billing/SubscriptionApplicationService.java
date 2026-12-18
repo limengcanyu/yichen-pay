@@ -8,22 +8,53 @@ public interface SubscriptionApplicationService {
 
     String createSubscription(CreateSubscriptionCommand command);
 
-    SubscriptionDetail querySubscription(String id);
+    /** 不限商户的查询，供平台内部调用；对外接口应传 {@code scopeMerchantId}（ADR 0038）。 */
+    default SubscriptionDetail querySubscription(String id) {
+        return querySubscription(id, null);
+    }
 
-    List<SubscriptionDetail> listSubscriptions(String customerId, int limit);
+    /** 查询订阅；{@code scopeMerchantId} 非空时不属于该商户按不存在处理。 */
+    SubscriptionDetail querySubscription(String id, String scopeMerchantId);
+
+    default List<SubscriptionDetail> listSubscriptions(String customerId, int limit) {
+        return listSubscriptions(customerId, limit, null);
+    }
+
+    /** 按客户查询订阅；{@code scopeMerchantId} 非空时只返回该商户的订阅。 */
+    List<SubscriptionDetail> listSubscriptions(String customerId, int limit, String scopeMerchantId);
 
     /** 取消订阅：ACTIVE 登记到期取消，其余状态立即取消。 */
-    void cancelSubscription(String id);
+    default void cancelSubscription(String id) {
+        cancelSubscription(id, null);
+    }
+
+    void cancelSubscription(String id, String scopeMerchantId);
 
     /** 结束试用，进入正常计费。 */
-    void activateSubscription(String id);
+    default void activateSubscription(String id) {
+        activateSubscription(id, null);
+    }
+
+    void activateSubscription(String id, String scopeMerchantId);
 
     /** 按当前账期出账；同一账期重复调用返回既有账单号。 */
-    String issueInvoice(String subscriptionId, IssueInvoiceCommand command);
+    default String issueInvoice(String subscriptionId, IssueInvoiceCommand command) {
+        return issueInvoice(subscriptionId, command, null);
+    }
 
-    InvoiceDetail queryInvoice(String id);
+    String issueInvoice(String subscriptionId, IssueInvoiceCommand command, String scopeMerchantId);
 
-    List<InvoiceDetail> listInvoices(String subscriptionId, int limit);
+    default InvoiceDetail queryInvoice(String id) {
+        return queryInvoice(id, null);
+    }
+
+    InvoiceDetail queryInvoice(String id, String scopeMerchantId);
+
+    default List<InvoiceDetail> listInvoices(String subscriptionId, int limit) {
+        return listInvoices(subscriptionId, limit, null);
+    }
+
+    List<InvoiceDetail> listInvoices(String subscriptionId, int limit, String scopeMerchantId);
 
     /**
      * 创建订阅的命令。

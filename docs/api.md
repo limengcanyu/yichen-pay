@@ -34,7 +34,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/subscriptions/{id}/payment-methods` | 绑定支付方式（自动替换旧方法） |
 | `GET` | `/api/subscriptions/{id}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
 | `DELETE` | `/api/payment-methods/{id}` | 解绑支付方式（幂等，204） |
-| `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（仅平台管理员） |
+| `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（按登录商户切片，商户只读） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -51,7 +51,10 @@ Swagger Editor、Postman 或 Apifox 调试。
   `brand` / `last4` / `expMonth` / `expYear` / `status`，永不返回 token
 - 绑定即替换：同一订阅只保留一个 `ACTIVE` 支付方式，绑定新方法会在同一事务内吊销旧方法；
   解绑为 `ACTIVE → REVOKED`，重复解绑幂等
-- 订阅与账单接口暂不挂商户，仅平台全局密钥（或未配置密钥的开放模式）可调用；账单收款单归默认商户
+- 商户隔离：订阅归属商户（ADR 0037），账单、支付方式与扣款单沿订阅继承。携带**商户密钥**调用
+  `/api/subscriptions**`、`/api/invoices**`、`/api/payment-methods**` 时只能访问本商户资源，
+  跨商户与资源不存在同样返回 404；平台全局密钥与未配置密钥的开放模式不受限（ADR 0038）。
+  对账与调试接口仍只允许平台密钥
 - 自动扣款：`SubscriptionChargeJob` 扫描 `OPEN` 且 `due_at <= now + lead` 的账单，用订阅的 `ACTIVE`
   支付方式免密扣款，幂等键 `PAY-<账单号>-A<n>`；失败按 `charge.retry-delays-days` 阶梯重试，
   耗尽把 `ACTIVE` 订阅转 `PAST_DUE`

@@ -74,7 +74,7 @@
         <el-table-column label="操作" width="100" align="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.status === 'FAILED'"
+              v-if="row.status === 'FAILED' && isAdmin"
               link
               type="primary"
               :loading="retryingId === row.paymentOrderId"
@@ -105,8 +105,8 @@
 </template>
 
 <script setup lang="ts">
-// 订阅与账单暂不挂商户，扣款尝试只对平台管理员开放；数据来自 payment_order 与账单的读模型。
-import { onMounted, reactive, ref } from 'vue'
+// 扣款尝试按登录商户切片，商户用户只读；手动重扣仅平台管理员可见（ADR 0038）。
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
@@ -114,6 +114,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { listChargeAttempts, retryChargeAttempt } from '@/api/console'
 import { errorMessage } from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
 import type { ChargeAttempt } from '@/api/types'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
@@ -125,6 +126,8 @@ const STATUS_OPTIONS = [
 ]
 
 const router = useRouter()
+const auth = useAuthStore()
+const isAdmin = computed(() => auth.isAdmin)
 const filters = reactive({ status: '', invoiceId: '' })
 const page = ref(0)
 const size = ref(20)

@@ -63,56 +63,64 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     }
 
     @Override
-    public SubscriptionDetail querySubscription(String id) {
-        return toDetail(requireSubscription(id));
+    public SubscriptionDetail querySubscription(String id, String scopeMerchantId) {
+        return toDetail(requireSubscription(id, scopeMerchantId));
     }
 
     @Override
-    public List<SubscriptionDetail> listSubscriptions(String customerId, int limit) {
-        return subscriptions.findByCustomerId(customerId, clamp(limit)).stream()
+    public List<SubscriptionDetail> listSubscriptions(String customerId, int limit, String scopeMerchantId) {
+        return subscriptions.findByCustomerId(customerId, scopeMerchantId, clamp(limit)).stream()
                 .map(SubscriptionApplicationServiceImpl::toDetail)
                 .toList();
     }
 
     @Override
-    public void cancelSubscription(String id) {
-        Subscription subscription = requireSubscription(id);
+    public void cancelSubscription(String id, String scopeMerchantId) {
+        Subscription subscription = requireSubscription(id, scopeMerchantId);
         subscription.cancel(clock.instant());
         subscriptions.update(subscription);
     }
 
     @Override
-    public void activateSubscription(String id) {
-        Subscription subscription = requireSubscription(id);
+    public void activateSubscription(String id, String scopeMerchantId) {
+        Subscription subscription = requireSubscription(id, scopeMerchantId);
         subscription.activate(clock.instant());
         subscriptions.update(subscription);
     }
 
     @Override
-    public String issueInvoice(String subscriptionId, IssueInvoiceCommand command) {
-        Subscription subscription = requireSubscription(subscriptionId);
+    public String issueInvoice(String subscriptionId, IssueInvoiceCommand command, String scopeMerchantId) {
+        Subscription subscription = requireSubscription(subscriptionId, scopeMerchantId);
         return invoiceWriter.issueCurrentPeriod(subscription, command.dueAt(), clock.instant());
     }
 
     @Override
-    public InvoiceDetail queryInvoice(String id) {
-        return toDetail(requireInvoice(id));
+    public InvoiceDetail queryInvoice(String id, String scopeMerchantId) {
+        return toDetail(requireInvoice(id, scopeMerchantId));
     }
 
     @Override
-    public List<InvoiceDetail> listInvoices(String subscriptionId, int limit) {
-        requireSubscription(subscriptionId);
+    public List<InvoiceDetail> listInvoices(String subscriptionId, int limit, String scopeMerchantId) {
+        requireSubscription(subscriptionId, scopeMerchantId);
         return invoices.findBySubscriptionId(subscriptionId, clamp(limit)).stream()
                 .map(SubscriptionApplicationServiceImpl::toDetail)
                 .toList();
     }
 
-    private Subscription requireSubscription(String id) {
-        return subscriptions.findById(id).orElseThrow(() -> new NoSuchElementException("订阅不存在: " + id));
+    private Subscription requireSubscription(String id, String scopeMerchantId) {
+        Subscription subscription =
+                subscriptions.findById(id).orElseThrow(() -> new NoSuchElementException("订阅不存在: " + id));
+        BillingMerchantScope.requireOwned(
+                subscriptions.findMerchantId(id).orElse(defaultMerchantId), scopeMerchantId, "订阅", id);
+        return subscription;
     }
 
-    private Invoice requireInvoice(String id) {
-        return invoices.findById(id).orElseThrow(() -> new NoSuchElementException("账单不存在: " + id));
+    private Invoice requireInvoice(String id, String scopeMerchantId) {
+        Invoice invoice = invoices.findById(id).orElseThrow(() -> new NoSuchElementException("账单不存在: " + id));
+        String merchantId =
+                subscriptions.findMerchantId(invoice.subscriptionId()).orElse(defaultMerchantId);
+        BillingMerchantScope.requireOwned(merchantId, scopeMerchantId, "账单", id);
+        return invoice;
     }
 
     private int clamp(int limit) {

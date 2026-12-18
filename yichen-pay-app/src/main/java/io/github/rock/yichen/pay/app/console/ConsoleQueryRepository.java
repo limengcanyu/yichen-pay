@@ -230,10 +230,19 @@ public class ConsoleQueryRepository {
     }
 
     /** 扣款尝试：只取关联账单的支付单，按创建时间倒序；status 与 invoiceId 为可选过滤。 */
+    /**
+     * 扣款尝试分页查询。
+     *
+     * @param merchantId 登录商户；null 表示平台管理员，不限商户（ADR 0038）
+     */
     public ConsoleViews.PageResponse<ConsoleViews.ChargeAttemptRow> listChargeAttempts(
-            String status, String invoiceId, int page, int size) {
+            String status, String invoiceId, String merchantId, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE po.invoice_id IS NOT NULL");
         Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
         if (status != null) {
             where.append(" AND po.status = :status");
             params.put("status", status);
@@ -243,7 +252,13 @@ public class ConsoleQueryRepository {
             params.put("invoiceId", invoiceId);
         }
 
-        long total = jdbc.sql("SELECT COUNT(*) FROM payment_order po" + where)
+        String fromClause =
+                """
+                FROM payment_order po
+                JOIN invoice i ON i.id = po.invoice_id
+                JOIN subscription s ON s.id = i.subscription_id
+                """;
+        long total = jdbc.sql("SELECT COUNT(*)" + fromClause + where)
                 .params(params)
                 .query(Long.class)
                 .single();
@@ -256,10 +271,8 @@ public class ConsoleQueryRepository {
                                ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
                                po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
                                po.failure_reason, po.created_at, po.updated_at
-                        FROM payment_order po
-                        JOIN invoice i ON i.id = po.invoice_id
-                        LEFT JOIN subscription s ON s.id = i.subscription_id
                         """
+                                + fromClause
                                 + where
                                 + " ORDER BY po.created_at DESC, po.id DESC LIMIT :limit OFFSET :offset")
                 .params(params)

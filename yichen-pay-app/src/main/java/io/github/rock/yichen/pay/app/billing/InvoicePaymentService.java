@@ -7,6 +7,7 @@ import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.port.InvoiceRepository;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
+import io.github.rock.yichen.pay.core.port.SubscriptionRepository;
 import java.time.Clock;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -25,16 +26,19 @@ public class InvoicePaymentService {
 
     private final InvoiceRepository invoices;
     private final PaymentOrderRepository paymentOrders;
+    private final SubscriptionRepository subscriptions;
     private final PaymentApplicationService payments;
     private final Clock clock;
 
     public InvoicePaymentService(
             InvoiceRepository invoices,
             PaymentOrderRepository paymentOrders,
+            SubscriptionRepository subscriptions,
             PaymentApplicationService payments,
             Clock clock) {
         this.invoices = invoices;
         this.paymentOrders = paymentOrders;
+        this.subscriptions = subscriptions;
         this.payments = payments;
         this.clock = clock;
     }
@@ -47,8 +51,19 @@ public class InvoicePaymentService {
      * @throws InvoiceNotPayableException 账单不在 {@code OPEN} 状态
      */
     public String createPayment(String invoiceId) {
+        return createPayment(invoiceId, null);
+    }
+
+    /**
+     * 为账单创建支付单，{@code scopeMerchantId} 非空时账单必须属于该商户（ADR 0038）。
+     *
+     * @param scopeMerchantId 调用方被限制的商户，null 表示不限制
+     */
+    public String createPayment(String invoiceId, String scopeMerchantId) {
         Invoice invoice =
                 invoices.findById(invoiceId).orElseThrow(() -> new NoSuchElementException("账单不存在: " + invoiceId));
+        BillingMerchantScope.requireOwned(
+                subscriptions.findMerchantId(invoice.subscriptionId()).orElse(null), scopeMerchantId, "账单", invoiceId);
         if (invoice.status() != InvoiceStatus.OPEN) {
             throw new InvoiceNotPayableException(invoice.id(), invoice.status().name());
         }

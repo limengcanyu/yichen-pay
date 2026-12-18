@@ -175,20 +175,34 @@ class ChargeAttemptConsoleIntegrationTest {
     }
 
     @Test
-    @DisplayName("商户账号不能查看或重扣扣款尝试")
-    void merchantUserIsForbidden() {
+    @DisplayName("商户账号只读本商户的扣款尝试，重扣仍被拒绝")
+    void merchantUserSeesOwnAttemptsReadOnly() {
         seedMerchantUser();
-        String subscriptionId = newSubscription();
-        String invoiceId = issueInvoice(subscriptionId);
-        bindPaymentMethod(subscriptionId, "fail_card");
+        String ownSubscriptionId = newSubscription(MERCHANT_ID);
+        String ownInvoiceId = issueInvoice(ownSubscriptionId);
+        bindPaymentMethod(ownSubscriptionId, "fail_card");
+
+        String otherSubscriptionId = newSubscription();
+        String otherInvoiceId = issueInvoice(otherSubscriptionId);
+        bindPaymentMethod(otherSubscriptionId, "fail_card");
         chargeJob.runAt(BASE);
-        String failedOrderId = latestAttemptId(invoiceId);
+        String failedOrderId = latestAttemptId(ownInvoiceId);
 
         Session merchant = login(MERCHANT_USER, PASSWORD);
         assertEquals(200, merchant.status());
 
-        ResponseEntity<String> list = get("/api/console/billing/charge-attempts", merchant.cookieHeader());
-        assertEquals(403, list.getStatusCode().value());
+        Map<String, Object> page = getJson("/api/console/billing/charge-attempts", merchant.cookieHeader());
+        assertEquals(1, ((Number) page.get("total")).intValue());
+        assertEquals(ownInvoiceId, items(page).get(0).get("invoiceId"));
+
+        // 管理员按账单能查到另一个商户的尝试，商户用户查同一条账单返回空
+        Session admin = login("admin", "admin-pass");
+        Map<String, Object> visibleToAdmin =
+                getJson("/api/console/billing/charge-attempts?invoiceId=" + otherInvoiceId, admin.cookieHeader());
+        assertEquals(1, ((Number) visibleToAdmin.get("total")).intValue());
+        Map<String, Object> hiddenFromMerchant =
+                getJson("/api/console/billing/charge-attempts?invoiceId=" + otherInvoiceId, merchant.cookieHeader());
+        assertEquals(0, ((Number) hiddenFromMerchant.get("total")).intValue());
 
         ResponseEntity<String> retry =
                 postRetry("/api/console/billing/charge-attempts/" + failedOrderId + "/retry", merchant);
@@ -197,8 +211,12 @@ class ChargeAttemptConsoleIntegrationTest {
     }
 
     private String newSubscription() {
+        return newSubscription(null);
+    }
+
+    private String newSubscription(String merchantId) {
         return subscriptions.createSubscription(new CreateSubscriptionCommand(
-                "C-" + UUID.randomUUID(), "PRO", 19900, "CNY", PERIOD_START, PERIOD_END, TRIAL_END));
+                "C-" + UUID.randomUUID(), "PRO", 19900, "CNY", PERIOD_START, PERIOD_END, TRIAL_END, merchantId));
     }
 
     private String issueInvoice(String subscriptionId) {

@@ -2,12 +2,14 @@ package io.github.rock.yichen.pay.app.api;
 
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService;
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService.PaymentMethodDetail;
+import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -25,7 +27,11 @@ public class PaymentMethodController {
 
     @PostMapping("/api/subscriptions/{subscriptionId}/payment-methods")
     @ResponseStatus(HttpStatus.CREATED)
-    public IdResponse bind(@PathVariable String subscriptionId, @RequestBody BindPaymentMethodRequest request) {
+    public IdResponse bind(
+            @PathVariable String subscriptionId,
+            @RequestBody BindPaymentMethodRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         String id = service.bind(
                 subscriptionId,
                 new PaymentMethodApplicationService.BindCommand(
@@ -34,20 +40,27 @@ public class PaymentMethodController {
                         request.brand(),
                         request.last4(),
                         request.expMonth(),
-                        request.expYear()));
+                        request.expYear()),
+                ApiMerchantScope.of(merchantKey, merchantId));
         return new IdResponse(id);
     }
 
     @GetMapping("/api/subscriptions/{subscriptionId}/payment-methods")
     public List<PaymentMethodDetail> list(
-            @PathVariable String subscriptionId, @RequestParam(defaultValue = "50") int limit) {
-        return service.list(subscriptionId, limit);
+            @PathVariable String subscriptionId,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        return service.list(subscriptionId, limit, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     @DeleteMapping("/api/payment-methods/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void revoke(@PathVariable String id) {
-        service.revoke(id);
+    public void revoke(
+            @PathVariable String id,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        service.revoke(id, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     /** 绑定请求：token 由渠道支付方式接口签发，平台不接触卡号。 */

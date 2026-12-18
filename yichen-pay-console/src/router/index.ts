@@ -41,8 +41,7 @@ const router = createRouter({
         {
           path: 'billing/charge-attempts',
           name: 'charge-attempts',
-          component: () => import('@/views/ChargeAttemptView.vue'),
-          meta: { admin: true }
+          component: () => import('@/views/ChargeAttemptView.vue')
         },
         {
           path: 'audit-logs',

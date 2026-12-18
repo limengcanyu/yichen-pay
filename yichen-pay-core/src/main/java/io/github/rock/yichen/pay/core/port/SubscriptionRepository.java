@@ -14,6 +14,16 @@ public interface SubscriptionRepository {
     List<Subscription> findByCustomerId(String customerId, int limit);
 
     /**
+     * 按客户查询订阅，{@code merchantId} 非空时只返回该商户的订阅（ADR 0038）。
+     * <p>
+     * 默认回落到不限商户的版本，仅供不支持商户维度的实现使用；JDBC 实现必须覆写，
+     * 否则限制会退化成内存过滤，{@code limit} 语义失真。
+     */
+    default List<Subscription> findByCustomerId(String customerId, String merchantId, int limit) {
+        return findByCustomerId(customerId, limit);
+    }
+
+    /**
      * 计费任务扫描：ACTIVE 且当前账期已到期的订阅，按账期结束时间正序。
      *
      * @param asOf  账期结束时间早于等于该时刻即视为到期

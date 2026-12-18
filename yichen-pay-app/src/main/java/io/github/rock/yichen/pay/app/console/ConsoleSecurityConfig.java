@@ -83,7 +83,9 @@ public class ConsoleSecurityConfig {
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/audit-logs")
                         .hasRole("PLATFORM_ADMIN")
-                        // 订阅与账单不挂商户，扣款尝试只允许平台管理员查看与重扣
+                        // 扣款尝试按商户切片对商户只读开放；重扣会真实发起渠道扣款，只允许平台管理员
+                        .requestMatchers(HttpMethod.GET, "/api/console/billing/charge-attempts")
+                        .authenticated()
                         .requestMatchers("/api/console/billing/**")
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/**")

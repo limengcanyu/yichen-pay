@@ -128,13 +128,13 @@ const tradeNav = [
   { path: '/payments', label: '支付单', icon: Wallet },
   { path: '/refunds', label: '退款单', icon: RefreshLeft },
   { path: '/webhooks', label: 'Webhook 投递', icon: Bell },
+  { path: '/billing/charge-attempts', label: '扣款尝试', icon: CreditCard },
   { path: '/reconciliation', label: '对账批次', icon: DataLine }
 ]
 
 const accessNav = [{ path: '/api-keys', label: '我的 API Key', icon: Key }]
 
 const adminNav = [
-  { path: '/billing/charge-attempts', label: '扣款尝试', icon: CreditCard },
   { path: '/reconciliation/statements', label: '渠道流水', icon: Tickets },
   { path: '/merchants', label: '商户管理', icon: Shop },
   { path: '/users', label: '账号管理', icon: User },

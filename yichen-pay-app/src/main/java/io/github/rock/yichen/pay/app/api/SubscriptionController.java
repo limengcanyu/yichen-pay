@@ -45,40 +45,61 @@ public class SubscriptionController {
     }
 
     @GetMapping("/{id}")
-    public SubscriptionDetail get(@PathVariable String id) {
-        return service.querySubscription(id);
+    public SubscriptionDetail get(
+            @PathVariable String id,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        return service.querySubscription(id, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     @GetMapping
     public List<SubscriptionDetail> list(
-            @RequestParam String customerId, @RequestParam(defaultValue = "50") int limit) {
-        return service.listSubscriptions(customerId, limit);
+            @RequestParam String customerId,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        return service.listSubscriptions(customerId, limit, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     @PostMapping("/{id}/activate")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void activate(@PathVariable String id) {
-        service.activateSubscription(id);
+    public void activate(
+            @PathVariable String id,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        service.activateSubscription(id, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     @PostMapping("/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancel(@PathVariable String id) {
-        service.cancelSubscription(id);
+    public void cancel(
+            @PathVariable String id,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        service.cancelSubscription(id, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     @PostMapping("/{id}/invoices")
     @ResponseStatus(HttpStatus.CREATED)
     public IdResponse issueInvoice(
-            @PathVariable String id, @RequestBody(required = false) IssueInvoiceRequest request) {
+            @PathVariable String id,
+            @RequestBody(required = false) IssueInvoiceRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         String invoiceId = service.issueInvoice(
-                id, new SubscriptionApplicationService.IssueInvoiceCommand(request == null ? null : request.dueAt()));
+                id,
+                new SubscriptionApplicationService.IssueInvoiceCommand(request == null ? null : request.dueAt()),
+                ApiMerchantScope.of(merchantKey, merchantId));
         return new IdResponse(invoiceId);
     }
 
     @GetMapping("/{id}/invoices")
-    public List<InvoiceDetail> listInvoices(@PathVariable String id, @RequestParam(defaultValue = "50") int limit) {
-        return service.listInvoices(id, limit);
+    public List<InvoiceDetail> listInvoices(
+            @PathVariable String id,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        return service.listInvoices(id, limit, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     public record CreateSubscriptionRequest(

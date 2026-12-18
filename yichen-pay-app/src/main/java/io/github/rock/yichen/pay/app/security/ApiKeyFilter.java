@@ -21,7 +21,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * API Key 鉴权。支持两种密钥：
  * <ul>
  *   <li>全局密钥 {@code YICHEN_API_KEY}：映射到默认商户，可访问全部受保护接口；</li>
- *   <li>商户密钥：由控制台签发，只能访问 {@code /api/payments}，数据归属签发商户。</li>
+ *   <li>商户密钥：由控制台签发，只能访问支付与订阅子树（{@code /api/payments}、
+ *       {@code /api/subscriptions}、{@code /api/invoices}、{@code /api/payment-methods}），
+ *       数据归属签发商户（ADR 0038）。</li>
  * </ul>
  * 商户密钥还要求所属商户为 ACTIVE 且未过期；两者都未配置（或无 ACTIVE 商户密钥）时
  * 保持开放模式，兼容本地开发。
@@ -44,7 +46,10 @@ public class ApiKeyFilter extends OncePerRequestFilter {
             "/api/subscriptions",
             "/api/invoices",
             "/api/payment-methods");
-    private static final String PAYMENTS_PATH = "/api/payments";
+    /** 商户密钥可访问的路径前缀；对账与调试接口仍只允许平台密钥。 */
+    private static final List<String> MERCHANT_ALLOWED_PREFIXES =
+            List.of("/api/payments", "/api/subscriptions", "/api/invoices", "/api/payment-methods");
+
     private static final String MERCHANT_STATUS_ACTIVE = "ACTIVE";
     private static final String UNAUTHORIZED_BODY = "{\"message\":\"API Key 缺失或无效\"}";
     private static final String EXPIRED_BODY = "{\"message\":\"API Key 已过期\"}";
@@ -100,7 +105,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
                     writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, EXPIRED_BODY);
                     return;
                 }
-                if (!isPaymentsPath(request.getRequestURI())) {
+                if (!isMerchantAllowed(request.getRequestURI())) {
                     writeJson(response, HttpServletResponse.SC_FORBIDDEN, FORBIDDEN_BODY);
                     return;
                 }
@@ -125,8 +130,9 @@ public class ApiKeyFilter extends OncePerRequestFilter {
         writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, UNAUTHORIZED_BODY);
     }
 
-    private static boolean isPaymentsPath(String path) {
-        return path.equals(PAYMENTS_PATH) || path.startsWith(PAYMENTS_PATH + "/");
+    private static boolean isMerchantAllowed(String path) {
+        return MERCHANT_ALLOWED_PREFIXES.stream()
+                .anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
     private static void writeJson(HttpServletResponse response, int status, String body) throws IOException {

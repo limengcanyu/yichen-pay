@@ -48,6 +48,25 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
     }
 
     @Override
+    public List<Subscription> findByCustomerId(String customerId, String merchantId, int limit) {
+        if (merchantId == null) {
+            return findByCustomerId(customerId, limit);
+        }
+        return jdbc.sql(
+                        """
+                        SELECT * FROM subscription
+                        WHERE customer_id = :customerId AND merchant_id = :merchantId
+                        ORDER BY created_at DESC
+                        LIMIT :limit
+                        """)
+                .param("customerId", customerId)
+                .param("merchantId", merchantId)
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
     public List<Subscription> findDueForBilling(Instant asOf, int limit) {
         return jdbc.sql(
                         """

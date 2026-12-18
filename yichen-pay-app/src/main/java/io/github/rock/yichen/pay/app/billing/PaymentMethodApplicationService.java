@@ -49,9 +49,14 @@ public class PaymentMethodApplicationService {
      * @throws NoSuchElementException 订阅不存在
      * @throws IllegalArgumentException 渠道未注册或字段不合法
      */
-    @Transactional
     public String bind(String subscriptionId, BindCommand command) {
-        requireSubscription(subscriptionId);
+        return bind(subscriptionId, command, null);
+    }
+
+    /** 绑定支付方式；{@code scopeMerchantId} 非空时订阅必须属于该商户（ADR 0038）。 */
+    @Transactional
+    public String bind(String subscriptionId, BindCommand command, String scopeMerchantId) {
+        requireSubscription(subscriptionId, scopeMerchantId);
         gateways.require(command.provider());
         Instant now = clock.instant();
 
@@ -81,17 +86,35 @@ public class PaymentMethodApplicationService {
     }
 
     public List<PaymentMethodDetail> list(String subscriptionId, int limit) {
-        requireSubscription(subscriptionId);
+        return list(subscriptionId, limit, null);
+    }
+
+    /** 查询订阅的支付方式；{@code scopeMerchantId} 非空时订阅必须属于该商户。 */
+    public List<PaymentMethodDetail> list(String subscriptionId, int limit, String scopeMerchantId) {
+        requireSubscription(subscriptionId, scopeMerchantId);
         return paymentMethods.findBySubscriptionId(subscriptionId, clamp(limit)).stream()
                 .map(PaymentMethodApplicationService::toDetail)
                 .toList();
     }
 
-    /** 解绑支付方式；已吊销时保持幂等，不报错。 */
     public void revoke(String paymentMethodId) {
+        revoke(paymentMethodId, null);
+    }
+
+    /**
+     * 解绑支付方式；已吊销时保持幂等，不报错。
+     *
+     * @param scopeMerchantId 非空时支付方式所属订阅必须属于该商户
+     */
+    public void revoke(String paymentMethodId, String scopeMerchantId) {
         PaymentMethod method = paymentMethods
                 .findById(paymentMethodId)
                 .orElseThrow(() -> new NoSuchElementException("支付方式不存在: " + paymentMethodId));
+        BillingMerchantScope.requireOwned(
+                subscriptions.findMerchantId(method.subscriptionId()).orElse(null),
+                scopeMerchantId,
+                "支付方式",
+                paymentMethodId);
         if (method.status() == PaymentMethodStatus.REVOKED) {
             return;
         }
@@ -99,10 +122,12 @@ public class PaymentMethodApplicationService {
         paymentMethods.update(method);
     }
 
-    private void requireSubscription(String subscriptionId) {
+    private void requireSubscription(String subscriptionId, String scopeMerchantId) {
         if (subscriptions.findById(subscriptionId).isEmpty()) {
             throw new NoSuchElementException("订阅不存在: " + subscriptionId);
         }
+        BillingMerchantScope.requireOwned(
+                subscriptions.findMerchantId(subscriptionId).orElse(null), scopeMerchantId, "订阅", subscriptionId);
     }
 
     private static PaymentMethodDetail toDetail(PaymentMethod method) {

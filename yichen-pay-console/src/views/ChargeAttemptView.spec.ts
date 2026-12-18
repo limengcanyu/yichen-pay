@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessageBox } from 'element-plus'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { listChargeAttemptsMock, retryChargeAttemptMock, pushMock } = vi.hoisted(() => ({
@@ -23,6 +23,7 @@ vi.mock('@/api/console', () => ({
 }))
 
 import ChargeAttemptView from './ChargeAttemptView.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const attempts = [
   {
@@ -57,9 +58,19 @@ const attempts = [
   }
 ]
 
-function mountView() {
+function mountView(admin = true) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const auth = useAuthStore()
+  auth.user = {
+    id: admin ? 'USR-ADMIN' : 'USR-MERCHANT',
+    username: admin ? 'admin' : 'merchant',
+    role: admin ? 'PLATFORM_ADMIN' : 'MERCHANT_USER',
+    merchantId: admin ? null : 'MRC-A',
+    platformAdmin: admin
+  }
   return mount(ChargeAttemptView, {
-    global: { plugins: [createPinia(), ElementPlus] }
+    global: { plugins: [pinia, ElementPlus] }
   })
 }
 
@@ -123,6 +134,15 @@ describe('ChargeAttemptView', () => {
 
     expect(retryChargeAttemptMock).not.toHaveBeenCalled()
     confirm.mockRestore()
+  })
+
+  it('商户用户只读，不显示重扣按钮', async () => {
+    const wrapper = mountView(false)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('INV-1')
+    const buttons = wrapper.findAll('button').filter((button) => button.text() === '重扣')
+    expect(buttons).toHaveLength(0)
   })
 
   it('没有尝试时展示空状态', async () => {
