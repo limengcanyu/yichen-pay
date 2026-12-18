@@ -72,7 +72,7 @@
 | M34 | 订阅逾期收口：宽限期取消、账单不作废 | ✅ 已完成 |
 | M35 | 控制台订阅与账单只读列表 | ✅ 已完成 |
 | M36 | 控制台订阅写操作 | ✅ 已完成 |
-| M37 | 套餐主数据 | 🚧 进行中（M37-1、M37-2 已完成） |
+| M37 | 套餐主数据 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -486,6 +486,14 @@ M8-M19 摘要：
   两个写入口写审计 `PLAN_CREATE` / `PLAN_ARCHIVE`（控制台动作统一留痕，与开放 API 不审计的取舍分开）；
   领域与表结构零改动，不做套餐编辑（改价需价目版本化，走归档 + 新建）；前端套餐页留到 M37-3；
   设计取舍见 `docs/adr/0044-console-plan-admin.md`
+
+- M37-3 控制台套餐页面：新增 `/billing/plans` 路由与侧边「套餐」菜单（`Goods` 图标），
+  `PlanListView.vue` 提供分页列表（状态筛选、编码/名称、价格、账期与试用天数、归属商户、创建时间）、
+  「新建套餐」对话框（表单按元填写、提交时 `Math.round(元 × 100)` 转成分，`trialDays` 默认 14）与
+  行内「归档」（`ElMessageBox.confirm`，仅 `ACTIVE` 行显示）；套餐语境下单独映射 `ACTIVE → 在售`、
+  `ARCHIVED → 已归档`（全局 `statusLabel('ACTIVE')` 是「正常」，与订阅语境冲突，同 ADR 0040 的 `OPEN` 处理）；
+  `api/types.ts` 加 `Plan` / `PlanQuery` / `CreatePlanInput`，`api/console.ts` 加 `listPlans` / `createPlan` /
+  `archivePlan`；`PlanListView.spec.ts` 5 例（首屏分页、状态筛选、确认归档、已归档无按钮、元转分提交）
 
 ## 合规红线（不可突破）
 

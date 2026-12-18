@@ -110,6 +110,7 @@ import {
   CreditCard,
   DataLine,
   Document,
+  Goods,
   Key,
   Memo,
   RefreshLeft,
@@ -129,6 +130,7 @@ const tradeNav = [
   { path: '/payments', label: '支付单', icon: Wallet },
   { path: '/refunds', label: '退款单', icon: RefreshLeft },
   { path: '/webhooks', label: 'Webhook 投递', icon: Bell },
+  { path: '/billing/plans', label: '套餐', icon: Goods },
   { path: '/billing/subscriptions', label: '订阅', icon: Tickets },
   { path: '/billing/invoices', label: '账单', icon: Document },
   { path: '/billing/charge-attempts', label: '扣款尝试', icon: CreditCard },
@@ -153,6 +155,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/webhooks')) return 'Webhook 投递'
   if (path.startsWith('/merchants')) return '商户管理'
   if (path.startsWith('/users')) return '账号管理'
+  if (path.startsWith('/billing/plans')) return '套餐'
   if (path.startsWith('/billing/subscriptions')) return '订阅'
   if (path.startsWith('/billing/invoices')) return '账单'
   if (path.startsWith('/billing/charge-attempts')) return '扣款尝试'

@@ -62,7 +62,7 @@ M26 已按职责拆分控制器（`ConsoleBillingController` 只管订阅、账�
   `POST /api/console/plans/{planId}/archive`
 - `app.console.ConsoleQueryRepository.listPlans`、`ConsoleViews.PlanRow` / `CreatePlanConsoleRequest`
 - `docs/openapi.yaml`：三个控制台路径 + 创建请求 schema（行复用 `PlanDetail`）
-- 前端套餐页与菜单入口留给 M37-3
+- 前端套餐页与菜单入口由 M37-3 交付（`/billing/plans`、`PlanListView.vue`、侧边「套餐」菜单）
 - 测试：控制台创建落登录商户、管理员指定商户、重复 code 409、归档后不能建订阅、
   已归档再归档 400、商户用户越权 404、列表按商户切片
 

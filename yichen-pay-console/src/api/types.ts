@@ -247,6 +247,40 @@ export interface Invoice {
   createdAt: string
 }
 
+/** 套餐：商户可售的计费方案，价格在建订阅时复制为快照，改套餐不影响存量订阅。 */
+export interface Plan {
+  id: string
+  merchantId?: string | null
+  code: string
+  name: string
+  amountMinor: number
+  currency: string
+  periodDays: number
+  trialDays: number
+  status: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** 套餐列表查询参数；空字段表示不过滤。 */
+export interface PlanQuery {
+  page: number
+  size: number
+  status?: string
+  merchantId?: string
+}
+
+/** 创建套餐请求：trialDays 省略按 14 天；merchantId 仅平台管理员生效。 */
+export interface CreatePlanInput {
+  code: string
+  name: string
+  amountMinor: number
+  currency: string
+  periodDays: number
+  trialDays?: number
+  merchantId?: string
+}
+
 /** 订阅写操作返回的详情：字段来自用例层，账期字段名与列表投影不同。 */
 export interface SubscriptionDetail {
   id: string

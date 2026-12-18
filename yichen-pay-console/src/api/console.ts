@@ -17,6 +17,9 @@ import type {
   MerchantApiKey,
   MerchantWebhookConfig,
   PageResult,
+  Plan,
+  PlanQuery,
+  CreatePlanInput,
   ReconBatch,
   ReconTicket,
   StatementImportInput,
@@ -371,5 +374,23 @@ export async function issueSubscriptionInvoice(subscriptionId: string): Promise<
   const { data } = await http.post<InvoiceDetail>(
     `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/invoices`
   )
+  return data
+}
+
+/** 套餐列表：商户用户只看本商户，平台管理员可传 merchantId 收窄。 */
+export async function listPlans(query: PlanQuery): Promise<PageResult<Plan>> {
+  const { data } = await http.get<PageResult<Plan>>('/plans', { params: query })
+  return data
+}
+
+/** 创建套餐：归属取登录商户，同商户内编码重复后端返回 409。 */
+export async function createPlan(input: CreatePlanInput): Promise<Plan> {
+  const { data } = await http.post<Plan>('/plans', input)
+  return data
+}
+
+/** 归档套餐：归档后不能再建新订阅，已归档再归档后端返回 400。 */
+export async function archivePlan(planId: string): Promise<Plan> {
+  const { data } = await http.post<Plan>(`/plans/${encodeURIComponent(planId)}/archive`)
   return data
 }

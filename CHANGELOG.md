@@ -7,6 +7,9 @@
 
 ### 新增
 
+- M37-3 控制台套餐页面：新增 `/billing/plans` 路由与「套餐」菜单，页面支持状态筛选的分页列表、
+  新建套餐对话框（按元填写、提交转最小货币单位）与行内归档（仅 `ACTIVE` 行，二次确认）；
+  套餐语境单独映射 `ACTIVE → 在售`、`ARCHIVED → 已归档`；前端 Vitest 新增 5 例（ADR 0044）
 - M37-2 控制台套餐管理：新增 `GET /api/console/plans`（分页，按登录商户切片）、`POST /api/console/plans`
   （归属取登录商户，管理员可指定 `merchantId`，同商户重复 `code` 409）与
   `POST /api/console/plans/{planId}/archive`（归档后不能再建订阅，已归档再归档 400，越权 404）；

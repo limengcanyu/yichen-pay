@@ -49,6 +49,11 @@ const router = createRouter({
           component: () => import('@/views/InvoiceListView.vue')
         },
         {
+          path: 'billing/plans',
+          name: 'plans',
+          component: () => import('@/views/PlanListView.vue')
+        },
+        {
           path: 'billing/charge-attempts',
           name: 'charge-attempts',
           component: () => import('@/views/ChargeAttemptView.vue')
