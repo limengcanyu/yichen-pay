@@ -42,6 +42,7 @@
 | [0036](0036-charge-lookup-recovery.md) | 扣款结果未知的只读回查收口（M32-2） | 已采纳 |
 | [0037](0037-subscription-merchant-ownership.md) | 订阅与账单的商户归属（M33-1） | 已采纳 |
 | [0038](0038-subscription-merchant-scope.md) | 订阅子树的商户级隔离与控制台切片（M33-2） | 已采纳 |
+| [0039](0039-past-due-closure.md) | 逾期订阅宽限期收口：超期转取消、账单不作废（M34-1） | 已采纳 |
 
 ## 约定
 

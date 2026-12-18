@@ -31,6 +31,20 @@ public interface SubscriptionRepository {
      */
     List<Subscription> findDueForBilling(Instant asOf, int limit);
 
+    /**
+     * 逾期收口扫描：{@code PAST_DUE} 且最近更新时间早于等于 {@code cutoff} 的订阅（ADR 0039）。
+     * <p>
+     * 用 {@code updated_at} 代替「进入逾期时间」：{@code PAST_DUE} 期间扣款任务不会写库，
+     * 该时间在实践上就是进入逾期的时间点。
+     *
+     * @param cutoff 逾期起点上限，早于等于该时刻视为已过宽限期
+     * @param limit  单批上限
+     */
+    List<Subscription> findPastDueBefore(Instant cutoff, int limit);
+
+    /** 已过宽限期仍处 {@code PAST_DUE} 的订阅数，供收口任务刷新指标。 */
+    long countPastDueBefore(Instant cutoff);
+
     /** 以默认商户落库，兼容未接入商户维度的调用方。 */
     default void insert(Subscription subscription) {
         insert(subscription, "MRC-DEFAULT");

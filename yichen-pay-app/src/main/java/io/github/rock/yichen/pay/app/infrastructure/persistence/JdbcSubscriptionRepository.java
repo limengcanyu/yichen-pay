@@ -82,6 +82,33 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
     }
 
     @Override
+    public List<Subscription> findPastDueBefore(Instant cutoff, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM subscription
+                        WHERE status = 'PAST_DUE' AND updated_at <= :cutoff
+                        ORDER BY updated_at ASC, id ASC
+                        LIMIT :limit
+                        """)
+                .param("cutoff", Timestamp.from(cutoff))
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
+    public long countPastDueBefore(Instant cutoff) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM subscription
+                        WHERE status = 'PAST_DUE' AND updated_at <= :cutoff
+                        """)
+                .param("cutoff", Timestamp.from(cutoff))
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
     public Optional<String> findMerchantId(String subscriptionId) {
         return jdbc.sql("SELECT merchant_id FROM subscription WHERE id = :id")
                 .param("id", subscriptionId)

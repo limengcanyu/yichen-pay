@@ -51,7 +51,7 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 | `TRIALING` | `CANCELED` | 试用期内取消 |
 | `ACTIVE` | `PAST_DUE` | 扣款失败 |
 | `PAST_DUE` | `ACTIVE` | 重试扣款成功 |
-| `PAST_DUE` | `CANCELED` | 重试耗尽或用户取消 |
+| `PAST_DUE` | `CANCELED` | 宽限期收口（ADR 0039）或用户取消 |
 | `ACTIVE` | `CANCELED` | 已登记到期取消，推进账期时生效 |
 
 终态：`CANCELED`。
@@ -60,6 +60,10 @@ M31-2 起两个迁移的触发者不再只有人工：`SubscriptionChargeJob` �
 `PAST_DUE → ACTIVE`（试用结束首次扣款为 `TRIALING → ACTIVE`），重试阶梯耗尽则
 `ACTIVE → PAST_DUE`。任何一笔账单付清（自动扣款或人工收款）都会让 `TRIALING` / `PAST_DUE`
 的订阅回到 `ACTIVE`；`CANCELED` 与已是 `ACTIVE` 的订阅不受影响。
+
+M34-1 起 `PAST_DUE → CANCELED` 也有了自动触发者：`PastDueClosureJob` 在订阅进入 `PAST_DUE` 超过
+宽限期（`yichen.billing.past-due.grace-days`，默认 7 天）后取消订阅，账单保持 `OPEN`（ADR 0039）。
+`ACTIVE` 的取消仍是登记到期取消，只有 `TRIALING` / `PAST_DUE` 立即转 `CANCELED`。
 
 ## 账单（M2 已建模）
 

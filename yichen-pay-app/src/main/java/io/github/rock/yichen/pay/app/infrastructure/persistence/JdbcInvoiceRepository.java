@@ -62,11 +62,13 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
 
     @Override
     public List<Invoice> findOpenDueBefore(Instant asOf, int limit) {
+        // 只扫未终止订阅的账单：已取消订阅的到期账单不再自动扣款，也不该占满扫描批次（ADR 0039）
         return jdbc.sql(
                         """
-                        SELECT * FROM invoice
-                        WHERE status = 'OPEN' AND due_at <= :asOf
-                        ORDER BY due_at ASC, id ASC
+                        SELECT i.* FROM invoice i
+                        JOIN subscription s ON s.id = i.subscription_id
+                        WHERE i.status = 'OPEN' AND i.due_at <= :asOf AND s.status <> 'CANCELED'
+                        ORDER BY i.due_at ASC, i.id ASC
                         LIMIT :limit
                         """)
                 .param("asOf", Timestamp.from(asOf))

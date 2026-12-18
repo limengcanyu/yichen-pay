@@ -60,6 +60,12 @@ Swagger Editor、Postman 或 Apifox 调试。
   耗尽把 `ACTIVE` 订阅转 `PAST_DUE`
 - 手动重扣：控制台对一条 `FAILED` 尝试重扣一次，要求账单仍 `OPEN`、订阅未 `CANCELED`、有有效支付方式，
   幂等键 `PAY-<账单号>-M<n>`；不重置阶梯，重扣失败后自动任务的序号自然 +1
+- 逾期收口：`PastDueClosureJob` 把进入 `PAST_DUE` 超过 `yichen.billing.past-due.grace-days`（默认 7 天）
+  的订阅转 `CANCELED`，账单**不作废**、仍为 `OPEN` 可人工收款；`grace-days <= 0` 只统计不取消。
+  「进入逾期时间」取 `subscription.updated_at`（`PAST_DUE` 期间不写该行，扣款任务只返回 SKIPPED）。
+  取消后该订阅的账单不再进入 `findOpenDueBefore` 扫描（`s.status <> 'CANCELED'`），避免僵尸账单占满
+  `batch-size`；指标 `yichen.billing.past_due.scanned|canceled|skipped|failures`，Gauge
+  `yichen.billing.past_due.due` 始终暴露待收口数量。cron `yichen.billing.past-due.cron` 默认 `04:30`
 
 ## 约定
 

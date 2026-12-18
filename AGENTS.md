@@ -69,6 +69,7 @@
 | M31 | 订阅自动扣款：支付方式、token 扣款、重试阶梯、控制台重扣 | ✅ 已完成 |
 | M32 | 扣款结果收口：结果未知单自动重放、只读回查、悬置暴露 | ✅ 已完成 |
 | M33 | 订阅商户化：归属、继承与商户级隔离 | ✅ 已完成 |
+| M34 | 订阅逾期收口：宽限期取消、账单不作废 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -328,6 +329,16 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M34-1 逾期订阅宽限期收口：`PastDueClosureJob` 扫 `status='PAST_DUE'` 且 `updated_at <= cutoff`
+  的订阅（`cutoff = asOf - grace-days`，默认 7 天），逐条 `cancel(asOf)` 转 `CANCELED`；
+  「进入逾期时间」用 `updated_at`，不新增字段（`PAST_DUE` 期间扣款任务只返回 SKIPPED，不写该行）；
+  `grace-days <= 0` 只统计不取消，Gauge `yichen.billing.past_due.due` 每轮末尾用
+  `countPastDueBefore` 重算；取消不动账单（`OPEN` 保持，可人工收款）；
+  `JdbcInvoiceRepository.findOpenDueBefore` 加 `JOIN subscription` 且 `s.status <> 'CANCELED'`，
+  修掉已取消订阅的僵尸账单占满 `batch-size`——**不能收窄到 `ACTIVE`**：会漏掉 `TRIALING` 的试用期
+  预扣账单，也会破掉「`PAST_DUE` 换卡后扣款成功自动恢复」；任务挂在 `SubscriptionBillingScheduler`，
+  cron `yichen.billing.past-due.cron` 默认 `0 30 4 * * ?`；测试 4 例（`@BeforeEach` 用 jdbc 把残留
+  `PAST_DUE` 置 `CANCELED` 保证计数可重复）；设计取舍见 `docs/adr/0039-past-due-closure.md`
 - M33-2 订阅子树的商户级隔离：`ApiKeyFilter` 对商户密钥放行 `/api/subscriptions`、
   `/api/invoices`、`/api/payment-methods`（对账与调试仍限平台密钥）；是否受限以
   `MERCHANT_KEY_ATTRIBUTE` 为准而非 `merchantId` 是否为空（平台全局密钥也会带默认商户），

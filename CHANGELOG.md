@@ -7,6 +7,11 @@
 
 ### 新增
 
+- M34-1 逾期订阅宽限期收口：新增 `PastDueClosureJob`，`PAST_DUE` 超过
+  `yichen.billing.past-due.grace-days`（默认 7 天）的订阅转 `CANCELED`，账单保持 `OPEN` 可人工收款；
+  进入逾期时间取 `updated_at`，`grace-days <= 0` 只统计不取消；`findOpenDueBefore` 加
+  `JOIN subscription` 并排除 `CANCELED`，修掉僵尸账单占满 `batch-size`；指标
+  `yichen.billing.past_due.*` 与 Gauge `yichen.billing.past_due.due`，cron 默认 04:30（ADR 0039）
 - M33-2 订阅子树的商户级隔离：商户密钥可调用订阅、账单与支付方式接口，但只能访问本商户资源，
   越权与不存在统一 404；平台全局密钥不受限；控制台扣款尝试按登录商户切片，商户只读，重扣仍限管理员
 - M33-1 订阅的商户归属：`subscription` 新增 `merchant_id`（Flyway `V18`，默认 `MRC-DEFAULT`），
