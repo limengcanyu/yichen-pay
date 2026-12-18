@@ -232,4 +232,99 @@ public final class ConsoleViews {
 
     /** 手动重扣结果：新支付单号与实际状态，前端据此提示成功或仍失败。 */
     public record ChargeRetryResponse(String paymentOrderId, String status) {}
+
+    /**
+     * 订阅详情：本体 + 当前支付方式 + 账单统计 + 最近账单与扣款尝试（各 5 条，ADR 0045）。
+     * 支付方式为空表示尚未绑定，永不返回渠道 token。
+     */
+    public record SubscriptionDetailView(
+            String id,
+            String merchantId,
+            String customerId,
+            String planCode,
+            long amountMinor,
+            String currency,
+            String status,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            boolean cancelAtPeriodEnd,
+            Instant createdAt,
+            Instant updatedAt,
+            PaymentMethodSummary paymentMethod,
+            BillingStats stats,
+            List<InvoiceRow> recentInvoices,
+            List<ChargeAttemptRow> recentChargeAttempts) {}
+
+    /** 支付方式脱敏视图：只给展示信息，不含 token。 */
+    public record PaymentMethodSummary(
+            String id,
+            String provider,
+            String brand,
+            String last4,
+            Integer expMonth,
+            Integer expYear,
+            String status,
+            Instant createdAt) {}
+
+    /** 订阅下的账单与扣款统计：详情页顶部直接给出待处理量。 */
+    public record BillingStats(long total, long open, long paid, long voided, long failedAttempts) {}
+
+    /** 账单详情：本体 + 来源订阅摘要 + 该账单全部扣款尝试（按时间正序）。 */
+    public record InvoiceDetailView(
+            String id,
+            String subscriptionId,
+            String customerId,
+            String merchantId,
+            long amountMinor,
+            String currency,
+            String status,
+            Instant periodStart,
+            Instant periodEnd,
+            Instant dueAt,
+            Instant issuedAt,
+            Instant paidAt,
+            String paymentOrderId,
+            String voidReason,
+            Instant createdAt,
+            Instant updatedAt,
+            SubscriptionBrief subscription,
+            List<ChargeAttemptRow> chargeAttempts) {
+
+        /** 主查询先建出不带尝试链的详情，再补上该账单的扣款尝试。 */
+        public InvoiceDetailView withChargeAttempts(List<ChargeAttemptRow> attempts) {
+            return new InvoiceDetailView(
+                    id,
+                    subscriptionId,
+                    customerId,
+                    merchantId,
+                    amountMinor,
+                    currency,
+                    status,
+                    periodStart,
+                    periodEnd,
+                    dueAt,
+                    issuedAt,
+                    paidAt,
+                    paymentOrderId,
+                    voidReason,
+                    createdAt,
+                    updatedAt,
+                    subscription,
+                    attempts);
+        }
+    }
+
+    /** 账单详情里的订阅摘要：够看清「哪一份订阅、什么状态、当前账期」。 */
+    public record SubscriptionBrief(
+            String id,
+            String planCode,
+            String status,
+            String customerId,
+            String merchantId,
+            long amountMinor,
+            String currency,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            boolean cancelAtPeriodEnd) {}
 }

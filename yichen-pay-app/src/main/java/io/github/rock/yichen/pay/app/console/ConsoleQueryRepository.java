@@ -276,23 +276,268 @@ public class ConsoleQueryRepository {
                                 + where
                                 + " ORDER BY po.created_at DESC, po.id DESC LIMIT :limit OFFSET :offset")
                 .params(params)
-                .query((rs, rowNum) -> new ConsoleViews.ChargeAttemptRow(
-                        rs.getString("id"),
-                        rs.getString("invoice_id"),
-                        rs.getString("subscription_id"),
-                        rs.getString("customer_id"),
-                        rs.getInt("attempt_no"),
-                        rs.getLong("amount_minor"),
-                        rs.getString("currency"),
-                        rs.getString("provider"),
-                        rs.getString("status"),
-                        rs.getString("channel_trade_no"),
-                        rs.getString("failure_reason"),
-                        rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("updated_at").toInstant()))
+                .query((rs, rowNum) -> mapChargeAttempt(rs))
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /**
+     * 订阅详情：主表按租户过滤，命中后再取支付方式、账单统计与最近记录（ADR 0045）。
+     * 子查询不再重复租户条件——主表命中即已证明归属，未命中返回空由控制器转 404。
+     */
+    public Optional<ConsoleViews.SubscriptionDetailView> findSubscriptionDetail(
+            String subscriptionId, String merchantId) {
+        StringBuilder where = new StringBuilder(" WHERE s.id = :id");
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("id", subscriptionId);
+        if (merchantId != null) {
+            where.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+
+        Optional<ConsoleViews.SubscriptionRow> subscription = jdbc.sql(
+                        """
+                        SELECT s.id, s.merchant_id, s.customer_id, s.plan_code, s.amount_minor, s.currency,
+                               s.status, s.current_period_start, s.current_period_end, s.trial_end,
+                               s.cancel_at_period_end, s.created_at, s.updated_at
+                        FROM subscription s"""
+                                + where)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.SubscriptionRow(
+                        rs.getString("id"),
+                        rs.getString("merchant_id"),
+                        rs.getString("customer_id"),
+                        rs.getString("plan_code"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status"),
+                        rs.getTimestamp("current_period_start").toInstant(),
+                        rs.getTimestamp("current_period_end").toInstant(),
+                        rs.getTimestamp("trial_end").toInstant(),
+                        rs.getBoolean("cancel_at_period_end"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()))
+                .optional();
+        if (subscription.isEmpty()) {
+            return Optional.empty();
+        }
+        ConsoleViews.SubscriptionRow row = subscription.get();
+
+        Optional<ConsoleViews.PaymentMethodSummary> paymentMethod = jdbc.sql(
+                        """
+                        SELECT id, provider, brand, last4, exp_month, exp_year, status, created_at
+                        FROM subscription_payment_method
+                        WHERE subscription_id = :id AND status = 'ACTIVE'
+                        ORDER BY created_at DESC, id DESC LIMIT 1
+                        """)
+                .param("id", subscriptionId)
+                .query((rs, rowNum) -> new ConsoleViews.PaymentMethodSummary(
+                        rs.getString("id"),
+                        rs.getString("provider"),
+                        rs.getString("brand"),
+                        rs.getString("last4"),
+                        rs.getObject("exp_month", Integer.class),
+                        rs.getObject("exp_year", Integer.class),
+                        rs.getString("status"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .optional();
+
+        ConsoleViews.BillingStats stats = jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS total,
+                               COUNT(*) FILTER (WHERE status = 'OPEN') AS open_count,
+                               COUNT(*) FILTER (WHERE status = 'PAID') AS paid_count,
+                               COUNT(*) FILTER (WHERE status = 'VOID') AS void_count
+                        FROM invoice WHERE subscription_id = :id
+                        """)
+                .param("id", subscriptionId)
+                .query((rs, rowNum) -> new ConsoleViews.BillingStats(
+                        rs.getLong("total"),
+                        rs.getLong("open_count"),
+                        rs.getLong("paid_count"),
+                        rs.getLong("void_count"),
+                        failedAttempts(subscriptionId)))
+                .single();
+
+        List<ConsoleViews.InvoiceRow> recentInvoices = jdbc.sql(
+                        """
+                        SELECT i.id, i.subscription_id, i.amount_minor, i.currency, i.status,
+                               i.period_start, i.period_end, i.due_at, i.paid_at, i.payment_order_id, i.created_at
+                        FROM invoice i
+                        WHERE i.subscription_id = :id
+                        ORDER BY i.period_start DESC, i.id DESC LIMIT :limit
+                        """)
+                .param("id", subscriptionId)
+                .param("limit", DETAIL_RECENT_LIMIT)
+                .query((rs, rowNum) -> new ConsoleViews.InvoiceRow(
+                        rs.getString("id"),
+                        rs.getString("subscription_id"),
+                        row.customerId(),
+                        row.merchantId(),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status"),
+                        rs.getTimestamp("period_start").toInstant(),
+                        rs.getTimestamp("period_end").toInstant(),
+                        rs.getTimestamp("due_at").toInstant(),
+                        rs.getTimestamp("paid_at") == null
+                                ? null
+                                : rs.getTimestamp("paid_at").toInstant(),
+                        rs.getString("payment_order_id"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
+
+        List<ConsoleViews.ChargeAttemptRow> recentAttempts = jdbc.sql(
+                        """
+                        SELECT po.id, po.invoice_id, i.subscription_id, s.customer_id,
+                               ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
+                               po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
+                               po.failure_reason, po.created_at, po.updated_at
+                        FROM payment_order po
+                        JOIN invoice i ON i.id = po.invoice_id
+                        JOIN subscription s ON s.id = i.subscription_id
+                        WHERE i.subscription_id = :id
+                        ORDER BY po.created_at DESC, po.id DESC LIMIT :limit
+                        """)
+                .param("id", subscriptionId)
+                .param("limit", DETAIL_RECENT_LIMIT)
+                .query((rs, rowNum) -> mapChargeAttempt(rs))
+                .list();
+
+        return Optional.of(new ConsoleViews.SubscriptionDetailView(
+                row.id(),
+                row.merchantId(),
+                row.customerId(),
+                row.planCode(),
+                row.amountMinor(),
+                row.currency(),
+                row.status(),
+                row.currentPeriodStart(),
+                row.currentPeriodEnd(),
+                row.trialEnd(),
+                row.cancelAtPeriodEnd(),
+                row.createdAt(),
+                row.updatedAt(),
+                paymentMethod.orElse(null),
+                stats,
+                recentInvoices,
+                recentAttempts));
+    }
+
+    /** 账单详情：主表 join 订阅并按租户过滤，命中后取该账单全部扣款尝试（正序）。 */
+    public Optional<ConsoleViews.InvoiceDetailView> findInvoiceDetail(String invoiceId, String merchantId) {
+        StringBuilder where = new StringBuilder(" WHERE i.id = :id");
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("id", invoiceId);
+        if (merchantId != null) {
+            where.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+
+        Optional<ConsoleViews.InvoiceDetailView> found = jdbc.sql(
+                        """
+                        SELECT i.id, i.subscription_id, i.amount_minor, i.currency, i.status,
+                               i.period_start, i.period_end, i.due_at, i.issued_at, i.paid_at,
+                               i.payment_order_id, i.void_reason, i.created_at, i.updated_at,
+                               s.customer_id, s.merchant_id, s.plan_code, s.status AS sub_status,
+                               s.amount_minor AS sub_amount_minor, s.currency AS sub_currency,
+                               s.current_period_start AS sub_period_start,
+                               s.current_period_end AS sub_period_end,
+                               s.cancel_at_period_end
+                        FROM invoice i
+                        JOIN subscription s ON s.id = i.subscription_id"""
+                                + where)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.InvoiceDetailView(
+                        rs.getString("id"),
+                        rs.getString("subscription_id"),
+                        rs.getString("customer_id"),
+                        rs.getString("merchant_id"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status"),
+                        rs.getTimestamp("period_start").toInstant(),
+                        rs.getTimestamp("period_end").toInstant(),
+                        rs.getTimestamp("due_at").toInstant(),
+                        rs.getTimestamp("issued_at") == null
+                                ? null
+                                : rs.getTimestamp("issued_at").toInstant(),
+                        rs.getTimestamp("paid_at") == null
+                                ? null
+                                : rs.getTimestamp("paid_at").toInstant(),
+                        rs.getString("payment_order_id"),
+                        rs.getString("void_reason"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant(),
+                        new ConsoleViews.SubscriptionBrief(
+                                rs.getString("subscription_id"),
+                                rs.getString("plan_code"),
+                                rs.getString("sub_status"),
+                                rs.getString("customer_id"),
+                                rs.getString("merchant_id"),
+                                rs.getLong("sub_amount_minor"),
+                                rs.getString("sub_currency"),
+                                rs.getTimestamp("sub_period_start").toInstant(),
+                                rs.getTimestamp("sub_period_end").toInstant(),
+                                rs.getBoolean("cancel_at_period_end")),
+                        List.of()))
+                .optional();
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        ConsoleViews.InvoiceDetailView detail = found.get();
+
+        List<ConsoleViews.ChargeAttemptRow> attempts = jdbc.sql(
+                        """
+                        SELECT po.id, po.invoice_id, i.subscription_id, s.customer_id,
+                               ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
+                               po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
+                               po.failure_reason, po.created_at, po.updated_at
+                        FROM payment_order po
+                        JOIN invoice i ON i.id = po.invoice_id
+                        JOIN subscription s ON s.id = i.subscription_id
+                        WHERE po.invoice_id = :id
+                        ORDER BY po.created_at, po.id
+                        """)
+                .param("id", invoiceId)
+                .query((rs, rowNum) -> mapChargeAttempt(rs))
+                .list();
+
+        return Optional.of(detail.withChargeAttempts(attempts));
+    }
+
+    private long failedAttempts(String subscriptionId) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*)
+                        FROM payment_order po
+                        JOIN invoice i ON i.id = po.invoice_id
+                        WHERE i.subscription_id = :id AND po.status = 'FAILED'
+                        """)
+                .param("id", subscriptionId)
+                .query(Long.class)
+                .single();
+    }
+
+    /** 详情页关联片段的服务端上限：够看清情况，需要全量再去列表页过滤。 */
+    static final int DETAIL_RECENT_LIMIT = 5;
+
+    private static ConsoleViews.ChargeAttemptRow mapChargeAttempt(ResultSet rs) throws SQLException {
+        return new ConsoleViews.ChargeAttemptRow(
+                rs.getString("id"),
+                rs.getString("invoice_id"),
+                rs.getString("subscription_id"),
+                rs.getString("customer_id"),
+                rs.getInt("attempt_no"),
+                rs.getLong("amount_minor"),
+                rs.getString("currency"),
+                rs.getString("provider"),
+                rs.getString("status"),
+                rs.getString("channel_trade_no"),
+                rs.getString("failure_reason"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
     }
 
     /** 订阅分页列表：merchantId 为 null 表示全平台，status / customerId 为 null 表示不过滤。 */

@@ -7,6 +7,11 @@
 
 ### 新增
 
+- M38-1 控制台订阅与账单详情：新增 `GET /api/console/billing/subscriptions/{id}`（订阅本体 + 当前支付方式
+  脱敏信息 + 账单统计 + 最近 5 张账单与 5 次扣款尝试）与 `GET /api/console/billing/invoices/{id}`
+  （账单本体含签发/收款/作废信息 + 来源订阅摘要 + 该账单全部扣款尝试，按时间正序带尝试序号）；
+  越权与不存在统一 404，只读不写审计；`ConsoleSecurityConfig` 需把两个详情 GET 显式声明为
+  `authenticated()`，否则会落到 `/api/console/billing/**` 的 `PLATFORM_ADMIN` 让商户用户 403（ADR 0045）
 - M37-3 控制台套餐页面：新增 `/billing/plans` 路由与「套餐」菜单，页面支持状态筛选的分页列表、
   新建套餐对话框（按元填写、提交转最小货币单位）与行内归档（仅 `ACTIVE` 行，二次确认）；
   套餐语境单独映射 `ACTIVE → 在售`、`ARCHIVED → 已归档`；前端 Vitest 新增 5 例（ADR 0044）

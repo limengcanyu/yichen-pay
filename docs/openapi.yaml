@@ -962,6 +962,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/billing/subscriptions/{subscriptionId}:
+    get:
+      tags: [控制台]
+      summary: 查询订阅详情
+      description: 订阅本体 + 当前支付方式（脱敏，不含 token）+ 账单统计 + 最近 5 张账单与最近 5 次扣款尝试。
+        商户用户只能看本商户订阅，越权与不存在统一 404（ADR 0045）。
+      operationId: consoleGetSubscription
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 订阅详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionDetailView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/billing/subscriptions/{subscriptionId}/cancel:
     post:
       tags: [控制台]
@@ -1086,6 +1113,33 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/console/billing/invoices/{invoiceId}:
+    get:
+      tags: [控制台]
+      summary: 查询账单详情
+      description: 账单本体（含签发、收款与作废信息）+ 来源订阅摘要 + 该账单全部扣款尝试（按时间正序）。
+        商户用户只能看本商户账单，越权与不存在统一 404（ADR 0045）。
+      operationId: consoleGetInvoice
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 账单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceDetailView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/billing/invoices:
     get:
       tags: [控制台]
@@ -2829,6 +2883,200 @@ components:
         updatedAt:
           type: string
           format: date-time
+    SubscriptionDetailView:
+      type: object
+      description: 订阅详情视图；recentInvoices 与 recentChargeAttempts 各最多 5 条，需要全量请用列表接口过滤。
+      required: [id, customerId, planCode, amountMinor, currency, status, currentPeriodStart,
+        currentPeriodEnd, cancelAtPeriodEnd, createdAt, updatedAt, stats, recentInvoices, recentChargeAttempts]
+      properties:
+        id:
+          type: string
+        merchantId:
+          type: string
+          nullable: true
+        customerId:
+          type: string
+        planCode:
+          type: string
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [TRIALING, ACTIVE, PAST_DUE, CANCELED]
+        currentPeriodStart:
+          type: string
+          format: date-time
+        currentPeriodEnd:
+          type: string
+          format: date-time
+        trialEnd:
+          type: string
+          format: date-time
+          nullable: true
+        cancelAtPeriodEnd:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        paymentMethod:
+          allOf:
+            - $ref: '#/components/schemas/PaymentMethodSummary'
+          nullable: true
+          description: 当前有效支付方式；为空表示未绑定
+        stats:
+          $ref: '#/components/schemas/BillingStats'
+        recentInvoices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invoice'
+        recentChargeAttempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChargeAttempt'
+    PaymentMethodSummary:
+      type: object
+      description: 支付方式脱敏视图，只出展示信息，永不返回渠道 token。
+      required: [id, provider, status, createdAt]
+      properties:
+        id:
+          type: string
+        provider:
+          type: string
+        brand:
+          type: string
+          nullable: true
+        last4:
+          type: string
+          nullable: true
+        expMonth:
+          type: integer
+          nullable: true
+        expYear:
+          type: integer
+          nullable: true
+        status:
+          type: string
+          enum: [ACTIVE, REVOKED]
+        createdAt:
+          type: string
+          format: date-time
+    BillingStats:
+      type: object
+      description: 订阅下的账单与失败扣款计数。
+      required: [total, open, paid, voided, failedAttempts]
+      properties:
+        total:
+          type: integer
+          format: int64
+        open:
+          type: integer
+          format: int64
+          description: 待支付账单数
+        paid:
+          type: integer
+          format: int64
+        voided:
+          type: integer
+          format: int64
+        failedAttempts:
+          type: integer
+          format: int64
+          description: 该订阅下所有 FAILED 扣款尝试数
+    InvoiceDetailView:
+      type: object
+      description: 账单详情视图；chargeAttempts 为该账单全部扣款尝试，按创建时间正序。
+      required: [id, subscriptionId, amountMinor, currency, status, periodStart, periodEnd, dueAt,
+        createdAt, updatedAt, subscription, chargeAttempts]
+      properties:
+        id:
+          type: string
+        subscriptionId:
+          type: string
+        customerId:
+          type: string
+          nullable: true
+        merchantId:
+          type: string
+          nullable: true
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [DRAFT, OPEN, PAID, VOID]
+        periodStart:
+          type: string
+          format: date-time
+        periodEnd:
+          type: string
+          format: date-time
+        dueAt:
+          type: string
+          format: date-time
+        issuedAt:
+          type: string
+          format: date-time
+          nullable: true
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        paymentOrderId:
+          type: string
+          nullable: true
+        voidReason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        subscription:
+          $ref: '#/components/schemas/SubscriptionBrief'
+        chargeAttempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChargeAttempt'
+    SubscriptionBrief:
+      type: object
+      description: 账单详情里的订阅摘要。
+      required: [id, planCode, status, customerId, amountMinor, currency, currentPeriodStart, currentPeriodEnd]
+      properties:
+        id:
+          type: string
+        planCode:
+          type: string
+        status:
+          type: string
+          enum: [TRIALING, ACTIVE, PAST_DUE, CANCELED]
+        customerId:
+          type: string
+        merchantId:
+          type: string
+          nullable: true
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        currentPeriodStart:
+          type: string
+          format: date-time
+        currentPeriodEnd:
+          type: string
+          format: date-time
+        cancelAtPeriodEnd:
+          type: boolean
     PlanPage:
       type: object
       required: [items, total, page, size]

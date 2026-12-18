@@ -73,6 +73,7 @@
 | M35 | 控制台订阅与账单只读列表 | ✅ 已完成 |
 | M36 | 控制台订阅写操作 | ✅ 已完成 |
 | M37 | 套餐主数据 | ✅ 已完成 |
+| M38 | 控制台详情与运营下钻 | 🚧 进行中（M38-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -494,6 +495,17 @@ M8-M19 摘要：
   `ARCHIVED → 已归档`（全局 `statusLabel('ACTIVE')` 是「正常」，与订阅语境冲突，同 ADR 0040 的 `OPEN` 处理）；
   `api/types.ts` 加 `Plan` / `PlanQuery` / `CreatePlanInput`，`api/console.ts` 加 `listPlans` / `createPlan` /
   `archivePlan`；`PlanListView.spec.ts` 5 例（首屏分页、状态筛选、确认归档、已归档无按钮、元转分提交）
+
+- M38-1 控制台订阅与账单详情：`ConsoleQueryRepository` 加 `findSubscriptionDetail`（主表按租户过滤，
+  命中后取 `ACTIVE` 支付方式、账单统计与最近记录）与 `findInvoiceDetail`（`invoice` join `subscription`
+  一次取齐，再补该账单全部扣款尝试）；新增 `ConsoleViews.SubscriptionDetailView` / `PaymentMethodSummary` /
+  `BillingStats` / `InvoiceDetailView`（带 `withChargeAttempts` 补链）/ `SubscriptionBrief`；
+  `ConsoleBillingController` 加两个 GET，未命中抛 `ResponseStatusException(404)`；**安全配置关键**：
+  `ConsoleSecurityConfig` 原有 `GET /api/console/billing/subscriptions` 是精确匹配，`/{id}` 会落到
+  `/api/console/billing/**` 的 `PLATFORM_ADMIN`，必须把 `subscriptions/*`、`invoices/*` 两个 GET 并列声明为
+  `authenticated()` 且排在 `/**` 之前；支付方式只出 `provider` / `brand` / `last4` / `expMonth` / `expYear` /
+  `status`，永不返回 token；详情片段用服务端常量 `DETAIL_RECENT_LIMIT=5` 截断；测试 4 例（脱敏与统计、
+  尝试链与序号、商户本商户可读而越权 404、未登录 401）；设计取舍见 `docs/adr/0045-console-billing-detail.md`
 
 ## 合规红线（不可突破）
 

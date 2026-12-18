@@ -88,7 +88,9 @@ public class ConsoleSecurityConfig {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/console/billing/subscriptions",
+                                "/api/console/billing/subscriptions/*",
                                 "/api/console/billing/invoices",
+                                "/api/console/billing/invoices/*",
                                 "/api/console/billing/charge-attempts")
                         .authenticated()
                         // 取消、结束试用、手动出账与账单作废是商户自助动作，不扣钱；越权由用例层按 404 拒绝

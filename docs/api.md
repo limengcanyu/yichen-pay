@@ -41,6 +41,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/plans?status=&merchantId=` | 控制台查套餐分页（按登录商户切片） |
 | `POST` | `/api/console/plans` | 控制台创建套餐（归属取登录商户，管理员可指定） |
 | `POST` | `/api/console/plans/{planId}/archive` | 控制台归档套餐（已归档再归档 400） |
+| `GET` | `/api/console/billing/subscriptions/{id}` | 订阅详情（支付方式脱敏 + 账单统计 + 最近账单与尝试） |
+| `GET` | `/api/console/billing/invoices/{id}` | 账单详情（来源订阅摘要 + 全部扣款尝试） |
 | `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（按登录商户切片，商户只读） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
@@ -82,6 +84,12 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 控制台列表：`GET /api/console/billing/subscriptions` 与 `GET /api/console/billing/invoices` 只读返回
   订阅与账单分页，商户用户只能看到本商户数据，平台管理员默认全平台、可传 `merchantId` 收窄
   （ADR 0040）。账单的商户与客户沿 `subscription_id` 继承，`invoice` 表不冗余这两列
+- 控制台详情：`GET /api/console/billing/subscriptions/{id}` 一次返回订阅本体、当前支付方式（脱敏，
+  不含 token）、账单统计（总数 / 待支付 / 已支付 / 已作废 / 失败扣款数）与最近 5 张账单、最近 5 次扣款尝试；
+  `GET /api/console/billing/invoices/{id}` 返回账单本体（含 `issuedAt` / `paidAt` / `voidReason` /
+  `paymentOrderId`）、来源订阅摘要与该账单**全部**扣款尝试（按时间正序、带尝试序号）。两个接口都按登录
+  商户切片，越权与不存在统一 404，只读不写审计；需要全量片段时用列表接口带 `subscriptionId` /
+  `invoiceId` 过滤（ADR 0045）
 - 控制台套餐：`GET /api/console/plans` 分页只读投影（商户用户只能看本商户，管理员可传 `merchantId` 收窄），
   `POST /api/console/plans` 创建时归属取登录商户、管理员可在 body 指定、不指定落默认商户，
   `POST /api/console/plans/{planId}/archive` 归档后该套餐不能再建新订阅（返回 409），已归档再归档

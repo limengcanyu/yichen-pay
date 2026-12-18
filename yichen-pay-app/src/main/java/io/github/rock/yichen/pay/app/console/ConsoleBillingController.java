@@ -6,6 +6,7 @@ import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.Invo
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.VoidInvoiceCommand;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * 控制台订阅与账单：只读列表、扣款尝试与手动重扣，以及取消订阅、结束试用与手动出账。
@@ -92,6 +94,24 @@ public class ConsoleBillingController {
                 scope != null ? scope : ConsoleSupport.blankToNull(merchantId),
                 ConsoleSupport.page(page),
                 ConsoleSupport.pageSize(size));
+    }
+
+    /** 订阅详情：本体 + 当前支付方式 + 账单统计 + 最近账单与扣款尝试；越权与不存在统一 404（ADR 0045）。 */
+    @GetMapping("/billing/subscriptions/{subscriptionId}")
+    public ConsoleViews.SubscriptionDetailView getSubscription(
+            @PathVariable String subscriptionId, @AuthenticationPrincipal ConsoleUser user) {
+        return queryRepository
+                .findSubscriptionDetail(subscriptionId, ConsoleSupport.tenantScope(user))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "订阅不存在"));
+    }
+
+    /** 账单详情：本体 + 来源订阅摘要 + 该账单全部扣款尝试；越权与不存在统一 404（ADR 0045）。 */
+    @GetMapping("/billing/invoices/{invoiceId}")
+    public ConsoleViews.InvoiceDetailView getInvoice(
+            @PathVariable String invoiceId, @AuthenticationPrincipal ConsoleUser user) {
+        return queryRepository
+                .findInvoiceDetail(invoiceId, ConsoleSupport.tenantScope(user))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "账单不存在"));
     }
 
     /**
