@@ -1,0 +1,153 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { getSubscriptionDetailMock, pushMock } = vi.hoisted(() => ({
+  getSubscriptionDetailMock: vi.fn(),
+  pushMock: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: pushMock }),
+  useRoute: () => ({ params: { subscriptionId: 'SUB-1' } })
+}))
+
+vi.mock('@/api/console', () => ({
+  getSubscriptionDetail: getSubscriptionDetailMock,
+  login: vi.fn(),
+  logout: vi.fn(),
+  fetchMe: vi.fn()
+}))
+
+import SubscriptionDetailView from './SubscriptionDetailView.vue'
+
+const baseDetail = {
+  id: 'SUB-1',
+  merchantId: 'MRC-A',
+  customerId: 'C-1',
+  planCode: 'PRO',
+  amountMinor: 19900,
+  currency: 'CNY',
+  status: 'ACTIVE',
+  currentPeriodStart: '2026-12-01T00:00:00Z',
+  currentPeriodEnd: '2026-12-31T00:00:00Z',
+  trialEnd: '2026-12-05T00:00:00Z',
+  cancelAtPeriodEnd: false,
+  createdAt: '2026-11-20T00:00:00Z',
+  updatedAt: '2026-12-01T00:00:00Z',
+  paymentMethod: {
+    id: 'PM-1',
+    provider: 'fake',
+    brand: 'visa',
+    last4: '4242',
+    expMonth: 12,
+    expYear: 2030,
+    status: 'ACTIVE',
+    createdAt: '2026-11-21T00:00:00Z',
+    // 后端不该返回 token；这里塞一个，验证页面不会把它渲染出来
+    token: 'tok_secret_value'
+  },
+  stats: { total: 3, open: 1, paid: 2, voided: 0, failedAttempts: 2 },
+  recentInvoices: [
+    {
+      id: 'INV-1',
+      subscriptionId: 'SUB-1',
+      customerId: 'C-1',
+      merchantId: 'MRC-A',
+      amountMinor: 19900,
+      currency: 'CNY',
+      status: 'OPEN',
+      periodStart: '2026-12-01T00:00:00Z',
+      periodEnd: '2026-12-31T00:00:00Z',
+      dueAt: '2027-01-07T00:00:00Z',
+      paidAt: null,
+      paymentOrderId: null,
+      createdAt: '2026-12-01T00:00:00Z'
+    }
+  ],
+  recentChargeAttempts: [
+    {
+      paymentOrderId: 'PO-1',
+      invoiceId: 'INV-1',
+      subscriptionId: 'SUB-1',
+      customerId: 'C-1',
+      attemptNo: 1,
+      amountMinor: 19900,
+      currency: 'CNY',
+      provider: 'fake',
+      status: 'FAILED',
+      channelTradeNo: null,
+      failureReason: '卡被拒付',
+      createdAt: '2026-12-02T00:00:00Z',
+      updatedAt: '2026-12-02T00:00:00Z'
+    }
+  ]
+}
+
+function mountView() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  return mount(SubscriptionDetailView, {
+    global: { plugins: [pinia, ElementPlus] }
+  })
+}
+
+describe('SubscriptionDetailView', () => {
+  beforeEach(() => {
+    getSubscriptionDetailMock.mockReset().mockResolvedValue(baseDetail)
+    pushMock.mockReset()
+  })
+
+  it('首屏拉取订阅详情并展示套餐、统计与脱敏支付方式', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(getSubscriptionDetailMock).toHaveBeenCalledWith('SUB-1')
+    expect(wrapper.text()).toContain('SUB-1')
+    expect(wrapper.text()).toContain('PRO')
+    expect(wrapper.text()).toContain('199.00 CNY')
+    // 统计块：总数 3、待支付 1、失败扣款 2
+    expect(wrapper.text()).toContain('账单总数')
+    expect(wrapper.text()).toContain('visa **** 4242')
+    expect(wrapper.text()).toContain('12/2030')
+    // 脱敏：token 不能被渲染
+    expect(wrapper.text()).not.toContain('tok_secret_value')
+  })
+
+  it('未绑定支付方式时给出提示文案', async () => {
+    getSubscriptionDetailMock.mockResolvedValue({ ...baseDetail, paymentMethod: null })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('尚未绑定支付方式')
+    expect(wrapper.text()).not.toContain('****')
+  })
+
+  it('点账单号与支付单分别跳到账单详情与支付详情', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const invoiceLink = wrapper.findAll('a, span').find((node) => node.text() === 'INV-1')
+    expect(invoiceLink).toBeDefined()
+    await invoiceLink!.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith({
+      name: 'invoice-detail',
+      params: { invoiceId: 'INV-1' }
+    })
+
+    pushMock.mockReset()
+    const paymentLink = wrapper.findAll('a, span').find((node) => node.text() === 'PO-1')
+    expect(paymentLink).toBeDefined()
+    await paymentLink!.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith({ name: 'payment-detail', params: { id: 'PO-1' } })
+  })
+
+  it('拉取失败时展示空态', async () => {
+    getSubscriptionDetailMock.mockRejectedValue(new Error('订阅不存在'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('未找到订阅')
+  })
+})

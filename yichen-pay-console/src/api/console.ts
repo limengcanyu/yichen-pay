@@ -12,6 +12,7 @@ import type {
   CreateApiKeyResult,
   Invoice,
   InvoiceDetail,
+  InvoiceOverview,
   InvoiceQuery,
   Merchant,
   MerchantApiKey,
@@ -26,6 +27,7 @@ import type {
   StatementImportResult,
   Subscription,
   SubscriptionDetail,
+  SubscriptionOverview,
   SubscriptionQuery,
   WebhookDelivery,
   WebhookDeliverySummary
@@ -392,5 +394,21 @@ export async function createPlan(input: CreatePlanInput): Promise<Plan> {
 /** 归档套餐：归档后不能再建新订阅，已归档再归档后端返回 400。 */
 export async function archivePlan(planId: string): Promise<Plan> {
   const { data } = await http.post<Plan>(`/plans/${encodeURIComponent(planId)}/archive`)
+  return data
+}
+
+/** 订阅详情：支付方式脱敏、账单统计、最近账单与扣款尝试；越权与不存在后端返回 404。 */
+export async function getSubscriptionDetail(subscriptionId: string): Promise<SubscriptionOverview> {
+  const { data } = await http.get<SubscriptionOverview>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}`
+  )
+  return data
+}
+
+/** 账单详情：来源订阅摘要与全部扣款尝试（正序）；越权与不存在后端返回 404。 */
+export async function getInvoiceDetail(invoiceId: string): Promise<InvoiceOverview> {
+  const { data } = await http.get<InvoiceOverview>(
+    `/billing/invoices/${encodeURIComponent(invoiceId)}`
+  )
   return data
 }

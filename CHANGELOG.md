@@ -7,6 +7,10 @@
 
 ### 新增
 
+- M38-2 控制台订阅与账单详情页：新增 `/billing/subscriptions/:subscriptionId` 与
+  `/billing/invoices/:invoiceId` 两条路由，订阅详情展示账单统计、支付方式脱敏信息与最近账单/扣款尝试，
+  账单详情展示账单本体、来源订阅摘要与该账单全部扣款尝试；订阅列表与账单列表的单号可点入详情，
+  详情页之间可互相跳转（账单→订阅、支付单→支付详情）；前端 Vitest 新增 9 例（ADR 0045）
 - M38-1 控制台订阅与账单详情：新增 `GET /api/console/billing/subscriptions/{id}`（订阅本体 + 当前支付方式
   脱敏信息 + 账单统计 + 最近 5 张账单与 5 次扣款尝试）与 `GET /api/console/billing/invoices/{id}`
   （账单本体含签发/收款/作废信息 + 来源订阅摘要 + 该账单全部扣款尝试，按时间正序带尝试序号）；

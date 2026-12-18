@@ -332,3 +332,81 @@ export interface InvoiceQuery {
   subscriptionId?: string
   merchantId?: string
 }
+
+/** 支付方式脱敏视图：只有展示信息，后端永不返回渠道 token。 */
+export interface PaymentMethodSummary {
+  id: string
+  provider: string
+  brand?: string | null
+  last4?: string | null
+  expMonth?: number | null
+  expYear?: number | null
+  status: string
+  createdAt: string
+}
+
+/** 订阅下的账单与失败扣款计数。 */
+export interface BillingStats {
+  total: number
+  open: number
+  paid: number
+  voided: number
+  failedAttempts: number
+}
+
+/** 订阅详情：本体 + 当前支付方式 + 统计 + 最近 5 张账单与 5 次扣款尝试（ADR 0045）。 */
+export interface SubscriptionOverview {
+  id: string
+  merchantId?: string | null
+  customerId: string
+  planCode: string
+  amountMinor: number
+  currency: string
+  status: string
+  currentPeriodStart: string
+  currentPeriodEnd: string
+  trialEnd?: string | null
+  cancelAtPeriodEnd: boolean
+  createdAt: string
+  updatedAt: string
+  paymentMethod?: PaymentMethodSummary | null
+  stats: BillingStats
+  recentInvoices: Invoice[]
+  recentChargeAttempts: ChargeAttempt[]
+}
+
+/** 账单详情里的订阅摘要。 */
+export interface SubscriptionBrief {
+  id: string
+  planCode: string
+  status: string
+  customerId: string
+  merchantId?: string | null
+  amountMinor: number
+  currency: string
+  currentPeriodStart: string
+  currentPeriodEnd: string
+  cancelAtPeriodEnd: boolean
+}
+
+/** 账单详情：本体 + 来源订阅摘要 + 该账单全部扣款尝试（按时间正序）。 */
+export interface InvoiceOverview {
+  id: string
+  subscriptionId: string
+  customerId?: string | null
+  merchantId?: string | null
+  amountMinor: number
+  currency: string
+  status: string
+  periodStart: string
+  periodEnd: string
+  dueAt: string
+  issuedAt?: string | null
+  paidAt?: string | null
+  paymentOrderId?: string | null
+  voidReason?: string | null
+  createdAt: string
+  updatedAt: string
+  subscription: SubscriptionBrief
+  chargeAttempts: ChargeAttempt[]
+}

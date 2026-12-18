@@ -32,7 +32,9 @@
       <el-table v-loading="loading" :data="rows" empty-text="暂无账单">
         <el-table-column label="账单号" min-width="230">
           <template #default="{ row }">
-            <span class="mono">{{ shortId(row.id) }}</span>
+            <el-link type="primary" class="mono" @click="openDetail(row.id)">
+              {{ shortId(row.id) }}
+            </el-link>
             <div class="cell-sub mono">{{ row.merchantId || '-' }}</div>
           </template>
         </el-table-column>
@@ -234,6 +236,10 @@ async function voidRow(row: Invoice): Promise<void> {
   } finally {
     voidingId.value = ''
   }
+}
+
+function openDetail(invoiceId: string): void {
+  router.push({ name: 'invoice-detail', params: { invoiceId } })
 }
 
 function openPayment(paymentOrderId: string): void {

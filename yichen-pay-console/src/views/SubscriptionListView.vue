@@ -32,7 +32,9 @@
       <el-table v-loading="loading" :data="rows" empty-text="暂无订阅">
         <el-table-column label="订阅号" min-width="230">
           <template #default="{ row }">
-            <span class="mono">{{ shortId(row.id) }}</span>
+            <el-link type="primary" class="mono" @click="openDetail(row.id)">
+              {{ shortId(row.id) }}
+            </el-link>
             <div class="cell-sub mono">{{ row.merchantId || '-' }}</div>
           </template>
         </el-table-column>
@@ -198,6 +200,10 @@ function onSizeChange(value: number): void {
   size.value = value
   page.value = 0
   load()
+}
+
+function openDetail(subscriptionId: string): void {
+  router.push({ name: 'subscription-detail', params: { subscriptionId } })
 }
 
 function openInvoices(subscriptionId: string): void {

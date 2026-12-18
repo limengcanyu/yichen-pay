@@ -73,7 +73,7 @@
 | M35 | 控制台订阅与账单只读列表 | ✅ 已完成 |
 | M36 | 控制台订阅写操作 | ✅ 已完成 |
 | M37 | 套餐主数据 | ✅ 已完成 |
-| M38 | 控制台详情与运营下钻 | 🚧 进行中（M38-1 已完成） |
+| M38 | 控制台详情与运营下钻 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -506,6 +506,17 @@ M8-M19 摘要：
   `authenticated()` 且排在 `/**` 之前；支付方式只出 `provider` / `brand` / `last4` / `expMonth` / `expYear` /
   `status`，永不返回 token；详情片段用服务端常量 `DETAIL_RECENT_LIMIT=5` 截断；测试 4 例（脱敏与统计、
   尝试链与序号、商户本商户可读而越权 404、未登录 401）；设计取舍见 `docs/adr/0045-console-billing-detail.md`
+
+- M38-2 控制台订阅与账单详情页：新增 `billing/subscriptions/:subscriptionId`、
+  `billing/invoices/:invoiceId` 两条路由与 `SubscriptionDetailView.vue` / `InvoiceDetailView.vue`；
+  订阅页展示账单统计（总数/待支付/已支付/已作废/失败扣款）、订阅信息、支付方式卡（`visa **** 4242`、
+  `12/2030`，未绑定给出「自动扣款会跳过」提示）与最近账单、最近扣款尝试两张表；账单页展示账单本体
+  （含签发/收款/作废原因）、来源订阅摘要与该账单全部扣款尝试（正序、带序号与失败原因）；
+  订阅列表与账单列表的单号做成链接点入详情，详情页带返回链路，账单号→账单详情、支付单号→支付详情、
+  订阅号→订阅详情互跳；`api/types.ts` 加 `PaymentMethodSummary` / `BillingStats` / `SubscriptionOverview` /
+  `SubscriptionBrief` / `InvoiceOverview`（不复用 M36 的 `SubscriptionDetail` / `InvoiceDetail`，
+  那两者是写操作返回值，字段不同），`api/console.ts` 加 `getSubscriptionDetail` / `getInvoiceDetail`；
+  两个 spec 共 9 例（脱敏与统计、未绑定提示、跳转、失败空态、尝试链正序、订阅摘要）
 
 ## 合规红线（不可突破）
 

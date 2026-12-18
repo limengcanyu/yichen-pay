@@ -49,6 +49,16 @@ const router = createRouter({
           component: () => import('@/views/InvoiceListView.vue')
         },
         {
+          path: 'billing/subscriptions/:subscriptionId',
+          name: 'subscription-detail',
+          component: () => import('@/views/SubscriptionDetailView.vue')
+        },
+        {
+          path: 'billing/invoices/:invoiceId',
+          name: 'invoice-detail',
+          component: () => import('@/views/InvoiceDetailView.vue')
+        },
+        {
           path: 'billing/plans',
           name: 'plans',
           component: () => import('@/views/PlanListView.vue')
