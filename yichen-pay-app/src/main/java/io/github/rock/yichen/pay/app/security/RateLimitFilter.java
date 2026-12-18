@@ -29,7 +29,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
             "/api/dev",
             "/api/subscriptions",
             "/api/invoices",
-            "/api/payment-methods");
+            "/api/payment-methods",
+            "/api/plans");
 
     /** 单实例、每来源 IP 每分钟允许的请求数。 */
     private final int requestsPerMinute;

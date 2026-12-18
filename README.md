@@ -201,10 +201,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [x] M36 控制台订阅写操作
   - [x] M36-1 控制台取消订阅、结束试用与按账期手动出账
   - [x] M36-2 控制台账单作废：原因必填、在途支付单拒绝、作废后退出逾期扫描
+- [ ] M37 套餐主数据
+  - [x] M37-1 套餐落库、开放 API 与按套餐建订阅（价格快照、等长账期）
+  - [ ] M37-2 控制台套餐列表与创建入口
 
 ## API 契约
 
-HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，覆盖支付、退款、通知、对账、订阅与账单、
+HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，覆盖支付、退款、通知、对账、套餐、订阅与账单、
 调试端点，可直接导入 Swagger Editor、Postman 或 Apifox 调试。`OpenApiContractTest` 会校验契约的
 路径与 HTTP 方法同控制器映射一致，接口改动未同步文档时测试会失败。
 

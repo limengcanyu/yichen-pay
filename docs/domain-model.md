@@ -9,6 +9,7 @@
 | `JournalEntry` 账本凭证 | 复式记账的原子单位 | M0 已定义 |
 | `Subscription` 订阅 | 周期计费关系 | M2 已建模 |
 | `Invoice` 账单 | 一次应收与发票 | M2 已建模 |
+| `Plan` 套餐 | 商户可售的计费方案主数据 | M37 已建模 |
 
 ## PaymentOrder 支付单
 
@@ -95,6 +96,28 @@
 部分唯一索引 `uk_payment_invoice_active`（`invoice_id IS NOT NULL AND status IN ('CREATED','PAYING')`）
 保证同一账单最多一张在途支付单。支付成功后同一事务内回写账单 `PAID` 与 `paymentOrderId`，
 仅 `OPEN` 账单可转 `PAID`；账单逾期不改账单状态，只把 `ACTIVE` 订阅置 `PAST_DUE`。
+
+## Plan 套餐
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 套餐号 |
+| `merchantId` | 归属商户，创建时从 API Key 上下文决定 |
+| `code` | 商户内唯一编码，建订阅时按它定位套餐 |
+| `name` | 展示名 |
+| `amountMinor` / `currency` | 价格（最小货币单位），建订阅时复制进订阅 |
+| `periodDays` | 账期长度（天），等长账期，不支持自然月 |
+| `trialDays` | 试用天数，必须 ≥ 1 |
+| `status` | `ACTIVE` → `ARCHIVED` |
+
+不变量：
+
+1. `code` 与 `name` 非空；`amountMinor > 0`；`periodDays > 0`；`trialDays >= 1`
+2. `trialDays` 不允许为 0：`Subscription` 要求 `trialEnd > createdAt`，零试用需先改聚合（ADR 0043）
+3. `(merchantId, code)` 唯一，由唯一索引 `uk_plan_merchant_code` 兜底，重复插入返回 false 后由用例转 409
+4. 价格是快照来源而非引用：订阅只保存复制后的金额，改套餐不影响存量订阅
+5. 只有 `ACTIVE` 套餐能建新订阅，`ARCHIVED` 抛 `PlanNotUsableException` → 409
+6. 更新按 `version` 乐观锁
 
 ## PaymentMethod 支付方式
 

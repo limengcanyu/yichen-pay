@@ -91,6 +91,15 @@ M34-1 起 `PAST_DUE → CANCELED` 也有了自动触发者：`PastDueClosureJob`
 
 终态：`REVOKED`。状态只进不退，重新绑定生成新记录。
 
+## 套餐（M37-1）
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `ACTIVE` | `ARCHIVED` | 归档，归档后不能再建新订阅 |
+
+终态：`ARCHIVED`。状态只进不退，不提供恢复；套餐不做软删除，归档只影响新订阅，
+已按该套餐建好的订阅保留自己的价格快照（ADR 0043）。
+
 ## 迁移规则
 
 1. 未列入白名单的迁移一律抛 `IllegalStateTransitionException`

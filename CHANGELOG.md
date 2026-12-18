@@ -7,6 +7,10 @@
 
 ### 新增
 
+- M37-1 套餐主数据：新表 `plan`（Flyway `V19`，`(merchant_id, code)` 唯一，`ACTIVE → ARCHIVED`），
+  新增 `POST /api/plans`、`GET /api/plans`、`GET /api/plans/{id}` 与 `POST /api/subscriptions/from-plan`；
+  建订阅时金额取套餐价格快照、账期按 `periodDays` 等长推算、试用按 `trialDays`（≥ 1），
+  已归档套餐 409；套餐归商户，商户密钥只能看/用本商户套餐；控制台入口留给 M37-2（ADR 0043）
 - M36-2 控制台账单作废：新增 `POST /api/console/billing/invoices/{id}/void`，原因必填（1–200 字），
   账单转 `VOID` 并保留 `voidReason`；存在在途支付单时返回 409（`InvoiceVoidRejectedException`），
   已支付与已作废返回 400；只作用于账单，不动订阅与账本，作废后退出逾期与扣款扫描；审计 `INVOICE_VOID`，

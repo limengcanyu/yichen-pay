@@ -25,12 +25,16 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/subscriptions` | 创建订阅（创建即 `TRIALING`） |
 | `GET` | `/api/subscriptions?customerId=...&limit=50` | 按客户查询订阅 |
 | `GET` | `/api/subscriptions/{id}` | 查询订阅 |
+| `POST` | `/api/subscriptions/from-plan` | 按套餐编码建订阅（金额与账期由套餐推导） |
 | `POST` | `/api/subscriptions/{id}/activate` | 结束试用，进入 `ACTIVE` |
 | `POST` | `/api/subscriptions/{id}/cancel` | 取消订阅（`ACTIVE` 登记为到期取消） |
 | `POST` | `/api/subscriptions/{id}/invoices` | 按当前账期出账（同账期幂等） |
 | `GET` | `/api/subscriptions/{id}/invoices?limit=50` | 查询订阅账单 |
 | `GET` | `/api/invoices/{id}` | 查询账单 |
 | `POST` | `/api/invoices/{id}/payments` | 为账单创建支付单（在途单复用，返回 201 + `{id}`） |
+| `POST` | `/api/plans` | 创建套餐（同商户 `code` 唯一，重复 409） |
+| `GET` | `/api/plans?limit=50` | 套餐列表（商户密钥只返回本商户） |
+| `GET` | `/api/plans/{id}` | 查询套餐 |
 | `POST` | `/api/subscriptions/{id}/payment-methods` | 绑定支付方式（自动替换旧方法） |
 | `GET` | `/api/subscriptions/{id}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
 | `DELETE` | `/api/payment-methods/{id}` | 解绑支付方式（幂等，204） |
@@ -40,6 +44,9 @@ Swagger Editor、Postman 或 Apifox 调试。
 ## 订阅与账单
 
 - 账期 `[periodStart, periodEnd)` 与 `trialEnd` 由调用方显式给定，服务端不做自然月推算
+- 按套餐建订阅（`POST /api/subscriptions/from-plan`）时改由套餐推导：金额复制套餐价格作为快照，
+  账期长度为 `periodDays` 天，试用期从当前时间起算 `trialDays` 天；只有 `ACTIVE` 套餐可用，
+  已归档返回 409，`startAt` 省略为当前时间（ADR 0043）
 - 创建订阅即 `TRIALING`；激活是显式动作，不因 `trialEnd` 到点自动触发
 - 出账按 `(subscriptionId, periodStart)` 幂等，重复调用返回既有账单号；`dueAt` 省略时为账期结束 + 7 天
 - 账单收款：`POST /api/invoices/{id}/payments` 校验账单为 `OPEN`，已有在途支付单（`CREATED` / `PAYING`）

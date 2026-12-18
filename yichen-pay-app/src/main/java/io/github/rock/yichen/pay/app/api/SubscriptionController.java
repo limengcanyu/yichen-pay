@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.api;
 
+import io.github.rock.yichen.pay.app.billing.PlanApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
@@ -22,9 +23,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class SubscriptionController {
 
     private final SubscriptionApplicationService service;
+    private final PlanApplicationService plans;
 
-    public SubscriptionController(SubscriptionApplicationService service) {
+    public SubscriptionController(SubscriptionApplicationService service, PlanApplicationService plans) {
         this.service = service;
+        this.plans = plans;
     }
 
     @PostMapping
@@ -41,6 +44,21 @@ public class SubscriptionController {
                 request.periodEnd(),
                 request.trialEnd(),
                 merchantId));
+        return new IdResponse(id);
+    }
+
+    /** 按套餐创建订阅：账期与金额由套餐推导，调用方只给客户与套餐（ADR 0043）。 */
+    @PostMapping("/from-plan")
+    @ResponseStatus(HttpStatus.CREATED)
+    public IdResponse createFromPlan(
+            @RequestBody CreateFromPlanRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        String id = plans.createSubscriptionFromPlan(
+                new PlanApplicationService.CreateSubscriptionFromPlanCommand(
+                        request.customerId(), request.planCode(), request.startAt()),
+                merchantId,
+                ApiMerchantScope.of(merchantKey, merchantId));
         return new IdResponse(id);
     }
 
@@ -110,6 +128,9 @@ public class SubscriptionController {
             Instant periodStart,
             Instant periodEnd,
             Instant trialEnd) {}
+
+    /** {@code startAt} 可省略，省略时取当前时刻；账期与试用天数由套餐推导。 */
+    public record CreateFromPlanRequest(String customerId, String planCode, Instant startAt) {}
 
     /** {@code dueAt} 可省略，省略时账期结束 + 7 天到期。 */
     public record IssueInvoiceRequest(Instant dueAt) {}

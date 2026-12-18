@@ -75,6 +75,7 @@ class OpenApiContractTest {
                 SubscriptionController.class,
                 InvoiceController.class,
                 PaymentMethodController.class,
+                PlanController.class,
                 ConsoleBillingController.class,
                 ConsoleAuthController.class,
                 ConsolePaymentQueryController.class,

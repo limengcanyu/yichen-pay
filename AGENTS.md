@@ -72,6 +72,7 @@
 | M34 | 订阅逾期收口：宽限期取消、账单不作废 | ✅ 已完成 |
 | M35 | 控制台订阅与账单只读列表 | ✅ 已完成 |
 | M36 | 控制台订阅写操作 | ✅ 已完成 |
+| M37 | 套餐主数据 | 🚧 进行中（M37-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -466,6 +467,17 @@ M8-M19 摘要：
   规则与面板在 `deploy/observability/`，说明见 `docs/operations.md`；设计取舍见
   `docs/adr/0029-observability-alerting.md`
 
+- M37-1 套餐主数据：新表 `plan`（V19，`(merchant_id, code)` 唯一，`ACTIVE → ARCHIVED` 单向），
+  `core.billing.Plan` / `PlanStatus` / `core.port.PlanRepository`（`list` 返回 `OwnedPlan` 投影，
+  避免逐行取商户造成 N+1）、`JdbcPlanRepository`、`PlanApplicationService` + Impl、`api.PlanController`
+  （`POST /api/plans`、`GET /api/plans`、`GET /api/plans/{id}`）与 `POST /api/subscriptions/from-plan`；
+  金额是快照来源（建订阅时复制进订阅，改套餐不影响存量订阅），账期用 `period_days` 等长天数
+  （自然月需重写账期算法，另开 ADR），`trial_days >= 1`（`Subscription` 要求 `trialEnd > createdAt`），
+  只有 `ACTIVE` 套餐能建新订阅，`ARCHIVED` 与同商户重复 `code` 均 409；套餐归商户，商户密钥只能看/用
+  本商户套餐，越权统一 404；`/api/plans` 已并入 `ApiKeyFilter` 保护与商户放行前缀、限流前缀，
+  并在 `ConsoleSecurityConfig` 的 CSRF 忽略清单里（否则开放 API 的 POST 会被 CSRF 拦成 403）；
+  控制台页面与归档入口留给 M37-2；设计取舍见 `docs/adr/0043-plan-catalog.md`
+
 ## 合规红线（不可突破）
 
 - 本项目是技术中间件，不做资金存管、清算、备付金
@@ -518,6 +530,7 @@ io.github.rock.yichen.pay.<module>.<layer>
 | `JournalEntry` 记账凭证 | 已实现 |
 | `Subscription` 订阅 | 已实现 |
 | `Invoice` 账单 | 已实现 |
+| `Plan` 套餐 | 已实现 |
 
 详见 `docs/domain-model.md`。
 
