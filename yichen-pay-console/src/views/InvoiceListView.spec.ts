@@ -1,10 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listInvoicesMock, pushMock, routeQuery } = vi.hoisted(() => ({
+const { listInvoicesMock, voidInvoiceMock, pushMock, routeQuery } = vi.hoisted(() => ({
   listInvoicesMock: vi.fn(),
+  voidInvoiceMock: vi.fn(),
   pushMock: vi.fn(),
   routeQuery: { subscriptionId: 'SUB-9' }
 }))
@@ -16,6 +17,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/console', () => ({
   listInvoices: listInvoicesMock,
+  voidInvoice: voidInvoiceMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -68,6 +70,7 @@ describe('InvoiceListView', () => {
   beforeEach(() => {
     listInvoicesMock.mockReset().mockResolvedValue({ items: invoices, total: 2, page: 0, size: 20 })
     pushMock.mockReset()
+    voidInvoiceMock.mockReset()
   })
 
   it('带订阅号查询并展示账单状态与收款信息', async () => {
@@ -95,5 +98,38 @@ describe('InvoiceListView', () => {
     await link!.trigger('click')
 
     expect(pushMock).toHaveBeenCalledWith({ name: 'payment-detail', params: { id: 'PO-PAID-9' } })
+  })
+
+  it('填原因后作废账单并刷新列表', async () => {
+    const prompt = vi
+      .spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '套餐变更，重新出账', action: 'confirm' } as never)
+    voidInvoiceMock.mockResolvedValue({ id: 'INV-OPEN-1', status: 'VOID' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '作废')
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(prompt).toHaveBeenCalled()
+    expect(voidInvoiceMock).toHaveBeenCalledWith('INV-OPEN-1', '套餐变更，重新出账')
+    expect(listInvoicesMock).toHaveBeenCalledTimes(2)
+    prompt.mockRestore()
+  })
+
+  it('已支付账单不显示作废，取消输入也不发请求', async () => {
+    const prompt = vi.spyOn(ElMessageBox, 'prompt').mockRejectedValue(new Error('cancel'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 只有待支付的 INV-OPEN-1 有作废按钮
+    const buttons = wrapper.findAll('button').filter((item) => item.text() === '作废')
+    expect(buttons).toHaveLength(1)
+
+    await buttons[0].trigger('click')
+    await flushPromises()
+    expect(voidInvoiceMock).not.toHaveBeenCalled()
+    prompt.mockRestore()
   })
 })

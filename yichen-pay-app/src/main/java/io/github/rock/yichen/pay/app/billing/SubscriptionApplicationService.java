@@ -50,6 +50,17 @@ public interface SubscriptionApplicationService {
 
     InvoiceDetail queryInvoice(String id, String scopeMerchantId);
 
+    /**
+     * 作废账单：记录原因并转 {@code VOID}，只作用于账单，不动订阅与账本。
+     *
+     * @throws InvoiceVoidRejectedException 账单还有在途支付单
+     */
+    default void voidInvoice(String invoiceId, VoidInvoiceCommand command) {
+        voidInvoice(invoiceId, command, null);
+    }
+
+    void voidInvoice(String invoiceId, VoidInvoiceCommand command, String scopeMerchantId);
+
     default List<InvoiceDetail> listInvoices(String subscriptionId, int limit) {
         return listInvoices(subscriptionId, limit, null);
     }
@@ -86,6 +97,9 @@ public interface SubscriptionApplicationService {
 
     /** {@code dueAt} 为空时默认账期结束 + 7 天。 */
     record IssueInvoiceCommand(Instant dueAt) {}
+
+    /** 作废原因，去首尾空白后 1–200 字。 */
+    record VoidInvoiceCommand(String reason) {}
 
     record SubscriptionDetail(
             String id,

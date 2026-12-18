@@ -60,6 +60,10 @@ Swagger Editor、Postman 或 Apifox 调试。
   耗尽把 `ACTIVE` 订阅转 `PAST_DUE`
 - 手动重扣：控制台对一条 `FAILED` 尝试重扣一次，要求账单仍 `OPEN`、订阅未 `CANCELED`、有有效支付方式，
   幂等键 `PAY-<账单号>-M<n>`；不重置阶梯，重扣失败后自动任务的序号自然 +1
+- 账单作废：`POST /api/console/billing/invoices/{id}/void` 带 `{"reason": "..."}`（去首尾空白后 1–200 字），
+  账单转 `VOID` 并写入 `voidReason`。账单存在在途支付单（`CREATED` / `PAYING`）返回 409，已支付或已作废
+  返回 400 —— 回调回写对非 `OPEN` 账单静默跳过，先作废再扣款会让资金与应收脱钩。作废只作用于账单，
+  不动订阅与账本，作废后该账单退出逾期与扣款扫描（ADR 0042）
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

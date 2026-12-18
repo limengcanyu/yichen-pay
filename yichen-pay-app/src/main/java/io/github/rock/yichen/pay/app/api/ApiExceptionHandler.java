@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.api;
 
 import io.github.rock.yichen.pay.app.billing.ChargeNotRetryableException;
 import io.github.rock.yichen.pay.app.billing.InvoiceNotPayableException;
+import io.github.rock.yichen.pay.app.billing.InvoiceVoidRejectedException;
 import io.github.rock.yichen.pay.app.security.LoginAttemptsExceededException;
 import io.github.rock.yichen.pay.app.security.RequestBodyLimitFilter;
 import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
@@ -35,6 +36,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(InvoiceNotPayableException.class)
     public ResponseEntity<Map<String, String>> invoiceNotPayable(InvoiceNotPayableException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(InvoiceVoidRejectedException.class)
+    public ResponseEntity<Map<String, String>> invoiceVoidRejected(InvoiceVoidRejectedException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
     }
 

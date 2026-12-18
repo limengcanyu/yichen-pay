@@ -71,7 +71,7 @@
 | M33 | 订阅商户化：归属、继承与商户级隔离 | ✅ 已完成 |
 | M34 | 订阅逾期收口：宽限期取消、账单不作废 | ✅ 已完成 |
 | M35 | 控制台订阅与账单只读列表 | ✅ 已完成 |
-| M36 | 控制台订阅写操作 | 🔄 进行中（M36-1 已完成） |
+| M36 | 控制台订阅写操作 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -331,6 +331,17 @@ M8-M19 摘要：
 - 控制台会话加固：登录后 `changeSessionId()` 防会话固定；`JSESSIONID` 与 `XSRF-TOKEN` 显式
   `HttpOnly` + `SameSite=Lax`，`YICHEN_SESSION_COOKIE_SECURE` 控制 `Secure`，会话超时默认 30 分钟；
   设计取舍见 `docs/adr/0028-console-session-hardening.md`
+- M36-2 控制台账单作废：领域层与表结构零改动（`DRAFT`/`OPEN → VOID` 白名单、`Invoice.voidInvoice`、
+  `void_reason` 列在 M2-4/V14 就位），只新增用例与控制台入口。`SubscriptionApplicationService` 加
+  `voidInvoice(invoiceId, VoidInvoiceCommand(reason), scopeMerchantId)`，实现里先 `requireInvoice`
+  做商户归属校验，再 `paymentOrders.findActiveByInvoiceId` 拒绝在途单
+  （抛 `InvoiceVoidRejectedException` → 409，`ApiExceptionHandler` 新增映射），原因 `trim` 后
+  1–200 字由用例层校验（表列 512 留余量）；`PAID`/`VOID` 再作废交给状态机抛
+  `IllegalStateTransitionException` → 400，不做幂等返回。`ConsoleBillingController` 新增
+  `POST /api/console/billing/invoices/{invoiceId}/void`（body `ConsoleViews.VoidInvoiceRequest`），
+  `ConsoleSecurityConfig` 把这个 POST 并入 M36-1 那组 `authenticated()`，审计 `INVOICE_VOID`；
+  前端 `InvoiceListView` 对 `OPEN`/`DRAFT` 行加「作废」，走 `ElMessageBox.prompt` 输入原因；
+  设计取舍见 `docs/adr/0042-invoice-void.md`
 - M36-1 控制台订阅写操作：`ConsoleBillingController` 注入 `SubscriptionApplicationService`，新增
   `POST /api/console/billing/subscriptions/{subscriptionId}/cancel|activate|invoices` 三个端点，
   全部复用既有用例方法（`cancelSubscription` / `activateSubscription` / `issueInvoice`）并传

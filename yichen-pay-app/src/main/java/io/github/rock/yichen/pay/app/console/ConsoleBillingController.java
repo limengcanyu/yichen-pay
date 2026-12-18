@@ -5,11 +5,13 @@ import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.VoidInvoiceCommand;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -143,6 +145,21 @@ public class ConsoleBillingController {
                 invoiceId,
                 scope,
                 "控制台手动出账，订阅=" + subscriptionId + "，账单状态=" + detail.status());
+        return detail;
+    }
+
+    /** 作废账单：需填原因，存在在途支付单时拒绝；已支付与已作废不可再作废（ADR 0042）。 */
+    @PostMapping("/billing/invoices/{invoiceId}/void")
+    public InvoiceDetail voidInvoice(
+            @PathVariable String invoiceId,
+            @RequestBody ConsoleViews.VoidInvoiceRequest request,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        subscriptions.voidInvoice(invoiceId, new VoidInvoiceCommand(request.reason()), scope);
+        InvoiceDetail detail = subscriptions.queryInvoice(invoiceId, scope);
+        auditRecorder.record(
+                authentication, "INVOICE_VOID", "INVOICE", invoiceId, scope, "控制台账单作废，原因=" + detail.voidReason());
         return detail;
     }
 

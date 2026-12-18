@@ -960,6 +960,44 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/billing/invoices/{invoiceId}/void:
+    post:
+      tags: [控制台]
+      summary: 作废账单
+      description: 记录原因并转 VOID，只作用于账单，不动订阅与账本。账单存在在途支付单时返回
+        409，已支付或已作废的账单返回 400。
+      operationId: consoleVoidInvoice
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoidInvoiceRequest'
+      responses:
+        '200':
+          description: 作废后的账单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/console/billing/invoices:
     get:
       tags: [控制台]
@@ -2836,6 +2874,11 @@ components:
         periodStart: {type: string, format: date-time}
         periodEnd: {type: string, format: date-time}
         trialEnd: {type: string, format: date-time, description: 必须晚于创建时间}
+    VoidInvoiceRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, maxLength: 200, description: 作废原因，去首尾空白后 1–200 字}
     IssueInvoiceRequest:
       type: object
       properties:

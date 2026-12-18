@@ -46,6 +46,9 @@ public final class ConsoleViews {
     /** 停用后该商户的 API Key 立即无法调用开放接口；仅支持 ACTIVE 与 SUSPENDED。 */
     public record UpdateMerchantStatusRequest(String status) {}
 
+    /** 账单作废原因，必填，去首尾空白后 1–200 字（ADR 0042）。 */
+    public record VoidInvoiceRequest(String reason) {}
+
     public record ApiKeyRow(
             String id,
             String merchantId,

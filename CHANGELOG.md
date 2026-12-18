@@ -7,6 +7,10 @@
 
 ### 新增
 
+- M36-2 控制台账单作废：新增 `POST /api/console/billing/invoices/{id}/void`，原因必填（1–200 字），
+  账单转 `VOID` 并保留 `voidReason`；存在在途支付单时返回 409（`InvoiceVoidRejectedException`），
+  已支付与已作废返回 400；只作用于账单，不动订阅与账本，作废后退出逾期与扣款扫描；审计 `INVOICE_VOID`，
+  控制台账单页对未收款账单提供作废入口（ADR 0042）
 - M36-1 控制台订阅写操作：新增 `POST /api/console/billing/subscriptions/{id}/cancel`、`/activate`、
   `/invoices`，复用既有订阅用例并传商户作用域，三个动作只要求登录、越权统一 404，分别写审计
   `SUBSCRIPTION_CANCEL` / `SUBSCRIPTION_ACTIVATE` / `INVOICE_ISSUE`；取消语义交给聚合（`ACTIVE` 登记

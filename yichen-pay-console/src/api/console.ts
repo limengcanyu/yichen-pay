@@ -357,6 +357,15 @@ export async function activateSubscription(subscriptionId: string): Promise<Subs
   return data
 }
 
+/** 作废账单：必填原因，存在在途支付单时后端返回 409。 */
+export async function voidInvoice(invoiceId: string, reason: string): Promise<InvoiceDetail> {
+  const { data } = await http.post<InvoiceDetail>(
+    `/billing/invoices/${encodeURIComponent(invoiceId)}/void`,
+    { reason }
+  )
+  return data
+}
+
 /** 按当前账期手动出账；同账期重复调用返回既有账单，不扣款。 */
 export async function issueSubscriptionInvoice(subscriptionId: string): Promise<InvoiceDetail> {
   const { data } = await http.post<InvoiceDetail>(

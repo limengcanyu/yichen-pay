@@ -1,6 +1,9 @@
 <template>
   <div>
-    <PageHeader title="账单" description="查看账单状态、到期日与收款结果；列表按登录商户切片">
+    <PageHeader
+      title="账单"
+      description="查看账单状态与收款结果，未收款的账单可作废；列表按登录商户切片"
+    >
       <template #actions>
         <el-button :icon="Refresh" @click="load">刷新</el-button>
       </template>
@@ -76,6 +79,20 @@
             <span v-else class="muted">未收款</span>
           </template>
         </el-table-column>
+        <el-table-column label="操作" width="100" align="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'OPEN' || row.status === 'DRAFT'"
+              link
+              type="danger"
+              :loading="voidingId === row.id"
+              @click="voidRow(row)"
+            >
+              作废
+            </el-button>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
       </el-table>
 
       <div class="table-footer">
@@ -96,15 +113,15 @@
 </template>
 
 <script setup lang="ts">
-// 账单列表只读，商户与客户沿订阅继承（ADR 0040）。
+// 账单列表可读，未收款的账单可作废；商户与客户沿订阅继承（ADR 0040 / 0042）。
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listInvoices } from '@/api/console'
+import { listInvoices, voidInvoice } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { Invoice } from '@/api/types'
 import { formatAmount, formatTime, shortId, statusClass } from '@/utils/format'
@@ -142,6 +159,7 @@ const size = ref(20)
 const total = ref(0)
 const rows = ref<Invoice[]>([])
 const loading = ref(false)
+const voidingId = ref('')
 
 async function load(): Promise<void> {
   loading.value = true
@@ -184,6 +202,38 @@ function onSizeChange(value: number): void {
   size.value = value
   page.value = 0
   load()
+}
+
+async function voidRow(row: Invoice): Promise<void> {
+  let reason: string
+  try {
+    const result = await ElMessageBox.prompt(
+      '作废后该账单退出逾期与扣款，这笔应收不再算数。已在途的支付单需先处理。',
+      '作废账单',
+      {
+        type: 'warning',
+        confirmButtonText: '确认作废',
+        cancelButtonText: '返回',
+        inputPlaceholder: '例如：套餐变更，重新出账',
+        inputValidator: (value) =>
+          (value !== null && value.trim().length > 0 && value.trim().length <= 200) ||
+          '请填写 1–200 字的作废原因'
+      }
+    )
+    reason = result.value.trim()
+  } catch {
+    return
+  }
+  voidingId.value = row.id
+  try {
+    const detail = await voidInvoice(row.id, reason)
+    ElMessage.success(`账单已作废：${shortId(detail.id)}`)
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    voidingId.value = ''
+  }
 }
 
 function openPayment(paymentOrderId: string): void {

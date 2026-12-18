@@ -1,9 +1,11 @@
 package io.github.rock.yichen.pay.app.billing;
 
 import io.github.rock.yichen.pay.core.billing.Invoice;
+import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
 import io.github.rock.yichen.pay.core.billing.Subscription;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.InvoiceRepository;
+import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.SubscriptionRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -19,10 +21,13 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
 
     private static final int DEFAULT_LIST_LIMIT = 50;
     private static final int MAX_LIST_LIMIT = 200;
+    /** 作废原因的业务上限，表列 512 留余量。 */
+    private static final int MAX_VOID_REASON_LENGTH = 200;
 
     private final SubscriptionRepository subscriptions;
     private final InvoiceRepository invoices;
     private final InvoiceWriter invoiceWriter;
+    private final PaymentOrderRepository paymentOrders;
     private final Clock clock;
     /** 调用方没有携带商户时的兜底归属。 */
     private final String defaultMerchantId;
@@ -31,11 +36,13 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
             SubscriptionRepository subscriptions,
             InvoiceRepository invoices,
             InvoiceWriter invoiceWriter,
+            PaymentOrderRepository paymentOrders,
             Clock clock,
             @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
         this.subscriptions = subscriptions;
         this.invoices = invoices;
         this.invoiceWriter = invoiceWriter;
+        this.paymentOrders = paymentOrders;
         this.clock = clock;
         this.defaultMerchantId = defaultMerchantId;
     }
@@ -92,6 +99,32 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     public String issueInvoice(String subscriptionId, IssueInvoiceCommand command, String scopeMerchantId) {
         Subscription subscription = requireSubscription(subscriptionId, scopeMerchantId);
         return invoiceWriter.issueCurrentPeriod(subscription, command.dueAt(), clock.instant());
+    }
+
+    @Override
+    public void voidInvoice(String invoiceId, VoidInvoiceCommand command, String scopeMerchantId) {
+        Invoice invoice = requireInvoice(invoiceId, scopeMerchantId);
+        String reason = normalizeVoidReason(command.reason());
+        if (invoice.status() == InvoiceStatus.DRAFT || invoice.status() == InvoiceStatus.OPEN) {
+            // 先让在途单落定再作废，否则渠道扣款成功会让资金与应收脱钩（ADR 0042）
+            paymentOrders.findActiveByInvoiceId(invoiceId).ifPresent(active -> {
+                throw new InvoiceVoidRejectedException(
+                        invoiceId, active.id(), active.status().name());
+            });
+        }
+        invoice.voidInvoice(reason, clock.instant());
+        invoices.update(invoice);
+    }
+
+    private static String normalizeVoidReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("作废原因不能为空");
+        }
+        String text = reason.trim();
+        if (text.length() > MAX_VOID_REASON_LENGTH) {
+            throw new IllegalArgumentException("作废原因不能超过 " + MAX_VOID_REASON_LENGTH + " 字");
+        }
+        return text;
     }
 
     @Override
