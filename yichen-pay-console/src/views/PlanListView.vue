@@ -63,8 +63,12 @@
             <span class="time">{{ formatTime(row.createdAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" align="right">
+        <el-table-column label="操作" width="190" align="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openPrices(row)">价目</el-button>
+            <el-button v-if="row.status === 'ACTIVE'" link type="primary" @click="openReprice(row)">
+              改价
+            </el-button>
             <el-button
               v-if="row.status === 'ACTIVE'"
               link
@@ -74,7 +78,7 @@
             >
               归档
             </el-button>
-            <span v-else class="muted">-</span>
+            <span v-if="row.status !== 'ACTIVE'" class="muted">-</span>
           </template>
         </el-table-column>
       </el-table>
@@ -117,6 +121,96 @@
         <el-button type="primary" :loading="creating" @click="submitCreate">创建</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="priceVisible" title="价目历史" size="600px">
+      <div v-if="pricePlan" class="section">
+        <div class="detail-grid">
+          <div class="detail-item">
+            <div class="label">套餐</div>
+            <div class="value mono">{{ pricePlan.code }}</div>
+          </div>
+          <div class="detail-item">
+            <div class="label">当前在售</div>
+            <div class="value strong">
+              {{ formatAmount(pricePlan.amountMinor, pricePlan.currency) }}
+            </div>
+          </div>
+          <div class="detail-item">
+            <div class="label">状态</div>
+            <div class="value">
+              <span class="status-pill" :class="statusClass(pricePlan.status)">
+                {{ planStatusLabel(pricePlan.status) }}
+              </span>
+            </div>
+          </div>
+        </div>
+        <p class="hint">改价只影响之后新建的订阅；存量订阅按建单时的金额快照续费。</p>
+      </div>
+
+      <div class="section">
+        <el-table v-loading="priceLoading" :data="priceRows" empty-text="暂无价目版本">
+          <el-table-column label="版本" width="90">
+            <template #default="{ row }">
+              <span class="mono">v{{ row.versionNo }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="价格" min-width="130" align="right">
+            <template #default="{ row }">
+              <span class="mono">{{ formatAmount(row.amountMinor, row.currency) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <span class="status-pill" :class="statusClass(row.status)">
+                {{ priceStatusLabel(row.status) }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="生效 / 退役" min-width="200">
+            <template #default="{ row }">
+              <div class="time">{{ formatTime(row.effectiveFrom) }}</div>
+              <div class="cell-sub">
+                {{ row.retiredAt ? '退役于 ' + formatTime(row.retiredAt) : '在售中' }}
+              </div>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <template #footer>
+        <el-button @click="priceVisible = false">关闭</el-button>
+        <el-button
+          v-if="pricePlan?.status === 'ACTIVE'"
+          type="primary"
+          @click="openReprice(pricePlan)"
+        >
+          改价
+        </el-button>
+      </template>
+    </el-drawer>
+
+    <el-dialog v-model="repriceVisible" title="调整价格" width="480px">
+      <el-form label-width="96px">
+        <el-form-item label="套餐">
+          <span class="mono">{{ repriceTarget?.code }}</span>
+        </el-form-item>
+        <el-form-item label="当前价格">
+          <span class="mono">
+            {{
+              repriceTarget ? formatAmount(repriceTarget.amountMinor, repriceTarget.currency) : '-'
+            }}
+          </span>
+        </el-form-item>
+        <el-form-item label="新价格（元）" required>
+          <el-input v-model="repriceYuan" placeholder="例如 249.00" />
+          <div class="hint">提交后旧版本退役，新版本立即生效，不可回滚。</div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="repriceVisible = false">取消</el-button>
+        <el-button type="primary" :loading="repricing" @click="submitReprice">确认改价</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -127,9 +221,9 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import { Plus } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { archivePlan, createPlan, listPlans } from '@/api/console'
+import { addPlanPrice, archivePlan, createPlan, listPlanPrices, listPlans } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { Plan } from '@/api/types'
+import type { Plan, PlanPrice } from '@/api/types'
 import { formatAmount, formatTime, statusClass } from '@/utils/format'
 
 const STATUS_OPTIONS = [
@@ -150,6 +244,19 @@ function planStatusLabel(status?: string | null): string {
   return PLAN_STATUS_LABELS[status] ?? status
 }
 
+/** 价目版本状态：ACTIVE 是在售价，RETIRED 是已退役的历史版本。 */
+const PRICE_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: '在售',
+  RETIRED: '已退役'
+}
+
+function priceStatusLabel(status?: string | null): string {
+  if (!status) {
+    return '-'
+  }
+  return PRICE_STATUS_LABELS[status] ?? status
+}
+
 const filters = reactive({ status: '' })
 const page = ref(0)
 const size = ref(20)
@@ -161,6 +268,16 @@ const createVisible = ref(false)
 const creating = ref(false)
 const archivingId = ref('')
 const formRef = ref<FormInstance>()
+
+const priceVisible = ref(false)
+const priceLoading = ref(false)
+const pricePlan = ref<Plan | null>(null)
+const priceRows = ref<PlanPrice[]>([])
+
+const repriceVisible = ref(false)
+const repricing = ref(false)
+const repriceTarget = ref<Plan | null>(null)
+const repriceYuan = ref('')
 const form = reactive({
   code: '',
   name: '',
@@ -283,6 +400,62 @@ async function archiveRow(row: Plan): Promise<void> {
     ElMessage.error(errorMessage(e))
   } finally {
     archivingId.value = ''
+  }
+}
+
+function openPrices(row: Plan): void {
+  pricePlan.value = row
+  priceVisible.value = true
+  loadPrices(row.id)
+}
+
+async function loadPrices(planId: string): Promise<void> {
+  priceLoading.value = true
+  try {
+    priceRows.value = await listPlanPrices(planId)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+    priceRows.value = []
+  } finally {
+    priceLoading.value = false
+  }
+}
+
+function openReprice(row: Plan): void {
+  repriceTarget.value = row
+  // 预填当前价，改价通常是在现有价上加减
+  repriceYuan.value = (row.amountMinor / 100).toFixed(2)
+  repriceVisible.value = true
+}
+
+async function submitReprice(): Promise<void> {
+  const target = repriceTarget.value
+  if (!target) {
+    return
+  }
+  const amount = Number(repriceYuan.value)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    ElMessage.error('新价格必须大于 0')
+    return
+  }
+  repricing.value = true
+  try {
+    const updated = await addPlanPrice(target.id, {
+      // 表单按元填写，接口一律用最小货币单位；币种沿用套餐原币种
+      amountMinor: Math.round(amount * 100),
+      currency: target.currency
+    })
+    ElMessage.success(`已改价为 ${formatAmount(updated.amountMinor, updated.currency)}`)
+    repriceVisible.value = false
+    if (priceVisible.value && pricePlan.value?.id === target.id) {
+      pricePlan.value = updated
+      await loadPrices(target.id)
+    }
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    repricing.value = false
   }
 }
 

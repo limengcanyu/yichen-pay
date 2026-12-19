@@ -922,6 +922,70 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/plans/{planId}/prices:
+    get:
+      tags: [控制台]
+      summary: 查询套餐价目历史
+      description: 版本倒序；商户用户只能看本商户套餐，越权与不存在统一 404（ADR 0046）。
+      operationId: consoleListPlanPrices
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      responses:
+        '200':
+          description: 价目版本列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanPriceDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [控制台]
+      summary: 调整套餐价格
+      description: |
+        同事务完成退役在售价、插入新版本与同步套餐投影，写 `PLAN_REPRICE` 审计。
+        已归档套餐、币种变更、新价与当前在售价相同返回 409；存量订阅金额快照不变（ADR 0046）。
+      operationId: consoleAddPlanPrice
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddPlanPriceRequest'
+      responses:
+        '201':
+          description: 改价后的套餐
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/console/billing/subscriptions:
     get:
       tags: [控制台]

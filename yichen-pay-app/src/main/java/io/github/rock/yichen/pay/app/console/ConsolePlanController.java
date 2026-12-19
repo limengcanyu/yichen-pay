@@ -1,8 +1,11 @@
 package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService;
+import io.github.rock.yichen.pay.app.billing.PlanApplicationService.AddPriceCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanDetail;
+import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanPriceDetail;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -90,6 +93,40 @@ public class ConsolePlanController {
         PlanDetail detail = plans.archivePlan(planId, scope);
         auditRecorder.record(
                 authentication, "PLAN_ARCHIVE", "PLAN", planId, detail.merchantId(), "控制台归档套餐，编码=" + detail.code());
+        return detail;
+    }
+
+    /** 价目历史：版本号倒序，商户用户只能看本商户套餐。 */
+    @GetMapping("/{planId}/prices")
+    public List<PlanPriceDetail> listPrices(
+            @PathVariable String planId,
+            @RequestParam(defaultValue = "50") int limit,
+            @AuthenticationPrincipal ConsoleUser user) {
+        return plans.listPrices(planId, limit, ConsoleSupport.tenantScope(user));
+    }
+
+    /**
+     * 改价（ADR 0046）：写入新价目版本并退役旧版本，同一事务完成。
+     * <p>
+     * 不动存量订阅：续费出账按订阅金额快照，改价只影响之后新建的订阅。
+     */
+    @PostMapping("/{planId}/prices")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PlanDetail addPrice(
+            @PathVariable String planId,
+            @RequestBody ConsoleViews.AddPlanPriceConsoleRequest request,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        PlanDetail detail = plans.addPrice(
+                planId, new AddPriceCommand(request.amountMinor(), request.currency(), request.effectiveFrom()), scope);
+        auditRecorder.record(
+                authentication,
+                "PLAN_REPRICE",
+                "PLAN",
+                planId,
+                detail.merchantId(),
+                "控制台改价，编码=" + detail.code() + "，新金额=" + detail.amountMinor() + "，价目版本=" + detail.priceVersion());
         return detail;
     }
 }

@@ -7,6 +7,10 @@
 
 ### 新增
 
+- M39-2 控制台价目历史与改价：新增 `GET /api/console/plans/{planId}/prices`（价目历史，版本倒序）与
+  `POST /api/console/plans/{planId}/prices`（改价，写 `PLAN_REPRICE` 审计），复用价目版本用例并做商户
+  归属校验，越权与不存在统一 404；控制台套餐页新增「价目」抽屉（版本、价格、生效/退役时间、在售/已退役）
+  与「改价」对话框（预填当前价、按元换算提交、币种沿用套餐），改价后同时刷新抽屉与列表（ADR 0046）
 - M39-1 套餐价目版本化：新增 `plan_price` 表（`(plan_id, version_no)` 唯一，部分唯一索引保证同套餐
   只有一个在售价，迁移为存量套餐回填 v1）与 `PlanPrice` 聚合（`ACTIVE → RETIRED` 单向），
   新增 `POST /api/plans/{id}/prices` 改价（同事务退役旧版本、插入新版本并同步 `plan` 投影）与

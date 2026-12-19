@@ -19,7 +19,9 @@ import type {
   MerchantWebhookConfig,
   PageResult,
   Plan,
+  PlanPrice,
   PlanQuery,
+  AddPlanPriceInput,
   CreatePlanInput,
   ReconBatch,
   ReconTicket,
@@ -394,6 +396,18 @@ export async function createPlan(input: CreatePlanInput): Promise<Plan> {
 /** 归档套餐：归档后不能再建新订阅，已归档再归档后端返回 400。 */
 export async function archivePlan(planId: string): Promise<Plan> {
   const { data } = await http.post<Plan>(`/plans/${encodeURIComponent(planId)}/archive`)
+  return data
+}
+
+/** 价目历史：版本倒序，越权与不存在后端返回 404。 */
+export async function listPlanPrices(planId: string): Promise<PlanPrice[]> {
+  const { data } = await http.get<PlanPrice[]>(`/plans/${encodeURIComponent(planId)}/prices`)
+  return data
+}
+
+/** 改价：退役在售价并插入新版本，已归档/同价/币种变更后端返回 409。 */
+export async function addPlanPrice(planId: string, input: AddPlanPriceInput): Promise<Plan> {
+  const { data } = await http.post<Plan>(`/plans/${encodeURIComponent(planId)}/prices`, input)
   return data
 }
 

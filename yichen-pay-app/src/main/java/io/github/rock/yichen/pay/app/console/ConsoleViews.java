@@ -198,6 +198,9 @@ public final class ConsoleViews {
             Integer trialDays,
             String merchantId) {}
 
+    /** 控制台改价（ADR 0046）：effectiveFrom 省略为当前时间，只作记录。 */
+    public record AddPlanPriceConsoleRequest(long amountMinor, String currency, Instant effectiveFrom) {}
+
     /** 订阅行：只读投影，用于控制台按商户查看订阅状态与账期。 */
     public record SubscriptionRow(
             String id,

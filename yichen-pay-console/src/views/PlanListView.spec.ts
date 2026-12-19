@@ -3,11 +3,14 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listPlansMock, createPlanMock, archivePlanMock } = vi.hoisted(() => ({
-  listPlansMock: vi.fn(),
-  createPlanMock: vi.fn(),
-  archivePlanMock: vi.fn()
-}))
+const { listPlansMock, createPlanMock, archivePlanMock, listPlanPricesMock, addPlanPriceMock } =
+  vi.hoisted(() => ({
+    listPlansMock: vi.fn(),
+    createPlanMock: vi.fn(),
+    archivePlanMock: vi.fn(),
+    listPlanPricesMock: vi.fn(),
+    addPlanPriceMock: vi.fn()
+  }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -18,6 +21,8 @@ vi.mock('@/api/console', () => ({
   listPlans: listPlansMock,
   createPlan: createPlanMock,
   archivePlan: archivePlanMock,
+  listPlanPrices: listPlanPricesMock,
+  addPlanPrice: addPlanPriceMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -67,6 +72,8 @@ describe('PlanListView', () => {
     listPlansMock.mockReset().mockResolvedValue({ items: plans, total: 2, page: 0, size: 20 })
     createPlanMock.mockReset()
     archivePlanMock.mockReset()
+    listPlanPricesMock.mockReset()
+    addPlanPriceMock.mockReset()
   })
 
   it('首屏按分页拉取套餐并展示价格、账期与状态', async () => {
@@ -124,6 +131,88 @@ describe('PlanListView', () => {
     await flushPromises()
     expect(archivePlanMock).not.toHaveBeenCalled()
     confirm.mockRestore()
+  })
+
+  it('点开价目抽屉拉取版本历史，展示在售与已退役', async () => {
+    listPlanPricesMock.mockResolvedValue([
+      {
+        id: 'PRICE-2',
+        planId: 'PLAN-1',
+        versionNo: 2,
+        amountMinor: 24900,
+        currency: 'CNY',
+        effectiveFrom: '2026-12-15T00:00:00Z',
+        status: 'ACTIVE',
+        retiredAt: null,
+        createdAt: '2026-12-15T00:00:00Z'
+      },
+      {
+        id: 'PRICE-1',
+        planId: 'PLAN-1',
+        versionNo: 1,
+        amountMinor: 19900,
+        currency: 'CNY',
+        effectiveFrom: '2026-12-10T00:00:00Z',
+        status: 'RETIRED',
+        retiredAt: '2026-12-15T00:00:00Z',
+        createdAt: '2026-12-10T00:00:00Z'
+      }
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '价目')
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(listPlanPricesMock).toHaveBeenCalledWith('PLAN-1')
+    const drawer = wrapper.findComponent({ name: 'ElDrawer' })
+    expect(drawer.props('modelValue')).toBe(true)
+    // 抽屉内容会 teleport 到 body，这里直接断言注入表格的数据
+    const priceTable = wrapper.findAllComponents({ name: 'ElTable' })[1]
+    const rows = priceTable.props('data') as Array<{
+      versionNo: number
+      amountMinor: number
+      status: string
+    }>
+    expect(rows.map((item) => item.versionNo)).toEqual([2, 1])
+    expect(rows[0].amountMinor).toBe(24900)
+    expect(rows.map((item) => item.status)).toEqual(['ACTIVE', 'RETIRED'])
+  })
+
+  it('改价预填当前价，提交按元换算并刷新列表', async () => {
+    addPlanPriceMock.mockResolvedValue({
+      ...plans[0],
+      amountMinor: 24900,
+      priceVersion: 2
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const repriceButton = wrapper.findAll('button').find((item) => item.text() === '改价')
+    await repriceButton!.trigger('click')
+    await flushPromises()
+
+    const amountInput = wrapper
+      .findAll('input')
+      .find((item) => item.attributes('placeholder')?.includes('249.00'))
+    expect((amountInput!.element as HTMLInputElement).value).toBe('199.00')
+    await amountInput!.setValue('249')
+
+    const submit = wrapper.findAll('button').find((item) => item.text() === '确认改价')
+    await submit!.trigger('click')
+    await flushPromises()
+
+    expect(addPlanPriceMock).toHaveBeenCalledWith('PLAN-1', { amountMinor: 24900, currency: 'CNY' })
+    expect(listPlansMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('已归档套餐没有改价入口', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button').filter((item) => item.text() === '改价')
+    expect(buttons).toHaveLength(1)
   })
 
   it('填完表单按元换算成最小货币单位提交', async () => {

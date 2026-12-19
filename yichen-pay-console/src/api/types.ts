@@ -258,6 +258,9 @@ export interface Plan {
   periodDays: number
   trialDays: number
   status: string
+  priceId?: string | null
+  priceVersion?: number | null
+  priceEffectiveFrom?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -279,6 +282,26 @@ export interface CreatePlanInput {
   periodDays: number
   trialDays?: number
   merchantId?: string
+}
+
+/** 价目版本：同一套餐只有一个在售版本，改价即退役旧版本、插入新版本（ADR 0046）。 */
+export interface PlanPrice {
+  id: string
+  planId: string
+  versionNo: number
+  amountMinor: number
+  currency: string
+  effectiveFrom: string
+  status: string
+  retiredAt?: string | null
+  createdAt: string
+}
+
+/** 改价请求：生效时间是纯记录语义，不参与计费计算。 */
+export interface AddPlanPriceInput {
+  amountMinor: number
+  currency: string
+  effectiveFrom?: string
 }
 
 /** 订阅写操作返回的详情：字段来自用例层，账期字段名与列表投影不同。 */

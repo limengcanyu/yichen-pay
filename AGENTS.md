@@ -74,7 +74,7 @@
 | M36 | 控制台订阅写操作 | ✅ 已完成 |
 | M37 | 套餐主数据 | ✅ 已完成 |
 | M38 | 控制台详情与运营下钻 | ✅ 已完成 |
-| M39 | 套餐价目版本化 | 🚧 进行中（M39-1 已完成） |
+| M39 | 套餐价目版本化 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -531,6 +531,18 @@ M8-M19 摘要：
   价目缺失时回退套餐投影并 WARN；**续费出账仍按 `subscription.amount()` 快照，`SubscriptionBillingJob`
   零改动**；REST 为 `POST /api/plans/{id}/prices` 与 `GET /api/plans/{id}/prices`；测试 core 5 例 +
   集成 7 例；设计取舍见 `docs/adr/0046-plan-price-versioning.md`
+
+- M39-2 控制台价目历史与改价：`ConsolePlanController` 加 `GET /api/console/plans/{planId}/prices`
+  （`limit` 默认 50，版本倒序）与 `POST /api/console/plans/{planId}/prices`（201，body
+  `ConsoleViews.AddPlanPriceConsoleRequest`，审计 `PLAN_REPRICE`），都复用 `PlanApplicationService`
+  的 `listPrices` / `addPrice` 并传 `ConsoleSupport.tenantScope(user)`，越权与不存在统一 404；
+  **安全配置无需改动**——`/api/console/**` 已是 `authenticated()`，`/api/console/plans` 没有独立签名；
+  前端 `PlanListView` 操作列加「价目」「改价」（仅 `ACTIVE`），价目抽屉展示版本、价格、生效/退役时间与
+  状态（`ACTIVE → 在售`、`RETIRED → 已退役`，不再复用全局 `statusLabel`），改价对话框预填当前价、
+  按元换算提交、币种沿用套餐原币种，成功后同时刷新抽屉与列表；`api/types.ts` 加 `PlanPrice` /
+  `AddPlanPriceInput` 并给 `Plan` 补 `priceId` / `priceVersion` / `priceEffectiveFrom`，
+  `api/console.ts` 加 `listPlanPrices` / `addPlanPrice`；测试 `ConsolePlanPriceIntegrationTest` 4 例 +
+  `PlanListView.spec.ts` 3 例
 
 ## 合规红线（不可突破）
 
