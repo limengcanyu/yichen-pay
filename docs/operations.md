@@ -97,6 +97,12 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_billing_charge_unknown_unresolvable_total` | Counter | 缺支付方式引用、无法重放的未知单笔数 |
 | `yichen_billing_charge_unknown_failures_total` | Counter | 收口任务处理异常的未知单笔数 |
 | `yichen_billing_charge_unknown_parked` | Gauge | 超出重放窗口、只能人工处理的悬置单数 |
+| `yichen_billing_trial_invoiced_total` | Counter | 试用到期时确保账单存在的次数 |
+| `yichen_billing_trial_grace_total` | Counter | 试用到期无支付方式、仍在宽限期的订阅数 |
+| `yichen_billing_trial_past_due_total` | Counter | 试用到期超过宽限期转入 `PAST_DUE` 的订阅数 |
+| `yichen_billing_trial_skipped_total` | Counter | 试用到期任务的并发冲突数 |
+| `yichen_billing_trial_failures_total` | Counter | 试用到期任务处理失败的订阅数 |
+| `yichen_billing_trial_due` | Gauge | 试用已到期仍处 `TRIALING` 的订阅数 |
 
 任务默认不开启（`yichen.billing.scheduler-enabled=false`）。开启后按 `yichen.billing.cron`
 （默认 02:30，时区 `yichen.billing.zone` 默认 Asia/Shanghai）运行，单次最多处理
@@ -123,6 +129,13 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
   等人工处理；此时再调度不会继续扣款
 - 阶梯耗尽或结果未知时，可在控制台「扣款尝试」页按账单查失败原因，改绑有效支付方式后手动重扣；
   `charge.manual_retry` 只统计手动动作，失败仍按 `charge.failed` 计入
+
+试用到期任务（M42-1，ADR 0050）同样共用 `yichen.billing.scheduler-enabled`，独立 cron
+`yichen.billing.trial-expiry-cron`（默认每小时第 15 分钟）。它扫 `TRIALING` 且 `trial_end` 已过的订阅，
+确保当前账期有账单：有支付方式的把 `due_at` 设成当前时刻交给扣款任务；没有支付方式的在
+`yichen.billing.trial-grace-days`（默认 14，`<= 0` 表示只出账不转逾期）内保持 `TRIALING`，超期转
+`PAST_DUE`。`trial.due` 长期不降说明任务没跑或有订阅一直出不了账，按 WARN 日志里的
+`subscriptionId` 排查；重复执行不会重复出账。
 
 结果未知收口任务（M32-1，ADR 0035）与其它计费任务共用 `yichen.billing.scheduler-enabled`，
 独立 cron `yichen.billing.charge-resolve-cron`（默认每 10 分钟）。参数：

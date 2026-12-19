@@ -48,6 +48,7 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 | 当前状态 | 目标状态 | 触发 |
 |---|---|---|
 | `TRIALING` | `ACTIVE` | 试用结束并扣款成功 |
+| `TRIALING` | `PAST_DUE` | 试用到期无卡超过宽限期，或试用期扣款阶梯耗尽（ADR 0050） |
 | `TRIALING` | `CANCELED` | 试用期内取消 |
 | `ACTIVE` | `PAST_DUE` | 扣款失败 |
 | `PAST_DUE` | `ACTIVE` | 重试扣款成功 |
@@ -64,6 +65,12 @@ M31-2 起两个迁移的触发者不再只有人工：`SubscriptionChargeJob` �
 M34-1 起 `PAST_DUE → CANCELED` 也有了自动触发者：`PastDueClosureJob` 在订阅进入 `PAST_DUE` 超过
 宽限期（`yichen.billing.past-due.grace-days`，默认 7 天）后取消订阅，账单保持 `OPEN`（ADR 0039）。
 `ACTIVE` 的取消仍是登记到期取消，只有 `TRIALING` / `PAST_DUE` 立即转 `CANCELED`。
+
+M42-1 起 `TRIALING → PAST_DUE` 有了自动触发者：`TrialExpiryJob` 每小时扫一遍试用已到期仍为
+`TRIALING` 的订阅，确保当前账期出账；有支付方式的把账单到期时间设成当前时刻交给
+`SubscriptionChargeJob`，无支付方式的在 `yichen.billing.trial-grace-days`（默认 14 天）内保持
+`TRIALING`，超期转 `PAST_DUE`（ADR 0050）。试用期扣款阶梯耗尽时 `SubscriptionChargeJob` 同样
+把 `TRIALING` 转 `PAST_DUE`。
 
 ## 账单（M2 已建模）
 

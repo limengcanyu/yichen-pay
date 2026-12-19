@@ -45,6 +45,15 @@ public interface SubscriptionRepository {
     /** 已过宽限期仍处 {@code PAST_DUE} 的订阅数，供收口任务刷新指标。 */
     long countPastDueBefore(Instant cutoff);
 
+    /**
+     * 试用到期扫描：{@code TRIALING} 且试用结束时间早于等于 {@code asOf} 的订阅（ADR 0050），
+     * 按试用结束时间正序。
+     */
+    List<Subscription> findTrialExpired(Instant asOf, int limit);
+
+    /** 试用已到期仍处 {@code TRIALING} 的订阅数，供任务刷新指标。 */
+    long countTrialExpired(Instant asOf);
+
     /** 以默认商户落库，兼容未接入商户维度的调用方。 */
     default void insert(Subscription subscription) {
         insert(subscription, "MRC-DEFAULT", null);

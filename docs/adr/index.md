@@ -53,6 +53,7 @@
 | [0047](0047-plan-price-migration.md) | 存量订阅迁移到新价目：只改快照、不动账单（M40-1） | 已采纳 |
 | [0048](0048-console-payment-method-rebind.md) | 控制台换卡入口：只绑定不解绑，token 手工录入（M41-1） | 已采纳 |
 | [0049](0049-natural-month-billing-period.md) | 自然月账期：单位化账期 + 锚定日，存量订阅保持等长平移（M41-2） | 已采纳 |
+| [0050](0050-trial-expiry-closure.md) | 试用到期收口：自动出账、交给扣款任务，无卡宽限后转逾期（M42-1） | 已采纳 |
 
 ## 约定
 

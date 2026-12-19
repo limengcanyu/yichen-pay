@@ -7,6 +7,11 @@
 
 ### 新增
 
+- M42-1 试用到期收口：新增 `TrialExpiryJob`（`yichen.billing.trial-expiry-cron`，默认每小时第 15 分钟），
+  试用到期自动确保当前账期出账——有支付方式的把账单到期时间设成当前时刻交给自动扣款任务，
+  扣款成功转 `ACTIVE`；无支付方式的在 `yichen.billing.trial-grace-days`（默认 14 天）内保持 `TRIALING`，
+  超期转 `PAST_DUE` 由既有宽限收口取消；状态机新增 `TRIALING → PAST_DUE`，试用期扣款阶梯耗尽也计入逾期；
+  新增 `yichen.billing.trial.*` 指标与 `trial.due` Gauge（ADR 0050）
 - M41-2 自然月账期：账期单位化（`DAY` / `MONTH`）+ 自然月锚定日，1/31 起的月付订阅按
   1/31 → 2/28 → 3/31 推进；`plan` 的 `period_days` 重命名为 `period_length` 并加 `period_unit`，
   `subscription` 记录账期快照与锚定日（存量为空则沿用等长平移，行为不变）；建套餐请求新增

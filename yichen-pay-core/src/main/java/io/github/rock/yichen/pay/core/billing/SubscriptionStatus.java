@@ -18,7 +18,7 @@ public enum SubscriptionStatus {
     CANCELED;
 
     private static final Map<SubscriptionStatus, Set<SubscriptionStatus>> ALLOWED = Map.of(
-            TRIALING, Set.of(ACTIVE, CANCELED),
+            TRIALING, Set.of(ACTIVE, PAST_DUE, CANCELED),
             ACTIVE, Set.of(PAST_DUE, CANCELED),
             PAST_DUE, Set.of(ACTIVE, CANCELED),
             CANCELED, Set.of());

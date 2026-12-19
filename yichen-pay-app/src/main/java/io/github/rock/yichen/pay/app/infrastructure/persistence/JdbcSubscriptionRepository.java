@@ -110,6 +110,33 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
     }
 
     @Override
+    public List<Subscription> findTrialExpired(Instant asOf, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM subscription
+                        WHERE status = 'TRIALING' AND trial_end <= :asOf
+                        ORDER BY trial_end ASC, id ASC
+                        LIMIT :limit
+                        """)
+                .param("asOf", Timestamp.from(asOf))
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
+    public long countTrialExpired(Instant asOf) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM subscription
+                        WHERE status = 'TRIALING' AND trial_end <= :asOf
+                        """)
+                .param("asOf", Timestamp.from(asOf))
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
     public Optional<String> findMerchantId(String subscriptionId) {
         return jdbc.sql("SELECT merchant_id FROM subscription WHERE id = :id")
                 .param("id", subscriptionId)

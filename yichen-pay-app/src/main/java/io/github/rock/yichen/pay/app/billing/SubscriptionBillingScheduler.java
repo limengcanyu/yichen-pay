@@ -23,18 +23,21 @@ public class SubscriptionBillingScheduler {
     private final SubscriptionChargeJob chargeJob;
     private final ChargeUnknownResolveJob resolveJob;
     private final PastDueClosureJob pastDueJob;
+    private final TrialExpiryJob trialExpiryJob;
 
     public SubscriptionBillingScheduler(
             SubscriptionBillingJob job,
             InvoiceOverdueJob overdueJob,
             SubscriptionChargeJob chargeJob,
             ChargeUnknownResolveJob resolveJob,
-            PastDueClosureJob pastDueJob) {
+            PastDueClosureJob pastDueJob,
+            TrialExpiryJob trialExpiryJob) {
         this.job = job;
         this.overdueJob = overdueJob;
         this.chargeJob = chargeJob;
         this.resolveJob = resolveJob;
         this.pastDueJob = pastDueJob;
+        this.trialExpiryJob = trialExpiryJob;
     }
 
     @Scheduled(cron = "${yichen.billing.cron:0 30 2 * * ?}", zone = "${yichen.billing.zone:Asia/Shanghai}")
@@ -79,6 +82,17 @@ public class SubscriptionBillingScheduler {
             log.info("逾期订阅收口调度完成: {}", summary);
         } catch (RuntimeException ex) {
             log.warn("逾期订阅收口调度异常", ex);
+        }
+    }
+
+    /** 试用到期处理，默认每小时第 15 分钟，与计费任务共用开关（ADR 0050）。 */
+    @Scheduled(cron = "${yichen.billing.trial-expiry-cron:0 15 * * * *}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    public void scheduledTrialExpiryRun() {
+        try {
+            TrialExpiryJob.TrialRunSummary summary = trialExpiryJob.runOnce();
+            log.info("试用到期调度完成: {}", summary);
+        } catch (RuntimeException ex) {
+            log.warn("试用到期调度异常", ex);
         }
     }
 

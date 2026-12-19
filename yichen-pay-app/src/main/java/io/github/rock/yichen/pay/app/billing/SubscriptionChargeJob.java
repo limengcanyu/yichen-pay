@@ -222,10 +222,14 @@ public class SubscriptionChargeJob {
         return status == PaymentStatus.FAILED ? Outcome.FAILED : Outcome.PENDING;
     }
 
-    /** 阶梯耗尽：只把 {@code ACTIVE} 订阅转 {@code PAST_DUE}，账单保持待支付。 */
+    /** 阶梯耗尽：把 {@code ACTIVE} 或试用中的订阅转 {@code PAST_DUE}，账单保持待支付（ADR 0050）。 */
     private Outcome markExhausted(Invoice invoice, Instant asOf) {
         Optional<Subscription> found = subscriptions.findById(invoice.subscriptionId());
-        if (found.isEmpty() || found.get().status() != SubscriptionStatus.ACTIVE) {
+        if (found.isEmpty()) {
+            return Outcome.SKIPPED;
+        }
+        SubscriptionStatus status = found.get().status();
+        if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.TRIALING) {
             return Outcome.SKIPPED;
         }
         Subscription subscription = found.get();

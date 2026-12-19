@@ -20,7 +20,7 @@
 | `merchantOrderNo` | 商户订单号，商户侧唯一 |
 | `idempotencyKey` | 幂等键，与商户号组合唯一 |
 | `amount` | 应收金额，最小货币单位为整数 |
-| `status` | 见状态机 |
+| `status` | 见状态机；`TRIALING` 到期后由试用到期任务出账并分流（ADR 0050） |
 | `provider` | 实际使用的渠道，如 `stripe` |
 | `channelTradeNo` | 渠道侧交易号，成功后写入 |
 | `refundedAmount` | 已退款金额，初始为 0 |
@@ -62,7 +62,7 @@
 | `currentPeriodStart` / `currentPeriodEnd` | 当前账期 |
 | `periodUnit` / `periodLength` | 建订阅时从套餐抄下的账期快照；为空表示存量订阅按当前账期长度等长平移（ADR 0049） |
 | `periodAnchorDay` | 自然月的锚定日（1–31），`1/31 → 2/28 → 3/31` 靠它不漂移 |
-| `status` | 见状态机 |
+| `status` | 见状态机；`TRIALING` 到期后由试用到期任务出账并分流（ADR 0050） |
 | `cancelAtPeriodEnd` | 是否已登记到期取消 |
 
 不变量：

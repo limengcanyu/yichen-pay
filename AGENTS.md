@@ -77,6 +77,7 @@
 | M39 | 套餐价目版本化 | ✅ 已完成 |
 | M40 | 存量订阅迁移到新价目 | ✅ 已完成 |
 | M41 | 订阅支付方式换卡与账期精细化 | ✅ 已完成 |
+| M42 | 试用到期收口 | 🚧 进行中（M42-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -587,6 +588,18 @@ M8-M19 摘要：
   审计脱敏、商户切片与 400/404、未登录 401——未登录用例要先取 CSRF，否则会被 CSRF 拦成 403）+
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
+
+- M42-1 试用到期收口：新增 `TrialExpiryJob`（`yichen.billing.trial-expiry-cron`，默认每小时第 15 分钟），
+  扫 `TRIALING` 且 `trial_end <= asOf` 的订阅（`SubscriptionRepository.findTrialExpired` /
+  `countTrialExpired`），逐条用 `InvoiceWriter.issueCurrentPeriod` 确保当前账期有账单；有支付方式时
+  `dueAt = asOf` 让 `SubscriptionChargeJob` 当轮命中、订阅保持 `TRIALING`，无支付方式时 `dueAt` 用默认值
+  并在 `yichen.billing.trial-grace-days`（默认 14，`<= 0` 只出账不转逾期）内保持 `TRIALING`，超期
+  `markPastDue` 转 `PAST_DUE`；`SubscriptionStatus` 白名单新增 `TRIALING → PAST_DUE`（语义：试用到期无卡
+  或试用期扣款失败），`SubscriptionChargeJob.markExhausted` 同时覆盖 `TRIALING`；指标
+  `yichen.billing.trial.invoiced/grace/past_due/skipped/failures` + Gauge `trial.due` 每轮处理完重算；
+  不新增表、不改账单状态；测试 `TrialExpiryJobIntegrationTest` 5 例（含「出账 → 扣款成功转 ACTIVE」与
+  「重复执行不重复出账」）+ `SubscriptionTest` 状态机用例改写；设计取舍见
+  `docs/adr/0050-trial-expiry-closure.md`
 
 - M41-2 自然月账期：新增 `core.billing.PeriodUnit`（`DAY` / `MONTH`）与值对象 `BillingPeriod`
   （`length` 1–120，`nextEnd(start, anchorDay, zone)`：`DAY` 平移天数，`MONTH` 按 `YearMonth` 推进、

@@ -100,12 +100,23 @@ class SubscriptionTest {
     }
 
     @Test
-    @DisplayName("TRIALING 不能直接迁移到 PAST_DUE")
-    void rejectsIllegalTransition() {
+    @DisplayName("试用到期可由 TRIALING 直接转入 PAST_DUE")
+    void allowsTrialExpiredToPastDue() {
         Subscription subscription = newSubscription();
 
+        subscription.markPastDue(NOW);
+
+        assertEquals(SubscriptionStatus.PAST_DUE, subscription.status());
+    }
+
+    @Test
+    @DisplayName("CANCELED 是终态，不能再转 PAST_DUE")
+    void rejectsIllegalTransition() {
+        Subscription subscription = newSubscription();
+        subscription.cancel(NOW);
+
         assertThrows(IllegalStateTransitionException.class, () -> subscription.markPastDue(NOW));
-        assertEquals(SubscriptionStatus.TRIALING, subscription.status());
+        assertEquals(SubscriptionStatus.CANCELED, subscription.status());
     }
 
     @Test
