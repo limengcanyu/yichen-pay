@@ -186,19 +186,26 @@ public final class ConsoleViews {
             String name,
             long amountMinor,
             String currency,
-            int periodDays,
+            String periodUnit,
+            int periodLength,
             int trialDays,
             String status,
             Instant createdAt,
             Instant updatedAt) {}
 
-    /** 控制台创建套餐：merchantId 仅平台管理员可用来指定归属，商户用户忽略。 */
+    /**
+     * 控制台创建套餐：merchantId 仅平台管理员可用来指定归属，商户用户忽略。
+     * <p>
+     * 账期优先取 {@code periodUnit} + {@code periodLength}；只给 {@code periodDays} 时按等长天数（ADR 0049）。
+     */
     public record CreatePlanConsoleRequest(
             String code,
             String name,
             long amountMinor,
             String currency,
-            int periodDays,
+            String periodUnit,
+            Integer periodLength,
+            Integer periodDays,
             Integer trialDays,
             String merchantId) {}
 
@@ -220,6 +227,9 @@ public final class ConsoleViews {
             Instant currentPeriodStart,
             Instant currentPeriodEnd,
             Instant trialEnd,
+            String periodUnit,
+            Integer periodLength,
+            Integer periodAnchorDay,
             boolean cancelAtPeriodEnd,
             Instant createdAt,
             Instant updatedAt) {}
@@ -258,6 +268,9 @@ public final class ConsoleViews {
             Instant currentPeriodStart,
             Instant currentPeriodEnd,
             Instant trialEnd,
+            String periodUnit,
+            Integer periodLength,
+            Integer periodAnchorDay,
             boolean cancelAtPeriodEnd,
             Instant createdAt,
             Instant updatedAt,

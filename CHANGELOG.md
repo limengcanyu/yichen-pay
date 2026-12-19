@@ -7,6 +7,11 @@
 
 ### 新增
 
+- M41-2 自然月账期：账期单位化（`DAY` / `MONTH`）+ 自然月锚定日，1/31 起的月付订阅按
+  1/31 → 2/28 → 3/31 推进；`plan` 的 `period_days` 重命名为 `period_length` 并加 `period_unit`，
+  `subscription` 记录账期快照与锚定日（存量为空则沿用等长平移，行为不变）；建套餐请求新增
+  `periodUnit` / `periodLength`（`periodDays` 保留为按天别名）；控制台套餐页支持按自然月/按天建套餐，
+  订阅详情展示「计费周期」（ADR 0049）
 - M41-1 控制台换卡入口：新增 `POST /api/console/billing/subscriptions/{subscriptionId}/payment-method`
   （绑定即替换，响应与审计都不含 token，写 `PAYMENT_METHOD_BIND`；商户用户只能操作本商户订阅，
   只绑定不解绑）；控制台订阅详情页支付方式卡新增「换卡」/「绑定支付方式」对话框（ADR 0048）

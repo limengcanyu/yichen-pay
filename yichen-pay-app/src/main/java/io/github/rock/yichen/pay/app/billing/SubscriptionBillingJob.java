@@ -9,6 +9,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,7 +19,8 @@ import org.springframework.stereotype.Service;
 /**
  * 订阅计费任务：把到期的 {@code ACTIVE} 订阅推进到下一账期，并按新账期自动出账。
  * <p>
- * 账期等长平移（见 ADR 0031）；已登记到期取消的订阅在推进时直接转 {@code CANCELED}，不再出账。
+ * 账期按订阅快照的 {@link io.github.rock.yichen.pay.core.billing.BillingPeriod} 推进：{@code DAY} 平移天数，
+ * {@code MONTH} 按自然月并在月末钳制（ADR 0049）；没有快照的存量订阅沿用当前账期长度等长平移。
  * 任务可重复执行：推进后账期结束时间落到未来，出账由
  * {@code (subscription_id, period_start)} 唯一索引兜底，不会重复生成账单。
  */
@@ -30,6 +32,8 @@ public class SubscriptionBillingJob {
     private final SubscriptionRepository subscriptions;
     private final InvoiceWriter invoiceWriter;
     private final Clock clock;
+    /** 自然月推进使用的时区。 */
+    private final ZoneId zone;
     /** 单批扫描条数。 */
     private final int batchSize;
     /** 单次运行最多扫描批次数，用于限定一次任务的总量。 */
@@ -47,10 +51,12 @@ public class SubscriptionBillingJob {
             MeterRegistry registry,
             Clock clock,
             @Value("${yichen.billing.batch-size:100}") int batchSize,
-            @Value("${yichen.billing.max-batches:20}") int maxBatches) {
+            @Value("${yichen.billing.max-batches:20}") int maxBatches,
+            @Value("${yichen.billing.zone:Asia/Shanghai}") String zone) {
         this.subscriptions = subscriptions;
         this.invoiceWriter = invoiceWriter;
         this.clock = clock;
+        this.zone = ZoneId.of(zone);
         this.batchSize = Math.max(1, batchSize);
         this.maxBatches = Math.max(1, maxBatches);
         this.advancedCounter = Counter.builder("yichen.billing.advanced")
@@ -131,9 +137,8 @@ public class SubscriptionBillingJob {
     }
 
     private Outcome advance(Subscription subscription, Instant asOf) {
-        Duration periodLength = Duration.between(subscription.currentPeriodStart(), subscription.currentPeriodEnd());
         Instant nextStart = subscription.currentPeriodEnd();
-        Instant nextEnd = nextStart.plus(periodLength);
+        Instant nextEnd = nextPeriodEnd(subscription, nextStart);
 
         subscription.advancePeriod(nextStart, nextEnd, asOf);
         subscriptions.update(subscription);
@@ -146,6 +151,17 @@ public class SubscriptionBillingJob {
         advancedCounter.increment();
         invoiceCounter.increment();
         return Outcome.ADVANCED;
+    }
+
+    /**
+     * 计算下一账期结束时间：有账期快照就按单位推进（自然月做月末钳制），否则沿用当前账期长度平移。
+     */
+    private Instant nextPeriodEnd(Subscription subscription, Instant nextStart) {
+        if (subscription.billingPeriod() != null) {
+            return subscription.billingPeriod().nextEnd(nextStart, subscription.periodAnchorDay(), zone);
+        }
+        Duration periodLength = Duration.between(subscription.currentPeriodStart(), subscription.currentPeriodEnd());
+        return nextStart.plus(periodLength);
     }
 
     private enum Outcome {

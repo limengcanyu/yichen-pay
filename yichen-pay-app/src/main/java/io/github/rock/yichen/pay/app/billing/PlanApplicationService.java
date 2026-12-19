@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.billing;
 
+import io.github.rock.yichen.pay.core.billing.BillingPeriod;
 import java.time.Instant;
 import java.util.List;
 
@@ -45,9 +46,21 @@ public interface PlanApplicationService {
     String createSubscriptionFromPlan(
             CreateSubscriptionFromPlanCommand command, String merchantId, String scopeMerchantId);
 
-    /** {@code trialDays} 为空时按 14 天。 */
+    /**
+     * 创建套餐的命令。
+     *
+     * @param period     账期规则：{@code DAY} 按天数、{@code MONTH} 按自然月（ADR 0049）
+     * @param trialDays  为空时按 14 天
+     */
     record CreatePlanCommand(
-            String code, String name, long amountMinor, String currency, int periodDays, Integer trialDays) {}
+            String code, String name, long amountMinor, String currency, BillingPeriod period, Integer trialDays) {
+
+        /** 兼容只描述等长天数的调用方。 */
+        public CreatePlanCommand(
+                String code, String name, long amountMinor, String currency, int periodDays, Integer trialDays) {
+            this(code, name, amountMinor, currency, BillingPeriod.days(periodDays), trialDays);
+        }
+    }
 
     /** {@code startAt} 为空时取当前时刻。 */
     record CreateSubscriptionFromPlanCommand(String customerId, String planCode, Instant startAt) {}
@@ -62,7 +75,8 @@ public interface PlanApplicationService {
             String name,
             long amountMinor,
             String currency,
-            int periodDays,
+            String periodUnit,
+            int periodLength,
             int trialDays,
             String status,
             String priceId,

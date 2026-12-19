@@ -255,7 +255,10 @@ export interface Plan {
   name: string
   amountMinor: number
   currency: string
-  periodDays: number
+  /** 账期单位：DAY 按天数，MONTH 按自然月（ADR 0049）。 */
+  periodUnit: string
+  /** 周期数量：DAY 为天数，MONTH 为月数。 */
+  periodLength: number
   trialDays: number
   status: string
   priceId?: string | null
@@ -279,7 +282,8 @@ export interface CreatePlanInput {
   name: string
   amountMinor: number
   currency: string
-  periodDays: number
+  periodUnit: 'DAY' | 'MONTH'
+  periodLength: number
   trialDays?: number
   merchantId?: string
 }
@@ -371,6 +375,11 @@ export interface SubscriptionDetail {
   periodStart: string
   periodEnd: string
   trialEnd?: string | null
+  /** 账期规则快照，存量订阅为空（ADR 0049）。 */
+  periodUnit?: string | null
+  periodLength?: number | null
+  /** 自然月锚定日，非自然月为空。 */
+  periodAnchorDay?: number | null
   cancelAtPeriodEnd: boolean
   createdAt: string
   updatedAt: string
@@ -445,6 +454,11 @@ export interface SubscriptionOverview {
   currentPeriodStart: string
   currentPeriodEnd: string
   trialEnd?: string | null
+  /** 账期规则快照，存量为空（ADR 0049）。 */
+  periodUnit?: string | null
+  periodLength?: number | null
+  /** 自然月锚定日，非自然月为空。 */
+  periodAnchorDay?: number | null
   cancelAtPeriodEnd: boolean
   createdAt: string
   updatedAt: string

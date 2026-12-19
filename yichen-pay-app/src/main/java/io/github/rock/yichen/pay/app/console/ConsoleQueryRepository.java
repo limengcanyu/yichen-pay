@@ -300,6 +300,7 @@ public class ConsoleQueryRepository {
                         """
                         SELECT s.id, s.merchant_id, s.customer_id, s.plan_code, s.amount_minor, s.currency,
                                s.status, s.current_period_start, s.current_period_end, s.trial_end,
+                               s.period_unit, s.period_length, s.period_anchor_day,
                                s.cancel_at_period_end, s.created_at, s.updated_at
                         FROM subscription s"""
                                 + where)
@@ -315,6 +316,9 @@ public class ConsoleQueryRepository {
                         rs.getTimestamp("current_period_start").toInstant(),
                         rs.getTimestamp("current_period_end").toInstant(),
                         rs.getTimestamp("trial_end").toInstant(),
+                        rs.getString("period_unit"),
+                        rs.getObject("period_length", Integer.class),
+                        rs.getObject("period_anchor_day", Integer.class),
                         rs.getBoolean("cancel_at_period_end"),
                         rs.getTimestamp("created_at").toInstant(),
                         rs.getTimestamp("updated_at").toInstant()))
@@ -416,6 +420,9 @@ public class ConsoleQueryRepository {
                 row.currentPeriodStart(),
                 row.currentPeriodEnd(),
                 row.trialEnd(),
+                row.periodUnit(),
+                row.periodLength(),
+                row.periodAnchorDay(),
                 row.cancelAtPeriodEnd(),
                 row.createdAt(),
                 row.updatedAt(),
@@ -570,6 +577,7 @@ public class ConsoleQueryRepository {
                         """
                         SELECT s.id, s.merchant_id, s.customer_id, s.plan_code, s.amount_minor, s.currency,
                                s.status, s.current_period_start, s.current_period_end, s.trial_end,
+                               s.period_unit, s.period_length, s.period_anchor_day,
                                s.cancel_at_period_end, s.created_at, s.updated_at
                         """
                                 + fromClause
@@ -587,6 +595,9 @@ public class ConsoleQueryRepository {
                         rs.getTimestamp("current_period_start").toInstant(),
                         rs.getTimestamp("current_period_end").toInstant(),
                         rs.getTimestamp("trial_end").toInstant(),
+                        rs.getString("period_unit"),
+                        rs.getObject("period_length", Integer.class),
+                        rs.getObject("period_anchor_day", Integer.class),
                         rs.getBoolean("cancel_at_period_end"),
                         rs.getTimestamp("created_at").toInstant(),
                         rs.getTimestamp("updated_at").toInstant()))
@@ -619,8 +630,8 @@ public class ConsoleQueryRepository {
         params.put("offset", (long) page * size);
         List<ConsoleViews.PlanRow> items = jdbc.sql(
                         """
-                        SELECT id, merchant_id, code, name, amount_minor, currency, period_days, trial_days,
-                               status, created_at, updated_at
+                        SELECT id, merchant_id, code, name, amount_minor, currency,
+                               period_unit, period_length, trial_days, status, created_at, updated_at
                         """
                                 + fromClause
                                 + where
@@ -633,7 +644,8 @@ public class ConsoleQueryRepository {
                         rs.getString("name"),
                         rs.getLong("amount_minor"),
                         rs.getString("currency"),
-                        rs.getInt("period_days"),
+                        rs.getString("period_unit"),
+                        rs.getInt("period_length"),
                         rs.getInt("trial_days"),
                         rs.getString("status"),
                         rs.getTimestamp("created_at").toInstant(),

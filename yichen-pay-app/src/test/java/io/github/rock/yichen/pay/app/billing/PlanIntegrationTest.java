@@ -104,7 +104,8 @@ class PlanIntegrationTest {
         assertEquals(code, detail.code());
         assertEquals(19900, detail.amountMinor());
         assertEquals("CNY", detail.currency());
-        assertEquals(30, detail.periodDays());
+        assertEquals("DAY", detail.periodUnit());
+        assertEquals(30, detail.periodLength());
         assertEquals(14, detail.trialDays());
         assertEquals("ACTIVE", detail.status());
         assertEquals(MERCHANT_A, detail.merchantId());

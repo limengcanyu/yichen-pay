@@ -59,7 +59,9 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
                 command.periodStart(),
                 command.periodEnd(),
                 command.trialEnd(),
-                now);
+                now,
+                command.period(),
+                command.periodAnchorDay());
         subscriptions.insert(subscription, resolveMerchantId(command.merchantId()), command.planPriceId());
         return subscription.id();
     }
@@ -174,6 +176,13 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
                 subscription.currentPeriodStart(),
                 subscription.currentPeriodEnd(),
                 subscription.trialEnd(),
+                subscription.billingPeriod() == null
+                        ? null
+                        : subscription.billingPeriod().unit().name(),
+                subscription.billingPeriod() == null
+                        ? null
+                        : subscription.billingPeriod().length(),
+                subscription.periodAnchorDay(),
                 subscription.isCancelAtPeriodEnd(),
                 subscription.createdAt(),
                 subscription.updatedAt());

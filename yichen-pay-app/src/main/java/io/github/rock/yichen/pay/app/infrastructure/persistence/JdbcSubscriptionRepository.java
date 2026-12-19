@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
+import io.github.rock.yichen.pay.core.billing.BillingPeriod;
 import io.github.rock.yichen.pay.core.billing.Subscription;
 import io.github.rock.yichen.pay.core.billing.SubscriptionStatus;
 import io.github.rock.yichen.pay.core.money.Money;
@@ -123,11 +124,13 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                         INSERT INTO subscription (
                             id, customer_id, plan_code, amount_minor, currency, status,
                             current_period_start, current_period_end, trial_end, cancel_at_period_end,
-                            created_at, updated_at, version, merchant_id, plan_price_id)
+                            created_at, updated_at, version, merchant_id, plan_price_id,
+                            period_unit, period_length, period_anchor_day)
                         VALUES (
                             :id, :customerId, :planCode, :amountMinor, :currency, :status,
                             :currentPeriodStart, :currentPeriodEnd, :trialEnd, :cancelAtPeriodEnd,
-                            :createdAt, :updatedAt, :version, :merchantId, :planPriceId)
+                            :createdAt, :updatedAt, :version, :merchantId, :planPriceId,
+                            :periodUnit, :periodLength, :periodAnchorDay)
                         """)
                 .param("merchantId", merchantId)
                 .param("planPriceId", planPriceId)
@@ -144,6 +147,17 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                 .param("createdAt", Timestamp.from(subscription.createdAt()))
                 .param("updatedAt", Timestamp.from(subscription.updatedAt()))
                 .param("version", subscription.version())
+                .param(
+                        "periodUnit",
+                        subscription.billingPeriod() == null
+                                ? null
+                                : subscription.billingPeriod().unit().name())
+                .param(
+                        "periodLength",
+                        subscription.billingPeriod() == null
+                                ? null
+                                : subscription.billingPeriod().length())
+                .param("periodAnchorDay", subscription.periodAnchorDay())
                 .update();
     }
 
@@ -249,6 +263,9 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                 SubscriptionStatus.valueOf(rs.getString("status")),
                 rs.getBoolean("cancel_at_period_end"),
                 rs.getTimestamp("updated_at").toInstant(),
-                rs.getLong("version"));
+                rs.getLong("version"),
+                BillingPeriod.fromNullable(rs.getString("period_unit"), rs.getObject("period_length", Integer.class))
+                        .orElse(null),
+                rs.getObject("period_anchor_day", Integer.class));
     }
 }

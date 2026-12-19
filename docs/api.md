@@ -56,7 +56,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 
 - 账期 `[periodStart, periodEnd)` 与 `trialEnd` 由调用方显式给定，服务端不做自然月推算
 - 按套餐建订阅（`POST /api/subscriptions/from-plan`）时由套餐推导：金额抄**当前在售价目**作为快照，
-  账期长度为 `periodDays` 天，试用期从当前时间起算 `trialDays` 天；只有 `ACTIVE` 套餐可用，
+  账期按套餐的 `periodUnit` / `periodLength` 推进（`MONTH` 按自然月并在月末钳制，锚定日取 `startAt` 的日号），
+试用期从当前时间起算 `trialDays` 天；只有 `ACTIVE` 套餐可用，
   已归档返回 409，`startAt` 省略为当前时间；订阅同时记下价目来源 `plan_price_id`（ADR 0043 / 0046）
 - 改价（`POST /api/plans/{id}/prices`）在一个事务里退役旧价目、插入新版本并同步套餐投影：金额与币种
   校验失败、新价与当前价相同、套餐已归档均 409，金额非正数 400；**续费出账仍按订阅金额快照**，

@@ -37,6 +37,9 @@ const baseDetail = {
   currentPeriodStart: '2026-12-01T00:00:00Z',
   currentPeriodEnd: '2026-12-31T00:00:00Z',
   trialEnd: '2026-12-05T00:00:00Z',
+  periodUnit: 'MONTH',
+  periodLength: 1,
+  periodAnchorDay: 31,
   cancelAtPeriodEnd: false,
   createdAt: '2026-11-20T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
@@ -116,8 +119,23 @@ describe('SubscriptionDetailView', () => {
     expect(wrapper.text()).toContain('账单总数')
     expect(wrapper.text()).toContain('visa **** 4242')
     expect(wrapper.text()).toContain('12/2030')
+    // 自然月账期带锚定日（ADR 0049）
+    expect(wrapper.text()).toContain('1 个月（每月 31 日）')
     // 脱敏：token 不能被渲染
     expect(wrapper.text()).not.toContain('tok_secret_value')
+  })
+
+  it('存量订阅没有账期快照时说明按当前账期长度滚动', async () => {
+    getSubscriptionDetailMock.mockResolvedValue({
+      ...baseDetail,
+      periodUnit: null,
+      periodLength: null,
+      periodAnchorDay: null
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('按当前账期长度滚动（存量订阅）')
   })
 
   it('未绑定支付方式时给出提示文案', async () => {

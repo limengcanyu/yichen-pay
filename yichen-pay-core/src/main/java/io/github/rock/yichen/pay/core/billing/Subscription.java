@@ -24,6 +24,14 @@ public final class Subscription {
     private final Instant trialEnd;
     /** 创建时间。 */
     private final Instant createdAt;
+    /**
+     * 建订阅时从套餐抄下的账期规则；为空表示按当前账期长度等长平移（ADR 0049 的向后兼容口径）。
+     */
+    private final BillingPeriod billingPeriod;
+    /**
+     * 自然月账期的锚定日（1–31），建订阅时取账期开始日的日号；为空表示非自然月或存量订阅。
+     */
+    private final Integer periodAnchorDay;
 
     /** 当前状态，只能通过状态机迁移。 */
     private SubscriptionStatus status;
@@ -46,7 +54,9 @@ public final class Subscription {
             Instant currentPeriodStart,
             Instant currentPeriodEnd,
             Instant trialEnd,
-            Instant createdAt) {
+            Instant createdAt,
+            BillingPeriod billingPeriod,
+            Integer periodAnchorDay) {
         this.id = requireText(id, "订阅号");
         this.customerId = requireText(customerId, "客户号");
         this.planCode = requireText(planCode, "套餐编码");
@@ -58,6 +68,11 @@ public final class Subscription {
         this.currentPeriodEnd = currentPeriodEnd;
         this.trialEnd = Objects.requireNonNull(trialEnd, "试用结束时间不能为空");
         this.createdAt = Objects.requireNonNull(createdAt, "创建时间不能为空");
+        this.billingPeriod = billingPeriod;
+        if (periodAnchorDay != null && (periodAnchorDay < 1 || periodAnchorDay > 31)) {
+            throw new IllegalArgumentException("账期锚定日必须在 1–31 之间");
+        }
+        this.periodAnchorDay = periodAnchorDay;
         if (!trialEnd.isAfter(createdAt)) {
             throw new IllegalArgumentException("试用结束时间必须晚于创建时间");
         }
@@ -74,7 +89,61 @@ public final class Subscription {
             Instant currentPeriodEnd,
             Instant trialEnd,
             Instant now) {
-        return new Subscription(id, customerId, planCode, amount, currentPeriodStart, currentPeriodEnd, trialEnd, now);
+        return create(
+                id, customerId, planCode, amount, currentPeriodStart, currentPeriodEnd, trialEnd, now, null, null);
+    }
+
+    /** 建订阅并记住账期规则，续费推进按该规则计算（ADR 0049）。 */
+    public static Subscription create(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant now,
+            BillingPeriod billingPeriod) {
+        return create(
+                id,
+                customerId,
+                planCode,
+                amount,
+                currentPeriodStart,
+                currentPeriodEnd,
+                trialEnd,
+                now,
+                billingPeriod,
+                null);
+    }
+
+    /**
+     * 建订阅并记住账期规则与自然月锚定日（ADR 0049）。
+     * <p>
+     * 锚定日让 1/31 起的订阅在 2 月被钳制到 28/29 号后，3 月能回到 31 号。
+     */
+    public static Subscription create(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant now,
+            BillingPeriod billingPeriod,
+            Integer periodAnchorDay) {
+        return new Subscription(
+                id,
+                customerId,
+                planCode,
+                amount,
+                currentPeriodStart,
+                currentPeriodEnd,
+                trialEnd,
+                now,
+                billingPeriod,
+                periodAnchorDay);
     }
 
     /** 从持久化状态恢复，不再走构造期校验与初始状态。 */
@@ -91,8 +160,82 @@ public final class Subscription {
             boolean cancelAtPeriodEnd,
             Instant updatedAt,
             long version) {
+        return restore(
+                id,
+                customerId,
+                planCode,
+                amount,
+                currentPeriodStart,
+                currentPeriodEnd,
+                trialEnd,
+                createdAt,
+                status,
+                cancelAtPeriodEnd,
+                updatedAt,
+                version,
+                null,
+                null);
+    }
+
+    /** 从持久化状态恢复，并带上账期规则快照。 */
+    public static Subscription restore(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant createdAt,
+            SubscriptionStatus status,
+            boolean cancelAtPeriodEnd,
+            Instant updatedAt,
+            long version,
+            BillingPeriod billingPeriod) {
+        return restore(
+                id,
+                customerId,
+                planCode,
+                amount,
+                currentPeriodStart,
+                currentPeriodEnd,
+                trialEnd,
+                createdAt,
+                status,
+                cancelAtPeriodEnd,
+                updatedAt,
+                version,
+                billingPeriod,
+                null);
+    }
+
+    /** 从持久化状态恢复，并带上账期规则与锚定日快照。 */
+    public static Subscription restore(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant createdAt,
+            SubscriptionStatus status,
+            boolean cancelAtPeriodEnd,
+            Instant updatedAt,
+            long version,
+            BillingPeriod billingPeriod,
+            Integer periodAnchorDay) {
         Subscription subscription = new Subscription(
-                id, customerId, planCode, amount, currentPeriodStart, currentPeriodEnd, trialEnd, createdAt);
+                id,
+                customerId,
+                planCode,
+                amount,
+                currentPeriodStart,
+                currentPeriodEnd,
+                trialEnd,
+                createdAt,
+                billingPeriod,
+                periodAnchorDay);
         subscription.status = Objects.requireNonNull(status, "订阅状态不能为空");
         subscription.cancelAtPeriodEnd = cancelAtPeriodEnd;
         subscription.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
@@ -208,6 +351,16 @@ public final class Subscription {
 
     public Instant createdAt() {
         return createdAt;
+    }
+
+    /** 账期规则快照；为空时续费沿用当前账期长度（存量订阅）。 */
+    public BillingPeriod billingPeriod() {
+        return billingPeriod;
+    }
+
+    /** 自然月锚定日；为空表示非自然月账期或存量订阅。 */
+    public Integer periodAnchorDay() {
+        return periodAnchorDay;
     }
 
     public SubscriptionStatus status() {

@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
+import io.github.rock.yichen.pay.core.billing.BillingPeriod;
 import io.github.rock.yichen.pay.core.billing.Plan;
 import io.github.rock.yichen.pay.core.billing.PlanPrice;
 import io.github.rock.yichen.pay.core.billing.PlanPriceStatus;
@@ -28,7 +29,7 @@ public class JdbcPlanRepository implements PlanRepository {
     private static final String LIST_SQL =
             """
             SELECT p.id, p.merchant_id, p.code, p.name, p.amount_minor, p.currency,
-                   p.period_days, p.trial_days, p.status, p.created_at, p.updated_at, p.version,
+                   p.period_unit, p.period_length, p.trial_days, p.status, p.created_at, p.updated_at, p.version,
                    pp.id AS price_id, pp.plan_id AS price_plan_id, pp.version_no AS price_version_no,
                    pp.amount_minor AS price_amount_minor, pp.currency AS price_currency,
                    pp.effective_from AS price_effective_from, pp.status AS price_status,
@@ -83,10 +84,10 @@ public class JdbcPlanRepository implements PlanRepository {
                             """
                             INSERT INTO plan (
                                 id, merchant_id, code, name, amount_minor, currency,
-                                period_days, trial_days, status, created_at, updated_at, version)
+                                period_unit, period_length, trial_days, status, created_at, updated_at, version)
                             VALUES (
                                 :id, :merchantId, :code, :name, :amountMinor, :currency,
-                                :periodDays, :trialDays, :status, :createdAt, :updatedAt, :version)
+                                :periodUnit, :periodLength, :trialDays, :status, :createdAt, :updatedAt, :version)
                             """)
                     .param("id", plan.id())
                     .param("merchantId", merchantId)
@@ -94,7 +95,8 @@ public class JdbcPlanRepository implements PlanRepository {
                     .param("name", plan.name())
                     .param("amountMinor", plan.amount().minorUnits())
                     .param("currency", plan.amount().currency().getCurrencyCode())
-                    .param("periodDays", plan.periodDays())
+                    .param("periodUnit", plan.period().unit().name())
+                    .param("periodLength", plan.period().length())
                     .param("trialDays", plan.trialDays())
                     .param("status", plan.status().name())
                     .param("createdAt", Timestamp.from(plan.createdAt()))
@@ -227,7 +229,7 @@ public class JdbcPlanRepository implements PlanRepository {
                 rs.getString("code"),
                 rs.getString("name"),
                 Money.ofMinor(rs.getLong("amount_minor"), currency),
-                rs.getInt("period_days"),
+                BillingPeriod.of(rs.getString("period_unit"), rs.getInt("period_length")),
                 rs.getInt("trial_days"),
                 PlanStatus.valueOf(rs.getString("status")),
                 createdAt,

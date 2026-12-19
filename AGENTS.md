@@ -76,7 +76,7 @@
 | M38 | 控制台详情与运营下钻 | ✅ 已完成 |
 | M39 | 套餐价目版本化 | ✅ 已完成 |
 | M40 | 存量订阅迁移到新价目 | ✅ 已完成 |
-| M41 | 订阅支付方式换卡与账期精细化 | 🚧 进行中（M41-1 已完成） |
+| M41 | 订阅支付方式换卡与账期精细化 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -587,6 +587,27 @@ M8-M19 摘要：
   审计脱敏、商户切片与 400/404、未登录 401——未登录用例要先取 CSRF，否则会被 CSRF 拦成 403）+
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
+
+- M41-2 自然月账期：新增 `core.billing.PeriodUnit`（`DAY` / `MONTH`）与值对象 `BillingPeriod`
+  （`length` 1–120，`nextEnd(start, anchorDay, zone)`：`DAY` 平移天数，`MONTH` 按 `YearMonth` 推进、
+  日号取 `min(锚定日, 当月天数)`）；`Plan` 的 `int periodDays` 换成 `BillingPeriod period`，
+  `Subscription` 加可空 `billingPeriod` / `periodAnchorDay`（旧 `create` / `restore` 签名保留为委托）；
+  V22 把 `plan.period_days` 重命名为 `period_length` 并加 `period_unit`（默认 `DAY`），
+  `subscription` 加 `period_unit` / `period_length` / `period_anchor_day`（都可空，不回填存量，配
+  `ck_subscription_period_pair` / `ck_subscription_anchor_required` 等约束）；
+  `SubscriptionBillingJob` 有快照按快照推进、没有快照沿用 `Duration` 等长平移，新增
+  `yichen.billing.zone`（默认 `Asia/Shanghai`），`PlanApplicationServiceImpl` 与计费任务共用；
+  `createSubscriptionFromPlan` 抄套餐账期并以 `startAt` 的日号作锚定日；
+  `CreateSubscriptionCommand` / `SubscriptionDetail` 加 `period` / `periodAnchorDay` / `periodUnit` /
+  `periodLength`；开放 API 与控制台建套餐请求改 `periodUnit` + `periodLength`（`periodDays` 保留为
+  `DAY` 别名，`PlanController.resolvePeriod` 统一解析，都缺 400），`PlanDetail` / `PlanRow` 改暴露
+  `periodUnit` + `periodLength`；控制台订阅详情投影 `SubscriptionRow` / `SubscriptionDetailView` 加账期三字段；
+  前端 `Plan` / `CreatePlanInput` 换字段，`PlanListView` 账期列 `formatPeriod`（「1 个月」/「30 天」）、
+  新建表单加「账期单位」单选（默认自然月 1 个月），`SubscriptionDetailView` 新增「计费周期」项
+  （「1 个月（每月 31 日）」/「按当前账期长度滚动（存量订阅）」）；测试 `BillingPeriodTest` 7 例 +
+  `NaturalMonthBillingIntegrationTest` 2 例（锚定日推进与按月套餐建订阅），
+  `PlanIntegrationTest` 断言改 `periodUnit` / `periodLength`；设计取舍见
+  `docs/adr/0049-natural-month-billing-period.md`
 
 ## 合规红线（不可突破）
 

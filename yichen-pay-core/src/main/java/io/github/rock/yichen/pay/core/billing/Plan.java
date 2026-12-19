@@ -9,7 +9,7 @@ import java.util.Objects;
  * 套餐聚合根。商户自己的商品目录：价格、账期长度与试用天数。
  * <p>
  * 金额是价格快照：创建订阅时复制进订阅，之后改套餐不影响存量订阅（ADR 0043）。
- * {@code periodDays} 是等长账期天数，不是自然月。
+ * 账期由 {@link BillingPeriod} 描述：{@code DAY} 为等长天数，{@code MONTH} 为自然月（ADR 0049）。
  */
 public final class Plan {
 
@@ -21,8 +21,8 @@ public final class Plan {
     private final String name;
     /** 每期金额，创建订阅时复制进订阅；改价时同步为在售价目金额（ADR 0046）。 */
     private Money amount;
-    /** 账期长度（天），按等长账期推进。 */
-    private final int periodDays;
+    /** 账期规则：天数等长平移或自然月推进。 */
+    private final BillingPeriod period;
     /** 试用天数，至少 1 天。 */
     private final int trialDays;
     /** 创建时间。 */
@@ -35,7 +35,8 @@ public final class Plan {
     /** 乐观锁版本号，持久化更新成功时递增。 */
     private long version;
 
-    private Plan(String id, String code, String name, Money amount, int periodDays, int trialDays, Instant createdAt) {
+    private Plan(
+            String id, String code, String name, Money amount, BillingPeriod period, int trialDays, Instant createdAt) {
         this.id = requireText(id, "套餐号");
         this.code = requireText(code, "套餐编码");
         this.name = requireText(name, "套餐名称");
@@ -43,13 +44,10 @@ public final class Plan {
         if (amount.isZero() || amount.minorUnits() < 0) {
             throw new IllegalArgumentException("套餐金额必须大于 0");
         }
-        if (periodDays <= 0) {
-            throw new IllegalArgumentException("账期天数必须大于 0");
-        }
         if (trialDays < 1) {
             throw new IllegalArgumentException("试用天数至少 1 天");
         }
-        this.periodDays = periodDays;
+        this.period = Objects.requireNonNull(period, "账期不能为空");
         this.trialDays = trialDays;
         this.createdAt = Objects.requireNonNull(createdAt, "创建时间不能为空");
         this.status = PlanStatus.ACTIVE;
@@ -57,8 +55,8 @@ public final class Plan {
     }
 
     public static Plan create(
-            String id, String code, String name, Money amount, int periodDays, int trialDays, Instant now) {
-        return new Plan(id, code, name, amount, periodDays, trialDays, now);
+            String id, String code, String name, Money amount, BillingPeriod period, int trialDays, Instant now) {
+        return new Plan(id, code, name, amount, period, trialDays, now);
     }
 
     /** 从持久化状态恢复，不再走构造期校验与初始状态。 */
@@ -67,13 +65,13 @@ public final class Plan {
             String code,
             String name,
             Money amount,
-            int periodDays,
+            BillingPeriod period,
             int trialDays,
             PlanStatus status,
             Instant createdAt,
             Instant updatedAt,
             long version) {
-        Plan plan = new Plan(id, code, name, amount, periodDays, trialDays, createdAt);
+        Plan plan = new Plan(id, code, name, amount, period, trialDays, createdAt);
         plan.status = Objects.requireNonNull(status, "套餐状态不能为空");
         plan.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
         plan.version = version;
@@ -135,8 +133,8 @@ public final class Plan {
         return amount;
     }
 
-    public int periodDays() {
-        return periodDays;
+    public BillingPeriod period() {
+        return period;
     }
 
     public int trialDays() {

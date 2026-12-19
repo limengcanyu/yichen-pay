@@ -60,6 +60,8 @@
 | `amount` | 每期金额，最小货币单位为整数 |
 | `trialEnd` | 试用结束时间 |
 | `currentPeriodStart` / `currentPeriodEnd` | 当前账期 |
+| `periodUnit` / `periodLength` | 建订阅时从套餐抄下的账期快照；为空表示存量订阅按当前账期长度等长平移（ADR 0049） |
+| `periodAnchorDay` | 自然月的锚定日（1–31），`1/31 → 2/28 → 3/31` 靠它不漂移 |
 | `status` | 见状态机 |
 | `cancelAtPeriodEnd` | 是否已登记到期取消 |
 
@@ -110,13 +112,14 @@
 | `code` | 商户内唯一编码，建订阅时按它定位套餐 |
 | `name` | 展示名 |
 | `amountMinor` / `currency` | 价格（最小货币单位），建订阅时复制进订阅 |
-| `periodDays` | 账期长度（天），等长账期，不支持自然月 |
+| `periodUnit` | 账期单位：`DAY` 等长天数，`MONTH` 自然月（ADR 0049） |
+| `periodLength` | 周期数量：`DAY` 为天数，`MONTH` 为月数，1–120 |
 | `trialDays` | 试用天数，必须 ≥ 1 |
 | `status` | `ACTIVE` → `ARCHIVED` |
 
 不变量：
 
-1. `code` 与 `name` 非空；`amountMinor > 0`；`periodDays > 0`；`trialDays >= 1`
+1. `code` 与 `name` 非空；`amountMinor > 0`；`periodLength > 0`（≤ 120）；`trialDays >= 1`
 2. `trialDays` 不允许为 0：`Subscription` 要求 `trialEnd > createdAt`，零试用需先改聚合（ADR 0043）
 3. `(merchantId, code)` 唯一，由唯一索引 `uk_plan_merchant_code` 兜底，重复插入返回 false 后由用例转 409
 4. 价格是快照来源而非引用：订阅只保存复制后的金额，改价不影响存量订阅（ADR 0046）

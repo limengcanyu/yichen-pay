@@ -2044,7 +2044,8 @@ paths:
       tags: [订阅]
       summary: 按套餐创建订阅
       description: |
-        按套餐 `code` 建订阅：金额取**当前在售价目**快照，账期长度为 `periodDays` 天，
+        按套餐 `code` 建订阅：金额取**当前在售价目**快照，账期长度与单位抄套餐的
+        `periodUnit` / `periodLength`（`MONTH` 时按自然月并在月末钳制，锚定日取 `startAt` 的日号，ADR 0049），
         试用期从当前时间起算 `trialDays` 天；`startAt` 省略时为当前时间。
         订阅记录价目来源（`plan_price_id`），后续改价不影响它（ADR 0046）。
         套餐非 `ACTIVE`（已归档）返回 409（ADR 0043）。
@@ -3328,13 +3329,17 @@ components:
           type: integer
     CreatePlanConsoleRequest:
       type: object
-      required: [code, name, amountMinor, currency, periodDays]
+      description: |
+        账期以 `periodUnit` + `periodLength` 表达；只传旧的 `periodDays` 时等价于 `DAY` + 该天数（ADR 0049）。
+      required: [code, name, amountMinor, currency]
       properties:
         code: {type: string, example: PRO}
         name: {type: string, example: 专业版}
         amountMinor: {type: integer, format: int64, minimum: 1, example: 19900}
         currency: {type: string, example: CNY}
-        periodDays: {type: integer, minimum: 1, example: 30}
+        periodUnit: {type: string, enum: [DAY, MONTH], default: DAY, description: 账期单位，省略按 DAY}
+        periodLength: {type: integer, minimum: 1, maximum: 120, example: 1, description: 周期数量：DAY 为天数，MONTH 为月数}
+        periodDays: {type: integer, minimum: 1, description: 旧字段，等价于 periodUnit=DAY；与 periodLength 同时出现时忽略}
         trialDays: {type: integer, minimum: 1, default: 14}
         merchantId: {type: string, description: 仅平台管理员生效，商户用户忽略}
     SubscriptionPage:
@@ -3565,20 +3570,24 @@ components:
           type: integer
     CreatePlanRequest:
       type: object
-      required: [code, name, amountMinor, currency, periodDays]
+      description: |
+        账期以 `periodUnit` + `periodLength` 表达；只传旧的 `periodDays` 时等价于 `DAY` + 该天数（ADR 0049）。
+      required: [code, name, amountMinor, currency]
       properties:
         code: {type: string, example: PRO}
         name: {type: string, example: 专业版}
         amountMinor: {type: integer, format: int64, minimum: 1, example: 19900}
         currency: {type: string, example: CNY}
-        periodDays: {type: integer, minimum: 1, example: 30}
+        periodUnit: {type: string, enum: [DAY, MONTH], default: DAY, description: 账期单位，省略按 DAY}
+        periodLength: {type: integer, minimum: 1, maximum: 120, example: 1, description: 周期数量：DAY 为天数，MONTH 为月数}
+        periodDays: {type: integer, minimum: 1, description: 旧字段，等价于 periodUnit=DAY；与 periodLength 同时出现时忽略}
         trialDays: {type: integer, minimum: 1, default: 14, description: 省略按 14 天，必须 ≥ 1}
     PlanDetail:
       type: object
       description: |
         金额是当前在售价的投影，`priceId` / `priceVersion` / `priceEffectiveFrom` 指向
         `retired_at IS NULL` 的那一版价目（ADR 0046）。
-      required: [id, merchantId, code, name, amountMinor, currency, periodDays, trialDays, status, createdAt, updatedAt]
+      required: [id, merchantId, code, name, amountMinor, currency, periodUnit, periodLength, trialDays, status, createdAt, updatedAt]
       properties:
         id: {type: string}
         merchantId: {type: string}
@@ -3586,7 +3595,8 @@ components:
         name: {type: string}
         amountMinor: {type: integer, format: int64}
         currency: {type: string}
-        periodDays: {type: integer}
+        periodUnit: {type: string, enum: [DAY, MONTH], description: 账期单位}
+        periodLength: {type: integer, description: 周期数量：DAY 为天数，MONTH 为月数}
         trialDays: {type: integer}
         status: {type: string, enum: [ACTIVE, ARCHIVED]}
         priceId: {type: string, nullable: true, description: 当前在售价目号}
@@ -3686,6 +3696,9 @@ components:
         periodStart: {type: string, format: date-time}
         periodEnd: {type: string, format: date-time}
         trialEnd: {type: string, format: date-time}
+        periodUnit: {type: string, enum: [DAY, MONTH], nullable: true, description: 账期单位快照，存量为空（ADR 0049）}
+        periodLength: {type: integer, nullable: true, description: 周期数量快照，存量为空}
+        periodAnchorDay: {type: integer, nullable: true, description: 自然月锚定日，非自然月为空}
         cancelAtPeriodEnd: {type: boolean}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}

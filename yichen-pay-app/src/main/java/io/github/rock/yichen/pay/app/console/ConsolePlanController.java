@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.api.PlanController;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.AddPriceCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
@@ -79,7 +80,7 @@ public class ConsolePlanController {
                         request.name(),
                         request.amountMinor(),
                         request.currency(),
-                        request.periodDays(),
+                        resolvePeriod(request.periodDays(), request.periodUnit(), request.periodLength()),
                         request.trialDays()),
                 owner);
         PlanDetail detail = plans.queryPlan(planId, scope);
@@ -89,8 +90,12 @@ public class ConsolePlanController {
                 "PLAN",
                 planId,
                 detail.merchantId(),
-                "控制台创建套餐，编码=" + detail.code() + "，金额=" + detail.amountMinor() + "，账期=" + detail.periodDays() + "天，试用="
-                        + detail.trialDays() + "天");
+                "控制台创建套餐，编码=" + detail.code() + "，金额=" + detail.amountMinor() + "，账期="
+                        + detail.periodLength()
+                        + ("MONTH".equals(detail.periodUnit()) ? " 个月" : " 天")
+                        + "，试用="
+                        + detail.trialDays()
+                        + "天");
         return detail;
     }
 
@@ -172,5 +177,11 @@ public class ConsolePlanController {
                 "控制台迁移存量订阅，价目 v" + result.fromVersion() + "→v" + result.toVersion() + "，迁移=" + result.migrated()
                         + "，跳过=" + result.skipped() + "，剩余=" + result.remaining() + "，批次=" + result.migrationId());
         return result;
+    }
+
+    /** 账期解析与开放 API 保持一致：{@code periodUnit+periodLength} 优先，旧 {@code periodDays} 按天兜底。 */
+    private static io.github.rock.yichen.pay.core.billing.BillingPeriod resolvePeriod(
+            Integer periodDays, String periodUnit, Integer periodLength) {
+        return PlanController.resolvePeriod(periodDays, periodUnit, periodLength);
     }
 }

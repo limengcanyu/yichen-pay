@@ -49,7 +49,8 @@ const plans = [
     name: '专业版',
     amountMinor: 19900,
     currency: 'CNY',
-    periodDays: 30,
+    periodUnit: 'MONTH',
+    periodLength: 1,
     trialDays: 14,
     status: 'ACTIVE',
     createdAt: '2026-12-10T00:00:00Z',
@@ -62,7 +63,8 @@ const plans = [
     name: '旧版',
     amountMinor: 9900,
     currency: 'CNY',
-    periodDays: 30,
+    periodUnit: 'DAY',
+    periodLength: 30,
     trialDays: 14,
     status: 'ARCHIVED',
     createdAt: '2026-11-10T00:00:00Z',
@@ -97,6 +99,7 @@ describe('PlanListView', () => {
     expect(wrapper.text()).toContain('PRO')
     expect(wrapper.text()).toContain('专业版')
     expect(wrapper.text()).toContain('199.00 CNY')
+    expect(wrapper.text()).toContain('1 个月')
     expect(wrapper.text()).toContain('30 天')
     expect(wrapper.text()).toContain('在售')
     expect(wrapper.text()).toContain('已归档')
@@ -336,7 +339,8 @@ describe('PlanListView', () => {
       name: '基础版',
       amountMinor: 9950,
       currency: 'CNY',
-      periodDays: 30,
+      periodUnit: 'MONTH',
+      periodLength: 1,
       trialDays: 14
     })
   })

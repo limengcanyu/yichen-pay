@@ -72,6 +72,8 @@ public interface SubscriptionApplicationService {
      *
      * @param merchantId  订阅归属商户；为空时由调用方的默认商户兜底（ADR 0037）
      * @param planPriceId 金额来源的价目版本；直接建订阅（不经过套餐）时为空（ADR 0046）
+     * @param period      账期规则快照；为空时续费沿用当前账期长度等长平移（ADR 0049）
+     * @param periodAnchorDay 自然月锚定日；非自然月为空
      */
     record CreateSubscriptionCommand(
             String customerId,
@@ -82,7 +84,59 @@ public interface SubscriptionApplicationService {
             Instant periodEnd,
             Instant trialEnd,
             String merchantId,
-            String planPriceId) {
+            String planPriceId,
+            io.github.rock.yichen.pay.core.billing.BillingPeriod period,
+            Integer periodAnchorDay) {
+
+        /** 兼容不记录锚定日的调用方。 */
+        public CreateSubscriptionCommand(
+                String customerId,
+                String planCode,
+                long amountMinor,
+                String currency,
+                Instant periodStart,
+                Instant periodEnd,
+                Instant trialEnd,
+                String merchantId,
+                String planPriceId,
+                io.github.rock.yichen.pay.core.billing.BillingPeriod period) {
+            this(
+                    customerId,
+                    planCode,
+                    amountMinor,
+                    currency,
+                    periodStart,
+                    periodEnd,
+                    trialEnd,
+                    merchantId,
+                    planPriceId,
+                    period,
+                    null);
+        }
+
+        /** 兼容不记录账期规则的调用方。 */
+        public CreateSubscriptionCommand(
+                String customerId,
+                String planCode,
+                long amountMinor,
+                String currency,
+                Instant periodStart,
+                Instant periodEnd,
+                Instant trialEnd,
+                String merchantId,
+                String planPriceId) {
+            this(
+                    customerId,
+                    planCode,
+                    amountMinor,
+                    currency,
+                    periodStart,
+                    periodEnd,
+                    trialEnd,
+                    merchantId,
+                    planPriceId,
+                    null);
+        }
 
         /** 兼容不记录价目来源的调用方。 */
         public CreateSubscriptionCommand(
@@ -94,7 +148,18 @@ public interface SubscriptionApplicationService {
                 Instant periodEnd,
                 Instant trialEnd,
                 String merchantId) {
-            this(customerId, planCode, amountMinor, currency, periodStart, periodEnd, trialEnd, merchantId, null);
+            this(
+                    customerId,
+                    planCode,
+                    amountMinor,
+                    currency,
+                    periodStart,
+                    periodEnd,
+                    trialEnd,
+                    merchantId,
+                    null,
+                    null,
+                    null);
         }
 
         /** 兼容不带商户的调用方，归属落到默认商户。 */
@@ -106,7 +171,7 @@ public interface SubscriptionApplicationService {
                 Instant periodStart,
                 Instant periodEnd,
                 Instant trialEnd) {
-            this(customerId, planCode, amountMinor, currency, periodStart, periodEnd, trialEnd, null, null);
+            this(customerId, planCode, amountMinor, currency, periodStart, periodEnd, trialEnd, null, null, null, null);
         }
     }
 
@@ -126,6 +191,11 @@ public interface SubscriptionApplicationService {
             Instant periodStart,
             Instant periodEnd,
             Instant trialEnd,
+            /** 账期规则快照，存量为空（ADR 0049）。 */
+            String periodUnit,
+            Integer periodLength,
+            /** 自然月锚定日，非自然月为空。 */
+            Integer periodAnchorDay,
             boolean cancelAtPeriodEnd,
             Instant createdAt,
             Instant updatedAt) {}

@@ -1,12 +1,15 @@
 package io.github.rock.yichen.pay.app.billing;
 
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
+import io.github.rock.yichen.pay.core.billing.BillingPeriod;
+import io.github.rock.yichen.pay.core.billing.PeriodUnit;
 import io.github.rock.yichen.pay.core.billing.Plan;
 import io.github.rock.yichen.pay.core.billing.PlanPrice;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.PlanRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Currency;
 import java.util.List;
@@ -32,16 +35,20 @@ public class PlanApplicationServiceImpl implements PlanApplicationService {
     private final Clock clock;
     /** 调用方没有携带商户时的兜底归属。 */
     private final String defaultMerchantId;
+    /** 自然月账期推进使用的时区。 */
+    private final ZoneId zone;
 
     public PlanApplicationServiceImpl(
             PlanRepository plans,
             SubscriptionApplicationService subscriptions,
             Clock clock,
-            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
+            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId,
+            @Value("${yichen.billing.zone:Asia/Shanghai}") String zone) {
         this.plans = plans;
         this.subscriptions = subscriptions;
         this.clock = clock;
         this.defaultMerchantId = defaultMerchantId;
+        this.zone = ZoneId.of(zone);
     }
 
     @Override
@@ -54,7 +61,7 @@ public class PlanApplicationServiceImpl implements PlanApplicationService {
                 command.code(),
                 command.name(),
                 amount,
-                command.periodDays(),
+                command.period(),
                 command.trialDays() == null ? DEFAULT_TRIAL_DAYS : command.trialDays(),
                 now);
         if (!plans.insert(plan, resolveMerchantId(merchantId))) {
@@ -159,10 +166,22 @@ public class PlanApplicationServiceImpl implements PlanApplicationService {
                 amount.minorUnits(),
                 amount.currency().getCurrencyCode(),
                 periodStart,
-                periodStart.plus(plan.periodDays(), ChronoUnit.DAYS),
+                plan.period().nextEnd(periodStart, zone),
                 now.plus(plan.trialDays(), ChronoUnit.DAYS),
                 owner,
-                price == null ? null : price.id()));
+                price == null ? null : price.id(),
+                plan.period(),
+                anchorDay(plan.period(), periodStart)));
+    }
+
+    /**
+     * 自然月账期的锚定日取账期开始日的日号；天数账期不需要锚定。
+     */
+    private Integer anchorDay(BillingPeriod period, Instant periodStart) {
+        if (period.unit() != PeriodUnit.MONTH) {
+            return null;
+        }
+        return periodStart.atZone(zone).getDayOfMonth();
     }
 
     /** 定位套餐并校验归属；越权与不存在统一按不存在处理。 */
@@ -185,7 +204,8 @@ public class PlanApplicationServiceImpl implements PlanApplicationService {
                 plan.name(),
                 plan.amount().minorUnits(),
                 plan.amount().currency().getCurrencyCode(),
-                plan.periodDays(),
+                plan.period().unit().name(),
+                plan.period().length(),
                 plan.trialDays(),
                 plan.status().name(),
                 activePrice == null ? null : activePrice.id(),

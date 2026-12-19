@@ -45,7 +45,7 @@ public class PlanController {
                         request.name(),
                         request.amountMinor(),
                         request.currency(),
-                        request.periodDays(),
+                        resolvePeriod(request.periodDays(), request.periodUnit(), request.periodLength()),
                         request.trialDays()),
                 merchantId);
         return new IdResponse(id);
@@ -95,9 +95,32 @@ public class PlanController {
         return service.listPrices(id, limit, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
-    /** {@code trialDays} 可省略，省略按 14 天。 */
+    /**
+     * 账期以 {@code periodUnit} + {@code periodLength} 表达；只传旧的 {@code periodDays} 时按等长天数。
+     * {@code trialDays} 可省略，省略按 14 天。
+     */
     public record CreatePlanRequest(
-            String code, String name, long amountMinor, String currency, int periodDays, Integer trialDays) {}
+            String code,
+            String name,
+            long amountMinor,
+            String currency,
+            String periodUnit,
+            Integer periodLength,
+            Integer periodDays,
+            Integer trialDays) {}
+
+    /** 账期解析：新字段优先，旧字段按天兜底；都缺时交给值对象抛 400。 */
+    public static io.github.rock.yichen.pay.core.billing.BillingPeriod resolvePeriod(
+            Integer periodDays, String periodUnit, Integer periodLength) {
+        if (periodLength != null) {
+            return io.github.rock.yichen.pay.core.billing.BillingPeriod.of(
+                    periodUnit == null ? "DAY" : periodUnit, periodLength);
+        }
+        if (periodDays != null) {
+            return io.github.rock.yichen.pay.core.billing.BillingPeriod.days(periodDays);
+        }
+        throw new IllegalArgumentException("账期长度不能为空");
+    }
 
     public record AddPriceRequest(long amountMinor, String currency, Instant effectiveFrom) {}
 

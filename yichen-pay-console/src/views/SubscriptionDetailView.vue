@@ -79,6 +79,10 @@
               </div>
             </div>
             <div class="detail-item">
+              <div class="label">计费周期</div>
+              <div class="value">{{ periodLabel }}</div>
+            </div>
+            <div class="detail-item">
               <div class="label">试用结束</div>
               <div class="value time">{{ formatTime(subscription.trialEnd) }}</div>
             </div>
@@ -275,7 +279,7 @@
 
 <script setup lang="ts">
 // 订阅详情：一屏看清订阅状态、支付方式、账单统计与最近账单和扣款尝试（ADR 0045）。
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, CopyDocument, Refresh } from '@element-plus/icons-vue'
@@ -313,6 +317,21 @@ function expiry(method: PaymentMethodSummary): string {
 const route = useRoute()
 const router = useRouter()
 const subscription = ref<SubscriptionOverview | null>(null)
+
+/**
+ * 计费周期：自然月显示「N 个月（每月 X 日）」，按天显示「N 天」；存量订阅没有快照时给出说明（ADR 0049）。
+ */
+const periodLabel = computed(() => {
+  const detail = subscription.value
+  if (!detail || !detail.periodUnit || !detail.periodLength) {
+    return '按当前账期长度滚动（存量订阅）'
+  }
+  if (detail.periodUnit === 'MONTH') {
+    const anchor = detail.periodAnchorDay ? `（每月 ${detail.periodAnchorDay} 日）` : ''
+    return `${detail.periodLength} 个月${anchor}`
+  }
+  return `${detail.periodLength} 天`
+})
 const loading = ref(false)
 
 const rebindVisible = ref(false)

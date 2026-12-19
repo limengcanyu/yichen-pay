@@ -38,7 +38,7 @@
         </el-table-column>
         <el-table-column label="账期" width="110" align="right">
           <template #default="{ row }">
-            <span class="time">{{ row.periodDays }} 天</span>
+            <span class="time">{{ formatPeriod(row) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="试用" width="110" align="right">
@@ -109,8 +109,22 @@
         <el-form-item label="价格（元）" prop="amountYuan">
           <el-input v-model="form.amountYuan" placeholder="例如 199.00" />
         </el-form-item>
-        <el-form-item label="账期（天）" prop="periodDays">
-          <el-input-number v-model="form.periodDays" :min="1" :max="365" :step="1" />
+        <el-form-item label="账期单位">
+          <el-radio-group v-model="form.periodUnit">
+            <el-radio-button value="MONTH">自然月</el-radio-button>
+            <el-radio-button value="DAY">按天</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item
+          :label="form.periodUnit === 'MONTH' ? '账期（月）' : '账期（天）'"
+          prop="periodLength"
+        >
+          <el-input-number
+            v-model="form.periodLength"
+            :min="1"
+            :max="form.periodUnit === 'MONTH' ? 12 : 365"
+            :step="1"
+          />
         </el-form-item>
         <el-form-item label="试用（天）" prop="trialDays">
           <el-input-number v-model="form.trialDays" :min="1" :max="365" :step="1" />
@@ -344,6 +358,12 @@ function priceStatusLabel(status?: string | null): string {
   return PRICE_STATUS_LABELS[status] ?? status
 }
 
+/** 账期展示：自然月显示「N 个月」，按天显示「N 天」（ADR 0049）。 */
+function formatPeriod(row: Plan): string {
+  const length = row.periodLength ?? 0
+  return row.periodUnit === 'MONTH' ? `${length} 个月` : `${length} 天`
+}
+
 const filters = reactive({ status: '' })
 const page = ref(0)
 const size = ref(20)
@@ -384,7 +404,8 @@ const form = reactive({
   code: '',
   name: '',
   amountYuan: '',
-  periodDays: 30,
+  periodUnit: 'MONTH' as 'DAY' | 'MONTH',
+  periodLength: 1,
   trialDays: 14
 })
 
@@ -451,7 +472,8 @@ function openCreate(): void {
   form.code = ''
   form.name = ''
   form.amountYuan = ''
-  form.periodDays = 30
+  form.periodUnit = 'MONTH'
+  form.periodLength = 1
   form.trialDays = 14
   createVisible.value = true
 }
@@ -469,7 +491,8 @@ async function submitCreate(): Promise<void> {
       // 表单按元填写，接口一律用最小货币单位
       amountMinor: Math.round(Number(form.amountYuan) * 100),
       currency: 'CNY',
-      periodDays: form.periodDays,
+      periodUnit: form.periodUnit,
+      periodLength: form.periodLength,
       trialDays: form.trialDays
     })
     ElMessage.success(`套餐已创建：${plan.code}`)
