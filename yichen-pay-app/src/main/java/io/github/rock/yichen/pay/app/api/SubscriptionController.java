@@ -111,6 +111,19 @@ public class SubscriptionController {
         return new IdResponse(invoiceId);
     }
 
+    /** 换套餐：试用期内立即生效，正常计费中登记到下一账期生效（ADR 0051）。 */
+    @PostMapping("/{id}/plan")
+    public SubscriptionDetail changePlan(
+            @PathVariable String id,
+            @RequestBody ChangePlanRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        return service.changePlan(
+                id,
+                new SubscriptionApplicationService.ChangePlanCommand(request.planId()),
+                ApiMerchantScope.of(merchantKey, merchantId));
+    }
+
     @GetMapping("/{id}/invoices")
     public List<InvoiceDetail> listInvoices(
             @PathVariable String id,
@@ -131,6 +144,9 @@ public class SubscriptionController {
 
     /** {@code startAt} 可省略，省略时取当前时刻；账期与试用天数由套餐推导。 */
     public record CreateFromPlanRequest(String customerId, String planCode, Instant startAt) {}
+
+    /** 目标套餐号，金额与账期由套餐在售价目推导。 */
+    public record ChangePlanRequest(String planId) {}
 
     /** {@code dueAt} 可省略，省略时账期结束 + 7 天到期。 */
     public record IssueInvoiceRequest(Instant dueAt) {}

@@ -5,6 +5,7 @@ import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService;
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService.BindCommand;
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService.PaymentMethodDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
+import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.ChangePlanCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
@@ -204,6 +205,32 @@ public class ConsoleBillingController {
                 scope,
                 "控制台换卡，渠道=" + detail.provider() + "，卡=" + detail.brand() + " **** " + detail.last4() + "，"
                         + detail.expMonth() + "/" + detail.expYear());
+        return detail;
+    }
+
+    /**
+     * 换套餐：试用期内立即生效，正常计费中登记到下一账期生效（ADR 0051）。
+     * 商户用户只能换本商户的套餐，越权与不存在统一 404。
+     */
+    @PostMapping("/billing/subscriptions/{subscriptionId}/plan")
+    public SubscriptionDetail changePlan(
+            @PathVariable String subscriptionId,
+            @RequestBody ConsoleViews.ChangePlanRequest request,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        SubscriptionDetail detail =
+                subscriptions.changePlan(subscriptionId, new ChangePlanCommand(request.planId()), scope);
+        auditRecorder.record(
+                authentication,
+                "SUBSCRIPTION_PLAN_CHANGE",
+                "SUBSCRIPTION",
+                subscriptionId,
+                scope,
+                "控制台换套餐，目标=" + detail.planCode() + "，金额=" + detail.amountMinor() + "，待生效="
+                        + (detail.pendingPlanCode() == null
+                                ? "无（已生效）"
+                                : detail.pendingPlanCode() + " @" + detail.pendingEffectiveAt()));
         return detail;
     }
 

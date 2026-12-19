@@ -27,6 +27,7 @@
         <div class="page-head-actions">
           <el-button :icon="CopyDocument" @click="copyText(subscription.id)">复制订阅号</el-button>
           <el-button :icon="Refresh" @click="load">刷新</el-button>
+          <el-button v-if="canChangePlan" @click="openChangePlan">换套餐</el-button>
           <el-button type="primary" @click="openSubscriptionInvoices">查看全部账单</el-button>
         </div>
       </div>
@@ -69,6 +70,16 @@
               <div class="label">订阅金额</div>
               <div class="value strong">
                 {{ formatAmount(subscription.amountMinor, subscription.currency) }}
+              </div>
+            </div>
+            <div v-if="subscription.pendingPlanCode" class="detail-item">
+              <div class="label">待生效套餐</div>
+              <div class="value">
+                <span class="status-pill is-warning">{{ subscription.pendingPlanCode }}</span>
+                {{ pendingAmountLabel }}
+                <div class="cell-sub time">
+                  生效时间 {{ formatTime(subscription.pendingEffectiveAt) }}
+                </div>
               </div>
             </div>
             <div class="detail-item">
@@ -273,6 +284,36 @@
           <el-button type="primary" :loading="rebinding" @click="submitRebind">确认换卡</el-button>
         </template>
       </el-dialog>
+
+      <!-- 换套餐：试用期立即生效，正常计费中登记到下一账期（ADR 0051） -->
+      <el-dialog v-model="changePlanVisible" title="换套餐" width="480px">
+        <el-form label-width="96px">
+          <el-form-item label="目标套餐">
+            <el-select
+              v-model="changePlanForm.planId"
+              filterable
+              placeholder="选择在售套餐"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="plan in planOptions"
+                :key="plan.id"
+                :label="`${plan.code} · ${plan.name}`"
+                :value="plan.id"
+              />
+            </el-select>
+          </el-form-item>
+        </el-form>
+        <p class="hint">
+          试用期内立即生效；正常计费中的订阅登记到下一账期生效，不产生退款与补差。已有账单不重开。
+        </p>
+        <template #footer>
+          <el-button @click="changePlanVisible = false">取消</el-button>
+          <el-button type="primary" :loading="changingPlan" @click="submitChangePlan">
+            确认换套餐
+          </el-button>
+        </template>
+      </el-dialog>
     </template>
   </div>
 </template>
@@ -284,9 +325,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, CopyDocument, Refresh } from '@element-plus/icons-vue'
 
-import { bindSubscriptionPaymentMethod, getSubscriptionDetail } from '@/api/console'
+import {
+  bindSubscriptionPaymentMethod,
+  changeSubscriptionPlan,
+  getSubscriptionDetail,
+  listPlans
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { PaymentMethodSummary, SubscriptionOverview } from '@/api/types'
+import type { PaymentMethodSummary, Plan, SubscriptionOverview } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
@@ -344,6 +390,63 @@ const rebindForm = reactive({
   expMonth: 12,
   expYear: new Date().getFullYear() + 3
 })
+
+/** 只有试用中与正常计费可以换套餐；逾期与已取消先收口状态（ADR 0051）。 */
+const canChangePlan = computed(() =>
+  ['TRIALING', 'ACTIVE'].includes(subscription.value?.status ?? '')
+)
+
+const pendingAmountLabel = computed(() => {
+  const detail = subscription.value
+  if (!detail || detail.pendingAmountMinor == null) {
+    return ''
+  }
+  return formatAmount(detail.pendingAmountMinor, detail.currency)
+})
+
+const changePlanVisible = ref(false)
+const changingPlan = ref(false)
+const planOptions = ref<Plan[]>([])
+const changePlanForm = reactive({ planId: '' })
+
+async function openChangePlan(): Promise<void> {
+  changePlanForm.planId = ''
+  changePlanVisible.value = true
+  try {
+    const page = await listPlans({ page: 0, size: 50, status: 'ACTIVE' })
+    // 当前套餐不可选：没有任何变化会被后端拒成 400
+    planOptions.value = page.items.filter((plan) => plan.code !== subscription.value?.planCode)
+  } catch (e) {
+    planOptions.value = []
+    ElMessage.error(errorMessage(e))
+  }
+}
+
+async function submitChangePlan(): Promise<void> {
+  const current = subscription.value
+  if (!current) {
+    return
+  }
+  if (!changePlanForm.planId) {
+    ElMessage.error('请选择目标套餐')
+    return
+  }
+  changingPlan.value = true
+  try {
+    const detail = await changeSubscriptionPlan(current.id, changePlanForm.planId)
+    ElMessage.success(
+      detail.pendingPlanCode
+        ? `已登记换套餐，${formatTime(detail.pendingEffectiveAt)} 生效`
+        : `已切换到套餐 ${detail.planCode}`
+    )
+    changePlanVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    changingPlan.value = false
+  }
+}
 
 function openRebind(): void {
   const method = subscription.value?.paymentMethod

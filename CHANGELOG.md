@@ -7,6 +7,13 @@
 
 ### 新增
 
+- M42-2 订阅换套餐：`TRIALING` 立即切换套餐与金额（试用期未收款，不做折算），`ACTIVE` 登记为待生效
+  （`pending_plan_code` / `pending_amount_minor` / `pending_plan_price_id`，V23），到当前账期结束后由计费
+  任务切换并按新金额出账——**不折算、不退款、不重开账单**；`PAST_DUE` / `CANCELED`、归档套餐、缺在售价目、
+  币种变更、与当前套餐等价一律 409；新增开放 API `POST /api/subscriptions/{id}/plan` 与控制台
+  `POST /api/console/billing/subscriptions/{subscriptionId}/plan`（审计 `SUBSCRIPTION_PLAN_CHANGE`），
+  订阅详情可看目标套餐、金额与生效时间；控制台订阅详情页新增「换套餐」对话框，非试用/正常计费状态不展示入口
+  （ADR 0051）
 - M42-1 试用到期收口：新增 `TrialExpiryJob`（`yichen.billing.trial-expiry-cron`，默认每小时第 15 分钟），
   试用到期自动确保当前账期出账——有支付方式的把账单到期时间设成当前时刻交给自动扣款任务，
   扣款成功转 `ACTIVE`；无支付方式的在 `yichen.billing.trial-grace-days`（默认 14 天）内保持 `TRIALING`，

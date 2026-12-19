@@ -50,6 +50,9 @@ public final class ConsoleViews {
     public record BindPaymentMethodRequest(
             String provider, String token, String brand, String last4, Integer expMonth, Integer expYear) {}
 
+    /** 控制台换套餐请求：只给目标套餐号，金额与账期由套餐在售价目推导（ADR 0051）。 */
+    public record ChangePlanRequest(String planId) {}
+
     /** 账单作废原因，必填，去首尾空白后 1–200 字（ADR 0042）。 */
     public record VoidInvoiceRequest(String reason) {}
 
@@ -230,6 +233,8 @@ public final class ConsoleViews {
             String periodUnit,
             Integer periodLength,
             Integer periodAnchorDay,
+            String pendingPlanCode,
+            Long pendingAmountMinor,
             boolean cancelAtPeriodEnd,
             Instant createdAt,
             Instant updatedAt) {}
@@ -271,6 +276,12 @@ public final class ConsoleViews {
             String periodUnit,
             Integer periodLength,
             Integer periodAnchorDay,
+            /** 待生效套餐编码；为空表示没有待生效变更（ADR 0051）。 */
+            String pendingPlanCode,
+            /** 待生效每期金额，分。 */
+            Long pendingAmountMinor,
+            /** 待生效变更的生效时间，等于当前账期结束。 */
+            Instant pendingEffectiveAt,
             boolean cancelAtPeriodEnd,
             Instant createdAt,
             Instant updatedAt,

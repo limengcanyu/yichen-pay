@@ -3,13 +3,19 @@ import ElementPlus from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getSubscriptionDetailMock, bindSubscriptionPaymentMethodMock, pushMock } = vi.hoisted(
-  () => ({
-    getSubscriptionDetailMock: vi.fn(),
-    bindSubscriptionPaymentMethodMock: vi.fn(),
-    pushMock: vi.fn()
-  })
-)
+const {
+  getSubscriptionDetailMock,
+  bindSubscriptionPaymentMethodMock,
+  changeSubscriptionPlanMock,
+  listPlansMock,
+  pushMock
+} = vi.hoisted(() => ({
+  getSubscriptionDetailMock: vi.fn(),
+  bindSubscriptionPaymentMethodMock: vi.fn(),
+  changeSubscriptionPlanMock: vi.fn(),
+  listPlansMock: vi.fn(),
+  pushMock: vi.fn()
+}))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -19,6 +25,8 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/console', () => ({
   getSubscriptionDetail: getSubscriptionDetailMock,
   bindSubscriptionPaymentMethod: bindSubscriptionPaymentMethodMock,
+  changeSubscriptionPlan: changeSubscriptionPlanMock,
+  listPlans: listPlansMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -104,6 +112,8 @@ describe('SubscriptionDetailView', () => {
   beforeEach(() => {
     getSubscriptionDetailMock.mockReset().mockResolvedValue(baseDetail)
     bindSubscriptionPaymentMethodMock.mockReset()
+    changeSubscriptionPlanMock.mockReset()
+    listPlansMock.mockReset()
     pushMock.mockReset()
   })
 
@@ -229,5 +239,76 @@ describe('SubscriptionDetailView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('未找到订阅')
+  })
+
+  it('有待生效变更时展示目标套餐、金额与生效时间', async () => {
+    getSubscriptionDetailMock.mockResolvedValue({
+      ...baseDetail,
+      pendingPlanCode: 'TEAM',
+      pendingAmountMinor: 29900,
+      pendingEffectiveAt: '2026-12-31T00:00:00Z'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('待生效套餐')
+    expect(wrapper.text()).toContain('TEAM')
+    expect(wrapper.text()).toContain('299.00 CNY')
+    expect(wrapper.text()).toContain('生效时间')
+  })
+
+  it('换套餐对话框只列在售且排除当前套餐，提交目标套餐后刷新详情', async () => {
+    listPlansMock.mockResolvedValue({
+      items: [
+        { id: 'PLAN-PRO', code: 'PRO', name: '专业版', amountMinor: 19900, currency: 'CNY' },
+        { id: 'PLAN-TEAM', code: 'TEAM', name: '团队版', amountMinor: 29900, currency: 'CNY' }
+      ],
+      total: 2,
+      page: 0,
+      size: 50
+    })
+    changeSubscriptionPlanMock.mockResolvedValue({
+      ...baseDetail,
+      pendingPlanCode: 'TEAM',
+      pendingAmountMinor: 29900,
+      pendingEffectiveAt: '2026-12-31T00:00:00Z'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const changeButton = wrapper.findAll('button').find((item) => item.text() === '换套餐')
+    expect(changeButton).toBeTruthy()
+    await changeButton!.trigger('click')
+    await flushPromises()
+
+    expect(listPlansMock).toHaveBeenCalledWith({ page: 0, size: 50, status: 'ACTIVE' })
+    const optionLabels = wrapper
+      .findAllComponents({ name: 'ElOption' })
+      .map((item) => item.props('label'))
+    // 当前套餐 PRO 不出现在选项里
+    expect(optionLabels).not.toContain('PRO · 专业版')
+    expect(optionLabels).toContain('TEAM · 团队版')
+
+    const select = wrapper.findComponent({ name: 'ElSelect' })
+    expect(select.exists()).toBe(true)
+    select.vm.$emit('update:modelValue', 'PLAN-TEAM')
+    await flushPromises()
+
+    const submit = wrapper.findAll('button').find((item) => item.text() === '确认换套餐')
+    expect(submit).toBeTruthy()
+    await submit!.trigger('click')
+    await flushPromises()
+
+    expect(changeSubscriptionPlanMock).toHaveBeenCalledWith('SUB-1', 'PLAN-TEAM')
+    expect(getSubscriptionDetailMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('逾期订阅不展示换套餐入口', async () => {
+    getSubscriptionDetailMock.mockResolvedValue({ ...baseDetail, status: 'PAST_DUE' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const labels = wrapper.findAll('button').map((item) => item.text())
+    expect(labels).not.toContain('换套餐')
   })
 })

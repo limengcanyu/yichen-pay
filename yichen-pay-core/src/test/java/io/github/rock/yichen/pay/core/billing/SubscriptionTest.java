@@ -291,6 +291,70 @@ class SubscriptionTest {
         assertEquals(Money.ofMinor(9_900, CNY), subscription.amount());
     }
 
+    @Test
+    @DisplayName("试用期内换套餐立即生效并清空待生效变更")
+    void changesPlanImmediatelyWhileTrialing() {
+        Subscription subscription = newSubscription();
+
+        subscription.changePlanNow("TEAM", Money.ofMinor(19_900, CNY), "PRC-2", NOW);
+
+        assertEquals("TEAM", subscription.planCode());
+        assertEquals(Money.ofMinor(19_900, CNY), subscription.amount());
+        assertEquals("PRC-2", subscription.planPriceId());
+        assertFalse(subscription.hasPendingPlanChange());
+        assertEquals(SubscriptionStatus.TRIALING, subscription.status());
+    }
+
+    @Test
+    @DisplayName("正常计费中换套餐登记到下一账期，推进时切换并按新金额出账")
+    void schedulesPlanChangeUntilNextPeriod() {
+        Subscription subscription = activeSubscription();
+
+        subscription.schedulePlanChange("TEAM", Money.ofMinor(19_900, CNY), "PRC-2", NOW);
+
+        assertEquals("PRO", subscription.planCode());
+        assertEquals(Money.ofMinor(9_900, CNY), subscription.amount());
+        assertTrue(subscription.hasPendingPlanChange());
+        assertEquals("TEAM", subscription.pendingPlanCode());
+
+        Instant nextStart = PERIOD_END;
+        Instant nextEnd = PERIOD_END.plus(Duration.ofDays(30));
+        subscription.advancePeriod(nextStart, nextEnd, PERIOD_END);
+
+        assertEquals("TEAM", subscription.planCode());
+        assertEquals(Money.ofMinor(19_900, CNY), subscription.amount());
+        assertEquals("PRC-2", subscription.planPriceId());
+        assertFalse(subscription.hasPendingPlanChange());
+        assertEquals(nextStart, subscription.currentPeriodStart());
+    }
+
+    @Test
+    @DisplayName("换到相同套餐与金额被拒绝，撤销登记清空待生效变更")
+    void rejectsSamePlanAndCancelsPending() {
+        Subscription subscription = activeSubscription();
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> subscription.schedulePlanChange("PRO", Money.ofMinor(9_900, CNY), null, NOW));
+
+        subscription.schedulePlanChange("TEAM", Money.ofMinor(19_900, CNY), null, NOW);
+        subscription.cancelPendingPlanChange(NOW);
+
+        assertFalse(subscription.hasPendingPlanChange());
+        assertEquals("PRO", subscription.planCode());
+    }
+
+    @Test
+    @DisplayName("到期取消时清空未生效的换套餐登记")
+    void clearsPendingPlanChangeOnCancel() {
+        Subscription subscription = activeSubscription();
+        subscription.schedulePlanChange("TEAM", Money.ofMinor(19_900, CNY), null, NOW);
+
+        subscription.cancel(NOW);
+
+        assertTrue(subscription.isCancelAtPeriodEnd());
+        assertFalse(subscription.hasPendingPlanChange());
+    }
+
     private Subscription newSubscription() {
         return Subscription.create(
                 "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, TRIAL_END, NOW);

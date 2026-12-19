@@ -58,12 +58,14 @@
 | `customerId` | 客户标识，对应商户侧客户 |
 | `planCode` | 套餐编码 |
 | `amount` | 每期金额，最小货币单位为整数 |
+| `planPriceId` | 建订阅 / 换套餐时使用的价目版本，可空；金额仍是快照（ADR 0046） |
 | `trialEnd` | 试用结束时间 |
 | `currentPeriodStart` / `currentPeriodEnd` | 当前账期 |
 | `periodUnit` / `periodLength` | 建订阅时从套餐抄下的账期快照；为空表示存量订阅按当前账期长度等长平移（ADR 0049） |
 | `periodAnchorDay` | 自然月的锚定日（1–31），`1/31 → 2/28 → 3/31` 靠它不漂移 |
 | `status` | 见状态机；`TRIALING` 到期后由试用到期任务出账并分流（ADR 0050） |
 | `cancelAtPeriodEnd` | 是否已登记到期取消 |
+| `pendingPlanCode` / `pendingAmount` / `pendingPlanPriceId` | 待生效套餐变更；`ACTIVE` 换套餐登记在这里，下一账期推进时应用并清空（ADR 0051） |
 
 不变量：
 
@@ -75,6 +77,9 @@
 6. `reprice` 迁移到新价目（ADR 0047）：只换金额快照，不动账期、状态与 `updatedAt`
    （`updatedAt` 被逾期宽限期当作进入逾期的时间点，ADR 0039）；只允许 `TRIALING` / `ACTIVE`
 7. 存量订阅迁移只改 `amount` 与 `plan_price_id` 两列，`updated_at` 保持原值，`version` 照常自增
+8. 换套餐（ADR 0051）：`TRIALING` 用 `changePlanNow` 立即替换并清空待生效；`ACTIVE` 用
+   `schedulePlanChange` 只登记待生效，当前账期金额与已出账单不动；`PAST_DUE` / `CANCELED` 拒绝。
+   币种不可变，目标与当前套餐（编码 + 金额）一致即拒；取消与到期取消都会清空待生效变更
 
 ## Invoice 账单
 

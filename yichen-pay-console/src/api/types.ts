@@ -380,6 +380,12 @@ export interface SubscriptionDetail {
   periodLength?: number | null
   /** 自然月锚定日，非自然月为空。 */
   periodAnchorDay?: number | null
+  /** 待生效套餐编码；为空表示没有待生效变更（ADR 0051）。 */
+  pendingPlanCode?: string | null
+  /** 待生效每期金额，分。 */
+  pendingAmountMinor?: number | null
+  /** 待生效变更的生效时间，等于当前账期结束。 */
+  pendingEffectiveAt?: string | null
   cancelAtPeriodEnd: boolean
   createdAt: string
   updatedAt: string
@@ -459,6 +465,12 @@ export interface SubscriptionOverview {
   periodLength?: number | null
   /** 自然月锚定日，非自然月为空。 */
   periodAnchorDay?: number | null
+  /** 待生效套餐编码；为空表示没有待生效变更（ADR 0051）。 */
+  pendingPlanCode?: string | null
+  /** 待生效每期金额，分。 */
+  pendingAmountMinor?: number | null
+  /** 待生效变更的生效时间，等于当前账期结束。 */
+  pendingEffectiveAt?: string | null
   cancelAtPeriodEnd: boolean
   createdAt: string
   updatedAt: string

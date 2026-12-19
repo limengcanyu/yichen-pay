@@ -61,6 +61,17 @@ public interface SubscriptionApplicationService {
 
     void voidInvoice(String invoiceId, VoidInvoiceCommand command, String scopeMerchantId);
 
+    /**
+     * 换套餐：试用期内立即生效，正常计费中登记为下一账期生效（ADR 0051）。
+     *
+     * @throws PlanChangeRejectedException 套餐已归档或目标与当前等价
+     */
+    default SubscriptionDetail changePlan(String subscriptionId, ChangePlanCommand command) {
+        return changePlan(subscriptionId, command, null);
+    }
+
+    SubscriptionDetail changePlan(String subscriptionId, ChangePlanCommand command, String scopeMerchantId);
+
     default List<InvoiceDetail> listInvoices(String subscriptionId, int limit) {
         return listInvoices(subscriptionId, limit, null);
     }
@@ -181,6 +192,9 @@ public interface SubscriptionApplicationService {
     /** 作废原因，去首尾空白后 1–200 字。 */
     record VoidInvoiceCommand(String reason) {}
 
+    /** 换套餐命令：只指定目标套餐，金额与账期由套餐的在售价目推导。 */
+    record ChangePlanCommand(String planId) {}
+
     record SubscriptionDetail(
             String id,
             String customerId,
@@ -196,6 +210,12 @@ public interface SubscriptionApplicationService {
             Integer periodLength,
             /** 自然月锚定日，非自然月为空。 */
             Integer periodAnchorDay,
+            /** 待生效套餐编码；为空表示没有待生效变更（ADR 0051）。 */
+            String pendingPlanCode,
+            /** 待生效每期金额，分。 */
+            Long pendingAmountMinor,
+            /** 待生效变更的生效时间，等于当前账期结束。 */
+            Instant pendingEffectiveAt,
             boolean cancelAtPeriodEnd,
             Instant createdAt,
             Instant updatedAt) {}

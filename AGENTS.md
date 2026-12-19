@@ -77,7 +77,7 @@
 | M39 | 套餐价目版本化 | ✅ 已完成 |
 | M40 | 存量订阅迁移到新价目 | ✅ 已完成 |
 | M41 | 订阅支付方式换卡与账期精细化 | ✅ 已完成 |
-| M42 | 试用到期收口 | 🚧 进行中（M42-1 已完成） |
+| M42 | 订阅变更收口 | 🚧 进行中（M42-1、M42-2 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -588,6 +588,19 @@ M8-M19 摘要：
   审计脱敏、商户切片与 400/404、未登录 401——未登录用例要先取 CSRF，否则会被 CSRF 拦成 403）+
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
+
+- M42-2 订阅换套餐：`Subscription.planCode` 由 final 改可变，新增 `planPriceId` /
+  `pendingPlanCode` / `pendingAmount` / `pendingPlanPriceId` 四个字段，`restore` 加 18 参主实现（旧
+  12/13/14 参重载委托）；新增 `changePlanNow`（仅 `TRIALING`，立即替换并清空待生效）、
+  `schedulePlanChange`（仅 `ACTIVE`，只登记待生效）、`cancelPendingPlanChange`，`advancePeriod` 先应用
+  pending 再推进账期，`cancel` 与到期取消都清空 pending；V23 加 `pending_plan_code` /
+  `pending_amount_minor` / `pending_plan_price_id` 三列 + FK 与两约束；`SubscriptionApplicationService.changePlan`
+  校验商户归属、套餐在售、在售价目、币种、等价拒绝（`PlanChangeRejectedException` → 409）后按状态分流；
+  开放 API `POST /api/subscriptions/{id}/plan`、控制台 `POST /api/console/billing/subscriptions/{id}/plan`
+  （审计 `SUBSCRIPTION_PLAN_CHANGE`），控制台订阅行与详情补三字段（`pendingEffectiveAt` 取当前账期结束）；
+  **不折算、不退款、不重开账单**，proration 留 M42-3；测试 `SubscriptionTest` 4 例 +
+  `SubscriptionPlanChangeIntegrationTest` 4 例 + `ConsoleSubscriptionPlanChangeIntegrationTest` 2 例；
+  设计取舍见 `docs/adr/0051-subscription-plan-change.md`
 
 - M42-1 试用到期收口：新增 `TrialExpiryJob`（`yichen.billing.trial-expiry-cron`，默认每小时第 15 分钟），
   扫 `TRIALING` 且 `trial_end <= asOf` 的订阅（`SubscriptionRepository.findTrialExpired` /

@@ -93,13 +93,15 @@ public class ConsoleSecurityConfig {
                                 "/api/console/billing/invoices/*",
                                 "/api/console/billing/charge-attempts")
                         .authenticated()
-                        // 取消、结束试用、手动出账与账单作废是商户自助动作，不扣钱；越权由用例层按 404 拒绝
+                        // 取消、结束试用、手动出账、换卡、换套餐与账单作废是商户自助动作，不扣钱；
+                        // 越权由用例层按 404 拒绝
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/console/billing/subscriptions/*/cancel",
                                 "/api/console/billing/subscriptions/*/activate",
                                 "/api/console/billing/subscriptions/*/invoices",
                                 "/api/console/billing/subscriptions/*/payment-method",
+                                "/api/console/billing/subscriptions/*/plan",
                                 "/api/console/billing/invoices/*/void")
                         .authenticated()
                         .requestMatchers("/api/console/billing/**")

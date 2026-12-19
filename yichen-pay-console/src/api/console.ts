@@ -411,6 +411,18 @@ export async function listPlanPrices(planId: string): Promise<PlanPrice[]> {
 }
 
 /** 改价：退役在售价并插入新版本，已归档/同价/币种变更后端返回 409。 */
+/** 换套餐：试用期立即生效，正常计费中登记到下一账期生效（ADR 0051）。 */
+export async function changeSubscriptionPlan(
+  subscriptionId: string,
+  planId: string
+): Promise<SubscriptionDetail> {
+  const { data } = await http.post<SubscriptionDetail>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/plan`,
+    { planId }
+  )
+  return data
+}
+
 /** 控制台换卡：绑定即替换，返回脱敏详情（ADR 0048）。 */
 export async function bindSubscriptionPaymentMethod(
   subscriptionId: string,

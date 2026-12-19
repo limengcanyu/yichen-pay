@@ -1204,6 +1204,45 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/billing/subscriptions/{subscriptionId}/plan:
+    post:
+      tags: [控制台]
+      summary: 换套餐
+      description: |
+        与开放 API 同一用例：`TRIALING` 立即生效，`ACTIVE` 登记到下一账期生效，不折算、不退款；
+        商户用户只能换本商户订阅，越权与不存在统一 404，写 `SUBSCRIPTION_PLAN_CHANGE` 审计（ADR 0051）。
+      operationId: consoleChangeSubscriptionPlan
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePlanRequest'
+      responses:
+        '200':
+          description: 换套餐后的订阅
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/console/billing/subscriptions/{subscriptionId}/payment-method:
     post:
       tags: [控制台]
@@ -2149,6 +2188,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/subscriptions/{id}/plan:
+    post:
+      tags: [订阅]
+      summary: 换套餐
+      description: |
+        `TRIALING` 立即切换（试用期还没收过钱，不做折算）；`ACTIVE` 登记为待生效，到当前账期结束后
+        由计费任务切换并按新金额出账，不产生退款与补差；`PAST_DUE` / `CANCELED` 返回 409。
+        目标套餐必须同商户、在售且有在售价目，币种不可变，与当前套餐等价同样 409（ADR 0051）。
+      operationId: changeSubscriptionPlan
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePlanRequest'
+      responses:
+        '200':
+          description: 换套餐后的订阅；`ACTIVE` 换套餐时带 `pendingPlanCode` 与 `pendingEffectiveAt`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/subscriptions/{id}/activate:
     post:
       tags: [订阅]
@@ -3683,6 +3758,11 @@ components:
       type: object
       properties:
         dueAt: {type: string, format: date-time, description: 省略时账期结束 + 7 天}
+    ChangePlanRequest:
+      type: object
+      required: [planId]
+      properties:
+        planId: {type: string, description: 目标套餐 ID，必须与本订阅同商户且在售}
     SubscriptionDetail:
       type: object
       required: [id, customerId, planCode, amountMinor, currency, status, periodStart, periodEnd, trialEnd, cancelAtPeriodEnd, createdAt, updatedAt]
@@ -3699,6 +3779,9 @@ components:
         periodUnit: {type: string, enum: [DAY, MONTH], nullable: true, description: 账期单位快照，存量为空（ADR 0049）}
         periodLength: {type: integer, nullable: true, description: 周期数量快照，存量为空}
         periodAnchorDay: {type: integer, nullable: true, description: 自然月锚定日，非自然月为空}
+        pendingPlanCode: {type: string, nullable: true, description: 待生效套餐编码，为空表示没有待生效变更（ADR 0051）}
+        pendingAmountMinor: {type: integer, format: int64, nullable: true, description: 待生效每期金额，分}
+        pendingEffectiveAt: {type: string, format: date-time, nullable: true, description: 待生效变更的生效时间，等于当前账期结束}
         cancelAtPeriodEnd: {type: boolean}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}

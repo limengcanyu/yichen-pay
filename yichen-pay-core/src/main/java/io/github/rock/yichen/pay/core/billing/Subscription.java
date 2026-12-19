@@ -16,8 +16,8 @@ public final class Subscription {
     private final String id;
     /** 外部客户标识，用于聚合同一客户的订阅。 */
     private final String customerId;
-    /** 套餐编码，决定计费规则与价格。 */
-    private final String planCode;
+    /** 套餐编码，决定计费规则与价格；换套餐时替换（ADR 0051）。 */
+    private String planCode;
     /** 每期扣款金额；迁移到新价目会替换它（ADR 0047），其余状态变更不动。 */
     private Money amount;
     /** 试用结束时间，必须晚于创建时间。 */
@@ -45,6 +45,14 @@ public final class Subscription {
     private Instant updatedAt;
     /** 乐观锁版本号，持久化更新成功时递增。 */
     private long version;
+    /** 当前金额来源的价目版本；换套餐后指向新套餐的在售价目，为空表示来源不可考（ADR 0046/0051）。 */
+    private String planPriceId;
+    /** 待生效的套餐编码：{@code ACTIVE} 换套餐在下一账期生效，为空表示没有待生效变更（ADR 0051）。 */
+    private String pendingPlanCode;
+    /** 待生效的每期金额。 */
+    private Money pendingAmount;
+    /** 待生效金额来源的价目版本。 */
+    private String pendingPlanPriceId;
 
     private Subscription(
             String id,
@@ -56,7 +64,8 @@ public final class Subscription {
             Instant trialEnd,
             Instant createdAt,
             BillingPeriod billingPeriod,
-            Integer periodAnchorDay) {
+            Integer periodAnchorDay,
+            String planPriceId) {
         this.id = requireText(id, "订阅号");
         this.customerId = requireText(customerId, "客户号");
         this.planCode = requireText(planCode, "套餐编码");
@@ -76,6 +85,7 @@ public final class Subscription {
         if (!trialEnd.isAfter(createdAt)) {
             throw new IllegalArgumentException("试用结束时间必须晚于创建时间");
         }
+        this.planPriceId = planPriceId;
         this.status = SubscriptionStatus.TRIALING;
         this.updatedAt = createdAt;
     }
@@ -143,7 +153,8 @@ public final class Subscription {
                 trialEnd,
                 now,
                 billingPeriod,
-                periodAnchorDay);
+                periodAnchorDay,
+                null);
     }
 
     /** 从持久化状态恢复，不再走构造期校验与初始状态。 */
@@ -173,6 +184,10 @@ public final class Subscription {
                 cancelAtPeriodEnd,
                 updatedAt,
                 version,
+                null,
+                null,
+                null,
+                null,
                 null,
                 null);
     }
@@ -206,6 +221,10 @@ public final class Subscription {
                 updatedAt,
                 version,
                 billingPeriod,
+                null,
+                null,
+                null,
+                null,
                 null);
     }
 
@@ -225,6 +244,47 @@ public final class Subscription {
             long version,
             BillingPeriod billingPeriod,
             Integer periodAnchorDay) {
+        return restore(
+                id,
+                customerId,
+                planCode,
+                amount,
+                currentPeriodStart,
+                currentPeriodEnd,
+                trialEnd,
+                createdAt,
+                status,
+                cancelAtPeriodEnd,
+                updatedAt,
+                version,
+                billingPeriod,
+                periodAnchorDay,
+                null,
+                null,
+                null,
+                null);
+    }
+
+    /** 从持久化状态恢复，带上价目来源与待生效套餐变更（ADR 0051）。 */
+    public static Subscription restore(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant createdAt,
+            SubscriptionStatus status,
+            boolean cancelAtPeriodEnd,
+            Instant updatedAt,
+            long version,
+            BillingPeriod billingPeriod,
+            Integer periodAnchorDay,
+            String planPriceId,
+            String pendingPlanCode,
+            Money pendingAmount,
+            String pendingPlanPriceId) {
         Subscription subscription = new Subscription(
                 id,
                 customerId,
@@ -235,11 +295,15 @@ public final class Subscription {
                 trialEnd,
                 createdAt,
                 billingPeriod,
-                periodAnchorDay);
+                periodAnchorDay,
+                planPriceId);
         subscription.status = Objects.requireNonNull(status, "订阅状态不能为空");
         subscription.cancelAtPeriodEnd = cancelAtPeriodEnd;
         subscription.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
         subscription.version = version;
+        subscription.pendingPlanCode = pendingPlanCode;
+        subscription.pendingAmount = pendingAmount;
+        subscription.pendingPlanPriceId = pendingPlanPriceId;
         return subscription;
     }
 
@@ -260,6 +324,7 @@ public final class Subscription {
         Objects.requireNonNull(now, "变更时间不能为空");
         if (status == SubscriptionStatus.ACTIVE) {
             this.cancelAtPeriodEnd = true;
+            clearPendingPlanChange();
             this.updatedAt = now;
             return;
         }
@@ -288,7 +353,51 @@ public final class Subscription {
     }
 
     /**
-     * 推进到下一账期。已登记到期取消的订阅在此转为 CANCELED。
+     * 试用期内换套餐：立即替换套餐编码与每期金额，并清空待生效变更（ADR 0051）。
+     * <p>
+     * 试用期还没收过钱，不存在按天折算问题，直接换最省事；{@code ACTIVE} 换套餐必须走
+     * {@link #schedulePlanChange}，在下一账期生效，避免已收资金需要退款。
+     */
+    public void changePlanNow(String planCode, Money amount, String planPriceId, Instant now) {
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (status != SubscriptionStatus.TRIALING) {
+            throw new IllegalStateException("仅 TRIALING 订阅可以立即换套餐，当前: " + status);
+        }
+        applyPlan(planCode, amount, planPriceId);
+        clearPendingPlanChange();
+        this.updatedAt = now;
+    }
+
+    /**
+     * 正常计费中换套餐：登记为下一账期生效，不动当前账期金额与已出账单（ADR 0051）。
+     * <p>
+     * 重复登记以最后一次为准；降级不产生退款、升级不补差价，需要立即生效走 M42-3 的按天折算。
+     */
+    public void schedulePlanChange(String planCode, Money amount, String planPriceId, Instant now) {
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (status != SubscriptionStatus.ACTIVE) {
+            throw new IllegalStateException("仅 ACTIVE 订阅可以登记换套餐，当前: " + status);
+        }
+        validatePlanTarget(planCode, amount);
+        this.pendingPlanCode = requireText(planCode, "套餐编码");
+        this.pendingAmount = amount;
+        this.pendingPlanPriceId = planPriceId;
+        this.updatedAt = now;
+    }
+
+    /** 撤销尚未生效的换套餐登记；没有登记时不做任何事。 */
+    public void cancelPendingPlanChange(Instant now) {
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (pendingPlanCode == null) {
+            return;
+        }
+        clearPendingPlanChange();
+        this.updatedAt = now;
+    }
+
+    /**
+     * 推进到下一账期。已登记到期取消的订阅在此转为 CANCELED；有换套餐登记时先切换到新套餐，
+     * 随后按新金额出账。
      */
     public void advancePeriod(Instant periodStart, Instant periodEnd, Instant now) {
         if (status != SubscriptionStatus.ACTIVE) {
@@ -297,12 +406,44 @@ public final class Subscription {
         requirePeriodStart(periodStart, periodEnd);
         Objects.requireNonNull(now, "变更时间不能为空");
         if (cancelAtPeriodEnd) {
+            clearPendingPlanChange();
             transitionTo(SubscriptionStatus.CANCELED, now);
             return;
+        }
+        if (pendingPlanCode != null) {
+            applyPlan(pendingPlanCode, pendingAmount, pendingPlanPriceId);
+            clearPendingPlanChange();
         }
         this.currentPeriodStart = periodStart;
         this.currentPeriodEnd = periodEnd;
         this.updatedAt = now;
+    }
+
+    private void applyPlan(String planCode, Money amount, String planPriceId) {
+        validatePlanTarget(planCode, amount);
+        this.planCode = requireText(planCode, "套餐编码");
+        this.amount = amount;
+        this.planPriceId = planPriceId;
+    }
+
+    private void validatePlanTarget(String planCode, Money amount) {
+        Objects.requireNonNull(amount, "金额不能为空");
+        if (amount.isZero()) {
+            throw new IllegalArgumentException("订阅金额必须大于 0");
+        }
+        if (!amount.currency().equals(this.amount.currency())) {
+            throw new IllegalArgumentException(
+                    "换套餐不可变更币种: " + this.amount.currency().getCurrencyCode());
+        }
+        if (this.planCode.equals(requireText(planCode, "套餐编码")) && this.amount.equals(amount)) {
+            throw new IllegalArgumentException("套餐与金额均未变化");
+        }
+    }
+
+    private void clearPendingPlanChange() {
+        this.pendingPlanCode = null;
+        this.pendingAmount = null;
+        this.pendingPlanPriceId = null;
     }
 
     private void transitionTo(SubscriptionStatus next, Instant now) {
@@ -343,6 +484,31 @@ public final class Subscription {
 
     public Money amount() {
         return amount;
+    }
+
+    /** 当前金额来源的价目版本；为空表示来源不可考。 */
+    public String planPriceId() {
+        return planPriceId;
+    }
+
+    /** 待生效的套餐编码；为空表示没有待生效变更。 */
+    public String pendingPlanCode() {
+        return pendingPlanCode;
+    }
+
+    /** 待生效的每期金额；没有待生效变更时为空。 */
+    public Money pendingAmount() {
+        return pendingAmount;
+    }
+
+    /** 待生效金额来源的价目版本。 */
+    public String pendingPlanPriceId() {
+        return pendingPlanPriceId;
+    }
+
+    /** 是否有待生效的换套餐登记。 */
+    public boolean hasPendingPlanChange() {
+        return pendingPlanCode != null;
     }
 
     public Instant trialEnd() {

@@ -2,10 +2,14 @@ package io.github.rock.yichen.pay.app.billing;
 
 import io.github.rock.yichen.pay.core.billing.Invoice;
 import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
+import io.github.rock.yichen.pay.core.billing.Plan;
+import io.github.rock.yichen.pay.core.billing.PlanPrice;
 import io.github.rock.yichen.pay.core.billing.Subscription;
+import io.github.rock.yichen.pay.core.billing.SubscriptionStatus;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.InvoiceRepository;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
+import io.github.rock.yichen.pay.core.port.PlanRepository;
 import io.github.rock.yichen.pay.core.port.SubscriptionRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -15,6 +19,7 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class SubscriptionApplicationServiceImpl implements SubscriptionApplicationService {
@@ -28,6 +33,7 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     private final InvoiceRepository invoices;
     private final InvoiceWriter invoiceWriter;
     private final PaymentOrderRepository paymentOrders;
+    private final PlanRepository plans;
     private final Clock clock;
     /** 调用方没有携带商户时的兜底归属。 */
     private final String defaultMerchantId;
@@ -37,12 +43,14 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
             InvoiceRepository invoices,
             InvoiceWriter invoiceWriter,
             PaymentOrderRepository paymentOrders,
+            PlanRepository plans,
             Clock clock,
             @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
         this.subscriptions = subscriptions;
         this.invoices = invoices;
         this.invoiceWriter = invoiceWriter;
         this.paymentOrders = paymentOrders;
+        this.plans = plans;
         this.clock = clock;
         this.defaultMerchantId = defaultMerchantId;
     }
@@ -101,6 +109,51 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     public String issueInvoice(String subscriptionId, IssueInvoiceCommand command, String scopeMerchantId) {
         Subscription subscription = requireSubscription(subscriptionId, scopeMerchantId);
         return invoiceWriter.issueCurrentPeriod(subscription, command.dueAt(), clock.instant());
+    }
+
+    @Override
+    @Transactional
+    public SubscriptionDetail changePlan(String subscriptionId, ChangePlanCommand command, String scopeMerchantId) {
+        Subscription subscription = requireSubscription(subscriptionId, scopeMerchantId);
+        if (command == null || command.planId() == null || command.planId().isBlank()) {
+            throw new IllegalArgumentException("目标套餐不能为空");
+        }
+        Plan plan = plans.findById(command.planId())
+                .orElseThrow(() -> new NoSuchElementException("套餐不存在: " + command.planId()));
+        // 套餐必须与订阅同商户：换到别家商户的套餐会让账务归属错位（ADR 0037/0051）
+        String subscriptionMerchant =
+                subscriptions.findMerchantId(subscriptionId).orElse(defaultMerchantId);
+        BillingMerchantScope.requireOwned(
+                plans.findMerchantId(plan.id()).orElse(defaultMerchantId), scopeMerchantId, "套餐", plan.id());
+        if (!subscriptionMerchant.equals(plans.findMerchantId(plan.id()).orElse(defaultMerchantId))) {
+            throw new PlanChangeRejectedException("目标套餐不属于订阅所在商户");
+        }
+        if (!plan.usableForNewSubscription()) {
+            throw new PlanChangeRejectedException("套餐已归档，不能再用于换套餐: " + plan.code());
+        }
+        PlanPrice price = plans.findActivePrice(plan.id())
+                .orElseThrow(() -> new PlanChangeRejectedException("套餐缺少在售价目: " + plan.code()));
+        Money amount = price.amount();
+        if (amount.currency() != subscription.amount().currency()) {
+            throw new PlanChangeRejectedException(
+                    "目标套餐币种与订阅不一致: " + amount.currency().getCurrencyCode());
+        }
+        if (plan.code().equals(subscription.planCode()) && amount.equals(subscription.amount())) {
+            throw new PlanChangeRejectedException("目标套餐与当前套餐一致");
+        }
+        Instant now = clock.instant();
+        if (subscription.status() == SubscriptionStatus.TRIALING) {
+            // 试用期还没收款，直接换，试用到期按新金额出账
+            subscription.changePlanNow(plan.code(), amount, price.id(), now);
+        } else if (subscription.status() == SubscriptionStatus.ACTIVE) {
+            // 已收款，登记到下一账期生效，不产生退款与补差
+            subscription.schedulePlanChange(plan.code(), amount, price.id(), now);
+        } else {
+            throw new PlanChangeRejectedException(
+                    "订阅状态不允许换套餐: " + subscription.status().name());
+        }
+        subscriptions.update(subscription);
+        return toDetail(subscription);
     }
 
     @Override
@@ -183,6 +236,11 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
                         ? null
                         : subscription.billingPeriod().length(),
                 subscription.periodAnchorDay(),
+                subscription.pendingPlanCode(),
+                subscription.pendingAmount() == null
+                        ? null
+                        : subscription.pendingAmount().minorUnits(),
+                subscription.pendingPlanCode() == null ? null : subscription.currentPeriodEnd(),
                 subscription.isCancelAtPeriodEnd(),
                 subscription.createdAt(),
                 subscription.updatedAt());

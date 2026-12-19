@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.api;
 import io.github.rock.yichen.pay.app.billing.ChargeNotRetryableException;
 import io.github.rock.yichen.pay.app.billing.InvoiceNotPayableException;
 import io.github.rock.yichen.pay.app.billing.InvoiceVoidRejectedException;
+import io.github.rock.yichen.pay.app.billing.PlanChangeRejectedException;
 import io.github.rock.yichen.pay.app.billing.PlanDuplicateException;
 import io.github.rock.yichen.pay.app.billing.PlanNotUsableException;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationRejectedException;
@@ -52,7 +53,8 @@ public class ApiExceptionHandler {
         PlanDuplicateException.class,
         PlanNotUsableException.class,
         PlanRepriceRejectedException.class,
-        PlanPriceMigrationRejectedException.class
+        PlanPriceMigrationRejectedException.class,
+        PlanChangeRejectedException.class
     })
     public ResponseEntity<Map<String, String>> planConflict(RuntimeException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
