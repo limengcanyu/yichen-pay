@@ -67,4 +67,24 @@ public interface SubscriptionRepository {
 
     /** 带版本条件更新，版本不匹配时抛 {@code OptimisticLockConflictException}。 */
     void update(Subscription subscription);
+
+    /**
+     * 价目迁移扫描（ADR 0047）：同商户同套餐编码、状态为 {@code TRIALING} / {@code ACTIVE}，
+     * 且来源价目为 {@code fromPriceId}，或来源为空但金额等于 {@code fromAmountMinor} 的订阅。
+     * <p>
+     * 来源为空是 ADR 0046 的兼容分支（M39 之前创建、或价目缺失时回退套餐投影）；
+     * 金额被人工改过（与来源价目不一致）且没有来源的订阅不会被命中，避免覆盖人工定价。
+     */
+    List<Subscription> findMigratable(
+            String merchantId, String planCode, String fromPriceId, long fromAmountMinor, int limit);
+
+    /** 与 {@link #findMigratable} 同条件的订阅数，供调用方判断还需要跑几轮。 */
+    long countMigratable(String merchantId, String planCode, String fromPriceId, long fromAmountMinor);
+
+    /**
+     * 迁移写回：只改金额快照与来源价目，{@code updated_at} 保持原值（ADR 0047）。
+     * <p>
+     * 版本不匹配抛 {@code OptimisticLockConflictException}。
+     */
+    void updatePrice(Subscription subscription, String planPriceId);
 }

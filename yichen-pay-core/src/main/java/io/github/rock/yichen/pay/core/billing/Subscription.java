@@ -18,8 +18,8 @@ public final class Subscription {
     private final String customerId;
     /** 套餐编码，决定计费规则与价格。 */
     private final String planCode;
-    /** 每期扣款金额。 */
-    private final Money amount;
+    /** 每期扣款金额；迁移到新价目会替换它（ADR 0047），其余状态变更不动。 */
+    private Money amount;
     /** 试用结束时间，必须晚于创建时间。 */
     private final Instant trialEnd;
     /** 创建时间。 */
@@ -121,6 +121,27 @@ public final class Subscription {
             return;
         }
         transitionTo(SubscriptionStatus.CANCELED, now);
+    }
+
+    /**
+     * 迁移到新价目：只替换每期金额快照，不动账期、状态与 {@code updatedAt}（ADR 0047）。
+     * <p>
+     * 只允许 {@code TRIALING} / {@code ACTIVE}：逾期客户催收优先，已取消无需续费；而且
+     * {@code updatedAt} 被逾期收口任务当作「进入逾期时间」（ADR 0039），改这一行会重置宽限期。
+     */
+    public void reprice(Money amount) {
+        Objects.requireNonNull(amount, "金额不能为空");
+        if (amount.isZero()) {
+            throw new IllegalArgumentException("订阅金额必须大于 0");
+        }
+        if (!amount.currency().equals(this.amount.currency())) {
+            throw new IllegalArgumentException(
+                    "订阅币种不可变更: " + this.amount.currency().getCurrencyCode());
+        }
+        if (status != SubscriptionStatus.TRIALING && status != SubscriptionStatus.ACTIVE) {
+            throw new IllegalStateException("仅 TRIALING / ACTIVE 订阅可以迁移价目，当前: " + status);
+        }
+        this.amount = amount;
     }
 
     /**

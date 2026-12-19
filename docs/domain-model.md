@@ -70,6 +70,9 @@
 3. 状态只能按 [状态机](state-machine.md) 白名单迁移
 4. `ACTIVE` 取消仅登记 `cancelAtPeriodEnd`，推进账期时才转为 `CANCELED`
 5. 落库后按 `version` 乐观锁更新，冲突抛 `OptimisticLockConflictException`
+6. `reprice` 迁移到新价目（ADR 0047）：只换金额快照，不动账期、状态与 `updatedAt`
+   （`updatedAt` 被逾期宽限期当作进入逾期的时间点，ADR 0039）；只允许 `TRIALING` / `ACTIVE`
+7. 存量订阅迁移只改 `amount` 与 `plan_price_id` 两列，`updated_at` 保持原值，`version` 照常自增
 
 ## Invoice 账单
 
@@ -140,6 +143,8 @@
 2. 同一套餐同时只允许一个 `ACTIVE`，由部分唯一索引 `uk_plan_price_active` 兜底
 3. 退役只能从 `ACTIVE` 发起，重复退役抛 `IllegalStateTransitionException`
 4. 订阅通过 `subscription.plan_price_id`（可空）溯源到具体价目版本，但订阅金额仍是快照（ADR 0046）
+5. 存量订阅迁移（ADR 0047）只替换订阅金额与来源价目，不改价目版本本身；来源必须是该套餐已退役版本、
+   目标必须是当前在售价，两者不同且币种一致
 
 ## PaymentMethod 支付方式
 

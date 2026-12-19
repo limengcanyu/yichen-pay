@@ -5,6 +5,9 @@ import io.github.rock.yichen.pay.app.billing.PlanApplicationService.AddPriceComm
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanDetail;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanPriceDetail;
+import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService;
+import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrateCommand;
+import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrationResult;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -30,12 +33,17 @@ public class ConsolePlanController {
 
     private final ConsoleQueryRepository queryRepository;
     private final PlanApplicationService plans;
+    private final PlanPriceMigrationService migrations;
     private final ConsoleAuditRecorder auditRecorder;
 
     public ConsolePlanController(
-            ConsoleQueryRepository queryRepository, PlanApplicationService plans, ConsoleAuditRecorder auditRecorder) {
+            ConsoleQueryRepository queryRepository,
+            PlanApplicationService plans,
+            PlanPriceMigrationService migrations,
+            ConsoleAuditRecorder auditRecorder) {
         this.queryRepository = queryRepository;
         this.plans = plans;
+        this.migrations = migrations;
         this.auditRecorder = auditRecorder;
     }
 
@@ -128,5 +136,31 @@ public class ConsolePlanController {
                 detail.merchantId(),
                 "控制台改价，编码=" + detail.code() + "，新金额=" + detail.amountMinor() + "，价目版本=" + detail.priceVersion());
         return detail;
+    }
+
+    /**
+     * 迁移存量订阅到新价目（ADR 0047）：只改订阅金额快照与来源价目，不动账期与已出账单。
+     * <p>
+     * 分批执行，返回 {@code remaining} 供运营判断是否还要再跑；重复调用幂等。
+     */
+    @PostMapping("/{planId}/price-migrations")
+    public MigrationResult migratePrices(
+            @PathVariable String planId,
+            @RequestBody ConsoleViews.MigratePlanPriceConsoleRequest request,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        MigrationResult result = migrations.migrate(
+                planId, new MigrateCommand(request.fromPriceId(), request.toPriceId(), request.limit()), scope);
+        String merchantId = plans.queryPlan(planId, scope).merchantId();
+        auditRecorder.record(
+                authentication,
+                "PLAN_PRICE_MIGRATE",
+                "PLAN",
+                planId,
+                merchantId,
+                "控制台迁移存量订阅，价目 v" + result.fromVersion() + "→v" + result.toVersion() + "，迁移=" + result.migrated()
+                        + "，跳过=" + result.skipped() + "，剩余=" + result.remaining() + "，批次=" + result.migrationId());
+        return result;
     }
 }

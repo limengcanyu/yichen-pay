@@ -201,6 +201,9 @@ public final class ConsoleViews {
     /** 控制台改价（ADR 0046）：effectiveFrom 省略为当前时间，只作记录。 */
     public record AddPlanPriceConsoleRequest(long amountMinor, String currency, Instant effectiveFrom) {}
 
+    /** 控制台迁移存量订阅（ADR 0047）：来源必须是已退役价目，目标必须是当前在售价。 */
+    public record MigratePlanPriceConsoleRequest(String fromPriceId, String toPriceId, Integer limit) {}
+
     /** 订阅行：只读投影，用于控制台按商户查看订阅状态与账期。 */
     public record SubscriptionRow(
             String id,

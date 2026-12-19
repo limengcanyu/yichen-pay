@@ -163,6 +163,56 @@ class ConsolePlanPriceIntegrationTest {
     }
 
     @Test
+    @DisplayName("控制台迁移存量订阅返回本批结果并写迁移审计")
+    void consoleMigratesAndAudits() {
+        seedMerchant(MERCHANT_A);
+        Session session = loginAs(seedUser(MERCHANT_A, "price-migrate-user"));
+        String planId = jsonField(
+                post("/api/console/plans", session, planBody("MIG-" + UUID.randomUUID(), 9900))
+                        .getBody(),
+                "id");
+        assertEquals(
+                201,
+                post("/api/console/plans/" + planId + "/prices", session, priceBody(19900))
+                        .getStatusCode()
+                        .value());
+        String v1 = jdbc.sql("SELECT id FROM plan_price WHERE plan_id = :id AND version_no = 1")
+                .param("id", planId)
+                .query(String.class)
+                .single();
+        String v2 = jdbc.sql("SELECT id FROM plan_price WHERE plan_id = :id AND version_no = 2")
+                .param("id", planId)
+                .query(String.class)
+                .single();
+
+        ResponseEntity<String> migrated = post(
+                "/api/console/plans/" + planId + "/price-migrations",
+                session,
+                "{\"fromPriceId\":\"" + v1 + "\",\"toPriceId\":\"" + v2 + "\"}");
+        // 本类只建套餐不建订阅，因此本批迁移 0 条，但端点、批次与审计都要成立
+        assertEquals(200, migrated.getStatusCode().value());
+        assertEquals("1", jsonField(migrated.getBody(), "fromVersion"));
+        assertEquals("2", jsonField(migrated.getBody(), "toVersion"));
+        assertEquals("0", jsonField(migrated.getBody(), "remaining"));
+
+        long audits = jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE action = 'PLAN_PRICE_MIGRATE' AND target_id = :id")
+                .param("id", planId)
+                .query(Long.class)
+                .single();
+        assertEquals(1, audits);
+
+        // 来源仍是在售价时拒绝
+        assertEquals(
+                409,
+                post(
+                                "/api/console/plans/" + planId + "/price-migrations",
+                                session,
+                                "{\"fromPriceId\":\"" + v2 + "\",\"toPriceId\":\"" + v2 + "\"}")
+                        .getStatusCode()
+                        .value());
+    }
+
+    @Test
     @DisplayName("未登录访问价目接口返回 401")
     void rejectsAnonymous() {
         seedMerchant(MERCHANT_A);

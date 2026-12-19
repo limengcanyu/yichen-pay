@@ -173,6 +173,68 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
         }
     }
 
+    @Override
+    public List<Subscription> findMigratable(
+            String merchantId, String planCode, String fromPriceId, long fromAmountMinor, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM subscription
+                        WHERE merchant_id = :merchantId
+                          AND plan_code = :planCode
+                          AND status IN ('TRIALING', 'ACTIVE')
+                          AND (plan_price_id = :fromPriceId
+                               OR (plan_price_id IS NULL AND amount_minor = :fromAmountMinor))
+                        ORDER BY created_at ASC, id ASC
+                        LIMIT :limit
+                        """)
+                .param("merchantId", merchantId)
+                .param("planCode", planCode)
+                .param("fromPriceId", fromPriceId)
+                .param("fromAmountMinor", fromAmountMinor)
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
+    public long countMigratable(String merchantId, String planCode, String fromPriceId, long fromAmountMinor) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM subscription
+                        WHERE merchant_id = :merchantId
+                          AND plan_code = :planCode
+                          AND status IN ('TRIALING', 'ACTIVE')
+                          AND (plan_price_id = :fromPriceId
+                               OR (plan_price_id IS NULL AND amount_minor = :fromAmountMinor))
+                        """)
+                .param("merchantId", merchantId)
+                .param("planCode", planCode)
+                .param("fromPriceId", fromPriceId)
+                .param("fromAmountMinor", fromAmountMinor)
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
+    public void updatePrice(Subscription subscription, String planPriceId) {
+        int rows = jdbc.sql(
+                        """
+                        UPDATE subscription
+                        SET amount_minor = :amountMinor,
+                            plan_price_id = :planPriceId,
+                            version = :version + 1
+                        WHERE id = :id AND version = :version
+                        """)
+                .param("id", subscription.id())
+                .param("amountMinor", subscription.amount().minorUnits())
+                .param("planPriceId", planPriceId)
+                .param("version", subscription.version())
+                .update();
+        if (rows == 0) {
+            throw new OptimisticLockConflictException("订阅并发冲突，请重试: " + subscription.id());
+        }
+    }
+
     private Subscription map(ResultSet rs) throws SQLException {
         Currency currency = Currency.getInstance(rs.getString("currency"));
         return Subscription.restore(

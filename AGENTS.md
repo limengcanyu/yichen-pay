@@ -75,6 +75,7 @@
 | M37 | 套餐主数据 | ✅ 已完成 |
 | M38 | 控制台详情与运营下钻 | ✅ 已完成 |
 | M39 | 套餐价目版本化 | ✅ 已完成 |
+| M40 | 存量订阅迁移到新价目 | 🚧 进行中（M40-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -543,6 +544,21 @@ M8-M19 摘要：
   `AddPlanPriceInput` 并给 `Plan` 补 `priceId` / `priceVersion` / `priceEffectiveFrom`，
   `api/console.ts` 加 `listPlanPrices` / `addPlanPrice`；测试 `ConsolePlanPriceIntegrationTest` 4 例 +
   `PlanListView.spec.ts` 3 例
+
+- M40-1 存量订阅迁移到新价目：`plan_price_migration`（批次）+ `plan_price_migration_item`（逐订阅
+  前后金额）两张只增不改的台账表（V21，app 层 `PlanPriceMigrationRepository` 手写 SQL，不进 core 端口）；
+  `Subscription.reprice(Money)` 只换金额快照，**不动账期、状态与 `updatedAt`**（`updatedAt` 被
+  `PastDueClosureJob` 当「进入逾期时间」，ADR 0039），只允许 `TRIALING` / `ACTIVE`；
+  `SubscriptionRepository` 加 `findMigratable` / `countMigratable`（同商户同 `plan_code`、状态在
+  TRIALING/ACTIVE、`plan_price_id = 来源` 或「来源为空且金额等于来源价」）/ `updatePrice`（只写
+  `amount_minor` 与 `plan_price_id`，`updated_at` 保持原值，`version + 1`）；
+  `PlanPriceMigrationServiceImpl.migrate` 同事务校验（套餐在售、来源已退役、目标必须是在售价、两者不同
+  且币种一致）、逐条乐观锁冲突计 `skipped` 并继续、**先落批次再落 item**（item 有指向批次的 FK）、
+  返回 `{migrated, skipped, remaining}`；`PlanPriceMigrationRejectedException` → 409；
+  控制台端点 `POST /api/console/plans/{planId}/price-migrations`（`ConsoleViews.MigratePlanPriceConsoleRequest`，
+  审计 `PLAN_PRICE_MIGRATE`）；**已出账单不重开、不按天折算**，要让当期生效走「作废 + 重新出账」人工路径；
+  默认 `limit` 200 / 上限 1000，重复调用幂等；测试 core 4 例 + 迁移集成 5 例 + 控制台 1 例；
+  设计取舍见 `docs/adr/0047-plan-price-migration.md`
 
 ## 合规红线（不可突破）
 

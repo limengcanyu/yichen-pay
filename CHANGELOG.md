@@ -7,6 +7,12 @@
 
 ### 新增
 
+- M40-1 存量订阅迁移到新价目：新增 `plan_price_migration`（批次）与 `plan_price_migration_item`
+  （逐订阅前后金额）两张台账表，新增 `Subscription.reprice`（只换金额快照，不动账期、状态与
+  `updated_at`，只允许 `TRIALING` / `ACTIVE`）与 `SubscriptionRepository.findMigratable` /
+  `countMigratable` / `updatePrice`；新增 `POST /api/console/plans/{planId}/price-migrations`
+  （分批、幂等、写 `PLAN_PRICE_MIGRATE` 审计），只迁 `TRIALING`/`ACTIVE`，来源为空但金额等于来源
+  价目的老订阅一并迁移，金额被人工改过的不动；已出账单不重开、不按天折算（ADR 0047）
 - M39-2 控制台价目历史与改价：新增 `GET /api/console/plans/{planId}/prices`（价目历史，版本倒序）与
   `POST /api/console/plans/{planId}/prices`（改价，写 `PLAN_REPRICE` 审计），复用价目版本用例并做商户
   归属校验，越权与不存在统一 404；控制台套餐页新增「价目」抽屉（版本、价格、生效/退役时间、在售/已退役）

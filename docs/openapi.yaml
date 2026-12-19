@@ -986,6 +986,41 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/console/plans/{planId}/price-migrations:
+    post:
+      tags: [控制台]
+      summary: 迁移存量订阅到新价目
+      description: |
+        只改订阅的金额快照与来源价目，不动账期、不动已出账单、不按天折算，也不刷新 `updated_at`
+        （它是逾期宽限期的起点）。只迁 `TRIALING` / `ACTIVE`；来源为空但金额等于来源价目的老订阅
+        一并迁移，金额被人工改过的不动。分批执行，返回 `remaining`，重复调用幂等；写 `PLAN_PRICE_MIGRATE` 审计（ADR 0047）。
+      operationId: consoleMigratePlanPrice
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MigratePlanPriceConsoleRequest'
+      responses:
+        '200':
+          description: 本批迁移结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanPriceMigrationResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/console/billing/subscriptions:
     get:
       tags: [控制台]
@@ -3510,6 +3545,24 @@ components:
         status: {type: string, enum: [ACTIVE, RETIRED]}
         retiredAt: {type: string, format: date-time, nullable: true}
         createdAt: {type: string, format: date-time}
+    MigratePlanPriceConsoleRequest:
+      type: object
+      required: [fromPriceId, toPriceId]
+      properties:
+        fromPriceId: {type: string, description: 来源价目，必须属于该套餐且已退役}
+        toPriceId: {type: string, description: 目标价目，必须是该套餐当前在售价}
+        limit: {type: integer, minimum: 1, maximum: 1000, default: 200, description: 单批上限}
+    PlanPriceMigrationResult:
+      type: object
+      required: [migrationId, planId, fromVersion, toVersion, migrated, skipped, remaining]
+      properties:
+        migrationId: {type: string, description: 迁移批次号，可在 plan_price_migration 台账查到}
+        planId: {type: string}
+        fromVersion: {type: integer, description: 来源价目版本号}
+        toVersion: {type: integer, description: 目标价目版本号}
+        migrated: {type: integer, description: 本批成功迁移的订阅数}
+        skipped: {type: integer, description: 本批因并发冲突跳过的订阅数}
+        remaining: {type: integer, format: int64, description: 迁移后仍满足条件的订阅数，为 0 表示该套餐已迁完}
     CreateFromPlanRequest:
       type: object
       required: [customerId, planCode]

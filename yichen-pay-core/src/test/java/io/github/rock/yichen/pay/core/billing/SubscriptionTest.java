@@ -228,6 +228,58 @@ class SubscriptionTest {
                 () -> Subscription.create("SUB-1", "C-1", " ", amount, PERIOD_START, PERIOD_END, TRIAL_END, NOW));
     }
 
+    @Test
+    @DisplayName("迁移价目只换金额快照，不刷新 updatedAt")
+    void repricesWithoutTouchingUpdatedAt() {
+        Subscription subscription = activeSubscription();
+        Instant before = subscription.updatedAt();
+        long version = subscription.version();
+
+        subscription.reprice(Money.ofMinor(19_900, CNY));
+
+        assertEquals(Money.ofMinor(19_900, CNY), subscription.amount());
+        // updatedAt 被逾期收口当作「进入逾期时间」（ADR 0039），改价不能动它（ADR 0047）
+        assertEquals(before, subscription.updatedAt());
+        assertEquals(version, subscription.version());
+        assertEquals(SubscriptionStatus.ACTIVE, subscription.status());
+    }
+
+    @Test
+    @DisplayName("试用中的订阅也可以迁移价目")
+    void repricesTrialingSubscription() {
+        Subscription subscription = newSubscription();
+
+        subscription.reprice(Money.ofMinor(19_900, CNY));
+
+        assertEquals(Money.ofMinor(19_900, CNY), subscription.amount());
+        assertEquals(SubscriptionStatus.TRIALING, subscription.status());
+    }
+
+    @Test
+    @DisplayName("逾期与已取消的订阅不能迁移价目")
+    void rejectsRepriceInClosedStates() {
+        Subscription pastDue = activeSubscription();
+        pastDue.markPastDue(PERIOD_END);
+        assertThrows(IllegalStateException.class, () -> pastDue.reprice(Money.ofMinor(19_900, CNY)));
+
+        Subscription canceled = newSubscription();
+        canceled.cancel(NOW);
+        assertEquals(SubscriptionStatus.CANCELED, canceled.status());
+        assertThrows(IllegalStateException.class, () -> canceled.reprice(Money.ofMinor(19_900, CNY)));
+    }
+
+    @Test
+    @DisplayName("迁移价目不能改币种，也不能改成零")
+    void rejectsInvalidRepriceAmount() {
+        Subscription subscription = activeSubscription();
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> subscription.reprice(Money.ofMinor(19_900, Currency.getInstance("USD"))));
+        assertThrows(IllegalArgumentException.class, () -> subscription.reprice(Money.ofMinor(0, CNY)));
+        assertEquals(Money.ofMinor(9_900, CNY), subscription.amount());
+    }
+
     private Subscription newSubscription() {
         return Subscription.create(
                 "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, TRIAL_END, NOW);
