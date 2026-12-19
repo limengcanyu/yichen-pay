@@ -46,6 +46,10 @@ public final class ConsoleViews {
     /** 停用后该商户的 API Key 立即无法调用开放接口；仅支持 ACTIVE 与 SUSPENDED。 */
     public record UpdateMerchantStatusRequest(String status) {}
 
+    /** 控制台换卡请求：字段与开放 API 的绑定请求一致，token 由渠道侧签发（ADR 0048）。 */
+    public record BindPaymentMethodRequest(
+            String provider, String token, String brand, String last4, Integer expMonth, Integer expYear) {}
+
     /** 账单作废原因，必填，去首尾空白后 1–200 字（ADR 0042）。 */
     public record VoidInvoiceRequest(String reason) {}
 

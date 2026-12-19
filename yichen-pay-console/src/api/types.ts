@@ -304,6 +304,30 @@ export interface AddPlanPriceInput {
   effectiveFrom?: string
 }
 
+/** 换卡请求：字段与开放 API 的绑定请求一致，token 由渠道侧签发（ADR 0048）。 */
+export interface BindPaymentMethodInput {
+  provider: string
+  token: string
+  brand?: string
+  last4: string
+  expMonth: number
+  expYear: number
+}
+
+/** 支付方式的脱敏详情，接口永不返回 token。 */
+export interface PaymentMethodDetail {
+  id: string
+  subscriptionId: string
+  provider: string
+  brand?: string | null
+  last4?: string | null
+  expMonth?: number | null
+  expYear?: number | null
+  status: string
+  createdAt: string
+  updatedAt: string
+}
+
 /** 迁移批次：一次「存量订阅迁移到新价目」的台账记录（ADR 0047）。 */
 export interface PlanPriceMigrationBatch {
   id: string

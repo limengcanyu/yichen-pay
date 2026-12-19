@@ -107,6 +107,12 @@ Swagger Editor、Postman 或 Apifox 调试。
   改价：同事务退役在售价、插入新版本、同步套餐投影并写审计 `PLAN_REPRICE`，已归档 / 币种变更 / 与现价
   相同均 409，越权与不存在统一 404；控制台不做套餐本体编辑（改名、改账期），改价只影响之后新建的订阅
   （ADR 0044 / 0046）
+- 控制台换卡（ADR 0048）：`POST /api/console/billing/subscriptions/{subscriptionId}/payment-method`，
+  body `{provider, token, brand?, last4, expMonth, expYear}`，与开放 API 的绑定请求一致。绑定新方法时
+  同一事务内吊销旧的 `ACTIVE`（绑定即替换），`provider` 必须是已注册渠道（404 之外唯一的前置校验，
+  不合法返回 400）；响应为脱敏 `SubscriptionPaymentMethod`，**永不返回 token**；写审计
+  `PAYMENT_METHOD_BIND`（detail 只记渠道与 `brand **** last4`）。控制台不提供解绑，解绑仍走开放 API
+  `DELETE /api/payment-methods/{id}`；商户用户只能给本商户订阅换卡，越权与不存在统一 404
 - 存量订阅迁移（ADR 0047）：`POST /api/console/plans/{planId}/price-migrations`，body
   `{fromPriceId, toPriceId, limit?}`。只改订阅的金额快照与 `plan_price_id`，不动账期、不动已出账单、
   不按天折算，也不刷新 `updated_at`（逾期宽限期起点）；只迁 `TRIALING` / `ACTIVE`，来源为空但金额等于

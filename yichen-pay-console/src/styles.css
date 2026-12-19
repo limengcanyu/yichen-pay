@@ -40,8 +40,8 @@ body,
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
-    sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   color: var(--text-strong);
   background: var(--app-bg);
   -webkit-font-smoothing: antialiased;
@@ -54,8 +54,8 @@ a {
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
-    monospace;
+  font-family:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -346,6 +346,26 @@ a {
   font-weight: 600;
 }
 
+/* 小节标题右侧放操作按钮（例如订阅详情的「换卡」） */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.section-head .section-title {
+  margin: 0;
+}
+
+/* 换卡对话框里的「月 / 年」两个数字输入并排 */
+.rebind-expiry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .detail-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -411,7 +431,9 @@ a {
 
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
 }
 
 .fade-enter-from {

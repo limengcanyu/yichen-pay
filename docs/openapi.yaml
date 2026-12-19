@@ -1204,6 +1204,45 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/billing/subscriptions/{subscriptionId}/payment-method:
+    post:
+      tags: [控制台]
+      summary: 换卡（绑定即替换）
+      description: |
+        绑定新的支付方式，同一事务内吊销旧的 `ACTIVE`，部分唯一索引保证同订阅只有一个有效方法。
+        平台不接触卡号：`token` 必须由渠道侧（渠道 SDK 或渠道后台）签发。响应只回脱敏信息，永不返回
+        token；写 `PAYMENT_METHOD_BIND` 审计。只绑定不解绑，解绑仍走开放 API
+        `DELETE /api/payment-methods/{id}`（ADR 0048）。
+      operationId: consoleBindPaymentMethod
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindPaymentMethodRequest'
+      responses:
+        '200':
+          description: 新的支付方式（脱敏）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionPaymentMethod'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/console/billing/invoices/{invoiceId}/void:
     post:
       tags: [控制台]

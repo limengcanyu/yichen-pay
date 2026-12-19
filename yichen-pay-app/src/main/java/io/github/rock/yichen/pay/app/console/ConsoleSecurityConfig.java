@@ -99,6 +99,7 @@ public class ConsoleSecurityConfig {
                                 "/api/console/billing/subscriptions/*/cancel",
                                 "/api/console/billing/subscriptions/*/activate",
                                 "/api/console/billing/subscriptions/*/invoices",
+                                "/api/console/billing/subscriptions/*/payment-method",
                                 "/api/console/billing/invoices/*/void")
                         .authenticated()
                         .requestMatchers("/api/console/billing/**")

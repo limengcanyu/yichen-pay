@@ -94,7 +94,12 @@
         </div>
 
         <div class="section">
-          <h3 class="section-title">支付方式</h3>
+          <div class="section-head">
+            <h3 class="section-title">支付方式</h3>
+            <el-button size="small" @click="openRebind">
+              {{ subscription.paymentMethod ? '换卡' : '绑定支付方式' }}
+            </el-button>
+          </div>
           <template v-if="subscription.paymentMethod">
             <div class="detail-grid">
               <div class="detail-item">
@@ -207,18 +212,75 @@
           </p>
         </div>
       </div>
+
+      <!-- 换卡：绑定即替换，token 由渠道侧签发（ADR 0048） -->
+      <el-dialog v-model="rebindVisible" title="换卡" width="480px">
+        <el-form label-width="96px">
+          <el-form-item label="渠道">
+            <el-select
+              v-model="rebindForm.provider"
+              filterable
+              allow-create
+              default-first-option
+              style="width: 100%"
+            >
+              <el-option label="fake" value="fake" />
+              <el-option label="stripe" value="stripe" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="支付方式 token">
+            <el-input
+              v-model="rebindForm.token"
+              type="password"
+              show-password
+              placeholder="渠道签发的 token，例如 tok_visa"
+            />
+          </el-form-item>
+          <el-form-item label="卡组织">
+            <el-input v-model="rebindForm.brand" placeholder="visa / mastercard" />
+          </el-form-item>
+          <el-form-item label="后四位">
+            <el-input v-model="rebindForm.last4" maxlength="4" placeholder="4242" />
+          </el-form-item>
+          <el-form-item label="有效期">
+            <div class="rebind-expiry">
+              <el-input-number
+                v-model="rebindForm.expMonth"
+                :min="1"
+                :max="12"
+                controls-position="right"
+              />
+              <span class="muted">月</span>
+              <el-input-number
+                v-model="rebindForm.expYear"
+                :min="2000"
+                :max="2100"
+                controls-position="right"
+              />
+              <span class="muted">年</span>
+            </div>
+          </el-form-item>
+        </el-form>
+        <p class="hint">
+          绑定成功后旧的支付方式立即失效；平台不接触卡号，token 由渠道 SDK 或渠道后台签发。
+        </p>
+        <template #footer>
+          <el-button @click="rebindVisible = false">取消</el-button>
+          <el-button type="primary" :loading="rebinding" @click="submitRebind">确认换卡</el-button>
+        </template>
+      </el-dialog>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
 // 订阅详情：一屏看清订阅状态、支付方式、账单统计与最近账单和扣款尝试（ADR 0045）。
-import { onMounted, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, CopyDocument, Refresh } from '@element-plus/icons-vue'
 
-import { getSubscriptionDetail } from '@/api/console'
+import { bindSubscriptionPaymentMethod, getSubscriptionDetail } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { PaymentMethodSummary, SubscriptionOverview } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
@@ -252,6 +314,63 @@ const route = useRoute()
 const router = useRouter()
 const subscription = ref<SubscriptionOverview | null>(null)
 const loading = ref(false)
+
+const rebindVisible = ref(false)
+const rebinding = ref(false)
+const rebindForm = reactive({
+  provider: 'fake',
+  token: '',
+  brand: 'visa',
+  last4: '',
+  expMonth: 12,
+  expYear: new Date().getFullYear() + 3
+})
+
+function openRebind(): void {
+  const method = subscription.value?.paymentMethod
+  rebindForm.provider = method?.provider || 'fake'
+  rebindForm.token = ''
+  rebindForm.brand = method?.brand || 'visa'
+  rebindForm.last4 = ''
+  rebindForm.expMonth = method?.expMonth || 12
+  rebindForm.expYear = method?.expYear || new Date().getFullYear() + 3
+  rebindVisible.value = true
+}
+
+async function submitRebind(): Promise<void> {
+  const current = subscription.value
+  if (!current) {
+    return
+  }
+  if (!rebindForm.token.trim()) {
+    ElMessage.error('请填写渠道签发的支付方式 token')
+    return
+  }
+  if (!/^\d{4}$/.test(rebindForm.last4)) {
+    ElMessage.error('后四位必须是 4 位数字')
+    return
+  }
+  rebinding.value = true
+  try {
+    const method = await bindSubscriptionPaymentMethod(current.id, {
+      provider: rebindForm.provider.trim(),
+      token: rebindForm.token.trim(),
+      brand: rebindForm.brand.trim(),
+      last4: rebindForm.last4,
+      expMonth: rebindForm.expMonth,
+      expYear: rebindForm.expYear
+    })
+    ElMessage.success(`支付方式已更新：${method.brand || '卡'} **** ${method.last4 || '----'}`)
+    rebindVisible.value = false
+    // token 不留在内存的表单里
+    rebindForm.token = ''
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    rebinding.value = false
+  }
+}
 
 async function load(): Promise<void> {
   loading.value = true

@@ -1,6 +1,9 @@
 package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.billing.ChargeAttemptRetryService;
+import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService;
+import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService.BindCommand;
+import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService.PaymentMethodDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
@@ -31,16 +34,19 @@ public class ConsoleBillingController {
     private final ConsoleQueryRepository queryRepository;
     private final ChargeAttemptRetryService retryService;
     private final SubscriptionApplicationService subscriptions;
+    private final PaymentMethodApplicationService paymentMethods;
     private final ConsoleAuditRecorder auditRecorder;
 
     public ConsoleBillingController(
             ConsoleQueryRepository queryRepository,
             ChargeAttemptRetryService retryService,
             SubscriptionApplicationService subscriptions,
+            PaymentMethodApplicationService paymentMethods,
             ConsoleAuditRecorder auditRecorder) {
         this.queryRepository = queryRepository;
         this.retryService = retryService;
         this.subscriptions = subscriptions;
+        this.paymentMethods = paymentMethods;
         this.auditRecorder = auditRecorder;
     }
 
@@ -165,6 +171,39 @@ public class ConsoleBillingController {
                 invoiceId,
                 scope,
                 "控制台手动出账，订阅=" + subscriptionId + "，账单状态=" + detail.status());
+        return detail;
+    }
+
+    /**
+     * 换卡：绑定新支付方式并在同一事务内吊销旧的，返回脱敏详情（ADR 0048）。
+     * 只绑定不解绑，商户用户只能给本商户订阅换卡，越权按不存在返回 404。
+     */
+    @PostMapping("/billing/subscriptions/{subscriptionId}/payment-method")
+    public PaymentMethodDetail bindPaymentMethod(
+            @PathVariable String subscriptionId,
+            @RequestBody ConsoleViews.BindPaymentMethodRequest request,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        String id = paymentMethods.bind(
+                subscriptionId,
+                new BindCommand(
+                        request.provider(),
+                        request.token(),
+                        request.brand(),
+                        request.last4(),
+                        request.expMonth(),
+                        request.expYear()),
+                scope);
+        PaymentMethodDetail detail = paymentMethods.detail(id, scope);
+        auditRecorder.record(
+                authentication,
+                "PAYMENT_METHOD_BIND",
+                "SUBSCRIPTION",
+                subscriptionId,
+                scope,
+                "控制台换卡，渠道=" + detail.provider() + "，卡=" + detail.brand() + " **** " + detail.last4() + "，"
+                        + detail.expMonth() + "/" + detail.expYear());
         return detail;
     }
 

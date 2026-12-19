@@ -24,7 +24,9 @@ import type {
   PlanPriceMigrationResult,
   PlanQuery,
   AddPlanPriceInput,
+  BindPaymentMethodInput,
   MigratePlanPriceInput,
+  PaymentMethodDetail,
   CreatePlanInput,
   ReconBatch,
   ReconTicket,
@@ -409,6 +411,18 @@ export async function listPlanPrices(planId: string): Promise<PlanPrice[]> {
 }
 
 /** 改价：退役在售价并插入新版本，已归档/同价/币种变更后端返回 409。 */
+/** 控制台换卡：绑定即替换，返回脱敏详情（ADR 0048）。 */
+export async function bindSubscriptionPaymentMethod(
+  subscriptionId: string,
+  input: BindPaymentMethodInput
+): Promise<PaymentMethodDetail> {
+  const { data } = await http.post<PaymentMethodDetail>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/payment-method`,
+    input
+  )
+  return data
+}
+
 /** 迁移存量订阅到新价目（ADR 0047）：分批执行，返回本批结果。 */
 export async function migratePlanPrices(
   planId: string,

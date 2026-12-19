@@ -76,6 +76,7 @@
 | M38 | 控制台详情与运营下钻 | ✅ 已完成 |
 | M39 | 套餐价目版本化 | ✅ 已完成 |
 | M40 | 存量订阅迁移到新价目 | ✅ 已完成 |
+| M41 | 订阅支付方式换卡与账期精细化 | 🚧 进行中（M41-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -570,6 +571,22 @@ M8-M19 摘要：
   `PlanPriceMigrationResult`，`api/console.ts` 加 `listPlanPriceMigrations` / `migratePlanPrices`；
   测试 `ConsolePlanPriceIntegrationTest` 6 例（新增空历史 `[]`、历史内容、越权 404、未登录 401）+
   `PlanListView.spec.ts` 9 例（新增抽屉同时拉批次、预选 v1 提交参数、提交后刷新）
+
+- M41-1 控制台换卡入口：`POST /api/console/billing/subscriptions/{subscriptionId}/payment-method`，
+  直接复用 `PaymentMethodApplicationService.bind`（同一事务吊销旧 `ACTIVE` + 插新，部分唯一索引兜底），
+  不新增第二套绑定逻辑、不改领域与表结构；`PaymentMethodApplicationService.detail(id, scope)` 提供
+  单条脱敏详情；`ConsoleViews.BindPaymentMethodRequest` 字段与开放 API 完全一致（`provider` / `token` /
+  `brand` / `last4` / `expMonth` / `expYear`），`provider` 必须已注册（400），商户用户只能给本商户订阅换卡
+  （越权 404）；审计 `PAYMENT_METHOD_BIND`，detail 只写渠道与 `brand **** last4`，**token 不进响应也不进审计**；
+  `ConsoleSecurityConfig` 把该 POST 并入 M36-1 那组 `authenticated()`（排在 `/api/console/billing/**` 的
+  `PLATFORM_ADMIN` 之前）；控制台只绑定不解绑（解绑仍走开放 API）。前端 `SubscriptionDetailView` 支付方式
+  小节头加「换卡」（未绑定时为「绑定支付方式」）与对话框（渠道可填、token password、卡组织、后四位、
+  有效期月年，提交后清空 token 并重新拉详情），新增 `.section-head` / `.rebind-expiry` 样式；
+  `api/types.ts` 加 `BindPaymentMethodInput` / `PaymentMethodDetail`，`api/console.ts` 加
+  `bindSubscriptionPaymentMethod`；测试 `ConsolePaymentMethodRebindIntegrationTest` 3 例（绑定即替换与
+  审计脱敏、商户切片与 400/404、未登录 401——未登录用例要先取 CSRF，否则会被 CSRF 拦成 403）+
+  `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
+  `docs/adr/0048-console-payment-method-rebind.md`
 
 ## 合规红线（不可突破）
 

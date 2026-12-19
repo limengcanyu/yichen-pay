@@ -122,6 +122,25 @@ public class PaymentMethodApplicationService {
         paymentMethods.update(method);
     }
 
+    public PaymentMethodDetail detail(String paymentMethodId) {
+        return detail(paymentMethodId, null);
+    }
+
+    /**
+     * 单个支付方式的脱敏详情；{@code scopeMerchantId} 非空时所属订阅必须属于该商户（ADR 0048）。
+     */
+    public PaymentMethodDetail detail(String paymentMethodId, String scopeMerchantId) {
+        PaymentMethod method = paymentMethods
+                .findById(paymentMethodId)
+                .orElseThrow(() -> new NoSuchElementException("支付方式不存在: " + paymentMethodId));
+        BillingMerchantScope.requireOwned(
+                subscriptions.findMerchantId(method.subscriptionId()).orElse(null),
+                scopeMerchantId,
+                "支付方式",
+                paymentMethodId);
+        return toDetail(method);
+    }
+
     private void requireSubscription(String subscriptionId, String scopeMerchantId) {
         if (subscriptions.findById(subscriptionId).isEmpty()) {
             throw new NoSuchElementException("订阅不存在: " + subscriptionId);

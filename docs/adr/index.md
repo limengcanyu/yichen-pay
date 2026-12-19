@@ -51,6 +51,7 @@
 | [0045](0045-console-billing-detail.md) | 控制台订阅与账单详情（M38-1） | 已采纳 |
 | [0046](0046-plan-price-versioning.md) | 套餐价目版本化：改价不影响存量订阅（M39-1） | 已采纳 |
 | [0047](0047-plan-price-migration.md) | 存量订阅迁移到新价目：只改快照、不动账单（M40-1） | 已采纳 |
+| [0048](0048-console-payment-method-rebind.md) | 控制台换卡入口：只绑定不解绑，token 手工录入（M41-1） | 已采纳 |
 
 ## 约定
 

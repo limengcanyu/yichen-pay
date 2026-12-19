@@ -3,10 +3,13 @@ import ElementPlus from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getSubscriptionDetailMock, pushMock } = vi.hoisted(() => ({
-  getSubscriptionDetailMock: vi.fn(),
-  pushMock: vi.fn()
-}))
+const { getSubscriptionDetailMock, bindSubscriptionPaymentMethodMock, pushMock } = vi.hoisted(
+  () => ({
+    getSubscriptionDetailMock: vi.fn(),
+    bindSubscriptionPaymentMethodMock: vi.fn(),
+    pushMock: vi.fn()
+  })
+)
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -15,6 +18,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/console', () => ({
   getSubscriptionDetail: getSubscriptionDetailMock,
+  bindSubscriptionPaymentMethod: bindSubscriptionPaymentMethodMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -96,6 +100,7 @@ function mountView() {
 describe('SubscriptionDetailView', () => {
   beforeEach(() => {
     getSubscriptionDetailMock.mockReset().mockResolvedValue(baseDetail)
+    bindSubscriptionPaymentMethodMock.mockReset()
     pushMock.mockReset()
   })
 
@@ -141,6 +146,63 @@ describe('SubscriptionDetailView', () => {
     expect(paymentLink).toBeDefined()
     await paymentLink!.trigger('click')
     expect(pushMock).toHaveBeenCalledWith({ name: 'payment-detail', params: { id: 'PO-1' } })
+  })
+
+  it('换卡对话框提交渠道 token 与脱敏字段，成功后刷新详情', async () => {
+    bindSubscriptionPaymentMethodMock.mockResolvedValue({
+      id: 'PM-2',
+      subscriptionId: 'SUB-1',
+      provider: 'fake',
+      brand: 'visa',
+      last4: '1881',
+      expMonth: 7,
+      expYear: 2031,
+      status: 'ACTIVE',
+      createdAt: '2026-12-19T00:00:00Z',
+      updatedAt: '2026-12-19T00:00:00Z'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rebindButton = wrapper.findAll('button').find((item) => item.text() === '换卡')
+    expect(rebindButton).toBeTruthy()
+    await rebindButton!.trigger('click')
+    await flushPromises()
+
+    const tokenInput = wrapper
+      .findAll('input')
+      .find((item) => item.attributes('placeholder')?.includes('tok_visa'))
+    expect(tokenInput).toBeDefined()
+    await tokenInput!.setValue('tok_new')
+
+    const last4Input = wrapper
+      .findAll('input')
+      .find((item) => item.attributes('placeholder') === '4242')
+    expect(last4Input).toBeDefined()
+    await last4Input!.setValue('1881')
+
+    const submit = wrapper.findAll('button').find((item) => item.text() === '确认换卡')
+    expect(submit).toBeTruthy()
+    await submit!.trigger('click')
+    await flushPromises()
+
+    expect(bindSubscriptionPaymentMethodMock).toHaveBeenCalledWith(
+      'SUB-1',
+      expect.objectContaining({ provider: 'fake', token: 'tok_new', last4: '1881' })
+    )
+    // 成功后重新拉详情，页面不保留 token
+    expect(getSubscriptionDetailMock).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('tok_new')
+  })
+
+  it('未绑定支付方式时按钮文案是「绑定支付方式」', async () => {
+    getSubscriptionDetailMock.mockResolvedValue({ ...baseDetail, paymentMethod: null })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const labels = wrapper.findAll('button').map((item) => item.text())
+    expect(labels).toContain('绑定支付方式')
+    expect(labels).not.toContain('换卡')
   })
 
   it('拉取失败时展示空态', async () => {

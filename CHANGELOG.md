@@ -7,6 +7,9 @@
 
 ### 新增
 
+- M41-1 控制台换卡入口：新增 `POST /api/console/billing/subscriptions/{subscriptionId}/payment-method`
+  （绑定即替换，响应与审计都不含 token，写 `PAYMENT_METHOD_BIND`；商户用户只能操作本商户订阅，
+  只绑定不解绑）；控制台订阅详情页支付方式卡新增「换卡」/「绑定支付方式」对话框（ADR 0048）
 - M40-2 控制台迁移入口与批次历史：新增 `GET /api/console/plans/{planId}/price-migrations`
   （`limit` 默认 20，创建时间倒序，带来源/目标版本号与迁移、跳过数，只读不写审计，越权 404）；
   控制台套餐页的价目抽屉新增「迁移历史」表格与「迁移到在售价」入口（仅套餐在售且有已退役版本时出现），
