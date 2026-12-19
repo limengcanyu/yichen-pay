@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.billing;
 
+import io.github.rock.yichen.pay.core.billing.BillingProration;
 import io.github.rock.yichen.pay.core.billing.Invoice;
 import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
 import io.github.rock.yichen.pay.core.billing.Plan;
@@ -28,6 +29,10 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     private static final int MAX_LIST_LIMIT = 200;
     /** 作废原因的业务上限，表列 512 留余量。 */
     private static final int MAX_VOID_REASON_LENGTH = 200;
+    /** 报价口径：立即生效 / 下一账期生效。 */
+    private static final String EFFECTIVE_NOW = "NOW";
+
+    private static final String EFFECTIVE_NEXT_PERIOD = "NEXT_PERIOD";
 
     private final SubscriptionRepository subscriptions;
     private final InvoiceRepository invoices;
@@ -120,9 +125,79 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
         }
         Plan plan = plans.findById(command.planId())
                 .orElseThrow(() -> new NoSuchElementException("套餐不存在: " + command.planId()));
+        PlanPrice price = requirePlanForChange(subscription, plan, scopeMerchantId);
+        Money amount = price.amount();
+        Instant now = clock.instant();
+        if (subscription.status() == SubscriptionStatus.TRIALING) {
+            // 试用期还没收款，直接换，试用到期按新金额出账
+            subscription.changePlanNow(plan.code(), amount, price.id(), now);
+        } else if (subscription.status() == SubscriptionStatus.ACTIVE && isUpgrade(subscription, amount)) {
+            // 升级：立即生效 + 按剩余时间补差（ADR 0052）
+            Money delta = BillingProration.upgradeDelta(
+                    subscription.amount(),
+                    amount,
+                    subscription.currentPeriodStart(),
+                    subscription.currentPeriodEnd(),
+                    now);
+            if (!now.isBefore(subscription.currentPeriodEnd())) {
+                throw new PlanChangeRejectedException("当前账期已结束，请等计费任务推进后再升级");
+            }
+            subscription.upgradePlanNow(plan.code(), amount, price.id(), now);
+            invoiceWriter.issueProration(subscription, delta, now);
+        } else if (subscription.status() == SubscriptionStatus.ACTIVE) {
+            // 降级或等价改价：登记到下一账期生效，不产生退款与补差
+            subscription.schedulePlanChange(plan.code(), amount, price.id(), now);
+        } else {
+            throw new PlanChangeRejectedException(
+                    "订阅状态不允许换套餐: " + subscription.status().name());
+        }
+        subscriptions.update(subscription);
+        return toDetail(subscription);
+    }
+
+    @Override
+    public PlanChangeQuote quotePlanChange(String subscriptionId, String planId, String scopeMerchantId) {
+        Subscription subscription = requireSubscription(subscriptionId, scopeMerchantId);
+        if (planId == null || planId.isBlank()) {
+            throw new IllegalArgumentException("目标套餐不能为空");
+        }
+        Plan plan = plans.findById(planId).orElseThrow(() -> new NoSuchElementException("套餐不存在: " + planId));
+        PlanPrice price = requirePlanForChange(subscription, plan, scopeMerchantId);
+        Money target = price.amount();
+        Instant now = clock.instant();
+        if (subscription.status() == SubscriptionStatus.ACTIVE && isUpgrade(subscription, target)) {
+            Money delta = BillingProration.upgradeDelta(
+                    subscription.amount(),
+                    target,
+                    subscription.currentPeriodStart(),
+                    subscription.currentPeriodEnd(),
+                    now);
+            return new PlanChangeQuote(
+                    EFFECTIVE_NOW,
+                    subscription.amount().minorUnits(),
+                    target.minorUnits(),
+                    delta.minorUnits(),
+                    target.currency().getCurrencyCode(),
+                    now);
+        }
+        return new PlanChangeQuote(
+                EFFECTIVE_NEXT_PERIOD,
+                subscription.amount().minorUnits(),
+                target.minorUnits(),
+                0,
+                target.currency().getCurrencyCode(),
+                subscription.currentPeriodEnd());
+    }
+
+    /**
+     * 换套餐前的统一校验：商户归属、同商户、套餐在售、有在售价目、币种一致、与当前套餐不等价（ADR 0051）。
+     *
+     * @return 目标套餐的在售价目
+     */
+    private PlanPrice requirePlanForChange(Subscription subscription, Plan plan, String scopeMerchantId) {
         // 套餐必须与订阅同商户：换到别家商户的套餐会让账务归属错位（ADR 0037/0051）
         String subscriptionMerchant =
-                subscriptions.findMerchantId(subscriptionId).orElse(defaultMerchantId);
+                subscriptions.findMerchantId(subscription.id()).orElse(defaultMerchantId);
         BillingMerchantScope.requireOwned(
                 plans.findMerchantId(plan.id()).orElse(defaultMerchantId), scopeMerchantId, "套餐", plan.id());
         if (!subscriptionMerchant.equals(plans.findMerchantId(plan.id()).orElse(defaultMerchantId))) {
@@ -141,19 +216,16 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
         if (plan.code().equals(subscription.planCode()) && amount.equals(subscription.amount())) {
             throw new PlanChangeRejectedException("目标套餐与当前套餐一致");
         }
-        Instant now = clock.instant();
-        if (subscription.status() == SubscriptionStatus.TRIALING) {
-            // 试用期还没收款，直接换，试用到期按新金额出账
-            subscription.changePlanNow(plan.code(), amount, price.id(), now);
-        } else if (subscription.status() == SubscriptionStatus.ACTIVE) {
-            // 已收款，登记到下一账期生效，不产生退款与补差
-            subscription.schedulePlanChange(plan.code(), amount, price.id(), now);
-        } else {
+        if (subscription.status() != SubscriptionStatus.TRIALING
+                && subscription.status() != SubscriptionStatus.ACTIVE) {
             throw new PlanChangeRejectedException(
                     "订阅状态不允许换套餐: " + subscription.status().name());
         }
-        subscriptions.update(subscription);
-        return toDetail(subscription);
+        return price;
+    }
+
+    private static boolean isUpgrade(Subscription subscription, Money target) {
+        return target.minorUnits() > subscription.amount().minorUnits();
     }
 
     @Override
@@ -250,6 +322,7 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
         return new InvoiceDetail(
                 invoice.id(),
                 invoice.subscriptionId(),
+                invoice.kind().name(),
                 invoice.amount().minorUnits(),
                 invoice.amount().currency().getCurrencyCode(),
                 invoice.status().name(),

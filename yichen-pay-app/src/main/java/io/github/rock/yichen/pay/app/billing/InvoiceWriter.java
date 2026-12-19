@@ -1,10 +1,13 @@
 package io.github.rock.yichen.pay.app.billing;
 
 import io.github.rock.yichen.pay.core.billing.Invoice;
+import io.github.rock.yichen.pay.core.billing.InvoiceKind;
 import io.github.rock.yichen.pay.core.billing.Subscription;
+import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.InvoiceRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
@@ -38,6 +41,30 @@ public class InvoiceWriter {
         return invoices.findBySubscriptionIdAndPeriodStart(subscription.id(), periodStart)
                 .map(Invoice::id)
                 .orElseGet(() -> create(subscription, dueAt, now));
+    }
+
+    /**
+     * 升级换套餐的补差账单：账期 {@code [now, currentPeriodEnd)}、立即到期，直接 {@code OPEN}（ADR 0052）。
+     * <p>
+     * 金额由调用方用 {@code BillingProration} 算好；为 0 时不落账单（返回空），套餐照常切换。
+     * 幂等靠「目标与当前套餐一致」的上游校验：升级成功后同一目标再提交会被 409 拒掉。
+     */
+    public Optional<String> issueProration(Subscription subscription, Money delta, Instant now) {
+        if (delta.isZero()) {
+            return Optional.empty();
+        }
+        Invoice invoice = Invoice.create(
+                "INV-" + UUID.randomUUID(),
+                subscription.id(),
+                InvoiceKind.PRORATION,
+                delta,
+                now,
+                subscription.currentPeriodEnd(),
+                now,
+                now);
+        invoice.issue(now);
+        invoices.insert(invoice);
+        return Optional.of(invoice.id());
     }
 
     private String create(Subscription subscription, Instant dueAt, Instant now) {

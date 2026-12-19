@@ -27,6 +27,7 @@ import type {
   BindPaymentMethodInput,
   MigratePlanPriceInput,
   PaymentMethodDetail,
+  PlanChangeQuote,
   CreatePlanInput,
   ReconBatch,
   ReconTicket,
@@ -411,7 +412,19 @@ export async function listPlanPrices(planId: string): Promise<PlanPrice[]> {
 }
 
 /** 改价：退役在售价并插入新版本，已归档/同价/币种变更后端返回 409。 */
-/** 换套餐：试用期立即生效，正常计费中登记到下一账期生效（ADR 0051）。 */
+/** 换套餐报价：升级立即生效并按剩余时间补差，降级登记到下一账期且补差为 0（ADR 0052）。 */
+export async function quoteSubscriptionPlanChange(
+  subscriptionId: string,
+  planId: string
+): Promise<PlanChangeQuote> {
+  const { data } = await http.get<PlanChangeQuote>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/plan-quote`,
+    { params: { planId } }
+  )
+  return data
+}
+
+/** 换套餐：试用期与升级立即生效，降级登记到下一账期生效（ADR 0051 / 0052）。 */
 export async function changeSubscriptionPlan(
   subscriptionId: string,
   planId: string

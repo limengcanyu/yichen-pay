@@ -26,7 +26,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/subscriptions?customerId=...&limit=50` | 按客户查询订阅 |
 | `GET` | `/api/subscriptions/{id}` | 查询订阅 |
 | `POST` | `/api/subscriptions/from-plan` | 按套餐编码建订阅（金额与账期由套餐推导） |
-| `POST` | `/api/subscriptions/{id}/plan` | 换套餐（试用期立即生效，`ACTIVE` 期末生效） |
+| `GET` | `/api/subscriptions/{id}/plan-quote?planId=...` | 换套餐报价（升级返回立即生效与补差，降级返回期末） |
+| `POST` | `/api/subscriptions/{id}/plan` | 换套餐（试用期与升级立即生效，降级期末生效） |
 | `POST` | `/api/subscriptions/{id}/activate` | 结束试用，进入 `ACTIVE` |
 | `POST` | `/api/subscriptions/{id}/cancel` | 取消订阅（`ACTIVE` 登记为到期取消） |
 | `POST` | `/api/subscriptions/{id}/invoices` | 按当前账期出账（同账期幂等） |
@@ -121,6 +122,13 @@ Swagger Editor、Postman 或 Apifox 调试。
   `pendingEffectiveAt`），到当前账期结束后由计费任务切换并按新金额出账，**不折算、不退款、不重开账单**；
   `PAST_DUE` / `CANCELED`、归档套餐、缺在售价目、币种不一致、与当前套餐等价均 409。目标金额取套餐
   在售价目快照；目标套餐必须与订阅同商户，商户用户越权与不存在统一 404；写审计
+- 换套餐报价（ADR 0052）：`GET /api/subscriptions/{id}/plan-quote?planId=...` 与控制台
+  `GET /api/console/billing/subscriptions/{subscriptionId}/plan-quote?planId=...` 共用同一段按秒折算，
+  返回 `effective`（`NOW` / `NEXT_PERIOD`）、`currentAmountMinor`、`newAmountMinor`、
+  `prorationAmountMinor`、`currency`、`effectiveAt`；新价更高返回 `NOW` 与补差，降级与等价返回
+  `NEXT_PERIOD` 且补差为 0。升级执行时按同一金额生成独立补差账单（`kind=PRORATION`，账期
+  `[变更时刻, 当前账期结束)`，`dueAt` 为变更时刻交给自动扣款），补差为 0 时不落账单但套餐照常切换；
+  `GET /api/subscriptions/{id}/invoices` 与控制台账单列表、详情均带 `kind` 区分正常账期账单与补差账单
   `SUBSCRIPTION_PLAN_CHANGE`
 - 存量订阅迁移（ADR 0047）：`POST /api/console/plans/{planId}/price-migrations`，body
   `{fromPriceId, toPriceId, limit?}`。只改订阅的金额快照与 `plan_price_id`，不动账期、不动已出账单、

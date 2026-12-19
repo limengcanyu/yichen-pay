@@ -208,8 +208,17 @@ public class ConsoleBillingController {
         return detail;
     }
 
+    /** 换套餐报价：升级返回立即生效与补差金额，降级返回下一账期生效（ADR 0052）。 */
+    @GetMapping("/billing/subscriptions/{subscriptionId}/plan-quote")
+    public SubscriptionApplicationService.PlanChangeQuote quotePlanChange(
+            @PathVariable String subscriptionId,
+            @RequestParam String planId,
+            @AuthenticationPrincipal ConsoleUser user) {
+        return subscriptions.quotePlanChange(subscriptionId, planId, ConsoleSupport.tenantScope(user));
+    }
+
     /**
-     * 换套餐：试用期内立即生效，正常计费中登记到下一账期生效（ADR 0051）。
+     * 换套餐：试用期立即生效；正常计费中升级立即生效并补差，降级登记到下一账期（ADR 0051 / 0052）。
      * 商户用户只能换本商户的套餐，越权与不存在统一 404。
      */
     @PostMapping("/billing/subscriptions/{subscriptionId}/plan")

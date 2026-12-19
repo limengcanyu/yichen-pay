@@ -1243,6 +1243,40 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/console/billing/subscriptions/{subscriptionId}/plan-quote:
+    get:
+      tags: [控制台]
+      summary: 换套餐报价
+      description: |
+        与开放 API 同一段折算逻辑：升级返回 `effective=NOW` 与补差金额，降级返回 `effective=NEXT_PERIOD`
+        且补差为 0（ADR 0052）。商户用户只能报本商户订阅，越权与不存在统一 404。
+      operationId: consoleQuoteSubscriptionPlanChange
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string}
+        - name: planId
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 换套餐报价
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanChangeQuote'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/console/billing/subscriptions/{subscriptionId}/payment-method:
     post:
       tags: [控制台]
@@ -2216,6 +2250,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SubscriptionDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/subscriptions/{id}/plan-quote:
+    get:
+      tags: [订阅]
+      summary: 换套餐报价
+      description: |
+        报价与执行共用同一段按秒折算（ADR 0052）：新价更高返回 `effective=NOW` 与补差金额，
+        降级与等价与否按 `NEXT_PERIOD` 返回，补差为 0。目标套餐不合规（不存在、已归档、币种不一致、
+        与当前等价）返回 409。
+      operationId: quoteSubscriptionPlanChange
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+        - name: planId
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 换套餐报价
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanChangeQuote'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3785,12 +3853,32 @@ components:
         cancelAtPeriodEnd: {type: boolean}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+    PlanChangeQuote:
+      type: object
+      required: [effective, currentAmountMinor, newAmountMinor, prorationAmountMinor, currency, effectiveAt]
+      properties:
+        effective:
+          type: string
+          enum: [NOW, NEXT_PERIOD]
+          description: "`NOW` 立即生效并补差，`NEXT_PERIOD` 登记到下一账期生效"
+        currentAmountMinor: {type: integer, format: int64}
+        newAmountMinor: {type: integer, format: int64}
+        prorationAmountMinor:
+          type: integer
+          format: int64
+          description: 按剩余时间折算的补差金额，降级与等价时为 0
+        currency: {type: string}
+        effectiveAt: {type: string, format: date-time}
     InvoiceDetail:
       type: object
-      required: [id, subscriptionId, amountMinor, currency, status, periodStart, periodEnd, dueAt, createdAt, updatedAt]
+      required: [id, subscriptionId, kind, amountMinor, currency, status, periodStart, periodEnd, dueAt, createdAt, updatedAt]
       properties:
         id: {type: string}
         subscriptionId: {type: string}
+        kind:
+          type: string
+          enum: [PERIOD, PRORATION]
+          description: "`PERIOD` 正常账期账单，`PRORATION` 升级补差账单（ADR 0052）"
         amountMinor: {type: integer, format: int64}
         currency: {type: string}
         status: {type: string, enum: [DRAFT, OPEN, PAID, VOID]}

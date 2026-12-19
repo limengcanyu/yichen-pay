@@ -7,6 +7,12 @@
 
 ### 新增
 
+- M42-3 升级立即生效并按秒折算补差：`ACTIVE` 订阅换到更高价套餐时立即切换并按剩余时间补差，
+  生成独立补差账单（`invoice_kind=PRORATION`，V24，账期从变更时刻到当前账期结束、`dueAt` 为变更时刻
+  交给自动扣款任务当轮扣款），补差为 0 时不落账单但套餐照常切换；降级仍按 ADR 0051 期末生效、不退款；
+  新增报价 `GET /api/subscriptions/{id}/plan-quote` 与控制台
+  `GET /api/console/billing/subscriptions/{subscriptionId}/plan-quote`，账单列表与详情带 `kind`
+  区分正常账期账单与补差账单（ADR 0052）
 - M42-2 订阅换套餐：`TRIALING` 立即切换套餐与金额（试用期未收款，不做折算），`ACTIVE` 登记为待生效
   （`pending_plan_code` / `pending_amount_minor` / `pending_plan_price_id`，V23），到当前账期结束后由计费
   任务切换并按新金额出账——**不折算、不退款、不重开账单**；`PAST_DUE` / `CANCELED`、归档套餐、缺在售价目、

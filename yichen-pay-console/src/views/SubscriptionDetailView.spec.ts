@@ -7,12 +7,14 @@ const {
   getSubscriptionDetailMock,
   bindSubscriptionPaymentMethodMock,
   changeSubscriptionPlanMock,
+  quoteSubscriptionPlanChangeMock,
   listPlansMock,
   pushMock
 } = vi.hoisted(() => ({
   getSubscriptionDetailMock: vi.fn(),
   bindSubscriptionPaymentMethodMock: vi.fn(),
   changeSubscriptionPlanMock: vi.fn(),
+  quoteSubscriptionPlanChangeMock: vi.fn(),
   listPlansMock: vi.fn(),
   pushMock: vi.fn()
 }))
@@ -26,6 +28,7 @@ vi.mock('@/api/console', () => ({
   getSubscriptionDetail: getSubscriptionDetailMock,
   bindSubscriptionPaymentMethod: bindSubscriptionPaymentMethodMock,
   changeSubscriptionPlan: changeSubscriptionPlanMock,
+  quoteSubscriptionPlanChange: quoteSubscriptionPlanChangeMock,
   listPlans: listPlansMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -113,6 +116,7 @@ describe('SubscriptionDetailView', () => {
     getSubscriptionDetailMock.mockReset().mockResolvedValue(baseDetail)
     bindSubscriptionPaymentMethodMock.mockReset()
     changeSubscriptionPlanMock.mockReset()
+    quoteSubscriptionPlanChangeMock.mockReset()
     listPlansMock.mockReset()
     pushMock.mockReset()
   })
@@ -281,6 +285,14 @@ describe('SubscriptionDetailView', () => {
     await changeButton!.trigger('click')
     await flushPromises()
 
+    quoteSubscriptionPlanChangeMock.mockResolvedValue({
+      effective: 'NOW',
+      currentAmountMinor: 19900,
+      newAmountMinor: 29900,
+      prorationAmountMinor: 5000,
+      currency: 'CNY',
+      effectiveAt: '2026-12-16T00:00:00Z'
+    })
     expect(listPlansMock).toHaveBeenCalledWith({ page: 0, size: 50, status: 'ACTIVE' })
     const optionLabels = wrapper
       .findAllComponents({ name: 'ElOption' })
@@ -294,6 +306,10 @@ describe('SubscriptionDetailView', () => {
     select.vm.$emit('update:modelValue', 'PLAN-TEAM')
     await flushPromises()
 
+    expect(quoteSubscriptionPlanChangeMock).toHaveBeenCalledWith('SUB-1', 'PLAN-TEAM')
+    expect(wrapper.text()).toContain('立即生效')
+    expect(wrapper.text()).toContain('50.00 CNY')
+
     const submit = wrapper.findAll('button').find((item) => item.text() === '确认换套餐')
     expect(submit).toBeTruthy()
     await submit!.trigger('click')
@@ -301,6 +317,37 @@ describe('SubscriptionDetailView', () => {
 
     expect(changeSubscriptionPlanMock).toHaveBeenCalledWith('SUB-1', 'PLAN-TEAM')
     expect(getSubscriptionDetailMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('降级报价展示下一账期生效且不补差', async () => {
+    listPlansMock.mockResolvedValue({
+      items: [
+        { id: 'PLAN-BASIC', code: 'BASIC', name: '基础版', amountMinor: 4900, currency: 'CNY' }
+      ],
+      total: 1,
+      page: 0,
+      size: 50
+    })
+    quoteSubscriptionPlanChangeMock.mockResolvedValue({
+      effective: 'NEXT_PERIOD',
+      currentAmountMinor: 19900,
+      newAmountMinor: 4900,
+      prorationAmountMinor: 0,
+      currency: 'CNY',
+      effectiveAt: '2026-12-31T00:00:00Z'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const changeButton = wrapper.findAll('button').find((item) => item.text() === '换套餐')
+    await changeButton!.trigger('click')
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'PLAN-BASIC')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('下一账期生效')
+    expect(wrapper.text()).toContain('不补差')
   })
 
   it('逾期订阅不展示换套餐入口', async () => {

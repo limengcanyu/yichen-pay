@@ -14,6 +14,8 @@ public final class Invoice {
     private final String id;
     /** 所属订阅号，一张订阅可按账期生成多张账单。 */
     private final String subscriptionId;
+    /** 账单类型：按期账单或升级补差账单。 */
+    private final InvoiceKind kind;
     /** 本账期应收金额。 */
     private final Money amount;
     /** 账期开始时间（含）。 */
@@ -43,6 +45,7 @@ public final class Invoice {
     private Invoice(
             String id,
             String subscriptionId,
+            InvoiceKind kind,
             Money amount,
             Instant periodStart,
             Instant periodEnd,
@@ -50,6 +53,7 @@ public final class Invoice {
             Instant createdAt) {
         this.id = requireText(id, "账单号");
         this.subscriptionId = requireText(subscriptionId, "订阅号");
+        this.kind = Objects.requireNonNull(kind, "账单类型不能为空");
         this.amount = Objects.requireNonNull(amount, "金额不能为空");
         if (amount.isZero()) {
             throw new IllegalArgumentException("账单金额必须大于 0");
@@ -73,7 +77,20 @@ public final class Invoice {
             Instant periodEnd,
             Instant dueAt,
             Instant now) {
-        return new Invoice(id, subscriptionId, amount, periodStart, periodEnd, dueAt, now);
+        return create(id, subscriptionId, InvoiceKind.PERIOD, amount, periodStart, periodEnd, dueAt, now);
+    }
+
+    /** 指定账单类型创建；补差账单用 {@link InvoiceKind#PRORATION}（ADR 0052）。 */
+    public static Invoice create(
+            String id,
+            String subscriptionId,
+            InvoiceKind kind,
+            Money amount,
+            Instant periodStart,
+            Instant periodEnd,
+            Instant dueAt,
+            Instant now) {
+        return new Invoice(id, subscriptionId, kind, amount, periodStart, periodEnd, dueAt, now);
     }
 
     /** 从持久化状态恢复，不再走构造期校验与初始状态。 */
@@ -92,7 +109,42 @@ public final class Invoice {
             String voidReason,
             Instant updatedAt,
             long version) {
-        Invoice invoice = new Invoice(id, subscriptionId, amount, periodStart, periodEnd, dueAt, createdAt);
+        return restore(
+                id,
+                subscriptionId,
+                InvoiceKind.PERIOD,
+                amount,
+                periodStart,
+                periodEnd,
+                dueAt,
+                createdAt,
+                status,
+                issuedAt,
+                paidAt,
+                paymentOrderId,
+                voidReason,
+                updatedAt,
+                version);
+    }
+
+    /** 带账单类型恢复；迁移前的数据一律是 {@link InvoiceKind#PERIOD}。 */
+    public static Invoice restore(
+            String id,
+            String subscriptionId,
+            InvoiceKind kind,
+            Money amount,
+            Instant periodStart,
+            Instant periodEnd,
+            Instant dueAt,
+            Instant createdAt,
+            InvoiceStatus status,
+            Instant issuedAt,
+            Instant paidAt,
+            String paymentOrderId,
+            String voidReason,
+            Instant updatedAt,
+            long version) {
+        Invoice invoice = new Invoice(id, subscriptionId, kind, amount, periodStart, periodEnd, dueAt, createdAt);
         invoice.status = Objects.requireNonNull(status, "账单状态不能为空");
         invoice.issuedAt = issuedAt;
         invoice.paidAt = paidAt;
@@ -145,6 +197,10 @@ public final class Invoice {
 
     public String subscriptionId() {
         return subscriptionId;
+    }
+
+    public InvoiceKind kind() {
+        return kind;
     }
 
     public Money amount() {

@@ -124,6 +124,16 @@ public class SubscriptionController {
                 ApiMerchantScope.of(merchantKey, merchantId));
     }
 
+    /** 换套餐报价：升级立即生效并给出补差金额，降级回下一账期生效（ADR 0052）。 */
+    @GetMapping("/{id}/plan-quote")
+    public SubscriptionApplicationService.PlanChangeQuote quotePlanChange(
+            @PathVariable String id,
+            @RequestParam String planId,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        return service.quotePlanChange(id, planId, ApiMerchantScope.of(merchantKey, merchantId));
+    }
+
     @GetMapping("/{id}/invoices")
     public List<InvoiceDetail> listInvoices(
             @PathVariable String id,

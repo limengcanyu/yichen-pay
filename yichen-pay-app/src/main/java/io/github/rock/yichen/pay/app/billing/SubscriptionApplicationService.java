@@ -72,6 +72,15 @@ public interface SubscriptionApplicationService {
 
     SubscriptionDetail changePlan(String subscriptionId, ChangePlanCommand command, String scopeMerchantId);
 
+    /**
+     * 换套餐报价（不落库）：升返回 {@code NOW} 与补差金额，降级与试用期返回 {@code NEXT_PERIOD}（ADR 0052）。
+     */
+    default PlanChangeQuote quotePlanChange(String subscriptionId, String planId) {
+        return quotePlanChange(subscriptionId, planId, null);
+    }
+
+    PlanChangeQuote quotePlanChange(String subscriptionId, String planId, String scopeMerchantId);
+
     default List<InvoiceDetail> listInvoices(String subscriptionId, int limit) {
         return listInvoices(subscriptionId, limit, null);
     }
@@ -195,6 +204,21 @@ public interface SubscriptionApplicationService {
     /** 换套餐命令：只指定目标套餐，金额与账期由套餐的在售价目推导。 */
     record ChangePlanCommand(String planId) {}
 
+    /**
+     * 换套餐报价。
+     *
+     * @param effective            {@code NOW} 立即生效（升级）或 {@code NEXT_PERIOD} 下一账期生效
+     * @param prorationAmountMinor 需补的差额，分；降级与不补差时为 0
+     * @param effectiveAt          立即生效为当前时刻，期末生效为当前账期结束
+     */
+    record PlanChangeQuote(
+            String effective,
+            long currentAmountMinor,
+            long newAmountMinor,
+            long prorationAmountMinor,
+            String currency,
+            Instant effectiveAt) {}
+
     record SubscriptionDetail(
             String id,
             String customerId,
@@ -223,6 +247,8 @@ public interface SubscriptionApplicationService {
     record InvoiceDetail(
             String id,
             String subscriptionId,
+            /** {@code PERIOD} 按期账单，{@code PRORATION} 升级补差账单（ADR 0052）。 */
+            String kind,
             long amountMinor,
             String currency,
             String status,

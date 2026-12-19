@@ -369,7 +369,7 @@ public class ConsoleQueryRepository {
 
         List<ConsoleViews.InvoiceRow> recentInvoices = jdbc.sql(
                         """
-                        SELECT i.id, i.subscription_id, i.amount_minor, i.currency, i.status,
+                        SELECT i.id, i.subscription_id, i.invoice_kind, i.amount_minor, i.currency, i.status,
                                i.period_start, i.period_end, i.due_at, i.paid_at, i.payment_order_id, i.created_at
                         FROM invoice i
                         WHERE i.subscription_id = :id
@@ -380,6 +380,7 @@ public class ConsoleQueryRepository {
                 .query((rs, rowNum) -> new ConsoleViews.InvoiceRow(
                         rs.getString("id"),
                         rs.getString("subscription_id"),
+                        rs.getString("invoice_kind"),
                         row.customerId(),
                         row.merchantId(),
                         rs.getLong("amount_minor"),
@@ -450,7 +451,7 @@ public class ConsoleQueryRepository {
 
         Optional<ConsoleViews.InvoiceDetailView> found = jdbc.sql(
                         """
-                        SELECT i.id, i.subscription_id, i.amount_minor, i.currency, i.status,
+                        SELECT i.id, i.subscription_id, i.invoice_kind, i.amount_minor, i.currency, i.status,
                                i.period_start, i.period_end, i.due_at, i.issued_at, i.paid_at,
                                i.payment_order_id, i.void_reason, i.created_at, i.updated_at,
                                s.customer_id, s.merchant_id, s.plan_code, s.status AS sub_status,
@@ -465,6 +466,7 @@ public class ConsoleQueryRepository {
                 .query((rs, rowNum) -> new ConsoleViews.InvoiceDetailView(
                         rs.getString("id"),
                         rs.getString("subscription_id"),
+                        rs.getString("invoice_kind"),
                         rs.getString("customer_id"),
                         rs.getString("merchant_id"),
                         rs.getLong("amount_minor"),
@@ -696,7 +698,7 @@ public class ConsoleQueryRepository {
         params.put("offset", (long) page * size);
         List<ConsoleViews.InvoiceRow> items = jdbc.sql(
                         """
-                        SELECT i.id, i.subscription_id, s.customer_id, s.merchant_id,
+                        SELECT i.id, i.subscription_id, i.invoice_kind, s.customer_id, s.merchant_id,
                                i.amount_minor, i.currency, i.status, i.period_start, i.period_end,
                                i.due_at, i.paid_at, i.payment_order_id, i.created_at
                         """
@@ -707,6 +709,7 @@ public class ConsoleQueryRepository {
                 .query((rs, rowNum) -> new ConsoleViews.InvoiceRow(
                         rs.getString("id"),
                         rs.getString("subscription_id"),
+                        rs.getString("invoice_kind"),
                         rs.getString("customer_id"),
                         rs.getString("merchant_id"),
                         rs.getLong("amount_minor"),

@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
 import io.github.rock.yichen.pay.core.billing.Invoice;
+import io.github.rock.yichen.pay.core.billing.InvoiceKind;
 import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
@@ -82,16 +83,17 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
         jdbc.sql(
                         """
                         INSERT INTO invoice (
-                            id, subscription_id, amount_minor, currency, status,
+                            id, subscription_id, invoice_kind, amount_minor, currency, status,
                             period_start, period_end, due_at, issued_at, paid_at,
                             payment_order_id, void_reason, created_at, updated_at, version)
                         VALUES (
-                            :id, :subscriptionId, :amountMinor, :currency, :status,
+                            :id, :subscriptionId, :invoiceKind, :amountMinor, :currency, :status,
                             :periodStart, :periodEnd, :dueAt, :issuedAt, :paidAt,
                             :paymentOrderId, :voidReason, :createdAt, :updatedAt, :version)
                         """)
                 .param("id", invoice.id())
                 .param("subscriptionId", invoice.subscriptionId())
+                .param("invoiceKind", invoice.kind().name())
                 .param("amountMinor", invoice.amount().minorUnits())
                 .param("currency", invoice.amount().currency().getCurrencyCode())
                 .param("status", invoice.status().name())
@@ -147,6 +149,7 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
         return Invoice.restore(
                 rs.getString("id"),
                 rs.getString("subscription_id"),
+                InvoiceKind.valueOf(rs.getString("invoice_kind")),
                 Money.ofMinor(rs.getLong("amount_minor"), currency),
                 rs.getTimestamp("period_start").toInstant(),
                 rs.getTimestamp("period_end").toInstant(),

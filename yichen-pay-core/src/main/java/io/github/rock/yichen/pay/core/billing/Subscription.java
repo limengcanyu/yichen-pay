@@ -369,6 +369,26 @@ public final class Subscription {
     }
 
     /**
+     * 正常计费中升级套餐：立即切换金额，并按剩余时间补差（ADR 0052）。
+     * <p>
+     * 只接受更高的金额：降级要退款、资金流出，走 {@link #schedulePlanChange} 期末生效。补差账单由用例层
+     * 用 {@code BillingProration} 算出后单独出，聚合不碰账单。
+     */
+    public void upgradePlanNow(String planCode, Money amount, String planPriceId, Instant now) {
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (status != SubscriptionStatus.ACTIVE) {
+            throw new IllegalStateException("仅 ACTIVE 订阅可以升级套餐，当前: " + status);
+        }
+        validatePlanTarget(planCode, amount);
+        if (amount.minorUnits() <= this.amount.minorUnits()) {
+            throw new IllegalArgumentException("升级金额必须高于当前金额: " + amount.minorUnits());
+        }
+        applyPlan(planCode, amount, planPriceId);
+        clearPendingPlanChange();
+        this.updatedAt = now;
+    }
+
+    /**
      * 正常计费中换套餐：登记为下一账期生效，不动当前账期金额与已出账单（ADR 0051）。
      * <p>
      * 重复登记以最后一次为准；降级不产生退款、升级不补差价，需要立即生效走 M42-3 的按天折算。

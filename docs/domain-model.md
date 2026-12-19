@@ -88,6 +88,7 @@
 | `id` | 账单号 |
 | `subscriptionId` | 关联订阅，不可变 |
 | `amount` | 本期应收金额 |
+| `kind` | `PERIOD` 正常账期账单 / `PRORATION` 升级补差账单（ADR 0052） |
 | `periodStart` / `periodEnd` | 账单覆盖的账期 |
 | `dueAt` | 应付款截止时间 |
 | `status` | `DRAFT` → `OPEN` → `PAID` / `VOID` |

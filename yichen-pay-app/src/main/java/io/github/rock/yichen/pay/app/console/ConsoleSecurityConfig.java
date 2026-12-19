@@ -89,6 +89,7 @@ public class ConsoleSecurityConfig {
                                 HttpMethod.GET,
                                 "/api/console/billing/subscriptions",
                                 "/api/console/billing/subscriptions/*",
+                                "/api/console/billing/subscriptions/*/plan-quote",
                                 "/api/console/billing/invoices",
                                 "/api/console/billing/invoices/*",
                                 "/api/console/billing/charge-attempts")

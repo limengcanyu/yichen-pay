@@ -355,6 +355,32 @@ class SubscriptionTest {
         assertFalse(subscription.hasPendingPlanChange());
     }
 
+    @Test
+    @DisplayName("正常计费中升级立即替换金额并清空待生效登记")
+    void upgradesPlanImmediately() {
+        Subscription subscription = activeSubscription();
+        subscription.schedulePlanChange("TEAM", Money.ofMinor(19_900, CNY), null, NOW);
+
+        subscription.upgradePlanNow("ENTERPRISE", Money.ofMinor(29_900, CNY), "PRC-3", NOW);
+
+        assertEquals("ENTERPRISE", subscription.planCode());
+        assertEquals(Money.ofMinor(29_900, CNY), subscription.amount());
+        assertEquals("PRC-3", subscription.planPriceId());
+        assertFalse(subscription.hasPendingPlanChange());
+        assertEquals(PERIOD_END, subscription.currentPeriodEnd());
+    }
+
+    @Test
+    @DisplayName("升级必须是更高金额、且只在 ACTIVE 生效")
+    void rejectsUpgradeForLowerAmountOrTrial() {
+        Subscription active = activeSubscription();
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> active.upgradePlanNow("BASIC", Money.ofMinor(4_900, CNY), null, NOW));
+        assertThrows(IllegalStateException.class, () -> newSubscription()
+                .upgradePlanNow("TEAM", Money.ofMinor(19_900, CNY), null, NOW));
+    }
+
     private Subscription newSubscription() {
         return Subscription.create(
                 "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, TRIAL_END, NOW);

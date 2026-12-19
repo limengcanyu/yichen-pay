@@ -77,7 +77,7 @@
 | M39 | 套餐价目版本化 | ✅ 已完成 |
 | M40 | 存量订阅迁移到新价目 | ✅ 已完成 |
 | M41 | 订阅支付方式换卡与账期精细化 | ✅ 已完成 |
-| M42 | 订阅变更收口 | 🚧 进行中（M42-1、M42-2 已完成） |
+| M42 | 订阅变更收口 | ✅ 已完成（M42-1、M42-2、M42-3） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -589,6 +589,21 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M42-3 升级立即生效并按秒折算补差：core 新增 `InvoiceKind`（`PERIOD` / `PRORATION`）与
+  `BillingProration`（`remaining` / `upgradeDelta`，纯整数按秒折算 `(amount×remaining + total/2)/total`），
+  两侧先折算再相减；`Subscription.upgradePlanNow` 只允许 `ACTIVE` 且新价更高，立即替换
+  `planCode` / 金额 / `planPriceId` 并清空待生效登记；`invoice.invoice_kind`（V24，默认 `PERIOD`，
+  带 CHECK，`Invoice` 加不可变的 `kind`，读写走 `JdbcInvoiceRepository`）；`InvoiceWriter.issueProration`
+  生成独立补差账单（账期 `[now, 当前账期结束)`、`dueAt = now` 交 `SubscriptionChargeJob` 当轮扣、
+  `kind=PRORATION`，补差为 0 时不落账单但套餐照常切换）；`changePlan` 按「`TRIALING` 立即 /
+  `ACTIVE` 且新价更高立即补差 / 其余期末登记」分流，`requirePlanForChange` 统一做商户、在售、在售价目、
+  币种、等价与状态校验；新增 `quotePlanChange` 与 `PlanChangeQuote`（`effective` = `NOW` / `NEXT_PERIOD`），
+  开放 API `GET /api/subscriptions/{id}/plan-quote`、控制台
+  `GET /api/console/billing/subscriptions/{subscriptionId}/plan-quote`（`ConsoleSecurityConfig` 的 GET
+  规则 `subscriptions/*` 只匹配一层，两段的 `plan-quote` 必须显式声明 `authenticated()`）；
+  `InvoiceDetail` 与控制台账单行/详情均加 `kind`；**仍不折算当期正账单、不退差价、不重开账单**，
+  降级退款留后续；测试 core `BillingProrationTest` 6 例 + `SubscriptionTest` 2 例 +
+  `UpgradeProrationIntegrationTest` 5 例；设计取舍见 `docs/adr/0052-upgrade-proration.md`
 - M42-2 订阅换套餐：`Subscription.planCode` 由 final 改可变，新增 `planPriceId` /
   `pendingPlanCode` / `pendingAmount` / `pendingPlanPriceId` 四个字段，`restore` 加 18 参主实现（旧
   12/13/14 参重载委托）；新增 `changePlanNow`（仅 `TRIALING`，立即替换并清空待生效）、

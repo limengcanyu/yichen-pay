@@ -243,6 +243,8 @@ public final class ConsoleViews {
     public record InvoiceRow(
             String id,
             String subscriptionId,
+            /** {@code PERIOD} 按期账单，{@code PRORATION} 升级补差账单（ADR 0052）。 */
+            String kind,
             String customerId,
             String merchantId,
             long amountMinor,
@@ -308,6 +310,8 @@ public final class ConsoleViews {
     public record InvoiceDetailView(
             String id,
             String subscriptionId,
+            /** {@code PERIOD} 按期账单，{@code PRORATION} 升级补差账单（ADR 0052）。 */
+            String kind,
             String customerId,
             String merchantId,
             long amountMinor,
@@ -330,6 +334,7 @@ public final class ConsoleViews {
             return new InvoiceDetailView(
                     id,
                     subscriptionId,
+                    kind,
                     customerId,
                     merchantId,
                     amountMinor,

@@ -236,6 +236,8 @@ export interface Invoice {
   subscriptionId: string
   customerId?: string | null
   merchantId?: string | null
+  /** `PERIOD` 正常账期账单，`PRORATION` 升级补差账单（ADR 0052）。 */
+  kind: string
   amountMinor: number
   currency: string
   status: string
@@ -395,6 +397,8 @@ export interface SubscriptionDetail {
 export interface InvoiceDetail {
   id: string
   subscriptionId: string
+  /** `PERIOD` 正常账期账单，`PRORATION` 升级补差账单（ADR 0052）。 */
+  kind: string
   amountMinor: number
   currency: string
   status: string
@@ -407,6 +411,16 @@ export interface InvoiceDetail {
   voidReason?: string | null
   createdAt: string
   updatedAt: string
+}
+
+/** 换套餐报价：`NOW` 立即生效并按剩余时间补差，`NEXT_PERIOD` 登记到下一账期生效（ADR 0052）。 */
+export interface PlanChangeQuote {
+  effective: 'NOW' | 'NEXT_PERIOD'
+  currentAmountMinor: number
+  newAmountMinor: number
+  prorationAmountMinor: number
+  currency: string
+  effectiveAt: string
 }
 
 /** 订阅列表查询参数；空字段表示不过滤。 */
@@ -500,6 +514,8 @@ export interface InvoiceOverview {
   subscriptionId: string
   customerId?: string | null
   merchantId?: string | null
+  /** `PERIOD` 正常账期账单，`PRORATION` 升级补差账单（ADR 0052）。 */
+  kind: string
   amountMinor: number
   currency: string
   status: string

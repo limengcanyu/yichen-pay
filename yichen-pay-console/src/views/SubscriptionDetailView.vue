@@ -304,8 +304,32 @@
             </el-select>
           </el-form-item>
         </el-form>
+        <el-alert
+          v-if="changePlanQuote"
+          :type="changePlanQuote.effective === 'NOW' ? 'warning' : 'info'"
+          :closable="false"
+          show-icon
+        >
+          <template #title>
+            <template v-if="changePlanQuote.effective === 'NOW'">
+              立即生效：{{
+                formatAmount(changePlanQuote.currentAmountMinor, changePlanQuote.currency)
+              }}
+              → {{ formatAmount(changePlanQuote.newAmountMinor, changePlanQuote.currency) }}
+              <template v-if="changePlanQuote.prorationAmountMinor > 0">
+                ，按剩余时间补差
+                {{ formatAmount(changePlanQuote.prorationAmountMinor, changePlanQuote.currency) }}
+              </template>
+            </template>
+            <template v-else>
+              下一账期生效：{{ formatTime(changePlanQuote.effectiveAt) }} 起按
+              {{ formatAmount(changePlanQuote.newAmountMinor, changePlanQuote.currency) }}
+              计费，不补差
+            </template>
+          </template>
+        </el-alert>
         <p class="hint">
-          试用期内立即生效；正常计费中的订阅登记到下一账期生效，不产生退款与补差。已有账单不重开。
+          试用期内立即生效；正常计费中升级立即生效并补差，降级登记到下一账期。已有账单不重开，不退差价。
         </p>
         <template #footer>
           <el-button @click="changePlanVisible = false">取消</el-button>
@@ -320,7 +344,7 @@
 
 <script setup lang="ts">
 // 订阅详情：一屏看清订阅状态、支付方式、账单统计与最近账单和扣款尝试（ADR 0045）。
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, CopyDocument, Refresh } from '@element-plus/icons-vue'
@@ -329,10 +353,11 @@ import {
   bindSubscriptionPaymentMethod,
   changeSubscriptionPlan,
   getSubscriptionDetail,
+  quoteSubscriptionPlanChange,
   listPlans
 } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { PaymentMethodSummary, Plan, SubscriptionOverview } from '@/api/types'
+import type { PaymentMethodSummary, Plan, PlanChangeQuote, SubscriptionOverview } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
@@ -408,9 +433,12 @@ const changePlanVisible = ref(false)
 const changingPlan = ref(false)
 const planOptions = ref<Plan[]>([])
 const changePlanForm = reactive({ planId: '' })
+const changePlanQuote = ref<PlanChangeQuote | null>(null)
+const quotingPlan = ref(false)
 
 async function openChangePlan(): Promise<void> {
   changePlanForm.planId = ''
+  changePlanQuote.value = null
   changePlanVisible.value = true
   try {
     const page = await listPlans({ page: 0, size: 50, status: 'ACTIVE' })
@@ -421,6 +449,26 @@ async function openChangePlan(): Promise<void> {
     ElMessage.error(errorMessage(e))
   }
 }
+
+watch(
+  () => changePlanForm.planId,
+  async (planId) => {
+    changePlanQuote.value = null
+    const current = subscription.value
+    if (!planId || !current) {
+      return
+    }
+    quotingPlan.value = true
+    try {
+      changePlanQuote.value = await quoteSubscriptionPlanChange(current.id, planId)
+    } catch (e) {
+      changePlanQuote.value = null
+      ElMessage.error(errorMessage(e))
+    } finally {
+      quotingPlan.value = false
+    }
+  }
+)
 
 async function submitChangePlan(): Promise<void> {
   const current = subscription.value
@@ -433,12 +481,17 @@ async function submitChangePlan(): Promise<void> {
   }
   changingPlan.value = true
   try {
+    const quote = changePlanQuote.value
     const detail = await changeSubscriptionPlan(current.id, changePlanForm.planId)
-    ElMessage.success(
-      detail.pendingPlanCode
-        ? `已登记换套餐，${formatTime(detail.pendingEffectiveAt)} 生效`
-        : `已切换到套餐 ${detail.planCode}`
-    )
+    if (detail.pendingPlanCode) {
+      ElMessage.success(`已登记换套餐，${formatTime(detail.pendingEffectiveAt)} 生效`)
+    } else if (quote?.effective === 'NOW' && quote.prorationAmountMinor > 0) {
+      ElMessage.success(
+        `已切换到套餐 ${detail.planCode}，补差 ${formatAmount(quote.prorationAmountMinor, quote.currency)} 已出账单`
+      )
+    } else {
+      ElMessage.success(`已切换到套餐 ${detail.planCode}`)
+    }
     changePlanVisible.value = false
     await load()
   } catch (e) {

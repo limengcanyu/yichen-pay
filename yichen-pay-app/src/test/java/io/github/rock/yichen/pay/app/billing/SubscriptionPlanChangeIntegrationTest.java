@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.billing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreateSubscriptionFromPlanCommand;
@@ -27,7 +28,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * 换套餐（ADR 0051）：试用期立即生效，正常计费中下一账期生效，不产生退款与补差。
+ * 换套餐（ADR 0051）：试用期立即生效，正常计费中降级下一账期生效（升级立即补差见
+ * {@code UpgradeProrationIntegrationTest}），不产生退款。
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -92,32 +94,34 @@ class SubscriptionPlanChangeIntegrationTest {
     }
 
     @Test
-    @DisplayName("正常计费中换套餐登记到下一账期，推进后按新金额出账")
+    @DisplayName("正常计费中降级登记到下一账期，推进后按新金额出账且不补差")
     void appliesAtNextPeriodForActiveSubscription() {
         String pro = newPlan("PRO", 9_900);
         String team = newPlan("TEAM", 19_900);
         String proCode = plans.queryPlan(pro, null).code();
         String teamCode = plans.queryPlan(team, null).code();
-        String subscriptionId = subscribe(pro);
+        String subscriptionId = subscribe(team);
         service.activateSubscription(subscriptionId);
         SubscriptionDetail before = service.querySubscription(subscriptionId);
 
-        SubscriptionDetail changed = service.changePlan(subscriptionId, new ChangePlanCommand(team));
+        SubscriptionDetail changed = service.changePlan(subscriptionId, new ChangePlanCommand(pro));
 
-        assertEquals(proCode, changed.planCode());
-        assertEquals(9_900, changed.amountMinor());
-        assertEquals(teamCode, changed.pendingPlanCode());
-        assertEquals(19_900, changed.pendingAmountMinor());
+        assertEquals(teamCode, changed.planCode());
+        assertEquals(19_900, changed.amountMinor());
+        assertEquals(proCode, changed.pendingPlanCode());
+        assertEquals(9_900, changed.pendingAmountMinor());
         assertEquals(before.periodEnd(), changed.pendingEffectiveAt());
+        assertTrue(service.listInvoices(subscriptionId, 10).isEmpty());
 
         billingJob.runAt(before.periodEnd());
 
         SubscriptionDetail after = service.querySubscription(subscriptionId);
-        assertEquals(teamCode, after.planCode());
-        assertEquals(19_900, after.amountMinor());
+        assertEquals(proCode, after.planCode());
+        assertEquals(9_900, after.amountMinor());
         assertNull(after.pendingPlanCode());
         InvoiceDetail invoice = service.listInvoices(subscriptionId, 10).get(0);
-        assertEquals(19_900, invoice.amountMinor());
+        assertEquals(9_900, invoice.amountMinor());
+        assertEquals("PERIOD", invoice.kind());
         assertEquals(before.periodEnd(), invoice.periodStart());
     }
 
