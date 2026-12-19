@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.billing;
 
 import java.time.Instant;
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -16,6 +17,49 @@ public class PlanPriceMigrationRepository {
 
     public PlanPriceMigrationRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /** 批次视图：带来源与目标价目的版本号，供控制台按套餐展示迁移历史。 */
+    public record MigrationBatch(
+            String id,
+            String planId,
+            String fromPriceId,
+            String toPriceId,
+            int fromVersion,
+            int toVersion,
+            String merchantId,
+            int migratedCount,
+            int skippedCount,
+            Instant createdAt) {}
+
+    /** 某套餐的迁移批次，按创建时间倒序。 */
+    public List<MigrationBatch> listByPlan(String planId, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT m.id, m.plan_id, m.from_price_id, m.to_price_id,
+                               fp.version_no AS from_version, tp.version_no AS to_version,
+                               m.merchant_id, m.migrated_count, m.skipped_count, m.created_at
+                        FROM plan_price_migration m
+                        JOIN plan_price fp ON fp.id = m.from_price_id
+                        JOIN plan_price tp ON tp.id = m.to_price_id
+                        WHERE m.plan_id = :planId
+                        ORDER BY m.created_at DESC, m.id DESC
+                        LIMIT :limit
+                        """)
+                .param("planId", planId)
+                .param("limit", limit)
+                .query((rs, rowNum) -> new MigrationBatch(
+                        rs.getString("id"),
+                        rs.getString("plan_id"),
+                        rs.getString("from_price_id"),
+                        rs.getString("to_price_id"),
+                        rs.getInt("from_version"),
+                        rs.getInt("to_version"),
+                        rs.getString("merchant_id"),
+                        rs.getInt("migrated_count"),
+                        rs.getInt("skipped_count"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
     }
 
     /** 写一条迁移批次。 */

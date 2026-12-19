@@ -1,5 +1,8 @@
 package io.github.rock.yichen.pay.app.billing;
 
+import java.time.Instant;
+import java.util.List;
+
 /**
  * 存量订阅迁移到新价目（ADR 0047）。
  * <p>
@@ -33,5 +36,23 @@ public interface PlanPriceMigrationService {
             int skipped,
             long remaining) {}
 
+    /**
+     * 迁移批次视图（ADR 0047）：控制台展示某个套餐的迁移历史。
+     */
+    record MigrationBatchView(
+            String id,
+            String planId,
+            String fromPriceId,
+            String toPriceId,
+            int fromVersion,
+            int toVersion,
+            String merchantId,
+            int migratedCount,
+            int skippedCount,
+            Instant createdAt) {}
+
     MigrationResult migrate(String planId, MigrateCommand command, String scopeMerchantId);
+
+    /** 某套餐的迁移批次，按创建时间倒序。 */
+    List<MigrationBatchView> listMigrations(String planId, int limit, String scopeMerchantId);
 }

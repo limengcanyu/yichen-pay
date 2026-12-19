@@ -75,7 +75,7 @@
 | M37 | 套餐主数据 | ✅ 已完成 |
 | M38 | 控制台详情与运营下钻 | ✅ 已完成 |
 | M39 | 套餐价目版本化 | ✅ 已完成 |
-| M40 | 存量订阅迁移到新价目 | 🚧 进行中（M40-1 已完成） |
+| M40 | 存量订阅迁移到新价目 | ✅ 已完成 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -559,6 +559,17 @@ M8-M19 摘要：
   审计 `PLAN_PRICE_MIGRATE`）；**已出账单不重开、不按天折算**，要让当期生效走「作废 + 重新出账」人工路径；
   默认 `limit` 200 / 上限 1000，重复调用幂等；测试 core 4 例 + 迁移集成 5 例 + 控制台 1 例；
   设计取舍见 `docs/adr/0047-plan-price-migration.md`
+
+- M40-2 控制台迁移入口与批次历史：`GET /api/console/plans/{planId}/price-migrations`（`limit` 默认 20、
+  上限 200，创建时间倒序）在 `PlanPriceMigrationRepository.listByPlan` 里 join `plan_price` 取来源与目标
+  版本号，`PlanPriceMigrationService.listMigrations` 先按 `plans.findMerchantId` 做归属校验（越权与不存在
+  统一 404）再映射 `MigrationBatchView`，只读不写审计；前端 `PlanListView` 价目抽屉新增「迁移历史」表格与
+  页脚「迁移到在售价」按钮（仅套餐 `ACTIVE` 且存在 `RETIRED` 版本时出现），迁移对话框选来源已退役版本
+  （默认预选最老一版）、目标固定在售价目、`limit` 默认 200，成功后 toast 显示迁移/跳过/剩余并把价目、
+  迁移历史与套餐列表一起刷新；`api/types.ts` 加 `PlanPriceMigrationBatch` / `MigratePlanPriceInput` /
+  `PlanPriceMigrationResult`，`api/console.ts` 加 `listPlanPriceMigrations` / `migratePlanPrices`；
+  测试 `ConsolePlanPriceIntegrationTest` 6 例（新增空历史 `[]`、历史内容、越权 404、未登录 401）+
+  `PlanListView.spec.ts` 9 例（新增抽屉同时拉批次、预选 v1 提交参数、提交后刷新）
 
 ## 合规红线（不可突破）
 

@@ -122,6 +122,28 @@ public class PlanPriceMigrationServiceImpl implements PlanPriceMigrationService 
         return new MigrationResult(migrationId, planId, from.versionNo(), to.versionNo(), migrated, skipped, remaining);
     }
 
+    @Override
+    public List<MigrationBatchView> listMigrations(String planId, int limit, String scopeMerchantId) {
+        String merchantId = plans.findMerchantId(planId).orElse(null);
+        if (merchantId == null) {
+            throw new NoSuchElementException("套餐不存在: " + planId);
+        }
+        BillingMerchantScope.requireOwned(merchantId, scopeMerchantId, "套餐", planId);
+        return migrations.listByPlan(planId, clamp(limit)).stream()
+                .map(batch -> new MigrationBatchView(
+                        batch.id(),
+                        batch.planId(),
+                        batch.fromPriceId(),
+                        batch.toPriceId(),
+                        batch.fromVersion(),
+                        batch.toVersion(),
+                        batch.merchantId(),
+                        batch.migratedCount(),
+                        batch.skippedCount(),
+                        batch.createdAt()))
+                .toList();
+    }
+
     private PlanPrice requireRetiredPrice(Plan plan, String priceId) {
         if (priceId == null || priceId.isBlank()) {
             throw new PlanPriceMigrationRejectedException("必须指定来源价目: " + plan.code());

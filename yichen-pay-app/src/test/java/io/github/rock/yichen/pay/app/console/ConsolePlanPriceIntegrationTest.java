@@ -213,6 +213,61 @@ class ConsolePlanPriceIntegrationTest {
     }
 
     @Test
+    @DisplayName("迁移批次历史按创建时间倒序返回，越权 404、未登录 401")
+    void listsMigrationBatches() {
+        seedMerchant(MERCHANT_A);
+        seedMerchant(MERCHANT_B);
+        Session session = loginAs(seedUser(MERCHANT_A, "price-history-user"));
+        String planId = jsonField(
+                post("/api/console/plans", session, planBody("HIS-" + UUID.randomUUID(), 9900))
+                        .getBody(),
+                "id");
+        String emptyBody = get("/api/console/plans/" + planId + "/price-migrations", session)
+                .getBody();
+        assertEquals("[]", emptyBody);
+
+        assertEquals(
+                201,
+                post("/api/console/plans/" + planId + "/prices", session, priceBody(19900))
+                        .getStatusCode()
+                        .value());
+        String v1 = jdbc.sql("SELECT id FROM plan_price WHERE plan_id = :id AND version_no = 1")
+                .param("id", planId)
+                .query(String.class)
+                .single();
+        String v2 = jdbc.sql("SELECT id FROM plan_price WHERE plan_id = :id AND version_no = 2")
+                .param("id", planId)
+                .query(String.class)
+                .single();
+        post(
+                "/api/console/plans/" + planId + "/price-migrations",
+                session,
+                "{\"fromPriceId\":\"" + v1 + "\",\"toPriceId\":\"" + v2 + "\"}");
+
+        ResponseEntity<String> history = get("/api/console/plans/" + planId + "/price-migrations", session);
+        assertEquals(200, history.getStatusCode().value());
+        assertTrue(history.getBody().contains("\"fromVersion\":1"));
+        assertTrue(history.getBody().contains("\"toVersion\":2"));
+        assertTrue(history.getBody().contains("\"migratedCount\":0"));
+        assertTrue(history.getBody().contains(MERCHANT_A));
+
+        // 越权：别家商户看不到本套餐的迁移历史
+        Session other = loginAs(seedUser(MERCHANT_B, "price-history-other"));
+        assertEquals(
+                404,
+                get("/api/console/plans/" + planId + "/price-migrations", other)
+                        .getStatusCode()
+                        .value());
+
+        // 未登录
+        assertEquals(
+                401,
+                rest.getForEntity("/api/console/plans/" + planId + "/price-migrations", String.class)
+                        .getStatusCode()
+                        .value());
+    }
+
+    @Test
     @DisplayName("未登录访问价目接口返回 401")
     void rejectsAnonymous() {
         seedMerchant(MERCHANT_A);

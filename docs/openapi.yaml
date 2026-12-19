@@ -987,6 +987,36 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
   /api/console/plans/{planId}/price-migrations:
+    get:
+      tags: [控制台]
+      summary: 查询迁移批次历史
+      description: |
+        按创建时间倒序返回该套餐的迁移批次，带来源/目标价目版本号。只读，不写审计；
+        商户用户只能查本商户套餐（越权与不存在统一 404）。
+      operationId: consoleListPlanPriceMigrations
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 20}
+      responses:
+        '200':
+          description: 迁移批次列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanPriceMigrationBatch'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
     post:
       tags: [控制台]
       summary: 迁移存量订阅到新价目
@@ -3563,6 +3593,20 @@ components:
         migrated: {type: integer, description: 本批成功迁移的订阅数}
         skipped: {type: integer, description: 本批因并发冲突跳过的订阅数}
         remaining: {type: integer, format: int64, description: 迁移后仍满足条件的订阅数，为 0 表示该套餐已迁完}
+    PlanPriceMigrationBatch:
+      type: object
+      required: [id, planId, fromPriceId, toPriceId, fromVersion, toVersion, migratedCount, skippedCount, createdAt]
+      properties:
+        id: {type: string, description: 迁移批次号}
+        planId: {type: string}
+        fromPriceId: {type: string}
+        toPriceId: {type: string}
+        fromVersion: {type: integer, description: 来源价目版本号}
+        toVersion: {type: integer, description: 目标价目版本号}
+        merchantId: {type: string, description: 套餐归属商户}
+        migratedCount: {type: integer, description: 该批迁移成功数}
+        skippedCount: {type: integer, description: 该批因并发冲突跳过数}
+        createdAt: {type: string, format: date-time}
     CreateFromPlanRequest:
       type: object
       required: [customerId, planCode]

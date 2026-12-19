@@ -45,6 +45,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/plans/{planId}/archive` | 控制台归档套餐（已归档再归档 400） |
 | `GET` | `/api/console/plans/{planId}/prices` | 控制台查套餐价目历史（版本倒序） |
 | `POST` | `/api/console/plans/{planId}/prices` | 控制台改价（退役旧版本、插新版本，写 `PLAN_REPRICE`） |
+| `GET` | `/api/console/plans/{planId}/price-migrations` | 控制台查迁移批次历史（版本倒序，`limit` 默认 20） |
 | `POST` | `/api/console/plans/{planId}/price-migrations` | 控制台迁移存量订阅到新价目（分批、幂等，写 `PLAN_PRICE_MIGRATE`） |
 | `GET` | `/api/console/billing/subscriptions/{id}` | 订阅详情（支付方式脱敏 + 账单统计 + 最近账单与尝试） |
 | `GET` | `/api/console/billing/invoices/{id}` | 账单详情（来源订阅摘要 + 全部扣款尝试） |
@@ -110,7 +111,9 @@ Swagger Editor、Postman 或 Apifox 调试。
   `{fromPriceId, toPriceId, limit?}`。只改订阅的金额快照与 `plan_price_id`，不动账期、不动已出账单、
   不按天折算，也不刷新 `updated_at`（逾期宽限期起点）；只迁 `TRIALING` / `ACTIVE`，来源为空但金额等于
   来源价目的老订阅一并迁移，金额被人工改过的不动；返回 `{migrated, skipped, remaining}`，`remaining`
-  为 0 表示迁完，重复调用幂等；来源仍在售 / 目标不是在售价 / 同价 / 已归档套餐均 409
+  为 0 表示迁完，重复调用幂等；来源仍在售 / 目标不是在售价 / 同价 / 已归档套餐均 409。
+  `GET /api/console/plans/{planId}/price-migrations?limit=20` 返回该套餐的迁移批次历史（倒序，带来源与
+  目标版本号、迁移数与跳过数），只读不写审计，越权与不存在统一 404
 - 逾期收口：`PastDueClosureJob` 把进入 `PAST_DUE` 超过 `yichen.billing.past-due.grace-days`（默认 7 天）
   的订阅转 `CANCELED`，账单**不作废**、仍为 `OPEN` 可人工收款；`grace-days <= 0` 只统计不取消。
   「进入逾期时间」取 `subscription.updated_at`（`PAST_DUE` 期间不写该行，扣款任务只返回 SKIPPED）。

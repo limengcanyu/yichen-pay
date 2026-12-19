@@ -177,8 +177,39 @@
         </el-table>
       </div>
 
+      <div class="section">
+        <div class="section-title">迁移历史</div>
+        <p class="hint">改价只影响之后新建的订阅；存量订阅要按新价续费，需手动迁移到当前在售价。</p>
+        <el-table v-loading="migrationLoading" :data="migrationRows" empty-text="暂无迁移记录">
+          <el-table-column label="批次" min-width="200">
+            <template #default="{ row }">
+              <span class="mono">{{ row.id }}</span>
+              <div class="cell-sub">{{ formatTime(row.createdAt) }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="版本变更" width="120">
+            <template #default="{ row }">
+              <span class="mono">v{{ row.fromVersion }} → v{{ row.toVersion }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="迁移 / 跳过" width="130" align="right">
+            <template #default="{ row }">
+              <span class="mono">{{ row.migratedCount }} / {{ row.skippedCount }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
       <template #footer>
         <el-button @click="priceVisible = false">关闭</el-button>
+        <el-button
+          v-if="pricePlan?.status === 'ACTIVE' && retiredPrices.length > 0"
+          type="primary"
+          plain
+          @click="openMigrate()"
+        >
+          迁移到在售价
+        </el-button>
         <el-button
           v-if="pricePlan?.status === 'ACTIVE'"
           type="primary"
@@ -188,6 +219,54 @@
         </el-button>
       </template>
     </el-drawer>
+
+    <!-- 存量订阅迁移（ADR 0047）：只换订阅金额快照，不动账期与已出账单 -->
+    <el-dialog v-model="migrateVisible" title="迁移存量订阅到当前在售价" width="520px">
+      <el-form label-width="110px">
+        <el-form-item label="套餐">
+          <span class="mono">{{ pricePlan?.code }}</span>
+        </el-form-item>
+        <el-form-item label="来源版本">
+          <el-select
+            v-model="migrateForm.fromPriceId"
+            placeholder="选择要迁移的已退役版本"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in retiredPrices"
+              :key="item.id"
+              :label="`v${item.versionNo} · ${formatAmount(item.amountMinor, item.currency)}`"
+              :value="item.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="目标（在售）">
+          <span v-if="activePrice" class="mono">
+            v{{ activePrice.versionNo }} ·
+            {{ formatAmount(activePrice.amountMinor, activePrice.currency) }}
+          </span>
+          <span v-else class="muted">当前没有在售价目</span>
+        </el-form-item>
+        <el-form-item label="本批上限">
+          <el-input-number v-model="migrateForm.limit" :min="1" :max="1000" :step="50" />
+        </el-form-item>
+      </el-form>
+      <p class="hint">
+        只改订阅的金额快照与来源价目，不动账期、不动已出账单，也不按天折算；
+        已出账单要当期生效只能作废后重新出账。迁移后可再点一次继续下一批。
+      </p>
+      <template #footer>
+        <el-button @click="migrateVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="migrating"
+          :disabled="!migrateForm.fromPriceId || !activePrice"
+          @click="submitMigrate"
+        >
+          开始迁移
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="repriceVisible" title="调整价格" width="480px">
       <el-form label-width="96px">
@@ -216,14 +295,22 @@
 
 <script setup lang="ts">
 // 控制台套餐管理（ADR 0044）：列表按登录商户切片，创建与归档商户自助，归档后不能再建新订阅。
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { addPlanPrice, archivePlan, createPlan, listPlanPrices, listPlans } from '@/api/console'
+import {
+  addPlanPrice,
+  archivePlan,
+  createPlan,
+  listPlanPriceMigrations,
+  listPlanPrices,
+  listPlans,
+  migratePlanPrices
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { Plan, PlanPrice } from '@/api/types'
+import type { Plan, PlanPrice, PlanPriceMigrationBatch } from '@/api/types'
 import { formatAmount, formatTime, statusClass } from '@/utils/format'
 
 const STATUS_OPTIONS = [
@@ -273,6 +360,21 @@ const priceVisible = ref(false)
 const priceLoading = ref(false)
 const pricePlan = ref<Plan | null>(null)
 const priceRows = ref<PlanPrice[]>([])
+
+const migrationLoading = ref(false)
+const migrationRows = ref<PlanPriceMigrationBatch[]>([])
+
+const migrateVisible = ref(false)
+const migrating = ref(false)
+const migrateForm = reactive({ fromPriceId: '', limit: 200 })
+
+/** 抽屉里按状态拆出来的在售价与已退役版本，迁移只允许「已退役 → 在售」。 */
+const activePrice = computed(() => priceRows.value.find((item) => item.status === 'ACTIVE') ?? null)
+const retiredPrices = computed(() =>
+  priceRows.value
+    .filter((item) => item.status === 'RETIRED')
+    .sort((a, b) => a.versionNo - b.versionNo)
+)
 
 const repriceVisible = ref(false)
 const repricing = ref(false)
@@ -407,6 +509,7 @@ function openPrices(row: Plan): void {
   pricePlan.value = row
   priceVisible.value = true
   loadPrices(row.id)
+  loadMigrations(row.id)
 }
 
 async function loadPrices(planId: string): Promise<void> {
@@ -418,6 +521,52 @@ async function loadPrices(planId: string): Promise<void> {
     priceRows.value = []
   } finally {
     priceLoading.value = false
+  }
+}
+
+async function loadMigrations(planId: string): Promise<void> {
+  migrationLoading.value = true
+  try {
+    migrationRows.value = await listPlanPriceMigrations(planId)
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+    migrationRows.value = []
+  } finally {
+    migrationLoading.value = false
+  }
+}
+
+/** 预选最老的已退役版本：常见场景是从建套餐时的 v1 迁到当前在售价。 */
+function openMigrate(): void {
+  migrateForm.fromPriceId = retiredPrices.value[0]?.id ?? ''
+  migrateForm.limit = 200
+  migrateVisible.value = true
+}
+
+async function submitMigrate(): Promise<void> {
+  const plan = pricePlan.value
+  const target = activePrice.value
+  if (!plan || !target || !migrateForm.fromPriceId) {
+    return
+  }
+  migrating.value = true
+  try {
+    const result = await migratePlanPrices(plan.id, {
+      fromPriceId: migrateForm.fromPriceId,
+      toPriceId: target.id,
+      limit: migrateForm.limit
+    })
+    ElMessage.success(
+      `v${result.fromVersion}→v${result.toVersion} 迁移 ${result.migrated} 条，跳过 ${result.skipped} 条，剩余 ${result.remaining} 条`
+    )
+    migrateVisible.value = false
+    await loadPrices(plan.id)
+    await loadMigrations(plan.id)
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    migrating.value = false
   }
 }
 

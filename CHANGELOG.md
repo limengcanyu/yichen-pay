@@ -7,6 +7,11 @@
 
 ### 新增
 
+- M40-2 控制台迁移入口与批次历史：新增 `GET /api/console/plans/{planId}/price-migrations`
+  （`limit` 默认 20，创建时间倒序，带来源/目标版本号与迁移、跳过数，只读不写审计，越权 404）；
+  控制台套餐页的价目抽屉新增「迁移历史」表格与「迁移到在售价」入口（仅套餐在售且有已退役版本时出现），
+  迁移对话框按最老退役版本预选来源、目标固定在售价目，成功后同批刷新价目、迁移历史与套餐列表
+  （ADR 0047）
 - M40-1 存量订阅迁移到新价目：新增 `plan_price_migration`（批次）与 `plan_price_migration_item`
   （逐订阅前后金额）两张台账表，新增 `Subscription.reprice`（只换金额快照，不动账期、状态与
   `updated_at`，只允许 `TRIALING` / `ACTIVE`）与 `SubscriptionRepository.findMigratable` /

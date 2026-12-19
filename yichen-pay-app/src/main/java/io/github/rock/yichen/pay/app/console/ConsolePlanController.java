@@ -7,6 +7,7 @@ import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanDetail;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanPriceDetail;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrateCommand;
+import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrationBatchView;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrationResult;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -136,6 +137,15 @@ public class ConsolePlanController {
                 detail.merchantId(),
                 "控制台改价，编码=" + detail.code() + "，新金额=" + detail.amountMinor() + "，价目版本=" + detail.priceVersion());
         return detail;
+    }
+
+    /** 迁移批次历史：版本倒序，商户用户只能看本商户套餐。 */
+    @GetMapping("/{planId}/price-migrations")
+    public List<MigrationBatchView> listMigrations(
+            @PathVariable String planId,
+            @RequestParam(defaultValue = "20") int limit,
+            @AuthenticationPrincipal ConsoleUser user) {
+        return migrations.listMigrations(planId, limit, ConsoleSupport.tenantScope(user));
     }
 
     /**

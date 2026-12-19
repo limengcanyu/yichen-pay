@@ -3,14 +3,23 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listPlansMock, createPlanMock, archivePlanMock, listPlanPricesMock, addPlanPriceMock } =
-  vi.hoisted(() => ({
-    listPlansMock: vi.fn(),
-    createPlanMock: vi.fn(),
-    archivePlanMock: vi.fn(),
-    listPlanPricesMock: vi.fn(),
-    addPlanPriceMock: vi.fn()
-  }))
+const {
+  listPlansMock,
+  createPlanMock,
+  archivePlanMock,
+  listPlanPricesMock,
+  addPlanPriceMock,
+  listPlanPriceMigrationsMock,
+  migratePlanPricesMock
+} = vi.hoisted(() => ({
+  listPlansMock: vi.fn(),
+  createPlanMock: vi.fn(),
+  archivePlanMock: vi.fn(),
+  listPlanPricesMock: vi.fn(),
+  addPlanPriceMock: vi.fn(),
+  listPlanPriceMigrationsMock: vi.fn(),
+  migratePlanPricesMock: vi.fn()
+}))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -23,6 +32,8 @@ vi.mock('@/api/console', () => ({
   archivePlan: archivePlanMock,
   listPlanPrices: listPlanPricesMock,
   addPlanPrice: addPlanPriceMock,
+  listPlanPriceMigrations: listPlanPriceMigrationsMock,
+  migratePlanPrices: migratePlanPricesMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -74,6 +85,8 @@ describe('PlanListView', () => {
     archivePlanMock.mockReset()
     listPlanPricesMock.mockReset()
     addPlanPriceMock.mockReset()
+    listPlanPriceMigrationsMock.mockReset().mockResolvedValue([])
+    migratePlanPricesMock.mockReset()
   })
 
   it('首屏按分页拉取套餐并展示价格、账期与状态', async () => {
@@ -178,6 +191,87 @@ describe('PlanListView', () => {
     expect(rows.map((item) => item.versionNo)).toEqual([2, 1])
     expect(rows[0].amountMinor).toBe(24900)
     expect(rows.map((item) => item.status)).toEqual(['ACTIVE', 'RETIRED'])
+  })
+
+  it('打开价目抽屉同时拉迁移历史，迁移入口按最老退役版本预选并提交', async () => {
+    listPlanPricesMock.mockResolvedValue([
+      {
+        id: 'PRICE-2',
+        planId: 'PLAN-1',
+        versionNo: 2,
+        amountMinor: 24900,
+        currency: 'CNY',
+        effectiveFrom: '2026-12-15T00:00:00Z',
+        status: 'ACTIVE',
+        retiredAt: null,
+        createdAt: '2026-12-15T00:00:00Z'
+      },
+      {
+        id: 'PRICE-1',
+        planId: 'PLAN-1',
+        versionNo: 1,
+        amountMinor: 19900,
+        currency: 'CNY',
+        effectiveFrom: '2026-12-10T00:00:00Z',
+        status: 'RETIRED',
+        retiredAt: '2026-12-15T00:00:00Z',
+        createdAt: '2026-12-10T00:00:00Z'
+      }
+    ])
+    listPlanPriceMigrationsMock.mockResolvedValue([
+      {
+        id: 'MIG-1',
+        planId: 'PLAN-1',
+        fromPriceId: 'PRICE-1',
+        toPriceId: 'PRICE-2',
+        fromVersion: 1,
+        toVersion: 2,
+        merchantId: 'MRC-A',
+        migratedCount: 3,
+        skippedCount: 1,
+        createdAt: '2026-12-16T00:00:00Z'
+      }
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+
+    const priceButton = wrapper.findAll('button').find((item) => item.text() === '价目')
+    await priceButton!.trigger('click')
+    await flushPromises()
+
+    expect(listPlanPriceMigrationsMock).toHaveBeenCalledWith('PLAN-1')
+    // 主表格占第 0 个，价目表第 1 个，迁移历史表第 2 个
+    const migrationTable = wrapper.findAllComponents({ name: 'ElTable' })[2]
+    const migrationRows = migrationTable.props('data') as Array<{ id: string }>
+    expect(migrationRows.map((item) => item.id)).toEqual(['MIG-1'])
+
+    const migrateButton = wrapper.findAll('button').find((item) => item.text() === '迁移到在售价')
+    expect(migrateButton).toBeTruthy()
+    await migrateButton!.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.findAllComponents({ name: 'ElDialog' })[1]
+    expect(dialog.props('modelValue')).toBe(true)
+
+    migratePlanPricesMock.mockResolvedValue({
+      migrationId: 'MIG-2',
+      planId: 'PLAN-1',
+      fromVersion: 1,
+      toVersion: 2,
+      migrated: 2,
+      skipped: 0,
+      remaining: 0
+    })
+    const submit = wrapper.findAll('button').find((item) => item.text() === '开始迁移')
+    await submit!.trigger('click')
+    await flushPromises()
+
+    expect(migratePlanPricesMock).toHaveBeenCalledWith('PLAN-1', {
+      fromPriceId: 'PRICE-1',
+      toPriceId: 'PRICE-2',
+      limit: 200
+    })
+    expect(listPlanPriceMigrationsMock).toHaveBeenCalledTimes(2)
   })
 
   it('改价预填当前价，提交按元换算并刷新列表', async () => {

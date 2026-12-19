@@ -304,6 +304,38 @@ export interface AddPlanPriceInput {
   effectiveFrom?: string
 }
 
+/** 迁移批次：一次「存量订阅迁移到新价目」的台账记录（ADR 0047）。 */
+export interface PlanPriceMigrationBatch {
+  id: string
+  planId: string
+  fromPriceId: string
+  toPriceId: string
+  fromVersion: number
+  toVersion: number
+  merchantId?: string | null
+  migratedCount: number
+  skippedCount: number
+  createdAt: string
+}
+
+/** 迁移请求：来源必须已退役，目标必须是在售价；limit 省略按 200。 */
+export interface MigratePlanPriceInput {
+  fromPriceId: string
+  toPriceId: string
+  limit?: number
+}
+
+/** 单批迁移结果：remaining 是迁完后仍满足条件的订阅数。 */
+export interface PlanPriceMigrationResult {
+  migrationId: string
+  planId: string
+  fromVersion: number
+  toVersion: number
+  migrated: number
+  skipped: number
+  remaining: number
+}
+
 /** 订阅写操作返回的详情：字段来自用例层，账期字段名与列表投影不同。 */
 export interface SubscriptionDetail {
   id: string

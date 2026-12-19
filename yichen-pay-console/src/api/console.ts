@@ -20,8 +20,11 @@ import type {
   PageResult,
   Plan,
   PlanPrice,
+  PlanPriceMigrationBatch,
+  PlanPriceMigrationResult,
   PlanQuery,
   AddPlanPriceInput,
+  MigratePlanPriceInput,
   CreatePlanInput,
   ReconBatch,
   ReconTicket,
@@ -406,6 +409,30 @@ export async function listPlanPrices(planId: string): Promise<PlanPrice[]> {
 }
 
 /** 改价：退役在售价并插入新版本，已归档/同价/币种变更后端返回 409。 */
+/** 迁移存量订阅到新价目（ADR 0047）：分批执行，返回本批结果。 */
+export async function migratePlanPrices(
+  planId: string,
+  input: MigratePlanPriceInput
+): Promise<PlanPriceMigrationResult> {
+  const { data } = await http.post<PlanPriceMigrationResult>(
+    `/plans/${encodeURIComponent(planId)}/price-migrations`,
+    input
+  )
+  return data
+}
+
+/** 套餐的迁移批次历史，按创建时间倒序。 */
+export async function listPlanPriceMigrations(
+  planId: string,
+  limit = 20
+): Promise<PlanPriceMigrationBatch[]> {
+  const { data } = await http.get<PlanPriceMigrationBatch[]>(
+    `/plans/${encodeURIComponent(planId)}/price-migrations`,
+    { params: { limit } }
+  )
+  return data
+}
+
 export async function addPlanPrice(planId: string, input: AddPlanPriceInput): Promise<Plan> {
   const { data } = await http.post<Plan>(`/plans/${encodeURIComponent(planId)}/prices`, input)
   return data
