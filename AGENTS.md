@@ -603,6 +603,9 @@ M8-M19 摘要：
   `RETRY_WAIT` / `IN_FLIGHT` 只给灰字，`canRetry` 一并排除这四种原因（不让前端绕过任务节奏）；
   spec +3（恢复确认后调用并刷新、去绑卡带参跳转、等待/在途无按钮）+ 详情页 `?rebind=1` 自动开框 1 例；
   设计取舍见 `docs/adr/0061-stall-reason-action.md`
+- 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
+  下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
+  且跑完要确认输出里有 `Tests run:` 行
 - M47-2 扣款停滞原因归因：新增 `ChargeStallReason`（`PAUSED` / `IN_FLIGHT` / `NO_PAYMENT_METHOD` /
   `EXHAUSTED` / `RETRY_WAIT`）与 `ChargeStallReasonResolver`（`@Component`，只吃投影标量、不查库），
   优先级 `PAUSED` 先于 `IN_FLIGHT` 先于缺支付方式先于耗尽，与 `SubscriptionChargeJob.attempt` 的短路顺序对齐；
