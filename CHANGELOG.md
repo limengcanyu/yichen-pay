@@ -7,6 +7,10 @@
 
 ### 新增
 
+- M45-2 账单金额概览：`GET /api/console/billing/invoices/summary` 一次返回总计与按状态、按类型的分桶
+  （`byStatus` / `byKind` 各带数量与金额合计），服务端一条 `GROUP BY` 聚合，不是把当页金额相加；
+  筛选支持 `subscriptionId` / `merchantId` / `kind`，商户用户强制本商户；作废账单计入总计并单独成桶；
+  控制台账单页顶部展示全部 / 待支付 / 已支付 / 补差四块（ADR 0056）
 - M45-1 账单按类型过滤：开放 API `GET /api/subscriptions/{id}/invoices?kind=PERIOD|PRORATION` 与控制台
   `GET /api/console/billing/invoices?kind=` 支持可选 `kind`，不传即不过滤，非法值 400；过滤下推到 SQL，
   `limit` 在过滤之后生效；控制台账单页新增「类型」列（账期 / 补差）与同维度筛选（ADR 0055）

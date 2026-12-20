@@ -80,7 +80,7 @@
 | M42 | 订阅变更收口 | ✅ 已完成（M42-1、M42-2、M42-3） |
 | M43 | 订阅变更撤销 | ✅ 已完成（M43-1） |
 | M44 | 订阅变更资金闭环 | ✅ 已完成（M44-1） |
-| M45 | 账单查询与运营视角 | ✅ 已完成（M45-1） |
+| M45 | 账单查询与运营视角 | ✅ 已完成（M45-1、M45-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -592,6 +592,17 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M45-2 账单金额概览：`GET /api/console/billing/invoices/summary` 一次返回
+  `{totalCount, totalAmountMinor, byStatus[], byKind[]}`，`ConsoleQueryRepository.invoiceSummary`
+  只打一条 `GROUP BY i.status, i.invoice_kind` 的交叉表，在 Java 里折叠成两个分桶并累加总计，
+  **不是把分页当页金额相加**；筛选只收 `subscriptionId` / `merchantId` / `kind`（`status` 是分桶维度，
+  不作为参数），租户切片复用 `ConsoleSupport.tenantScope`，查询不写审计；金额为原始求和，
+  作废账单计入总计并单独成桶，不做净额抵扣与币种换算；路径 `invoices/summary` 与
+  `invoices/{invoiceId}` 并存，Spring 字面量优先，安全配置无需改动（`invoices/*` 已 authenticated）；
+  控制台账单页顶部按全部/待支付/已支付/补差四块展示（`summaryCards`），随 `kind` 与 `subscriptionId`
+  刷新、随 `status` 不变；测试 `ConsoleInvoiceSummaryIntegrationTest` 4 例（聚合与分桶、kind 过滤与
+  400、商户切片与跨商户 200 不越权、未登录 401）+ `InvoiceListView.spec.ts` +1；
+  设计取舍见 `docs/adr/0056-invoice-summary.md`
 - M45-1 账单按类型过滤：开放 API `GET /api/subscriptions/{id}/invoices?kind=PERIOD|PRORATION` 与控制台
   `GET /api/console/billing/invoices?kind=` 都支持可选 `kind`，不传即不过滤；`InvoiceRepository` 加
   `default findBySubscriptionId(subscriptionId, kind, limit)`（默认内存过滤，`JdbcInvoiceRepository` 覆盖为

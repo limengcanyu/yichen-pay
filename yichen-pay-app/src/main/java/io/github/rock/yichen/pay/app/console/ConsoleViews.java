@@ -257,6 +257,19 @@ public final class ConsoleViews {
             String paymentOrderId,
             Instant createdAt) {}
 
+    /** 账单概览的一个分桶：状态或类型编码 + 数量 + 金额合计（最小货币单位，ADR 0056）。 */
+    public record InvoiceSummaryBucket(String key, long count, long amountMinor) {}
+
+    /**
+     * 账单金额概览：命中筛选的全部账单总计，再按状态与类型各分一次桶（ADR 0056）。
+     * 金额是原始求和，作废账单计入总计并单独成桶，不做净额抵扣与币种换算。
+     */
+    public record InvoiceSummaryView(
+            long totalCount,
+            long totalAmountMinor,
+            List<InvoiceSummaryBucket> byStatus,
+            List<InvoiceSummaryBucket> byKind) {}
+
     /** 手动重扣结果：新支付单号与实际状态，前端据此提示成功或仍失败。 */
     public record ChargeRetryResponse(String paymentOrderId, String status) {}
 

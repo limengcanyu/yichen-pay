@@ -4,6 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -730,6 +731,67 @@ public class ConsoleQueryRepository {
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /**
+     * 账单金额概览：一条 {@code GROUP BY status, invoice_kind} 的交叉表，再折叠成按状态与按类型两个分桶
+     * （ADR 0056）。过滤条件只收 {@code subscriptionId} / {@code merchantId} / {@code kind}：状态本身是
+     * 分桶维度，按状态过滤后 {@code byStatus} 只会剩一个桶。
+     */
+    public ConsoleViews.InvoiceSummaryView invoiceSummary(String subscriptionId, String merchantId, String kind) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (subscriptionId != null) {
+            where.append(" AND i.subscription_id = :subscriptionId");
+            params.put("subscriptionId", subscriptionId);
+        }
+        if (kind != null) {
+            where.append(" AND i.invoice_kind = :kind");
+            params.put("kind", kind);
+        }
+
+        record Cell(String status, String kind, long count, long amount) {}
+        List<Cell> cells = jdbc.sql(
+                        """
+                        SELECT i.status, i.invoice_kind, COUNT(*) AS cnt,
+                               COALESCE(SUM(i.amount_minor), 0) AS total
+                        FROM invoice i
+                        JOIN subscription s ON s.id = i.subscription_id
+                        """
+                                + where
+                                + " GROUP BY i.status, i.invoice_kind")
+                .params(params)
+                .query((rs, rowNum) -> new Cell(
+                        rs.getString("status"), rs.getString("invoice_kind"), rs.getLong("cnt"), rs.getLong("total")))
+                .list();
+
+        Map<String, long[]> byStatus = new LinkedHashMap<>();
+        Map<String, long[]> byKind = new LinkedHashMap<>();
+        long totalCount = 0;
+        long totalAmount = 0;
+        for (Cell cell : cells) {
+            totalCount += cell.count();
+            totalAmount += cell.amount();
+            accumulate(byStatus, cell.status(), cell.count(), cell.amount());
+            accumulate(byKind, cell.kind(), cell.count(), cell.amount());
+        }
+        return new ConsoleViews.InvoiceSummaryView(totalCount, totalAmount, buckets(byStatus), buckets(byKind));
+    }
+
+    private static void accumulate(Map<String, long[]> target, String key, long count, long amount) {
+        long[] slot = target.computeIfAbsent(key, ignored -> new long[2]);
+        slot[0] += count;
+        slot[1] += amount;
+    }
+
+    private static List<ConsoleViews.InvoiceSummaryBucket> buckets(Map<String, long[]> source) {
+        List<ConsoleViews.InvoiceSummaryBucket> result = new ArrayList<>();
+        source.forEach((key, slot) -> result.add(new ConsoleViews.InvoiceSummaryBucket(key, slot[0], slot[1])));
+        return result;
     }
 
     /** 投递积压概览：按状态计数并给出最老待投递事件时间；merchantId 为 null 表示全平台。 */

@@ -59,6 +59,7 @@
 | [0053](0053-cancel-pending-plan-change.md) | 撤销待生效的换套餐登记（M43-1） | 已采纳 |
 | [0054](0054-downgrade-refund.md) | 降级立即生效并按剩余时间退差价（M44-1） | 已采纳 |
 | [0055](0055-invoice-kind-filter.md) | 账单按类型过滤（M45-1） | 已采纳 |
+| [0056](0056-invoice-summary.md) | 账单金额概览：一次聚合、按状态与类型分桶（M45-2） | 已采纳 |
 
 ## 约定
 

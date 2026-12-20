@@ -14,6 +14,8 @@ import type {
   InvoiceDetail,
   InvoiceOverview,
   InvoiceQuery,
+  InvoiceSummary,
+  InvoiceSummaryQuery,
   Merchant,
   MerchantApiKey,
   MerchantWebhookConfig,
@@ -351,6 +353,12 @@ export async function listSubscriptions(
 /** 账单列表：商户与客户沿订阅继承，商户用户只读。 */
 export async function listInvoices(query: InvoiceQuery): Promise<PageResult<Invoice>> {
   const { data } = await http.get<PageResult<Invoice>>('/billing/invoices', { params: query })
+  return data
+}
+
+/** 账单金额概览：服务端一次聚合，随订阅号与类型筛选（ADR 0056）。 */
+export async function getInvoiceSummary(query: InvoiceSummaryQuery): Promise<InvoiceSummary> {
+  const { data } = await http.get<InvoiceSummary>('/billing/invoices/summary', { params: query })
   return data
 }
 

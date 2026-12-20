@@ -10,6 +10,15 @@
     </PageHeader>
 
     <div class="panel">
+      <div class="section summary-section">
+        <div class="detail-grid">
+          <div v-for="card in summaryCards" :key="card.label" class="detail-item">
+            <div class="label">{{ card.label }}</div>
+            <div class="value strong">{{ formatAmount(card.amountMinor) }}</div>
+            <div class="cell-sub">{{ card.count }} 张</div>
+          </div>
+        </div>
+      </div>
       <div class="filter-bar">
         <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 140px">
           <el-option
@@ -129,16 +138,16 @@
 
 <script setup lang="ts">
 // 账单列表可读，未收款的账单可作废；商户与客户沿订阅继承（ADR 0040 / 0042）。
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listInvoices, voidInvoice } from '@/api/console'
+import { getInvoiceSummary, listInvoices, voidInvoice } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { Invoice, InvoiceKind } from '@/api/types'
+import type { Invoice, InvoiceKind, InvoiceSummary, InvoiceSummaryBucket } from '@/api/types'
 import { formatAmount, formatTime, shortId, statusClass } from '@/utils/format'
 
 const STATUS_OPTIONS = [
@@ -194,10 +203,47 @@ const total = ref(0)
 const rows = ref<Invoice[]>([])
 const loading = ref(false)
 const voidingId = ref('')
+const summary = ref<InvoiceSummary | null>(null)
+
+/** 取某个分桶，缺失时按 0 处理，避免空平台展示成空白。 */
+function bucketOf(buckets: InvoiceSummaryBucket[] | undefined, key: string): InvoiceSummaryBucket {
+  return buckets?.find((item) => item.key === key) ?? { key, count: 0, amountMinor: 0 }
+}
+
+/** 顶部四块数字：全部、待支付、已支付、补差；金额来自服务端聚合，不是当页合计。 */
+const summaryCards = computed(() => {
+  const current = summary.value
+  const open = bucketOf(current?.byStatus, 'OPEN')
+  const paid = bucketOf(current?.byStatus, 'PAID')
+  const proration = bucketOf(current?.byKind, 'PRORATION')
+  return [
+    {
+      label: '全部账单',
+      amountMinor: current?.totalAmountMinor ?? 0,
+      count: current?.totalCount ?? 0
+    },
+    { label: '待支付', amountMinor: open.amountMinor, count: open.count },
+    { label: '已支付', amountMinor: paid.amountMinor, count: paid.count },
+    { label: '补差账单', amountMinor: proration.amountMinor, count: proration.count }
+  ]
+})
+
+/** 概览不随状态筛选变化：状态本身就是分桶维度（ADR 0056）。 */
+async function loadSummary(): Promise<void> {
+  try {
+    summary.value = await getInvoiceSummary({
+      kind: filters.kind || undefined,
+      subscriptionId: filters.subscriptionId.trim() || undefined
+    })
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
 
 async function load(): Promise<void> {
   loading.value = true
   try {
+    void loadSummary()
     const data = await listInvoices({
       page: page.value,
       size: size.value,

@@ -1412,6 +1412,41 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/billing/invoices/summary:
+    get:
+      tags: [控制台]
+      summary: 账单金额概览
+      description: 命中筛选的全部账单总计，再按状态与类型各分一次桶；金额为最小货币单位的原始求和，
+        作废账单计入总计并单独成桶（ADR 0056）。商户用户只能统计本商户账单。
+      operationId: consoleInvoiceSummary
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: query
+          description: 只看某个订阅的账单
+          schema: {type: string}
+        - name: merchantId
+          in: query
+          description: 仅平台管理员生效；商户用户的商户范围由会话决定
+          schema: {type: string}
+        - name: kind
+          in: query
+          description: 只看某类账单；不传即不过滤，非法值 400
+          schema:
+            type: string
+            enum: [PERIOD, PRORATION]
+      responses:
+        '200':
+          description: 概览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceSummaryView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/billing/invoices:
     get:
       tags: [控制台]
@@ -3618,6 +3653,39 @@ components:
         createdAt:
           type: string
           format: date-time
+    InvoiceSummaryBucket:
+      type: object
+      required: [key, count, amountMinor]
+      properties:
+        key:
+          type: string
+          description: 状态编码（如 OPEN）或类型编码（如 PRORATION）
+        count:
+          type: integer
+          format: int64
+        amountMinor:
+          type: integer
+          format: int64
+          description: 该桶金额合计，最小货币单位
+    InvoiceSummaryView:
+      type: object
+      required: [totalCount, totalAmountMinor, byStatus, byKind]
+      properties:
+        totalCount:
+          type: integer
+          format: int64
+        totalAmountMinor:
+          type: integer
+          format: int64
+          description: 全部命中账单的金额合计，含作废账单
+        byStatus:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceSummaryBucket'
+        byKind:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceSummaryBucket'
     InvoicePage:
       type: object
       required: [items, total, page, size]

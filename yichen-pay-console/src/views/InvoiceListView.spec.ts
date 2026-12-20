@@ -3,12 +3,14 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listInvoicesMock, voidInvoiceMock, pushMock, routeQuery } = vi.hoisted(() => ({
-  listInvoicesMock: vi.fn(),
-  voidInvoiceMock: vi.fn(),
-  pushMock: vi.fn(),
-  routeQuery: { subscriptionId: 'SUB-9' }
-}))
+const { listInvoicesMock, getInvoiceSummaryMock, voidInvoiceMock, pushMock, routeQuery } =
+  vi.hoisted(() => ({
+    listInvoicesMock: vi.fn(),
+    getInvoiceSummaryMock: vi.fn(),
+    voidInvoiceMock: vi.fn(),
+    pushMock: vi.fn(),
+    routeQuery: { subscriptionId: 'SUB-9' }
+  }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -17,6 +19,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/console', () => ({
   listInvoices: listInvoicesMock,
+  getInvoiceSummary: getInvoiceSummaryMock,
   voidInvoice: voidInvoiceMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -60,6 +63,19 @@ const invoices = [
   }
 ]
 
+const summary = {
+  totalCount: 3,
+  totalAmountMinor: 29900,
+  byStatus: [
+    { key: 'OPEN', count: 1, amountMinor: 19900 },
+    { key: 'PAID', count: 2, amountMinor: 10000 }
+  ],
+  byKind: [
+    { key: 'PERIOD', count: 2, amountMinor: 24900 },
+    { key: 'PRORATION', count: 1, amountMinor: 5000 }
+  ]
+}
+
 function mountView() {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -71,6 +87,7 @@ function mountView() {
 describe('InvoiceListView', () => {
   beforeEach(() => {
     listInvoicesMock.mockReset().mockResolvedValue({ items: invoices, total: 2, page: 0, size: 20 })
+    getInvoiceSummaryMock.mockReset().mockResolvedValue(summary)
     pushMock.mockReset()
     voidInvoiceMock.mockReset()
   })
@@ -93,6 +110,21 @@ describe('InvoiceListView', () => {
     expect(wrapper.text()).toContain('共 2 条 · 第 1 页 · 每页 20 条')
   })
 
+  it('顶部展示服务端聚合的账单概览，金额不是当页合计', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(getInvoiceSummaryMock).toHaveBeenCalledWith({ kind: undefined, subscriptionId: 'SUB-9' })
+    const text = wrapper.text()
+    expect(text).toContain('全部账单')
+    // 29900 分 = 299.00 元，与两行明细的当页合计（398.00）不同
+    expect(text).toContain('299.00')
+    expect(text).toContain('199.00')
+    expect(text).toContain('100.00')
+    expect(text).toContain('50.00')
+    expect(text).toContain('3 张')
+  })
+
   it('按类型筛选时带上 kind 参数', async () => {
     const wrapper = mountView()
     await flushPromises()
@@ -110,6 +142,10 @@ describe('InvoiceListView', () => {
       page: 0,
       size: 20,
       status: undefined,
+      kind: 'PRORATION',
+      subscriptionId: 'SUB-9'
+    })
+    expect(getInvoiceSummaryMock).toHaveBeenLastCalledWith({
       kind: 'PRORATION',
       subscriptionId: 'SUB-9'
     })

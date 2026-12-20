@@ -448,6 +448,28 @@ export interface InvoiceQuery {
 
 export type InvoiceKind = 'PERIOD' | 'PRORATION'
 
+/** 账单概览的一个分桶：状态或类型编码 + 数量 + 金额合计（ADR 0056）。 */
+export interface InvoiceSummaryBucket {
+  key: string
+  count: number
+  amountMinor: number
+}
+
+/** 账单金额概览：按状态与类型各分一次桶，金额是最小货币单位的原始求和（ADR 0056）。 */
+export interface InvoiceSummary {
+  totalCount: number
+  totalAmountMinor: number
+  byStatus: InvoiceSummaryBucket[]
+  byKind: InvoiceSummaryBucket[]
+}
+
+/** 概览筛选：与列表同义的订阅号与类型；状态本身是分桶维度，不作为筛选条件。 */
+export interface InvoiceSummaryQuery {
+  subscriptionId?: string
+  merchantId?: string
+  kind?: InvoiceKind
+}
+
 /** 支付方式脱敏视图：只有展示信息，后端永不返回渠道 token。 */
 export interface PaymentMethodSummary {
   id: string

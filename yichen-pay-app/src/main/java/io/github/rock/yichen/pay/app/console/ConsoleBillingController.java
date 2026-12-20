@@ -116,6 +116,23 @@ public class ConsoleBillingController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "订阅不存在"));
     }
 
+    /**
+     * 账单金额概览：命中筛选的全部账单总计，再按状态与类型分桶（ADR 0056）。
+     * 只读、不写审计；商户用户强制本商户。路径字面量优先于 {@code /billing/invoices/{invoiceId}}。
+     */
+    @GetMapping("/billing/invoices/summary")
+    public ConsoleViews.InvoiceSummaryView invoiceSummary(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam(required = false) String subscriptionId,
+            @RequestParam(required = false) String merchantId,
+            @RequestParam(required = false) InvoiceKind kind) {
+        String scope = ConsoleSupport.tenantScope(user);
+        return queryRepository.invoiceSummary(
+                ConsoleSupport.blankToNull(subscriptionId),
+                scope != null ? scope : ConsoleSupport.blankToNull(merchantId),
+                kind == null ? null : kind.name());
+    }
+
     /** 账单详情：本体 + 来源订阅摘要 + 该账单全部扣款尝试；越权与不存在统一 404（ADR 0045）。 */
     @GetMapping("/billing/invoices/{invoiceId}")
     public ConsoleViews.InvoiceDetailView getInvoice(

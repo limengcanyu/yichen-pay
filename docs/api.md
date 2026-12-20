@@ -52,6 +52,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/plans/{planId}/price-migrations` | 控制台迁移存量订阅到新价目（分批、幂等，写 `PLAN_PRICE_MIGRATE`） |
 | `GET` | `/api/console/billing/subscriptions/{id}` | 订阅详情（支付方式脱敏 + 账单统计 + 最近账单与尝试） |
 | `GET` | `/api/console/billing/invoices/{id}` | 账单详情（来源订阅摘要 + 全部扣款尝试） |
+| `GET` | `/api/console/billing/invoices/summary?subscriptionId=&merchantId=&kind=` | 账单金额概览（总计 + 按状态、按类型分桶） |
 | `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（按登录商户切片，商户只读） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
@@ -140,6 +141,12 @@ Swagger Editor、Postman 或 Apifox 调试。
   与控制台 `GET /api/console/billing/invoices?kind=` 都支持可选 `kind`，不传即不过滤；过滤在查询层
   （端口 `InvoiceRepository.findBySubscriptionId(subscriptionId, kind, limit)`，JDBC 下推到 SQL），
   不是前端过滤，`limit` 在过滤之后生效；非法枚举值由框架转 400。控制台账单页新增「类型」列与筛选。
+- 账单金额概览（ADR 0056）：`GET /api/console/billing/invoices/summary` 一次返回
+  `{totalCount, totalAmountMinor, byStatus[], byKind[]}`，每条命中账单按 `status` 与 `invoice_kind`
+  各归一个桶（桶内为数量与金额合计）。服务端一条 `GROUP BY` 聚合，不是把当页金额相加；金额为最小货币
+  单位的原始求和，作废账单计入总计并单独成桶，不做净额抵扣与币种换算；筛选只收 `subscriptionId` /
+  `merchantId` / `kind`（`status` 是分桶维度，不作为参数），商户用户强制本商户。控制台账单页顶部按
+  全部/待支付/已支付/补差四块展示，随筛选刷新。
 - 降级退款（ADR 0054）：`ACTIVE` 降级时先按当前账期取 `kind=PERIOD` 且 `periodStart` 等于
   `currentPeriodStart` 的账单。账单 `PAID` 且带支付单才立即降级并退差价：退款金额为
   `剩余(旧价) - 剩余(新价)`（按秒折算，小于 1 分不建退款单），走既有两阶段退款，幂等键
