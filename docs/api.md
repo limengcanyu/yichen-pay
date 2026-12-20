@@ -92,11 +92,16 @@ Swagger Editor、Postman 或 Apifox 调试。
   不动订阅与账本，作废后该账单退出逾期与扣款扫描（ADR 0042）
 - 订阅暂停（ADR 0057）：控制台 `POST /api/console/billing/subscriptions/{id}/pause|resume` 暂停与恢复。
   只有未登记到期取消的 `ACTIVE` 订阅能暂停（`TRIALING` 与到期取消中返回 400），暂停后状态为 `PAUSED`、
-  记 `paused_at`，账期冻结且不再自动出账；账期内已开出的账单仍由扣款任务继续扣（扣款任务只看账单状态）。
+  记 `paused_at`，账期冻结、不再自动出账，**也不发起扣款**（ADR 0058 修订了 ADR 0057 的「已出账单照常收」）。
   恢复只接受 `PAUSED`，当前账期按 `max(0, now - paused_at)` 整体平移，不重开当期、不折算、不补出暂停期间账单；
   `PAST_DUE → ACTIVE` 是扣款成功路径，走不了 `resume`。暂停中手动出账返回 400。开放 API 不提供暂停，
-  这是运营动作。三个定时任务代码零改动：计费任务只扫 `ACTIVE`、逾期任务只处理 `ACTIVE`、
-  宽限期任务只扫 `PAST_DUE`
+  这是运营动作。计费任务只扫 `ACTIVE`、逾期任务只处理 `ACTIVE`、宽限期任务只扫 `PAST_DUE`，三者不动
+- 暂停冻结扣款（ADR 0058）：`findOpenDueBefore` 的 join 排除 `PAUSED` 与 `CANCELED`（不能收窄成
+  `ACTIVE`，会掐掉 `PAST_DUE` 换卡后扣款恢复的路径），暂停订阅的未付账单不再占用扣款扫描批位；
+  `SubscriptionChargeJob` 在阶梯判断之前再判一次 `PAUSED` 作并发兜底，返回跳过。
+  暂停期间不产生失败尝试，因此**不消耗扣款阶梯**；恢复后账单 `due_at` 已过期，下一轮自然重拾，
+  幂等键序号接着走（`PAY-<账单号>-A<n>`）；暂停前已耗尽阶梯的账单，恢复后首轮转 `PAST_DUE`——
+  暂停不豁免欠费。人工重扣在 `PAUSED` 时返回 409「订阅已暂停，恢复后才能重扣」，不能绕过冻结
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

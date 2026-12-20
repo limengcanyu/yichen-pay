@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 变更
+
+- M46-2 暂停期间的扣款冻结（ADR 0058，修订 ADR 0057 决策 2）：暂停订阅的未付账单不再参与自动扣款，
+  扣款扫描 SQL 排除 `PAUSED`（不占批位），`SubscriptionChargeJob` 在阶梯判断前再判一次 `PAUSED` 作并发兜底；
+  暂停期不产生失败尝试、不消耗阶梯，恢复后按剩余阶梯继续，暂停前已耗尽阶梯的恢复后首轮转 `PAST_DUE`；
+  人工重扣在暂停时返回 409「订阅已暂停，恢复后才能重扣」；无新端点、无迁移
+
 ### 新增
 
 - M46-1 订阅暂停与恢复：订阅新增 `PAUSED` 状态与控制台 `POST /api/console/billing/subscriptions/{id}/pause|resume`

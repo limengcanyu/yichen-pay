@@ -81,6 +81,10 @@ public class ChargeAttemptRetryService {
         if (subscription.status() == SubscriptionStatus.CANCELED) {
             throw new ChargeNotRetryableException("订阅已取消，不能重扣: " + subscription.id());
         }
+        if (subscription.status() == SubscriptionStatus.PAUSED) {
+            // 暂停冻结扣款，人工重扣也不能绕过（ADR 0058）
+            throw new ChargeNotRetryableException("订阅已暂停，恢复后才能重扣: " + subscription.id());
+        }
         PaymentMethod method = paymentMethods
                 .findActiveBySubscriptionId(subscription.id())
                 .orElseThrow(() -> new ChargeNotRetryableException("订阅没有有效支付方式，请先绑定: " + subscription.id()));

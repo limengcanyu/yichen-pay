@@ -81,7 +81,7 @@
 | M43 | 订阅变更撤销 | ✅ 已完成（M43-1） |
 | M44 | 订阅变更资金闭环 | ✅ 已完成（M44-1） |
 | M45 | 账单查询与运营视角 | ✅ 已完成（M45-1、M45-2） |
-| M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1） |
+| M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1、M46-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -593,6 +593,18 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M46-2 暂停期间的扣款冻结：`JdbcInvoiceRepository.findOpenDueBefore` 的 join 从
+  `s.status <> 'CANCELED'` 改为 `s.status NOT IN ('CANCELED', 'PAUSED')`——**不能顺势收窄成
+  `IN ('ACTIVE','TRIALING')`**：ADR 0039 已踩过这个坑，会掐掉 `PAST_DUE` 换卡后扣款恢复的路径；
+  `SubscriptionChargeJob.attempt` 在 `attempts > retryDelaysDays.size()` 之前再判一次 `PAUSED` 返回
+  `SKIPPED`（并发兜底，位置放错会把「暂停」误判成「阶梯耗尽」）；暂停期不产生 `FAILED` 支付单，
+  所以尝试序号不变，恢复后 `due_at` 已过期会被自然重拾、幂等键 `PAY-<账单号>-A<n>` 接着走，
+  暂停前已耗尽阶梯的账单恢复后首轮转 `PAST_DUE`（暂停不豁免欠费）；`ChargeAttemptRetryService.retry`
+  把 `CANCELED` 拦截扩成 `CANCELED` / `PAUSED` 并列（消息区分「已取消」「已暂停」，→ 409），
+  人工重扣不能绕过冻结；前端不改（靠 409 消息提示）；无新端点、无迁移、无新指标；
+  测试 `SubscriptionPauseChargeFreezeIntegrationTest` 2 例（冻结后恢复扣款与幂等键 A1、暂停不消耗阶梯
+  且人工重扣被拒）+ `SubscriptionPauseChargeBatchIntegrationTest` 1 例（`charge.batch-size=1` 下
+  更早的暂停账单不占位）；设计取舍见 `docs/adr/0058-pause-charge-freeze.md`
 - M46-1 订阅暂停与恢复：`SubscriptionStatus` 加 `PAUSED`，白名单只与 `ACTIVE` 互通
   （`PAUSED → CANCELED` 保留），`Subscription.pause(Instant)` / `resume(Instant)`；
   暂停只允许 `ACTIVE` 且未登记到期取消（`trialEnd` 在跑的 `TRIALING` 不允许），记 `paused_at`、账期不动；
@@ -601,7 +613,7 @@ M8-M19 摘要：
   `paused_at` 独立成列（V25）而不复用 `updated_at`（后者有多个写入方，与 ADR 0039 借用它的前提不同），
   V26 重建 `ck_subscription_status` 允许 `PAUSED`；三个定时任务零改动：
   `SubscriptionBillingJob` 只扫 `ACTIVE`、`InvoiceOverdueJob` 只处理 `ACTIVE`、`PastDueClosureJob` 只扫 `PAST_DUE`，
-  而 `SubscriptionChargeJob` 只看账单状态，**暂停前已出账单继续扣款**（这是暂停的语义边界，不是遗漏）；
+  而 `SubscriptionChargeJob` 的扫描与阶梯规则由 M46-2 / ADR 0058 收口为「暂停期间冻结扣款」；
   `issueInvoice` 在非 `TRIALING`/`ACTIVE` 时抛 `IllegalStateTransitionException` → 400；
   控制台 `POST /api/console/billing/subscriptions/{subscriptionId}/pause|resume`（审计
   `SUBSCRIPTION_PAUSE` / `SUBSCRIPTION_RESUME`），`ConsoleSecurityConfig` 把两个 POST 并入 M36-1 那组

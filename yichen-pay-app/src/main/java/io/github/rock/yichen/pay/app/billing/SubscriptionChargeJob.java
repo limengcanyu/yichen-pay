@@ -164,6 +164,13 @@ public class SubscriptionChargeJob {
     }
 
     private Outcome attempt(Invoice invoice, Instant asOf) {
+        // 暂停冻结扣款（ADR 0058）：必须在阶梯判断之前，否则暂停期扫到的账单会被误判成阶梯耗尽
+        Optional<Subscription> current = subscriptions.findById(invoice.subscriptionId());
+        if (current.map(subscription -> subscription.status() == SubscriptionStatus.PAUSED)
+                .orElse(false)) {
+            return Outcome.SKIPPED;
+        }
+
         Optional<PaymentOrderRepository.ChargeFailureStats> stats = paymentOrders.chargeFailureStats(invoice.id());
         int attempts = stats.map(PaymentOrderRepository.ChargeFailureStats::failedAttempts)
                 .orElse(0);
