@@ -1,13 +1,16 @@
 package io.github.rock.yichen.pay.app.billing;
 
+import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.core.billing.BillingProration;
 import io.github.rock.yichen.pay.core.billing.Invoice;
+import io.github.rock.yichen.pay.core.billing.InvoiceKind;
 import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
 import io.github.rock.yichen.pay.core.billing.Plan;
 import io.github.rock.yichen.pay.core.billing.PlanPrice;
 import io.github.rock.yichen.pay.core.billing.Subscription;
 import io.github.rock.yichen.pay.core.billing.SubscriptionStatus;
 import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.port.InvoiceRepository;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.PlanRepository;
@@ -17,13 +20,20 @@ import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class SubscriptionApplicationServiceImpl implements SubscriptionApplicationService {
+
+    private static final Logger log = LoggerFactory.getLogger(SubscriptionApplicationServiceImpl.class);
 
     private static final int DEFAULT_LIST_LIMIT = 50;
     private static final int MAX_LIST_LIMIT = 200;
@@ -31,6 +41,8 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     private static final int MAX_VOID_REASON_LENGTH = 200;
     /** 报价口径：立即生效 / 下一账期生效。 */
     private static final String EFFECTIVE_NOW = "NOW";
+    /** 降级且当前账期账单已支付：立即生效并退差价（ADR 0054）。 */
+    private static final String EFFECTIVE_NOW_REFUND = "NOW_REFUND";
 
     private static final String EFFECTIVE_NEXT_PERIOD = "NEXT_PERIOD";
 
@@ -39,6 +51,7 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     private final InvoiceWriter invoiceWriter;
     private final PaymentOrderRepository paymentOrders;
     private final PlanRepository plans;
+    private final PaymentApplicationService payments;
     private final Clock clock;
     /** 调用方没有携带商户时的兜底归属。 */
     private final String defaultMerchantId;
@@ -49,6 +62,7 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
             InvoiceWriter invoiceWriter,
             PaymentOrderRepository paymentOrders,
             PlanRepository plans,
+            PaymentApplicationService payments,
             Clock clock,
             @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
         this.subscriptions = subscriptions;
@@ -56,6 +70,7 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
         this.invoiceWriter = invoiceWriter;
         this.paymentOrders = paymentOrders;
         this.plans = plans;
+        this.payments = payments;
         this.clock = clock;
         this.defaultMerchantId = defaultMerchantId;
     }
@@ -144,8 +159,42 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
             }
             subscription.upgradePlanNow(plan.code(), amount, price.id(), now);
             invoiceWriter.issueProration(subscription, delta, now);
+        } else if (subscription.status() == SubscriptionStatus.ACTIVE && isDowngrade(subscription, amount)) {
+            // 降级且当期账单已支付：立即生效并退差价；未支付则沿用期末生效（ADR 0054）
+            Optional<Invoice> paid = currentPaidInvoice(subscription);
+            if (paid.isEmpty()) {
+                subscription.schedulePlanChange(plan.code(), amount, price.id(), now);
+            } else {
+                Invoice invoice = paid.get();
+                Money refund = BillingProration.downgradeRefund(
+                        subscription.amount(),
+                        amount,
+                        subscription.currentPeriodStart(),
+                        subscription.currentPeriodEnd(),
+                        now);
+                if (refund.minorUnits() > 0) {
+                    PaymentOrder order = paymentOrders
+                            .findById(invoice.paymentOrderId())
+                            .orElseThrow(
+                                    () -> new PlanChangeRejectedException("账单关联的支付单不存在: " + invoice.paymentOrderId()));
+                    Money refundable = order.amount().minus(order.refundedAmount());
+                    if (refundable.isLessThan(refund)) {
+                        throw new PlanChangeRejectedException(
+                                "可退余额不足: 需要 " + refund.minorUnits() + "，剩余 " + refundable.minorUnits());
+                    }
+                }
+                subscription.downgradePlanNow(plan.code(), amount, price.id(), now);
+                if (refund.minorUnits() > 0) {
+                    refundAfterCommit(new PendingRefund(
+                            invoice.id(),
+                            invoice.paymentOrderId(),
+                            refund,
+                            "PLAN-" + invoice.id() + "-" + price.id(),
+                            subscriptions.findMerchantId(subscription.id()).orElse(defaultMerchantId)));
+                }
+            }
         } else if (subscription.status() == SubscriptionStatus.ACTIVE) {
-            // 降级或等价改价：登记到下一账期生效，不产生退款与补差
+            // 等价改价（金额相同）也走期末登记，避免出现「没有资金流却立即生效」
             subscription.schedulePlanChange(plan.code(), amount, price.id(), now);
         } else {
             throw new PlanChangeRejectedException(
@@ -192,13 +241,34 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
                     subscription.amount().minorUnits(),
                     target.minorUnits(),
                     delta.minorUnits(),
+                    0,
                     target.currency().getCurrencyCode(),
                     now);
+        }
+        if (subscription.status() == SubscriptionStatus.ACTIVE && isDowngrade(subscription, target)) {
+            Optional<Invoice> paid = currentPaidInvoice(subscription);
+            if (paid.isPresent()) {
+                Money refund = BillingProration.downgradeRefund(
+                        subscription.amount(),
+                        target,
+                        subscription.currentPeriodStart(),
+                        subscription.currentPeriodEnd(),
+                        now);
+                return new PlanChangeQuote(
+                        EFFECTIVE_NOW_REFUND,
+                        subscription.amount().minorUnits(),
+                        target.minorUnits(),
+                        0,
+                        refund.minorUnits(),
+                        target.currency().getCurrencyCode(),
+                        now);
+            }
         }
         return new PlanChangeQuote(
                 EFFECTIVE_NEXT_PERIOD,
                 subscription.amount().minorUnits(),
                 target.minorUnits(),
+                0,
                 0,
                 target.currency().getCurrencyCode(),
                 subscription.currentPeriodEnd());
@@ -238,6 +308,57 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
         }
         return price;
     }
+
+    private static boolean isDowngrade(Subscription subscription, Money target) {
+        return target.minorUnits() < subscription.amount().minorUnits();
+    }
+
+    /** 当前账期的正账单，且必须已支付并带支付单——只有这种账单才能立即退差价（ADR 0054）。 */
+    private Optional<Invoice> currentPaidInvoice(Subscription subscription) {
+        return invoices.findBySubscriptionIdAndPeriodStart(subscription.id(), subscription.currentPeriodStart())
+                .filter(invoice -> invoice.kind() == InvoiceKind.PERIOD)
+                .filter(invoice -> invoice.status() == InvoiceStatus.PAID)
+                .filter(invoice -> invoice.paymentOrderId() != null);
+    }
+
+    /**
+     * 退款在事务提交后发起：降级已经落库，退款走独立两阶段，渠道失败不回滚套餐（ADR 0054）。
+     */
+    private void refundAfterCommit(PendingRefund pending) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    issueRefund(pending);
+                }
+            });
+            return;
+        }
+        issueRefund(pending);
+    }
+
+    private void issueRefund(PendingRefund pending) {
+        try {
+            payments.refund(new PaymentApplicationService.RefundCommand(
+                    pending.merchantId(),
+                    pending.paymentOrderId(),
+                    pending.amount(),
+                    pending.idempotencyKey(),
+                    "套餐降级退差价，账单=" + pending.invoiceId()));
+        } catch (RuntimeException ex) {
+            // 订阅已降级，这里只暴露失败供运营处理，不把异常抛回已完成的换套餐请求
+            log.error(
+                    "套餐降级退款失败，需人工处理: invoiceId={}, paymentOrderId={}, amount={}",
+                    pending.invoiceId(),
+                    pending.paymentOrderId(),
+                    pending.amount().minorUnits(),
+                    ex);
+        }
+    }
+
+    /** 待发起的退差价。 */
+    private record PendingRefund(
+            String invoiceId, String paymentOrderId, Money amount, String idempotencyKey, String merchantId) {}
 
     private static boolean isUpgrade(Subscription subscription, Money target) {
         return target.minorUnits() > subscription.amount().minorUnits();

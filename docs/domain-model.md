@@ -80,6 +80,9 @@
 8. 换套餐（ADR 0051）：`TRIALING` 用 `changePlanNow` 立即替换并清空待生效；`ACTIVE` 用
    `schedulePlanChange` 只登记待生效，当前账期金额与已出账单不动；`PAST_DUE` / `CANCELED` 拒绝。
    币种不可变，目标与当前套餐（编码 + 金额）一致即拒；取消与到期取消都会清空待生效变更
+9. 立即升降级（ADR 0052 / 0054）：`ACTIVE` 换到更高价用 `upgradePlanNow`（要求金额严格上升），
+   换到更低价用 `downgradePlanNow`（要求金额严格下降），两者都立即替换 `planCode` / 金额 / 价目并清空
+   待生效登记、刷新 `updatedAt`；资金流由用例层决定——升级另出补差账单，降级在当期账单已支付时退差价
 
 ## Invoice 账单
 

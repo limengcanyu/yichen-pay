@@ -7,6 +7,11 @@
 
 ### 新增
 
+- M44-1 降级立即生效并按剩余时间退差价：`ACTIVE` 订阅降级时，若当前账期账单已支付则立即切换套餐，
+  按 `剩余(旧价) - 剩余(新价)` 退差价（按秒折算，不足 1 分不建退款单），退款走既有两阶段链路、
+  幂等键 `PLAN-<账单号>-<目标价目ID>`、账本冲回并发送 `refund.succeeded` / `refund.failed`；
+  账单不重开、金额与状态不变；可退余额不足返回 409；账单未支付仍按 ADR 0051 期末生效且不退款；
+  报价新增 `effective=NOW_REFUND` 与 `refundAmountMinor`（ADR 0054）
 - M43-1 撤销待生效的换套餐登记：开放 API `DELETE /api/subscriptions/{id}/plan-change` 与控制台
   `DELETE /api/console/billing/subscriptions/{subscriptionId}/plan-change`（审计
   `SUBSCRIPTION_PLAN_CHANGE_CANCEL`）清空 `pending_plan_code` / 金额 / 价目，套餐与账期不变，

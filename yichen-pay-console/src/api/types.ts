@@ -415,10 +415,13 @@ export interface InvoiceDetail {
 
 /** 换套餐报价：`NOW` 立即生效并按剩余时间补差，`NEXT_PERIOD` 登记到下一账期生效（ADR 0052）。 */
 export interface PlanChangeQuote {
-  effective: 'NOW' | 'NEXT_PERIOD'
+  /** `NOW` 升级立即生效并补差；`NOW_REFUND` 降级立即生效并退款；`NEXT_PERIOD` 下一账期生效。 */
+  effective: 'NOW' | 'NOW_REFUND' | 'NEXT_PERIOD'
   currentAmountMinor: number
   newAmountMinor: number
   prorationAmountMinor: number
+  /** 应退的差价，分；升级与未支付时为 0。 */
+  refundAmountMinor: number
   currency: string
   effectiveAt: string
 }

@@ -408,6 +408,33 @@ class SubscriptionTest {
                 .upgradePlanNow("TEAM", Money.ofMinor(19_900, CNY), null, NOW));
     }
 
+    @Test
+    @DisplayName("正常计费中降级立即替换金额并清空待生效登记")
+    void downgradesPlanImmediately() {
+        Subscription subscription = activeSubscription();
+        subscription.schedulePlanChange("ENTERPRISE", Money.ofMinor(29_900, CNY), null, NOW);
+
+        subscription.downgradePlanNow("BASIC", Money.ofMinor(4_900, CNY), "PRC-1", NOW);
+
+        assertEquals("BASIC", subscription.planCode());
+        assertEquals(Money.ofMinor(4_900, CNY), subscription.amount());
+        assertEquals("PRC-1", subscription.planPriceId());
+        assertFalse(subscription.hasPendingPlanChange());
+        assertEquals(PERIOD_END, subscription.currentPeriodEnd());
+    }
+
+    @Test
+    @DisplayName("降级必须是更低金额、且只在 ACTIVE 生效")
+    void rejectsDowngradeForHigherAmountOrTrial() {
+        Subscription active = activeSubscription();
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> active.downgradePlanNow("TEAM", Money.ofMinor(9_900, CNY), null, NOW));
+        assertTrue(error.getMessage().contains("降级金额必须低于当前金额"));
+        assertThrows(IllegalStateException.class, () -> newSubscription()
+                .downgradePlanNow("BASIC", Money.ofMinor(4_900, CNY), null, NOW));
+    }
+
     private Subscription newSubscription() {
         return Subscription.create(
                 "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, TRIAL_END, NOW);

@@ -214,8 +214,10 @@ public interface SubscriptionApplicationService {
     /**
      * 换套餐报价。
      *
-     * @param effective            {@code NOW} 立即生效（升级）或 {@code NEXT_PERIOD} 下一账期生效
+     * @param effective            {@code NOW} 立即生效（升级补差）、{@code NOW_REFUND} 立即生效（降级退款）
+     *                             或 {@code NEXT_PERIOD} 下一账期生效
      * @param prorationAmountMinor 需补的差额，分；降级与不补差时为 0
+     * @param refundAmountMinor    应退的差额，分；升级与未支付时为 0（ADR 0054）
      * @param effectiveAt          立即生效为当前时刻，期末生效为当前账期结束
      */
     record PlanChangeQuote(
@@ -223,6 +225,7 @@ public interface SubscriptionApplicationService {
             long currentAmountMinor,
             long newAmountMinor,
             long prorationAmountMinor,
+            long refundAmountMinor,
             String currency,
             Instant effectiveAt) {}
 

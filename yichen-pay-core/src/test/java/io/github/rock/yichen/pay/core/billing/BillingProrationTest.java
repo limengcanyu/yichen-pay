@@ -55,6 +55,32 @@ class BillingProrationTest {
     }
 
     @Test
+    @DisplayName("降级退款是旧价剩余减新价剩余")
+    void downgradeRefundSubtractsBothSides() {
+        Instant half = START.plus(Duration.ofDays(15));
+
+        assertEquals(
+                Money.ofMinor(5_000, CNY),
+                BillingProration.downgradeRefund(
+                        Money.ofMinor(19_900, CNY), Money.ofMinor(9_900, CNY), START, END, half));
+    }
+
+    @Test
+    @DisplayName("降级退款不为负，账期末尾为 0")
+    void downgradeRefundNeverNegative() {
+        Instant half = START.plus(Duration.ofDays(15));
+
+        assertEquals(
+                Money.ofMinor(0, CNY),
+                BillingProration.downgradeRefund(
+                        Money.ofMinor(9_900, CNY), Money.ofMinor(19_900, CNY), START, END, half));
+        assertEquals(
+                Money.ofMinor(0, CNY),
+                BillingProration.downgradeRefund(
+                        Money.ofMinor(19_900, CNY), Money.ofMinor(9_900, CNY), START, END, END));
+    }
+
+    @Test
     @DisplayName("升级补差是两侧折算额之差")
     void upgradeDeltaSubtractsBothSides() {
         Instant half = START.plus(Duration.ofDays(15));

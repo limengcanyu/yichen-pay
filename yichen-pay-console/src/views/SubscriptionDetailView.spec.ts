@@ -294,6 +294,7 @@ describe('SubscriptionDetailView', () => {
       currentAmountMinor: 19900,
       newAmountMinor: 29900,
       prorationAmountMinor: 5000,
+      refundAmountMinor: 0,
       currency: 'CNY',
       effectiveAt: '2026-12-16T00:00:00Z'
     })
@@ -337,6 +338,7 @@ describe('SubscriptionDetailView', () => {
       currentAmountMinor: 19900,
       newAmountMinor: 4900,
       prorationAmountMinor: 0,
+      refundAmountMinor: 0,
       currency: 'CNY',
       effectiveAt: '2026-12-31T00:00:00Z'
     })
@@ -352,6 +354,39 @@ describe('SubscriptionDetailView', () => {
 
     expect(wrapper.text()).toContain('下一账期生效')
     expect(wrapper.text()).toContain('不补差')
+  })
+
+  it('降级且当期已支付时报价展示立即生效并退差价', async () => {
+    listPlansMock.mockResolvedValue({
+      items: [
+        { id: 'PLAN-BASIC', code: 'BASIC', name: '基础版', amountMinor: 4900, currency: 'CNY' }
+      ],
+      total: 1,
+      page: 0,
+      size: 50
+    })
+    quoteSubscriptionPlanChangeMock.mockResolvedValue({
+      effective: 'NOW_REFUND',
+      currentAmountMinor: 19900,
+      newAmountMinor: 4900,
+      prorationAmountMinor: 0,
+      refundAmountMinor: 7500,
+      currency: 'CNY',
+      effectiveAt: '2026-12-16T00:00:00Z'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const changeButton = wrapper.findAll('button').find((item) => item.text() === '换套餐')
+    await changeButton!.trigger('click')
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'PLAN-BASIC')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('立即生效')
+    expect(wrapper.text()).toContain('按剩余时间退')
+    expect(wrapper.text()).toContain('75.00 CNY')
   })
 
   it('待生效行可撤销，撤销后重新拉详情', async () => {

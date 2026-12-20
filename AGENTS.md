@@ -79,6 +79,7 @@
 | M41 | 订阅支付方式换卡与账期精细化 | ✅ 已完成 |
 | M42 | 订阅变更收口 | ✅ 已完成（M42-1、M42-2、M42-3） |
 | M43 | 订阅变更撤销 | ✅ 已完成（M43-1） |
+| M44 | 订阅变更资金闭环 | ✅ 已完成（M44-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -590,6 +591,17 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M44-1 降级立即生效并按剩余时间退差价：`ACTIVE` 降级时先取当前账期 `kind=PERIOD` 账单，
+  `PAID` 且带 `paymentOrderId` 才立即降级并退款，`OPEN`/`DRAFT`/不存在仍按 ADR 0051 期末登记；
+  `BillingProration.downgradeRefund` = `remaining(旧价) - remaining(新价)`（clamp ≥0，<1 分不建退款单），
+  `Subscription.downgradePlanNow` 与 `upgradePlanNow` 对称（仅 `ACTIVE`、要求金额严格下降、清空待生效）；
+  `changePlan` 在事务内校验可退余额（`支付单金额 - 已退金额`，不足 409 `PlanChangeRejectedException`）并落降级，
+  退款走 `TransactionSynchronization.afterCommit` 调用既有 `PaymentApplicationService.refund`
+  （幂等键 `PLAN-<账单号>-<目标价目ID>`，两阶段 + 账本冲回 + `refund.succeeded/failed` 事件），
+  渠道失败只记 ERROR 不回滚套餐；`PlanChangeQuote` 加 `refundAmountMinor`，`effective` 新增 `NOW_REFUND`；
+  **不重开账单、不按天退款、不用差额抵扣下期**；测试 core `BillingProrationTest` +2、`SubscriptionTest` +2 +
+  `DowngradeRefundIntegrationTest` 4 例（立即退款、未付仍登记、余额不足 409、报价三态）；
+  设计取舍见 `docs/adr/0054-downgrade-refund.md`
 - M43-1 撤销待生效的换套餐登记：领域方法 `Subscription.cancelPendingPlanChange`（ADR 0051 已就位，
   无登记时空操作、不刷新 `updatedAt`）补上入口——`SubscriptionApplicationService.cancelPendingPlanChange(
   id, scopeMerchantId)` 用 `requireSubscription` 做存在性与商户归属校验（越权 404），

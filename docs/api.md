@@ -26,8 +26,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/subscriptions?customerId=...&limit=50` | 按客户查询订阅 |
 | `GET` | `/api/subscriptions/{id}` | 查询订阅 |
 | `POST` | `/api/subscriptions/from-plan` | 按套餐编码建订阅（金额与账期由套餐推导） |
-| `GET` | `/api/subscriptions/{id}/plan-quote?planId=...` | 换套餐报价（升级返回立即生效与补差，降级返回期末） |
-| `POST` | `/api/subscriptions/{id}/plan` | 换套餐（试用期与升级立即生效，降级期末生效） |
+| `GET` | `/api/subscriptions/{id}/plan-quote?planId=...` | 换套餐报价（升级补差 / 降级退款 / 期末生效） |
+| `POST` | `/api/subscriptions/{id}/plan` | 换套餐（试用期与升级立即生效，已付降级立即退款，其余期末生效） |
 | `DELETE` | `/api/subscriptions/{id}/plan-change` | 撤销待生效的换套餐（无登记 409） |
 | `POST` | `/api/subscriptions/{id}/activate` | 结束试用，进入 `ACTIVE` |
 | `POST` | `/api/subscriptions/{id}/cancel` | 取消订阅（`ACTIVE` 登记为到期取消） |
@@ -130,12 +130,19 @@ Swagger Editor、Postman 或 Apifox 调试。
   `SUBSCRIPTION_PLAN_CHANGE_CANCEL`
 - 换套餐报价（ADR 0052）：`GET /api/subscriptions/{id}/plan-quote?planId=...` 与控制台
   `GET /api/console/billing/subscriptions/{subscriptionId}/plan-quote?planId=...` 共用同一段按秒折算，
-  返回 `effective`（`NOW` / `NEXT_PERIOD`）、`currentAmountMinor`、`newAmountMinor`、
-  `prorationAmountMinor`、`currency`、`effectiveAt`；新价更高返回 `NOW` 与补差，降级与等价返回
-  `NEXT_PERIOD` 且补差为 0。升级执行时按同一金额生成独立补差账单（`kind=PRORATION`，账期
+  返回 `effective`（`NOW` / `NOW_REFUND` / `NEXT_PERIOD`）、`currentAmountMinor`、`newAmountMinor`、
+  `prorationAmountMinor`、`refundAmountMinor`、`currency`、`effectiveAt`；新价更高返回 `NOW` 与补差，
+  降级且当期账单已支付返回 `NOW_REFUND` 与应退金额，降级但账单未支付与等价返回 `NEXT_PERIOD` 且两个金额都为 0。升级执行时按同一金额生成独立补差账单（`kind=PRORATION`，账期
   `[变更时刻, 当前账期结束)`，`dueAt` 为变更时刻交给自动扣款），补差为 0 时不落账单但套餐照常切换；
   `GET /api/subscriptions/{id}/invoices` 与控制台账单列表、详情均带 `kind` 区分正常账期账单与补差账单
   `SUBSCRIPTION_PLAN_CHANGE`
+- 降级退款（ADR 0054）：`ACTIVE` 降级时先按当前账期取 `kind=PERIOD` 且 `periodStart` 等于
+  `currentPeriodStart` 的账单。账单 `PAID` 且带支付单才立即降级并退差价：退款金额为
+  `剩余(旧价) - 剩余(新价)`（按秒折算，小于 1 分不建退款单），走既有两阶段退款，幂等键
+  `PLAN-<账单号>-<目标价目ID>`，账本冲回并发送 `refund.succeeded` / `refund.failed`；账单不重开、
+  金额与状态都不变。可退余额不足（该账单曾被部分退款）返回 409 且订阅不动；未支付（`OPEN` / `DRAFT` /
+  不存在）沿用 ADR 0051 登记到下一账期。退款在订阅降级提交后发起，渠道确定性失败时退款单落 `FAILED`、
+  订阅保持已降级，由退款单列表与指标暴露给运营。
 - 存量订阅迁移（ADR 0047）：`POST /api/console/plans/{planId}/price-migrations`，body
   `{fromPriceId, toPriceId, limit?}`。只改订阅的金额快照与 `plan_price_id`，不动账期、不动已出账单、
   不按天折算，也不刷新 `updated_at`（逾期宽限期起点）；只迁 `TRIALING` / `ACTIVE`，来源为空但金额等于

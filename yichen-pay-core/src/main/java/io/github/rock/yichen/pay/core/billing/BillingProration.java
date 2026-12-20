@@ -51,6 +51,24 @@ public final class BillingProration {
     }
 
     /**
+     * 降级退款：旧价折算额 - 新价折算额，负数按 0 处理（ADR 0054）。
+     * <p>
+     * 与 {@link #upgradeDelta} 共用同一套折算，保证同一时刻升级再降级的金额能对回去。
+     */
+    public static Money downgradeRefund(
+            Money currentAmount, Money newAmount, Instant periodStart, Instant periodEnd, Instant now) {
+        if (!currentAmount.currency().equals(newAmount.currency())) {
+            throw new IllegalArgumentException("币种不一致: " + currentAmount.currency() + " vs " + newAmount.currency());
+        }
+        Money current = remaining(currentAmount, periodStart, periodEnd, now);
+        Money next = remaining(newAmount, periodStart, periodEnd, now);
+        if (current.minorUnits() <= next.minorUnits()) {
+            return Money.ofMinor(0, currentAmount.currency());
+        }
+        return Money.ofMinor(current.minorUnits() - next.minorUnits(), currentAmount.currency());
+    }
+
+    /**
      * 升级补差：新价折算额 - 旧价折算额，负数按 0 处理（本 ADR 不做降级退款）。
      */
     public static Money upgradeDelta(

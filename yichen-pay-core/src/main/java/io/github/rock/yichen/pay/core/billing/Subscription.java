@@ -389,6 +389,25 @@ public final class Subscription {
     }
 
     /**
+     * 正常计费中降级并立即生效（ADR 0054），与 {@link #upgradePlanNow} 对称。
+     * <p>
+     * 只允许金额严格下降：等价与升级各有自己的入口，混用会漏掉补差或退款。
+     */
+    public void downgradePlanNow(String planCode, Money amount, String planPriceId, Instant now) {
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (status != SubscriptionStatus.ACTIVE) {
+            throw new IllegalStateException("仅 ACTIVE 订阅可以降级套餐，当前: " + status);
+        }
+        validatePlanTarget(planCode, amount);
+        if (amount.minorUnits() >= this.amount.minorUnits()) {
+            throw new IllegalArgumentException("降级金额必须低于当前金额: " + amount.minorUnits());
+        }
+        applyPlan(planCode, amount, planPriceId);
+        clearPendingPlanChange();
+        this.updatedAt = now;
+    }
+
+    /**
      * 正常计费中换套餐：登记为下一账期生效，不动当前账期金额与已出账单（ADR 0051）。
      * <p>
      * 重复登记以最后一次为准；降级不产生退款、升级不补差价，需要立即生效走 M42-3 的按天折算。

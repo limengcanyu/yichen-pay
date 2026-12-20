@@ -3915,18 +3915,25 @@ components:
         updatedAt: {type: string, format: date-time}
     PlanChangeQuote:
       type: object
-      required: [effective, currentAmountMinor, newAmountMinor, prorationAmountMinor, currency, effectiveAt]
+      required: [effective, currentAmountMinor, newAmountMinor, prorationAmountMinor, refundAmountMinor, currency, effectiveAt]
       properties:
         effective:
           type: string
-          enum: [NOW, NEXT_PERIOD]
-          description: "`NOW` 立即生效并补差，`NEXT_PERIOD` 登记到下一账期生效"
+          enum: [NOW, NEXT_PERIOD, NOW_REFUND]
+          description: |
+            `NOW` 立即生效并补差（升级，当期账单已支付）；
+            `NOW_REFUND` 立即生效并退差价（降级，当期账单已支付，ADR 0054）；
+            `NEXT_PERIOD` 登记到下一账期生效（未支付或不涉及资金流）
         currentAmountMinor: {type: integer, format: int64}
         newAmountMinor: {type: integer, format: int64}
         prorationAmountMinor:
           type: integer
           format: int64
-          description: 按剩余时间折算的补差金额，降级与等价时为 0
+          description: 按剩余时间折算的补差金额；降级与等价时为 0
+        refundAmountMinor:
+          type: integer
+          format: int64
+          description: 按剩余时间折算的应退金额；升级与未支付时为 0
         currency: {type: string}
         effectiveAt: {type: string, format: date-time}
     InvoiceDetail:

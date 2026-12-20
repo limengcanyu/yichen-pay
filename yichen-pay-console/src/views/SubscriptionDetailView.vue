@@ -314,7 +314,7 @@
         </el-form>
         <el-alert
           v-if="changePlanQuote"
-          :type="changePlanQuote.effective === 'NOW' ? 'warning' : 'info'"
+          :type="changePlanQuote.effective === 'NEXT_PERIOD' ? 'info' : 'warning'"
           :closable="false"
           show-icon
         >
@@ -329,6 +329,17 @@
                 {{ formatAmount(changePlanQuote.prorationAmountMinor, changePlanQuote.currency) }}
               </template>
             </template>
+            <template v-else-if="changePlanQuote.effective === 'NOW_REFUND'">
+              立即生效：{{
+                formatAmount(changePlanQuote.currentAmountMinor, changePlanQuote.currency)
+              }}
+              → {{ formatAmount(changePlanQuote.newAmountMinor, changePlanQuote.currency) }}
+              <template v-if="changePlanQuote.refundAmountMinor > 0">
+                ，按剩余时间退
+                {{ formatAmount(changePlanQuote.refundAmountMinor, changePlanQuote.currency) }}
+              </template>
+              <template v-else>，剩余时间不足 1 分，不产生退款</template>
+            </template>
             <template v-else>
               下一账期生效：{{ formatTime(changePlanQuote.effectiveAt) }} 起按
               {{ formatAmount(changePlanQuote.newAmountMinor, changePlanQuote.currency) }}
@@ -337,7 +348,8 @@
           </template>
         </el-alert>
         <p class="hint">
-          试用期内立即生效；正常计费中升级立即生效并补差，降级登记到下一账期。已有账单不重开，不退差价。
+          试用期内立即生效；正常计费中升级立即生效并补差；降级在当期账单已支付时立即生效并退差价，
+          未支付则登记到下一账期。已有账单不重开、不修改金额。
         </p>
         <template #footer>
           <el-button @click="changePlanVisible = false">取消</el-button>
