@@ -83,7 +83,7 @@
 | M45 | 账单查询与运营视角 | ✅ 已完成（M45-1、M45-2） |
 | M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1、M46-2） |
 | M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
-| M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1） |
+| M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -603,6 +603,18 @@ M8-M19 摘要：
   `RETRY_WAIT` / `IN_FLIGHT` 只给灰字，`canRetry` 一并排除这四种原因（不让前端绕过任务节奏）；
   spec +3（恢复确认后调用并刷新、去绑卡带参跳转、等待/在途无按钮）+ 详情页 `?rebind=1` 自动开框 1 例；
   设计取舍见 `docs/adr/0061-stall-reason-action.md`
+- M48-2 扣款停滞概览：`GET /api/console/billing/charge-attempts/summary` 只统计 `OPEN` 且至少有一条扣款尝试的
+  账单，**一张账单只落一个桶**（同一账单的多条失败单不放大「耗尽」），按 `stallReason` 给账单数与金额合计；
+  一条 SQL 取每张账单的五个标量（`COUNT(*) FILTER` 两种状态 + `EXISTS` 取 `ACTIVE` 支付方式），原因折叠仍交给
+  `ChargeStallReasonResolver`，SQL 里不复制优先级；五个原因按枚举顺序固定全量返回（0 也在），前端卡片布局稳定；
+  `ConsoleViews` 加 `ChargeStallBucket` / `ChargeStallSummaryView`；**安全配置必须显式补**
+  `/api/console/billing/charge-attempts/summary`——`charge-attempts` 那条是精确匹配，不补就会落到
+  `/api/console/billing/**` 的 `PLATFORM_ADMIN` 让商户用户 403（同 ADR 0045 的坑）；金额沿用 ADR 0056 口径不拆币种；
+  前端扣款尝试页顶部加「全部停滞 + 五个原因」六块数字，卡片只展示不做点击过滤（原因不是表列）；
+  测试 `ChargeStallSummaryIntegrationTest` 4 例（缺卡/耗尽/暂停各落一桶且金额对、等待重试单例、商户切片、未登录 401）
+  + `ChargeAttemptView.spec.ts` +1；分桶断言踩坑：SQL 拼接时 `:merchantId` 后直接跟 `GROUP BY` 会变成参数名
+  `merchantIdGROUP`，聚合子句前必须留空格（text block 拼接尤其容易漏）；
+  设计取舍见 `docs/adr/0062-charge-stall-summary.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

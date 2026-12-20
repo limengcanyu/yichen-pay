@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.billing.ChargeStallReason;
 import io.github.rock.yichen.pay.app.billing.ChargeStallReasonResolver;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -298,6 +299,78 @@ public class ConsoleQueryRepository {
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /**
+     * 扣款停滞概览（ADR 0062）：只统计 {@code OPEN} 且至少有一条扣款尝试的账单，一张账单一个桶。
+     * 原因折叠交给 {@link ChargeStallReasonResolver}，SQL 只取五个标量——优先级与阶梯长度不能有第二份实现。
+     * 金额是账单金额原始求和，不拆币种（同 ADR 0056）。
+     */
+    public ConsoleViews.ChargeStallSummaryView summarizeChargeStalls(String merchantId) {
+        StringBuilder where = new StringBuilder(" WHERE i.status = 'OPEN'");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+
+        record StallRow(
+                String invoiceStatus,
+                String subscriptionStatus,
+                int failedAttempts,
+                int inFlightAttempts,
+                boolean hasPaymentMethod,
+                long amountMinor) {}
+        List<StallRow> rows = jdbc.sql(
+                        """
+                        SELECT i.status AS invoice_status, s.status AS subscription_status,
+                               i.amount_minor,
+                               COUNT(*) FILTER (WHERE po.status = 'FAILED') AS failed_attempts,
+                               COUNT(*) FILTER (WHERE po.status = 'PAYING') AS in_flight_attempts,
+                               EXISTS (SELECT 1 FROM subscription_payment_method pm
+                                       WHERE pm.subscription_id = i.subscription_id AND pm.status = 'ACTIVE')
+                                   AS has_payment_method
+                        FROM payment_order po
+                        JOIN invoice i ON i.id = po.invoice_id
+                        JOIN subscription s ON s.id = i.subscription_id
+                        """
+                                + where
+                                + " GROUP BY i.id, i.subscription_id, i.status, s.status, i.amount_minor")
+                .params(params)
+                .query((rs, rowNum) -> new StallRow(
+                        rs.getString("invoice_status"),
+                        rs.getString("subscription_status"),
+                        rs.getInt("failed_attempts"),
+                        rs.getInt("in_flight_attempts"),
+                        rs.getBoolean("has_payment_method"),
+                        rs.getLong("amount_minor")))
+                .list();
+
+        // 按枚举声明顺序预置五个桶，0 也返回，前端卡片布局因此稳定
+        Map<String, long[]> byReason = new LinkedHashMap<>();
+        for (ChargeStallReason reason : ChargeStallReason.values()) {
+            byReason.put(reason.name(), new long[2]);
+        }
+        long stalledInvoices = 0;
+        long stalledAmount = 0;
+        for (StallRow row : rows) {
+            String reason = stallReasonResolver.resolve(
+                    row.invoiceStatus(),
+                    row.subscriptionStatus(),
+                    row.failedAttempts(),
+                    row.inFlightAttempts(),
+                    row.hasPaymentMethod());
+            if (reason == null) {
+                continue;
+            }
+            accumulate(byReason, reason, 1, row.amountMinor());
+            stalledInvoices++;
+            stalledAmount += row.amountMinor();
+        }
+
+        List<ConsoleViews.ChargeStallBucket> buckets = new ArrayList<>();
+        byReason.forEach((reason, slot) -> buckets.add(new ConsoleViews.ChargeStallBucket(reason, slot[0], slot[1])));
+        return new ConsoleViews.ChargeStallSummaryView(stalledInvoices, stalledAmount, buckets);
     }
 
     /**

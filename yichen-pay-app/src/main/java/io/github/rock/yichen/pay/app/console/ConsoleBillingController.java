@@ -69,6 +69,15 @@ public class ConsoleBillingController {
                 ConsoleSupport.pageSize(size));
     }
 
+    /**
+     * 扣款停滞概览：按待收账单去重后按原因分桶（ADR 0062）。只读、不写审计；商户用户强制本商户。
+     * 路径字面量优先于列表与重扣，安全配置需把这条精确路径补进 {@code authenticated()} 组。
+     */
+    @GetMapping("/billing/charge-attempts/summary")
+    public ConsoleViews.ChargeStallSummaryView chargeAttemptSummary(@AuthenticationPrincipal ConsoleUser user) {
+        return queryRepository.summarizeChargeStalls(ConsoleSupport.tenantScope(user));
+    }
+
     /** 订阅分页列表：商户用户只看本商户，管理员可传 merchantId 收窄。 */
     @GetMapping("/billing/subscriptions")
     public ConsoleViews.PageResponse<ConsoleViews.SubscriptionRow> listSubscriptions(

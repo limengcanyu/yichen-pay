@@ -1593,6 +1593,26 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/billing/charge-attempts/summary:
+    get:
+      tags: [控制台]
+      summary: 扣款停滞概览
+      description: 只统计待支付且有扣款尝试的账单，一张账单一个桶，按停滞原因聚合账单数与金额合计；
+        五个原因固定全量返回，0 也在。金额为最小货币单位的原始求和（ADR 0062）。商户用户只看本商户。
+      operationId: consoleChargeStallSummary
+      security:
+        - ConsoleSession: []
+      responses:
+        '200':
+          description: 停滞概览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeStallSummaryView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/billing/charge-attempts/{paymentOrderId}/retry:
     post:
       tags: [控制台]
@@ -3752,6 +3772,37 @@ components:
           type: integer
           format: int64
           description: 该桶金额合计，最小货币单位
+    ChargeStallBucket:
+      type: object
+      required: [reason, invoices, amountMinor]
+      properties:
+        reason:
+          type: string
+          enum: [PAUSED, IN_FLIGHT, NO_PAYMENT_METHOD, EXHAUSTED, RETRY_WAIT]
+        invoices:
+          type: integer
+          format: int64
+          description: 落到该原因的待收账单数
+        amountMinor:
+          type: integer
+          format: int64
+    ChargeStallSummaryView:
+      type: object
+      required: [stalledInvoices, stalledAmountMinor, buckets]
+      properties:
+        stalledInvoices:
+          type: integer
+          format: int64
+          description: 需要归因的待收账单总数，一张账单只计一次
+        stalledAmountMinor:
+          type: integer
+          format: int64
+          description: 上述账单的金额合计，最小货币单位
+        buckets:
+          type: array
+          description: 固定按 PAUSED、IN_FLIGHT、NO_PAYMENT_METHOD、EXHAUSTED、RETRY_WAIT 顺序返回五项
+          items:
+            $ref: '#/components/schemas/ChargeStallBucket'
     InvoiceSummaryView:
       type: object
       required: [totalCount, totalAmountMinor, byStatus, byKind]

@@ -7,6 +7,15 @@
     </PageHeader>
 
     <div class="panel">
+      <div class="section summary-section">
+        <div class="detail-grid">
+          <div v-for="card in summaryCards" :key="card.label" class="detail-item">
+            <div class="label">{{ card.label }}</div>
+            <div class="value strong">{{ formatAmount(card.amountMinor) }}</div>
+            <div class="cell-sub">{{ card.count }} 张账单</div>
+          </div>
+        </div>
+      </div>
       <div class="filter-bar">
         <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 140px">
           <el-option
@@ -162,10 +171,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listChargeAttempts, resumeSubscription, retryChargeAttempt } from '@/api/console'
+import {
+  getChargeAttemptSummary,
+  listChargeAttempts,
+  resumeSubscription,
+  retryChargeAttempt
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import type { ChargeAttempt } from '@/api/types'
+import type { ChargeAttempt, ChargeStallSummary } from '@/api/types'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
 /** 停滞原因文案（ADR 0060）：后端只给枚举，翻译与配色在展示层。 */
@@ -176,6 +190,9 @@ const STALL_REASONS: Record<string, { label: string; tone: string }> = {
   EXHAUSTED: { label: '阶梯已耗尽', tone: 'text-danger' },
   RETRY_WAIT: { label: '等待重试', tone: 'muted' }
 }
+
+/** 概览卡片顺序：先给需要人工推一把的，在途放最后（它在等对账收口，不需要动作）。 */
+const SUMMARY_ORDER = ['PAUSED', 'NO_PAYMENT_METHOD', 'EXHAUSTED', 'RETRY_WAIT', 'IN_FLIGHT']
 
 const STATUS_OPTIONS = [
   { value: 'CREATED', label: '待支付' },
@@ -195,9 +212,50 @@ const rows = ref<ChargeAttempt[]>([])
 const loading = ref(false)
 const retryingId = ref('')
 const resumingId = ref('')
+const summary = ref<ChargeStallSummary | null>(null)
+
+/** 取某个原因的分桶，缺失时按 0 处理，避免空平台展示成空白。 */
+function stallBucket(reason: string): { reason: string; invoices: number; amountMinor: number } {
+  return (
+    summary.value?.buckets.find((item) => item.reason === reason) ?? {
+      reason,
+      invoices: 0,
+      amountMinor: 0
+    }
+  )
+}
+
+/** 顶部数字来自服务端按账单去重的聚合，不是当页合计（ADR 0062）。 */
+const summaryCards = computed(() => {
+  const current = summary.value
+  return [
+    {
+      label: '全部停滞',
+      amountMinor: current?.stalledAmountMinor ?? 0,
+      count: current?.stalledInvoices ?? 0
+    },
+    ...SUMMARY_ORDER.map((reason) => {
+      const bucket = stallBucket(reason)
+      return {
+        label: STALL_REASONS[reason]?.label ?? reason,
+        amountMinor: bucket.amountMinor,
+        count: bucket.invoices
+      }
+    })
+  ]
+})
+
+async function loadSummary(): Promise<void> {
+  try {
+    summary.value = await getChargeAttemptSummary()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
 
 async function load(): Promise<void> {
   loading.value = true
+  void loadSummary()
   try {
     const data = await listChargeAttempts({
       page: page.value,

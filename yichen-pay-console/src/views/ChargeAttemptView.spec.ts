@@ -3,13 +3,19 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listChargeAttemptsMock, retryChargeAttemptMock, resumeSubscriptionMock, pushMock } =
-  vi.hoisted(() => ({
-    listChargeAttemptsMock: vi.fn(),
-    retryChargeAttemptMock: vi.fn(),
-    resumeSubscriptionMock: vi.fn(),
-    pushMock: vi.fn()
-  }))
+const {
+  listChargeAttemptsMock,
+  retryChargeAttemptMock,
+  resumeSubscriptionMock,
+  getChargeAttemptSummaryMock,
+  pushMock
+} = vi.hoisted(() => ({
+  listChargeAttemptsMock: vi.fn(),
+  retryChargeAttemptMock: vi.fn(),
+  resumeSubscriptionMock: vi.fn(),
+  getChargeAttemptSummaryMock: vi.fn(),
+  pushMock: vi.fn()
+}))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -20,6 +26,7 @@ vi.mock('@/api/console', () => ({
   listChargeAttempts: listChargeAttemptsMock,
   retryChargeAttempt: retryChargeAttemptMock,
   resumeSubscription: resumeSubscriptionMock,
+  getChargeAttemptSummary: getChargeAttemptSummaryMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -84,7 +91,37 @@ describe('ChargeAttemptView', () => {
       .mockResolvedValue({ items: attempts, total: 2, page: 0, size: 20 })
     retryChargeAttemptMock.mockReset()
     resumeSubscriptionMock.mockReset()
+    getChargeAttemptSummaryMock.mockReset().mockResolvedValue({
+      stalledInvoices: 0,
+      stalledAmountMinor: 0,
+      buckets: []
+    })
     pushMock.mockReset()
+  })
+
+  it('顶部按账单展示停滞概览，五个原因固定占位', async () => {
+    getChargeAttemptSummaryMock.mockResolvedValue({
+      stalledInvoices: 3,
+      stalledAmountMinor: 59700,
+      buckets: [
+        { reason: 'PAUSED', invoices: 1, amountMinor: 19900 },
+        { reason: 'IN_FLIGHT', invoices: 0, amountMinor: 0 },
+        { reason: 'NO_PAYMENT_METHOD', invoices: 1, amountMinor: 19900 },
+        { reason: 'EXHAUSTED', invoices: 1, amountMinor: 19900 },
+        { reason: 'RETRY_WAIT', invoices: 0, amountMinor: 0 }
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(getChargeAttemptSummaryMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('全部停滞')
+    expect(wrapper.text()).toContain('597.00')
+    expect(wrapper.text()).toContain('3 张账单')
+    // 0 张的原因也占位，文案复用行内停滞原因
+    for (const label of ['订阅已暂停', '未绑支付方式', '阶梯已耗尽', '等待重试', '扣款在途']) {
+      expect(wrapper.text()).toContain(label)
+    }
   })
 
   it('展示扣款尝试、失败原因与分页信息', async () => {

@@ -5,6 +5,7 @@ import type {
   ChannelStatement,
   ChargeAttempt,
   ChargeRetryResult,
+  ChargeStallSummary,
   ConsolePayment,
   ConsoleRefund,
   ConsoleUser,
@@ -329,6 +330,12 @@ export async function listChargeAttempts(
   const { data } = await http.get<PageResult<ChargeAttempt>>('/billing/charge-attempts', {
     params: query
   })
+  return data
+}
+
+/** 扣款停滞概览：按待收账单去重后按原因分桶，商户用户只看本商户（ADR 0062）。 */
+export async function getChargeAttemptSummary(): Promise<ChargeStallSummary> {
+  const { data } = await http.get<ChargeStallSummary>('/billing/charge-attempts/summary')
   return data
 }
 

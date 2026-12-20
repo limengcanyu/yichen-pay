@@ -92,7 +92,8 @@ public class ConsoleSecurityConfig {
                                 "/api/console/billing/subscriptions/*/plan-quote",
                                 "/api/console/billing/invoices",
                                 "/api/console/billing/invoices/*",
-                                "/api/console/billing/charge-attempts")
+                                "/api/console/billing/charge-attempts",
+                                "/api/console/billing/charge-attempts/summary")
                         .authenticated()
                         // 取消、结束试用、暂停/恢复、手动出账、换卡、换套餐与账单作废是商户自助动作，不扣钱；
                         // 越权由用例层按 404 拒绝

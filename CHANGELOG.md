@@ -23,6 +23,10 @@
 
 ### 新增
 
+- M48-2 扣款停滞概览：`GET /api/console/billing/charge-attempts/summary` 只统计待支付且有扣款尝试的账单，
+  一张账单只落一个桶（同一账单多条失败单不把「耗尽」放大），按停滞原因返回账单数与金额合计；五个原因固定
+  全量返回、顺序固定。控制台扣款尝试页顶部展示「全部停滞 + 五个原因」六块数字，据此决定先催绑卡还是先恢复
+  订阅（ADR 0062）
 - M46-1 订阅暂停与恢复：订阅新增 `PAUSED` 状态与控制台 `POST /api/console/billing/subscriptions/{id}/pause|resume`
   （审计 `SUBSCRIPTION_PAUSE` / `SUBSCRIPTION_RESUME`）。只有未登记到期取消的 `ACTIVE` 订阅能暂停，
   暂停后记 `paused_at`、账期冻结且不再自动出账，账期内已开出的账单仍继续扣款；恢复只接受 `PAUSED`，

@@ -454,6 +454,20 @@ export interface InvoiceQuery {
 
 export type InvoiceKind = 'PERIOD' | 'PRORATION'
 
+/** 扣款停滞概览的一个分桶：原因枚举名 + 涉及待收账单数 + 金额合计（ADR 0062）。 */
+export interface ChargeStallBucket {
+  reason: string
+  invoices: number
+  amountMinor: number
+}
+
+/** 扣款停滞概览：按待收账单去重后按原因分桶，五个原因固定全量返回（ADR 0062）。 */
+export interface ChargeStallSummary {
+  stalledInvoices: number
+  stalledAmountMinor: number
+  buckets: ChargeStallBucket[]
+}
+
 /** 账单概览的一个分桶：状态或类型编码 + 数量 + 金额合计（ADR 0056）。 */
 export interface InvoiceSummaryBucket {
   key: string

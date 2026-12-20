@@ -54,6 +54,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/billing/invoices/{id}` | 账单详情（来源订阅摘要 + 全部扣款尝试） |
 | `GET` | `/api/console/billing/invoices/summary?subscriptionId=&merchantId=&kind=` | 账单金额概览（总计 + 按状态、按类型分桶） |
 | `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（按登录商户切片，商户只读） |
+| `GET` | `/api/console/billing/charge-attempts/summary` | 扣款停滞概览（按待收账单去重，按原因分桶，五个原因固定返回） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -115,6 +116,10 @@ Swagger Editor、Postman 或 Apifox 调试。
   「恢复订阅」（复用 `POST .../subscriptions/{id}/resume`，商户自助，只影响账期）、`NO_PAYMENT_METHOD` 给
   「去绑卡」（跳订阅详情并带 `?rebind=1` 自动打开换卡对话框，token 仍人工输入）、`EXHAUSTED` 保留「重扣」；
   `RETRY_WAIT` / `IN_FLIGHT` 只给灰字提示，不提供绕过任务节奏的入口。开放 API 无变化
+- 停滞概览（ADR 0062）：`GET /api/console/billing/charge-attempts/summary` 只统计待支付且有扣款尝试的账单，
+  **一张账单只落一个桶**（同一账单的多条失败单不会把「耗尽」放大数倍），按 `stallReason` 返回各原因的账单数
+  与金额合计；五个原因固定全量返回、顺序固定，`null` 归因的账单不计入。原因折叠复用
+  `ChargeStallReasonResolver`，SQL 只取五个标量；按登录商户切片，只读不写审计
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

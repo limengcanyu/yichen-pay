@@ -185,6 +185,16 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant updatedAt) {}
 
+    /** 停滞概览的一个分桶：原因枚举名 + 涉及待收账单数 + 金额合计（ADR 0062）。 */
+    public record ChargeStallBucket(String reason, long invoices, long amountMinor) {}
+
+    /**
+     * 扣款停滞概览（ADR 0062）：按待收账单去重后按原因分桶，五个原因固定全量返回，0 也在。
+     * 金额是命中账单的最小货币单位原始求和，归因为 {@code null} 的账单不计入。
+     */
+    public record ChargeStallSummaryView(
+            long stalledInvoices, long stalledAmountMinor, List<ChargeStallBucket> buckets) {}
+
     /** 套餐行：控制台只读投影，与开放 API 的 PlanDetail 字段一致，便于前端复用类型。 */
     public record PlanRow(
             String id,
