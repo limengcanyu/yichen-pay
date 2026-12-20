@@ -96,17 +96,40 @@
             >
               重扣
             </el-button>
+            <el-button
+              v-else-if="
+                row.status === 'FAILED' && row.stallReason === 'PAUSED' && row.subscriptionId
+              "
+              link
+              type="warning"
+              :loading="resumingId === row.subscriptionId"
+              @click="resumeRow(row)"
+            >
+              恢复订阅
+            </el-button>
+            <el-button
+              v-else-if="
+                row.status === 'FAILED' &&
+                row.stallReason === 'NO_PAYMENT_METHOD' &&
+                row.subscriptionId
+              "
+              link
+              type="primary"
+              @click="openRebind(row)"
+            >
+              去绑卡
+            </el-button>
             <span
-              v-else-if="row.status === 'FAILED' && row.subscriptionStatus === 'PAUSED'"
+              v-else-if="row.status === 'FAILED' && row.stallReason === 'RETRY_WAIT'"
               class="muted"
             >
-              暂停中
+              等待重试
             </span>
             <span
-              v-else-if="row.status === 'FAILED' && row.stallReason === 'NO_PAYMENT_METHOD'"
+              v-else-if="row.status === 'FAILED' && row.stallReason === 'IN_FLIGHT'"
               class="muted"
             >
-              待绑卡
+              扣款在途
             </span>
             <span v-else class="muted">-</span>
           </template>
@@ -139,7 +162,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listChargeAttempts, retryChargeAttempt } from '@/api/console'
+import { listChargeAttempts, resumeSubscription, retryChargeAttempt } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import type { ChargeAttempt } from '@/api/types'
@@ -171,6 +194,7 @@ const total = ref(0)
 const rows = ref<ChargeAttempt[]>([])
 const loading = ref(false)
 const retryingId = ref('')
+const resumingId = ref('')
 
 async function load(): Promise<void> {
   loading.value = true
@@ -229,9 +253,56 @@ function stallTone(reason?: string | null): string {
   return STALL_REASONS[reason]?.tone ?? 'muted'
 }
 
-/** 暂停与缺支付方式时后端必然 409，前端不摆一个注定白跑的按钮。 */
+/**
+ * 只给「需要人工推一把」的行留重扣：暂停与缺支付方式后端必然 409，
+ * 等待阶梯与在途单则不该绕过任务自己的节奏（ADR 0061）。
+ */
 function canRetry(row: ChargeAttempt): boolean {
-  return row.stallReason !== 'PAUSED' && row.stallReason !== 'NO_PAYMENT_METHOD'
+  return (
+    row.stallReason !== 'PAUSED' &&
+    row.stallReason !== 'NO_PAYMENT_METHOD' &&
+    row.stallReason !== 'RETRY_WAIT' &&
+    row.stallReason !== 'IN_FLIGHT'
+  )
+}
+
+/** 暂停冻结的账单：恢复订阅即可让自动扣款接着走（账期顺延，不补账）。 */
+async function resumeRow(row: ChargeAttempt): Promise<void> {
+  const subscriptionId = row.subscriptionId
+  if (!subscriptionId) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '恢复后当前账期按暂停时长整体顺延，不补出暂停期间的账单，扣款任务会重新拾起这张待支付账单。确认恢复？',
+      '恢复订阅',
+      { type: 'info', confirmButtonText: '确认恢复', cancelButtonText: '返回' }
+    )
+  } catch {
+    return
+  }
+  resumingId.value = subscriptionId
+  try {
+    const detail = await resumeSubscription(subscriptionId)
+    ElMessage.success(`订阅已恢复，状态：${statusLabel(detail.status)}`)
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    resumingId.value = ''
+  }
+}
+
+/** 缺支付方式：换卡需要输入 token，去订阅详情页用既有的换卡对话框（ADR 0061）。 */
+function openRebind(row: ChargeAttempt): void {
+  if (!row.subscriptionId) {
+    return
+  }
+  router.push({
+    name: 'subscription-detail',
+    params: { subscriptionId: row.subscriptionId },
+    query: { rebind: '1' }
+  })
 }
 
 function openPayment(paymentOrderId: string): void {

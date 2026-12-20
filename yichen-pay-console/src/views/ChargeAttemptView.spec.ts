@@ -3,11 +3,13 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listChargeAttemptsMock, retryChargeAttemptMock, pushMock } = vi.hoisted(() => ({
-  listChargeAttemptsMock: vi.fn(),
-  retryChargeAttemptMock: vi.fn(),
-  pushMock: vi.fn()
-}))
+const { listChargeAttemptsMock, retryChargeAttemptMock, resumeSubscriptionMock, pushMock } =
+  vi.hoisted(() => ({
+    listChargeAttemptsMock: vi.fn(),
+    retryChargeAttemptMock: vi.fn(),
+    resumeSubscriptionMock: vi.fn(),
+    pushMock: vi.fn()
+  }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -17,6 +19,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/console', () => ({
   listChargeAttempts: listChargeAttemptsMock,
   retryChargeAttempt: retryChargeAttemptMock,
+  resumeSubscription: resumeSubscriptionMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -80,6 +83,7 @@ describe('ChargeAttemptView', () => {
       .mockReset()
       .mockResolvedValue({ items: attempts, total: 2, page: 0, size: 20 })
     retryChargeAttemptMock.mockReset()
+    resumeSubscriptionMock.mockReset()
     pushMock.mockReset()
   })
 
@@ -177,7 +181,7 @@ describe('ChargeAttemptView', () => {
     const buttons = wrapper.findAll('button').filter((button) => button.text() === '重扣')
     expect(buttons).toHaveLength(0)
     expect(wrapper.text()).toContain('订阅已暂停')
-    expect(wrapper.text()).toContain('暂停中')
+    expect(wrapper.findAll('button').some((button) => button.text() === '恢复订阅')).toBe(true)
     // 正常订阅的已成功尝试不额外打状态标签
     expect(wrapper.text()).toContain('正常')
   })
@@ -202,10 +206,85 @@ describe('ChargeAttemptView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('未绑支付方式')
-    expect(wrapper.text()).toContain('待绑卡')
+    expect(wrapper.findAll('button').some((button) => button.text() === '去绑卡')).toBe(true)
     expect(wrapper.text()).toContain('阶梯已耗尽')
     const buttons = wrapper.findAll('button').filter((button) => button.text() === '重扣')
     // 只有阶梯耗尽的行还留着人工重扣入口
     expect(buttons).toHaveLength(1)
+  })
+
+  it('暂停行点「恢复订阅」确认后恢复并刷新列表', async () => {
+    listChargeAttemptsMock.mockResolvedValue({
+      items: [{ ...attempts[0], subscriptionStatus: 'PAUSED', stallReason: 'PAUSED' }],
+      total: 1,
+      page: 0,
+      size: 20
+    })
+    resumeSubscriptionMock.mockResolvedValue({ id: 'SUB-1', status: 'ACTIVE' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const resume = wrapper.findAll('button').find((button) => button.text() === '恢复订阅')
+    expect(resume).toBeTruthy()
+    await resume!.trigger('click')
+    await flushPromises()
+
+    const confirm = Array.from(document.querySelectorAll('.el-message-box button')).find(
+      (button) => button.textContent?.trim() === '确认恢复'
+    ) as HTMLElement
+    expect(confirm).toBeTruthy()
+    confirm.click()
+    await flushPromises()
+
+    expect(resumeSubscriptionMock).toHaveBeenCalledWith('SUB-1')
+    expect(listChargeAttemptsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('缺支付方式行点「去绑卡」跳到订阅详情并带 rebind 参数', async () => {
+    listChargeAttemptsMock.mockResolvedValue({
+      items: [{ ...attempts[0], subscriptionStatus: 'ACTIVE', stallReason: 'NO_PAYMENT_METHOD' }],
+      total: 1,
+      page: 0,
+      size: 20
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const bind = wrapper.findAll('button').find((button) => button.text() === '去绑卡')
+    expect(bind).toBeTruthy()
+    await bind!.trigger('click')
+
+    expect(pushMock).toHaveBeenCalledWith({
+      name: 'subscription-detail',
+      params: { subscriptionId: 'SUB-1' },
+      query: { rebind: '1' }
+    })
+  })
+
+  it('等待重试与在途行只给提示，不给按钮', async () => {
+    listChargeAttemptsMock.mockResolvedValue({
+      items: [
+        { ...attempts[0], subscriptionStatus: 'ACTIVE', stallReason: 'RETRY_WAIT' },
+        {
+          ...attempts[0],
+          paymentOrderId: 'PO-PAYING-1',
+          status: 'PAYING',
+          subscriptionStatus: 'ACTIVE',
+          stallReason: 'IN_FLIGHT'
+        }
+      ],
+      total: 2,
+      page: 0,
+      size: 20
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('等待重试')
+    expect(wrapper.text()).toContain('扣款在途')
+    const actionButtons = wrapper
+      .findAll('button')
+      .filter((button) => ['重扣', '恢复订阅', '去绑卡'].includes(button.text()))
+    expect(actionButtons).toHaveLength(0)
   })
 })

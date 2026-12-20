@@ -635,5 +635,11 @@ function openPayment(paymentOrderId: string): void {
   router.push({ name: 'payment-detail', params: { id: paymentOrderId } })
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // 从扣款尝试页「去绑卡」跳进来时直接开对话框预填，token 仍要人工输入（ADR 0061）
+  if (route.query.rebind === '1' && subscription.value) {
+    openRebind()
+  }
+})
 </script>

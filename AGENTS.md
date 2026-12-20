@@ -83,6 +83,7 @@
 | M45 | 账单查询与运营视角 | ✅ 已完成（M45-1、M45-2） |
 | M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1、M46-2） |
 | M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
+| M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -594,6 +595,14 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M48-1 停滞原因到动作的闭环：纯前端，**后端零改动**。`ChargeAttemptView` 操作列按 `stallReason` 给一个
+  主按钮：`PAUSED` → 「恢复订阅」（`resumeSubscription`，二次确认文案说明账期顺延不补账；商户自助，
+  与「重扣」仅 `PLATFORM_ADMIN` 的不对称是刻意的——恢复不动钱）；`NO_PAYMENT_METHOD` → 「去绑卡」
+  （`router.push({name:'subscription-detail', query:{rebind:'1'}})`，详情页 `onMounted` 拉完详情后判断该参数
+  调既有 `openRebind()` 预填，**只开对话框不提交**，token 仍人工输入）；`EXHAUSTED` 保留「重扣」；
+  `RETRY_WAIT` / `IN_FLIGHT` 只给灰字，`canRetry` 一并排除这四种原因（不让前端绕过任务节奏）；
+  spec +3（恢复确认后调用并刷新、去绑卡带参跳转、等待/在途无按钮）+ 详情页 `?rebind=1` 自动开框 1 例；
+  设计取舍见 `docs/adr/0061-stall-reason-action.md`
 - M47-2 扣款停滞原因归因：新增 `ChargeStallReason`（`PAUSED` / `IN_FLIGHT` / `NO_PAYMENT_METHOD` /
   `EXHAUSTED` / `RETRY_WAIT`）与 `ChargeStallReasonResolver`（`@Component`，只吃投影标量、不查库），
   优先级 `PAUSED` 先于 `IN_FLIGHT` 先于缺支付方式先于耗尽，与 `SubscriptionChargeJob.attempt` 的短路顺序对齐；

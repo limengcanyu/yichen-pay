@@ -111,6 +111,10 @@ Swagger Editor、Postman 或 Apifox 调试。
   `yichen.billing.charge.retry-delays-days` 的档位数；`null` 表示账单已收口或从未失败。
   阶梯长度与扣款任务共用 `parseStages`，解析只有一份。扣款尝试列表与订阅/账单详情的尝试链共用同一组
   select 列（`CHARGE_ATTEMPT_COLUMNS`），新增投影字段不会再漏改详情链
+- 归因到动作（ADR 0061，纯前端）：扣款尝试的操作列按 `stallReason` 给一个主按钮——`PAUSED` 给
+  「恢复订阅」（复用 `POST .../subscriptions/{id}/resume`，商户自助，只影响账期）、`NO_PAYMENT_METHOD` 给
+  「去绑卡」（跳订阅详情并带 `?rebind=1` 自动打开换卡对话框，token 仍人工输入）、`EXHAUSTED` 保留「重扣」；
+  `RETRY_WAIT` / `IN_FLIGHT` 只给灰字提示，不提供绕过任务节奏的入口。开放 API 无变化
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

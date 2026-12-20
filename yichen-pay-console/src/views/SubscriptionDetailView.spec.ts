@@ -10,7 +10,8 @@ const {
   quoteSubscriptionPlanChangeMock,
   cancelSubscriptionPlanChangeMock,
   listPlansMock,
-  pushMock
+  pushMock,
+  routeState
 } = vi.hoisted(() => ({
   getSubscriptionDetailMock: vi.fn(),
   bindSubscriptionPaymentMethodMock: vi.fn(),
@@ -18,12 +19,13 @@ const {
   quoteSubscriptionPlanChangeMock: vi.fn(),
   cancelSubscriptionPlanChangeMock: vi.fn(),
   listPlansMock: vi.fn(),
-  pushMock: vi.fn()
+  pushMock: vi.fn(),
+  routeState: { query: {} as Record<string, string> }
 }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
-  useRoute: () => ({ params: { subscriptionId: 'SUB-1' } })
+  useRoute: () => ({ params: { subscriptionId: 'SUB-1' }, query: routeState.query })
 }))
 
 vi.mock('@/api/console', () => ({
@@ -116,6 +118,7 @@ function mountView() {
 
 describe('SubscriptionDetailView', () => {
   beforeEach(() => {
+    routeState.query = {}
     getSubscriptionDetailMock.mockReset().mockResolvedValue(baseDetail)
     bindSubscriptionPaymentMethodMock.mockReset()
     changeSubscriptionPlanMock.mockReset()
@@ -446,5 +449,19 @@ describe('SubscriptionDetailView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('恢复前不会发起扣款')
+  })
+
+  it('带 rebind 参数进来时自动打开换卡对话框但不提交', async () => {
+    routeState.query = { rebind: '1' }
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 对话框已打开：能直接看到 token 输入框与确认按钮，但没有发生过提交
+    const tokenInput = wrapper
+      .findAll('input')
+      .find((item) => item.attributes('placeholder')?.includes('tok_visa'))
+    expect(tokenInput).toBeDefined()
+    expect(wrapper.findAll('button').some((item) => item.text() === '确认换卡')).toBe(true)
+    expect(bindSubscriptionPaymentMethodMock).not.toHaveBeenCalled()
   })
 })
