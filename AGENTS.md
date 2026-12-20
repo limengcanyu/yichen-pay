@@ -80,6 +80,7 @@
 | M42 | 订阅变更收口 | ✅ 已完成（M42-1、M42-2、M42-3） |
 | M43 | 订阅变更撤销 | ✅ 已完成（M43-1） |
 | M44 | 订阅变更资金闭环 | ✅ 已完成（M44-1） |
+| M45 | 账单查询与运营视角 | ✅ 已完成（M45-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -591,6 +592,18 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M45-1 账单按类型过滤：开放 API `GET /api/subscriptions/{id}/invoices?kind=PERIOD|PRORATION` 与控制台
+  `GET /api/console/billing/invoices?kind=` 都支持可选 `kind`，不传即不过滤；`InvoiceRepository` 加
+  `default findBySubscriptionId(subscriptionId, kind, limit)`（默认内存过滤，`JdbcInvoiceRepository` 覆盖为
+  `CAST(:kind AS VARCHAR) IS NULL OR invoice_kind = CAST(:kind AS VARCHAR)`，**必须 CAST**，否则 PostgreSQL
+  推不出裸参数类型报 `could not determine data type of parameter`），`limit` 在过滤后生效；
+  `SubscriptionApplicationService.listInvoices(subscriptionId, kind, limit, scope)` 新重载，旧签名委托；
+  控制台 `ConsoleQueryRepository.listInvoices` 加 `kind` 拼 `AND i.invoice_kind = :kind`；
+  两个端点都用 `InvoiceKind` 枚举接收，非法值由框架转 400；前端 `InvoiceListView` 加「类型」列
+  （`PERIOD → 账期`、`PRORATION → 补差`）与筛选下拉，`InvoiceQuery` 加 `kind` 并导出 `InvoiceKind` 类型；
+  测试 `InvoiceKindFilterIntegrationTest` 3 例（service 过滤、开放 API 过滤 + 400、控制台过滤 + 400，
+  控制台用例需 `yichen.console.admin.username/password` 配置才好登录）+ `InvoiceListView.spec.ts` +1；
+  设计取舍见 `docs/adr/0055-invoice-kind-filter.md`
 - M44-1 降级立即生效并按剩余时间退差价：`ACTIVE` 降级时先取当前账期 `kind=PERIOD` 账单，
   `PAID` 且带 `paymentOrderId` 才立即降级并退款，`OPEN`/`DRAFT`/不存在仍按 ADR 0051 期末登记；
   `BillingProration.downgradeRefund` = `remaining(旧价) - remaining(新价)`（clamp ≥0，<1 分不建退款单），

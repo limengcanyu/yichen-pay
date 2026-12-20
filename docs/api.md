@@ -32,7 +32,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/subscriptions/{id}/activate` | 结束试用，进入 `ACTIVE` |
 | `POST` | `/api/subscriptions/{id}/cancel` | 取消订阅（`ACTIVE` 登记为到期取消） |
 | `POST` | `/api/subscriptions/{id}/invoices` | 按当前账期出账（同账期幂等） |
-| `GET` | `/api/subscriptions/{id}/invoices?limit=50` | 查询订阅账单 |
+| `GET` | `/api/subscriptions/{id}/invoices?limit=50&kind=PERIOD` | 查询订阅账单，可按类型过滤（ADR 0055） |
 | `GET` | `/api/invoices/{id}` | 查询账单 |
 | `POST` | `/api/invoices/{id}/payments` | 为账单创建支付单（在途单复用，返回 201 + `{id}`） |
 | `POST` | `/api/plans` | 创建套餐（同商户 `code` 唯一，重复 409） |
@@ -136,6 +136,10 @@ Swagger Editor、Postman 或 Apifox 调试。
   `[变更时刻, 当前账期结束)`，`dueAt` 为变更时刻交给自动扣款），补差为 0 时不落账单但套餐照常切换；
   `GET /api/subscriptions/{id}/invoices` 与控制台账单列表、详情均带 `kind` 区分正常账期账单与补差账单
   `SUBSCRIPTION_PLAN_CHANGE`
+- 账单按类型过滤（ADR 0055）：开放 API `GET /api/subscriptions/{id}/invoices?kind=PERIOD|PRORATION`
+  与控制台 `GET /api/console/billing/invoices?kind=` 都支持可选 `kind`，不传即不过滤；过滤在查询层
+  （端口 `InvoiceRepository.findBySubscriptionId(subscriptionId, kind, limit)`，JDBC 下推到 SQL），
+  不是前端过滤，`limit` 在过滤之后生效；非法枚举值由框架转 400。控制台账单页新增「类型」列与筛选。
 - 降级退款（ADR 0054）：`ACTIVE` 降级时先按当前账期取 `kind=PERIOD` 且 `periodStart` 等于
   `currentPeriodStart` 的账单。账单 `PAID` 且带支付单才立即降级并退差价：退款金额为
   `剩余(旧价) - 剩余(新价)`（按秒折算，小于 1 分不建退款单），走既有两阶段退款，幂等键

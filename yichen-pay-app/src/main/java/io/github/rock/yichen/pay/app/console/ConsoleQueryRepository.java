@@ -668,7 +668,7 @@ public class ConsoleQueryRepository {
 
     /** 账单分页列表：商户与客户沿订阅继承；subscriptionId / status 为 null 表示不过滤。 */
     public ConsoleViews.PageResponse<ConsoleViews.InvoiceRow> listInvoices(
-            String status, String subscriptionId, String merchantId, int page, int size) {
+            String status, String subscriptionId, String merchantId, String kind, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
@@ -682,6 +682,10 @@ public class ConsoleQueryRepository {
         if (subscriptionId != null) {
             where.append(" AND i.subscription_id = :subscriptionId");
             params.put("subscriptionId", subscriptionId);
+        }
+        if (kind != null) {
+            where.append(" AND i.invoice_kind = :kind");
+            params.put("kind", kind);
         }
 
         String fromClause =

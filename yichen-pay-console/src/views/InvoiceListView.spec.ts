@@ -31,6 +31,7 @@ const invoices = [
     subscriptionId: 'SUB-9',
     customerId: 'C-9',
     merchantId: 'MRC-A',
+    kind: 'PERIOD',
     amountMinor: 19900,
     currency: 'CNY',
     status: 'OPEN',
@@ -46,6 +47,7 @@ const invoices = [
     subscriptionId: 'SUB-9',
     customerId: 'C-9',
     merchantId: 'MRC-A',
+    kind: 'PRORATION',
     amountMinor: 19900,
     currency: 'CNY',
     status: 'PAID',
@@ -81,6 +83,7 @@ describe('InvoiceListView', () => {
       page: 0,
       size: 20,
       status: undefined,
+      kind: undefined,
       subscriptionId: 'SUB-9'
     })
     expect(wrapper.text()).toContain('C-9')
@@ -88,6 +91,29 @@ describe('InvoiceListView', () => {
     expect(wrapper.text()).toContain('已支付')
     expect(wrapper.text()).toContain('未收款')
     expect(wrapper.text()).toContain('共 2 条 · 第 1 页 · 每页 20 条')
+  })
+
+  it('按类型筛选时带上 kind 参数', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const selects = wrapper.findAllComponents({ name: 'ElSelect' })
+    // 第二个下拉是账单类型
+    selects[1].vm.$emit('update:modelValue', 'PRORATION')
+    await flushPromises()
+
+    const search = wrapper.findAll('button').find((item) => item.text() === '查询')
+    await search!.trigger('click')
+    await flushPromises()
+
+    expect(listInvoicesMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      kind: 'PRORATION',
+      subscriptionId: 'SUB-9'
+    })
+    expect(wrapper.text()).toContain('补差')
   })
 
   it('点已收款账单的支付单号跳转支付单详情', async () => {

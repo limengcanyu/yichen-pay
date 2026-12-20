@@ -58,6 +58,7 @@
 | [0052](0052-upgrade-proration.md) | 升级立即生效并按剩余时间补差（M42-3） | 已采纳 |
 | [0053](0053-cancel-pending-plan-change.md) | 撤销待生效的换套餐登记（M43-1） | 已采纳 |
 | [0054](0054-downgrade-refund.md) | 降级立即生效并按剩余时间退差价（M44-1） | 已采纳 |
+| [0055](0055-invoice-kind-filter.md) | 账单按类型过滤（M45-1） | 已采纳 |
 
 ## 约定
 

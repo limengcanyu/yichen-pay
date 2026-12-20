@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.billing;
 
+import io.github.rock.yichen.pay.core.billing.InvoiceKind;
 import java.time.Instant;
 import java.util.List;
 
@@ -93,6 +94,13 @@ public interface SubscriptionApplicationService {
     }
 
     List<InvoiceDetail> listInvoices(String subscriptionId, int limit, String scopeMerchantId);
+
+    /** 按账单类型查询；{@code kind} 为空表示不过滤（ADR 0055）。 */
+    default List<InvoiceDetail> listInvoices(String subscriptionId, InvoiceKind kind, int limit) {
+        return listInvoices(subscriptionId, kind, limit, null);
+    }
+
+    List<InvoiceDetail> listInvoices(String subscriptionId, InvoiceKind kind, int limit, String scopeMerchantId);
 
     /**
      * 创建订阅的命令。

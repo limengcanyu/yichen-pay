@@ -397,8 +397,14 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
 
     @Override
     public List<InvoiceDetail> listInvoices(String subscriptionId, int limit, String scopeMerchantId) {
+        return listInvoices(subscriptionId, null, limit, scopeMerchantId);
+    }
+
+    @Override
+    public List<InvoiceDetail> listInvoices(
+            String subscriptionId, InvoiceKind kind, int limit, String scopeMerchantId) {
         requireSubscription(subscriptionId, scopeMerchantId);
-        return invoices.findBySubscriptionId(subscriptionId, clamp(limit)).stream()
+        return invoices.findBySubscriptionId(subscriptionId, kind, clamp(limit)).stream()
                 .map(SubscriptionApplicationServiceImpl::toDetail)
                 .toList();
     }

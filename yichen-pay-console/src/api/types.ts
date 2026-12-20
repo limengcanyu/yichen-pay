@@ -442,7 +442,11 @@ export interface InvoiceQuery {
   status?: string
   subscriptionId?: string
   merchantId?: string
+  /** 账单类型：`PERIOD` 账期账单，`PRORATION` 补差账单；不传即不过滤（ADR 0055）。 */
+  kind?: InvoiceKind
 }
+
+export type InvoiceKind = 'PERIOD' | 'PRORATION'
 
 /** 支付方式脱敏视图：只有展示信息，后端永不返回渠道 token。 */
 export interface PaymentMethodSummary {

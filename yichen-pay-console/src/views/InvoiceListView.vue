@@ -19,6 +19,14 @@
             :value="item.value"
           />
         </el-select>
+        <el-select v-model="filters.kind" placeholder="全部类型" clearable style="width: 140px">
+          <el-option
+            v-for="item in KIND_OPTIONS"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
         <el-input
           v-model="filters.subscriptionId"
           placeholder="订阅号（精确匹配）"
@@ -47,6 +55,11 @@
         <el-table-column label="金额" width="130" align="right">
           <template #default="{ row }">
             <span class="mono">{{ formatAmount(row.amountMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="类型" width="90">
+          <template #default="{ row }">
+            {{ invoiceKindLabel(row.kind) }}
           </template>
         </el-table-column>
         <el-table-column label="状态" width="110">
@@ -125,7 +138,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { listInvoices, voidInvoice } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { Invoice } from '@/api/types'
+import type { Invoice, InvoiceKind } from '@/api/types'
 import { formatAmount, formatTime, shortId, statusClass } from '@/utils/format'
 
 const STATUS_OPTIONS = [
@@ -134,6 +147,24 @@ const STATUS_OPTIONS = [
   { value: 'PAID', label: '已支付' },
   { value: 'VOID', label: '已作废' }
 ]
+
+/** 账单类型：正账单与升级补差账单分开核对（ADR 0055）。 */
+const KIND_OPTIONS = [
+  { value: 'PERIOD', label: '账期账单' },
+  { value: 'PRORATION', label: '补差账单' }
+]
+
+const INVOICE_KIND_LABELS: Record<string, string> = {
+  PERIOD: '账期',
+  PRORATION: '补差'
+}
+
+function invoiceKindLabel(kind?: string | null): string {
+  if (!kind) {
+    return '-'
+  }
+  return INVOICE_KIND_LABELS[kind] ?? kind
+}
 
 /** 账单语境下 OPEN 是「待支付」，与对账工单的「待处理」不同，这里单独映射。 */
 const INVOICE_STATUS_LABELS: Record<string, string> = {
@@ -154,6 +185,7 @@ const router = useRouter()
 const route = useRoute()
 const filters = reactive({
   status: '',
+  kind: '' as InvoiceKind | '',
   subscriptionId: typeof route.query.subscriptionId === 'string' ? route.query.subscriptionId : ''
 })
 const page = ref(0)
@@ -171,6 +203,7 @@ async function load(): Promise<void> {
       size: size.value,
       // 空字符串不传，避免后端按空值过滤
       status: filters.status || undefined,
+      kind: filters.kind || undefined,
       subscriptionId: filters.subscriptionId.trim() || undefined
     })
     rows.value = data.items
@@ -189,6 +222,7 @@ function search(): void {
 
 function reset(): void {
   filters.status = ''
+  filters.kind = ''
   filters.subscriptionId = ''
   page.value = 0
   load()

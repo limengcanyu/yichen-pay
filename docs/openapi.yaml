@@ -1442,6 +1442,12 @@ paths:
           in: query
           description: 仅平台管理员生效；商户用户的商户范围由会话决定
           schema: {type: string}
+        - name: kind
+          in: query
+          description: 账单类型过滤；不传即不过滤，非法值 400（ADR 0055）
+          schema:
+            type: string
+            enum: [PERIOD, PRORATION]
       responses:
         '200':
           description: 分页结果
@@ -2427,6 +2433,9 @@ paths:
     get:
       tags: [订阅]
       summary: 查询订阅账单
+      description: |
+        `kind` 过滤账单类型（ADR 0055）：`PERIOD` 账期账单、`PRORATION` 升级补差账单；
+        不传即返回全部，非法值 400。
       operationId: listInvoices
       security: [{ApiKeyAuth: []}]
       parameters:
@@ -2434,6 +2443,13 @@ paths:
           in: path
           required: true
           schema: {type: string}
+        - name: kind
+          in: query
+          required: false
+          description: 账单类型过滤
+          schema:
+            type: string
+            enum: [PERIOD, PRORATION]
         - name: limit
           in: query
           required: false

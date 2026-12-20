@@ -7,6 +7,9 @@
 
 ### 新增
 
+- M45-1 账单按类型过滤：开放 API `GET /api/subscriptions/{id}/invoices?kind=PERIOD|PRORATION` 与控制台
+  `GET /api/console/billing/invoices?kind=` 支持可选 `kind`，不传即不过滤，非法值 400；过滤下推到 SQL，
+  `limit` 在过滤之后生效；控制台账单页新增「类型」列（账期 / 补差）与同维度筛选（ADR 0055）
 - M44-1 降级立即生效并按剩余时间退差价：`ACTIVE` 订阅降级时，若当前账期账单已支付则立即切换套餐，
   按 `剩余(旧价) - 剩余(新价)` 退差价（按秒折算，不足 1 分不建退款单），退款走既有两阶段链路、
   幂等键 `PLAN-<账单号>-<目标价目ID>`、账本冲回并发送 `refund.succeeded` / `refund.failed`；

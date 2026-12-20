@@ -49,6 +49,23 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
     }
 
     @Override
+    public List<Invoice> findBySubscriptionId(String subscriptionId, InvoiceKind kind, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM invoice
+                        WHERE subscription_id = :subscriptionId
+                          AND (CAST(:kind AS VARCHAR) IS NULL OR invoice_kind = CAST(:kind AS VARCHAR))
+                        ORDER BY period_start DESC
+                        LIMIT :limit
+                        """)
+                .param("subscriptionId", subscriptionId)
+                .param("kind", kind == null ? null : kind.name())
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
     public Optional<Invoice> findBySubscriptionIdAndPeriodStart(String subscriptionId, Instant periodStart) {
         return jdbc.sql(
                         """

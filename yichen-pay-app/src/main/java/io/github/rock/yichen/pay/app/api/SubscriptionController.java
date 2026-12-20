@@ -5,6 +5,7 @@ import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
 import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
+import io.github.rock.yichen.pay.core.billing.InvoiceKind;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -144,13 +145,15 @@ public class SubscriptionController {
         return service.quotePlanChange(id, planId, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
+    /** 订阅账单列表；{@code kind} 只取 {@code PERIOD} / {@code PRORATION}，非法值 400（ADR 0055）。 */
     @GetMapping("/{id}/invoices")
     public List<InvoiceDetail> listInvoices(
             @PathVariable String id,
+            @RequestParam(required = false) InvoiceKind kind,
             @RequestParam(defaultValue = "50") int limit,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.listInvoices(id, limit, ApiMerchantScope.of(merchantKey, merchantId));
+        return service.listInvoices(id, kind, limit, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     public record CreateSubscriptionRequest(

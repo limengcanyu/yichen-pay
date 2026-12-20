@@ -10,6 +10,7 @@ import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.Invo
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.VoidInvoiceCommand;
+import io.github.rock.yichen.pay.core.billing.InvoiceKind;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -94,12 +95,14 @@ public class ConsoleBillingController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String subscriptionId,
-            @RequestParam(required = false) String merchantId) {
+            @RequestParam(required = false) String merchantId,
+            @RequestParam(required = false) InvoiceKind kind) {
         String scope = ConsoleSupport.tenantScope(user);
         return queryRepository.listInvoices(
                 ConsoleSupport.blankToNull(status),
                 ConsoleSupport.blankToNull(subscriptionId),
                 scope != null ? scope : ConsoleSupport.blankToNull(merchantId),
+                kind == null ? null : kind.name(),
                 ConsoleSupport.page(page),
                 ConsoleSupport.pageSize(size));
     }
