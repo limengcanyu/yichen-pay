@@ -170,6 +170,8 @@ public final class ConsoleViews {
             String paymentOrderId,
             String invoiceId,
             String subscriptionId,
+            /** 订阅当前状态，前端据此标出暂停冻结（ADR 0059）。 */
+            String subscriptionStatus,
             String customerId,
             int attemptNo,
             long amountMinor,

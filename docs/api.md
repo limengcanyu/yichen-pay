@@ -102,6 +102,10 @@ Swagger Editor、Postman 或 Apifox 调试。
   暂停期间不产生失败尝试，因此**不消耗扣款阶梯**；恢复后账单 `due_at` 已过期，下一轮自然重拾，
   幂等键序号接着走（`PAY-<账单号>-A<n>`）；暂停前已耗尽阶梯的账单，恢复后首轮转 `PAST_DUE`——
   暂停不豁免欠费。人工重扣在 `PAUSED` 时返回 409「订阅已暂停，恢复后才能重扣」，不能绕过冻结
+- 暂停可见性（ADR 0059）：扣款尝试行新增 `subscriptionStatus`（复用已有的 `JOIN subscription`，零额外查询）。
+  控制台在订阅号后显示状态，`PAUSED` 行标「暂停冻结」并把「重扣」换成「暂停中」——后端 409 仍保留，
+  前端隐藏只是少一次白跑；订阅详情在 `PAUSED` 时提示「恢复前不会发起扣款」。
+  账单投影（`Invoice`，与开放 API 共用）不加订阅状态，需要时看账单详情的来源订阅
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

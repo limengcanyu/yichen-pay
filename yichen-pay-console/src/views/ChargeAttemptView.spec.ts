@@ -153,4 +153,31 @@ describe('ChargeAttemptView', () => {
     expect(wrapper.text()).toContain('暂无扣款尝试')
     expect(wrapper.text()).toContain('共 0 条')
   })
+
+  it('订阅已暂停的失败尝试不显示重扣，改为暂停冻结标记', async () => {
+    listChargeAttemptsMock.mockResolvedValue({
+      items: [
+        {
+          ...attempts[0],
+          subscriptionStatus: 'PAUSED'
+        },
+        {
+          ...attempts[1],
+          subscriptionStatus: 'ACTIVE'
+        }
+      ],
+      total: 2,
+      page: 0,
+      size: 20
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button').filter((button) => button.text() === '重扣')
+    expect(buttons).toHaveLength(0)
+    expect(wrapper.text()).toContain('暂停冻结')
+    expect(wrapper.text()).toContain('暂停中')
+    // 正常订阅的已成功尝试不额外打状态标签
+    expect(wrapper.text()).toContain('正常')
+  })
 })

@@ -120,6 +120,14 @@
           </div>
         </div>
 
+        <div v-if="subscription.status === 'PAUSED'" class="section">
+          <el-alert
+            type="warning"
+            :closable="false"
+            title="订阅已暂停：恢复前不会发起扣款，恢复后账期按暂停时长顺延"
+          />
+        </div>
+
         <div class="section">
           <div class="section-head">
             <h3 class="section-title">支付方式</h3>

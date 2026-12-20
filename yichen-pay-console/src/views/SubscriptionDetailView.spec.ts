@@ -439,4 +439,12 @@ describe('SubscriptionDetailView', () => {
     expect(wrapper.text()).toContain('已暂停')
     expect(wrapper.text()).toContain('暂停于')
   })
+
+  it('暂停订阅提示恢复前不扣款', async () => {
+    getSubscriptionDetailMock.mockResolvedValue({ ...baseDetail, status: 'PAUSED' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('恢复前不会发起扣款')
+  })
 })

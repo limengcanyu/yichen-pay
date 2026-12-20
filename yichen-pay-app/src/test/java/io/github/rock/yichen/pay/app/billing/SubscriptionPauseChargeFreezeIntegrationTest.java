@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
+import io.github.rock.yichen.pay.app.console.ConsoleQueryRepository;
+import io.github.rock.yichen.pay.app.console.ConsoleViews;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -72,6 +74,9 @@ class SubscriptionPauseChargeFreezeIntegrationTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @Autowired
+    private ConsoleQueryRepository consoleQueries;
+
     @Test
     @DisplayName("暂停期间到期账单不扣款，恢复后按原账单扣款成功")
     void freezesChargeWhilePausedThenChargesAfterResume() {
@@ -130,6 +135,27 @@ class SubscriptionPauseChargeFreezeIntegrationTest {
         ChargeNotRetryableException error =
                 assertThrows(ChargeNotRetryableException.class, () -> retryService.retry(failedOrderId));
         assertTrue(error.getMessage().contains("已暂停"), error.getMessage());
+    }
+
+    @Test
+    @DisplayName("扣款尝试列表透出订阅状态，暂停时运营能看出被冻结（ADR 0059）")
+    void chargeAttemptsExposeSubscriptionStatus() {
+        String subscriptionId = activeSubscription();
+        String invoiceId = subscriptions.issueInvoice(subscriptionId, new IssueInvoiceCommand(DUE_AT));
+        bind(subscriptionId, "fail_card");
+
+        job.runAt(BASE);
+        assertEquals("ACTIVE", pauseFlag(invoiceId));
+
+        subscriptions.pauseSubscription(subscriptionId);
+        assertEquals("PAUSED", pauseFlag(invoiceId));
+    }
+
+    private String pauseFlag(String invoiceId) {
+        ConsoleViews.PageResponse<ConsoleViews.ChargeAttemptRow> page =
+                consoleQueries.listChargeAttempts("FAILED", invoiceId, null, 0, 10);
+        assertEquals(1, page.items().size());
+        return page.items().getFirst().subscriptionStatus();
     }
 
     private String activeSubscription() {

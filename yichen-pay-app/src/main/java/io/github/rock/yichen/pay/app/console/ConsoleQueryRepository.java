@@ -268,7 +268,8 @@ public class ConsoleQueryRepository {
         params.put("offset", (long) page * size);
         List<ConsoleViews.ChargeAttemptRow> items = jdbc.sql(
                         """
-                        SELECT po.id, po.invoice_id, i.subscription_id, s.customer_id,
+                        SELECT po.id, po.invoice_id, i.subscription_id, s.status AS subscription_status,
+                               s.customer_id,
                                ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
                                po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
                                po.failure_reason, po.created_at, po.updated_at
@@ -402,7 +403,7 @@ public class ConsoleQueryRepository {
 
         List<ConsoleViews.ChargeAttemptRow> recentAttempts = jdbc.sql(
                         """
-                        SELECT po.id, po.invoice_id, i.subscription_id, s.customer_id,
+                        SELECT po.id, po.invoice_id, i.subscription_id, s.status AS subscription_status, s.customer_id,
                                ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
                                po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
                                po.failure_reason, po.created_at, po.updated_at
@@ -510,7 +511,7 @@ public class ConsoleQueryRepository {
 
         List<ConsoleViews.ChargeAttemptRow> attempts = jdbc.sql(
                         """
-                        SELECT po.id, po.invoice_id, i.subscription_id, s.customer_id,
+                        SELECT po.id, po.invoice_id, i.subscription_id, s.status AS subscription_status, s.customer_id,
                                ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
                                po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
                                po.failure_reason, po.created_at, po.updated_at
@@ -548,6 +549,7 @@ public class ConsoleQueryRepository {
                 rs.getString("id"),
                 rs.getString("invoice_id"),
                 rs.getString("subscription_id"),
+                rs.getString("subscription_status"),
                 rs.getString("customer_id"),
                 rs.getInt("attempt_no"),
                 rs.getLong("amount_minor"),

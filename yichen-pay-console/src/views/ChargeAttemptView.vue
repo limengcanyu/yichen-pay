@@ -38,7 +38,15 @@
         <el-table-column label="账单 / 订阅" min-width="220">
           <template #default="{ row }">
             <div class="mono">{{ row.invoiceId }}</div>
-            <div class="cell-sub mono">{{ row.subscriptionId || '-' }}</div>
+            <div class="cell-sub mono">
+              {{ row.subscriptionId || '-' }}
+              <span v-if="row.subscriptionStatus === 'PAUSED'" class="cell-sub text-warning">
+                暂停冻结
+              </span>
+              <span v-else-if="row.subscriptionStatus" class="cell-sub muted">
+                {{ statusLabel(row.subscriptionStatus) }}
+              </span>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="客户" min-width="150">
@@ -74,7 +82,7 @@
         <el-table-column label="操作" width="100" align="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.status === 'FAILED' && isAdmin"
+              v-if="row.status === 'FAILED' && isAdmin && row.subscriptionStatus !== 'PAUSED'"
               link
               type="primary"
               :loading="retryingId === row.paymentOrderId"
@@ -82,6 +90,12 @@
             >
               重扣
             </el-button>
+            <span
+              v-else-if="row.status === 'FAILED' && row.subscriptionStatus === 'PAUSED'"
+              class="muted"
+            >
+              暂停中
+            </span>
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
@@ -105,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-// 扣款尝试按登录商户切片，商户用户只读；手动重扣仅平台管理员可见（ADR 0038）。
+// 扣款尝试按登录商户切片，商户用户只读；手动重扣仅平台管理员可见、订阅暂停时不给入口（ADR 0038 / 0059）。
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'

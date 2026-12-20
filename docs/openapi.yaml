@@ -3365,6 +3365,11 @@ components:
         subscriptionId:
           type: string
           nullable: true
+        subscriptionStatus:
+          type: string
+          nullable: true
+          enum: [TRIALING, ACTIVE, PAUSED, PAST_DUE, CANCELED]
+          description: 订阅当前状态；`PAUSED` 表示这笔账单被暂停冻结，恢复前不会重扣（ADR 0058 / 0059）
         customerId:
           type: string
           nullable: true

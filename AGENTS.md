@@ -82,6 +82,7 @@
 | M44 | 订阅变更资金闭环 | ✅ 已完成（M44-1） |
 | M45 | 账单查询与运营视角 | ✅ 已完成（M45-1、M45-2） |
 | M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1、M46-2） |
+| M47 | 暂停运营可见性 | ✅ 已完成（M47-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -593,6 +594,18 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M47-1 暂停状态的运营可见性：`ConsoleViews.ChargeAttemptRow` 在 `subscriptionId` 后加
+  `subscriptionStatus`，`ConsoleQueryRepository.listChargeAttempts` 的 select 补 `s.status AS subscription_status`
+  ——**复用已有 `JOIN subscription`**（ADR 0038 商户切片就是靠它），不加子查询/第二个 join，计数查询不动；
+  原样透出订阅状态字符串，不在后端做「是否冻结」二次判断（判定只有 `PAUSED` 一条，放展示层不易与状态机脱节）；
+  前端扣款尝试页订阅号后显示状态，`PAUSED` 行标「暂停冻结」、重扣按钮条件收成
+  `FAILED && isAdmin && subscriptionStatus !== 'PAUSED'` 并改显示「暂停中」（后端 409 仍保留，前端隐藏只减少白跑）；
+  订阅详情在 `PAUSED` 时用 `el-alert` 提示「恢复前不会发起扣款」，新增 `.text-warning` 工具类；
+  **账单投影 `Invoice` 不加订阅状态**——它与开放 API 共用，加字段等于扩开放契约；
+  不做按订阅状态筛选扣款尝试（两个 `status` 参数并存会混淆语义）；
+  openapi `ChargeAttempt` 加 `subscriptionStatus`（paths 不变 73）；测试 `SubscriptionPauseChargeFreezeIntegrationTest` +1
+  （ACTIVE → PAUSED 两态透出）+ `ChargeAttemptView.spec.ts` +1、`SubscriptionDetailView.spec.ts` +1；
+  设计取舍见 `docs/adr/0059-pause-visibility.md`
 - M46-2 暂停期间的扣款冻结：`JdbcInvoiceRepository.findOpenDueBefore` 的 join 从
   `s.status <> 'CANCELED'` 改为 `s.status NOT IN ('CANCELED', 'PAUSED')`——**不能顺势收窄成
   `IN ('ACTIVE','TRIALING')`**：ADR 0039 已踩过这个坑，会掐掉 `PAST_DUE` 换卡后扣款恢复的路径；

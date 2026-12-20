@@ -195,6 +195,8 @@ export interface ChargeAttempt {
   paymentOrderId: string
   invoiceId: string
   subscriptionId?: string | null
+  /** 订阅当前状态；`PAUSED` 表示账单被暂停冻结，恢复前不会重扣（ADR 0059）。 */
+  subscriptionStatus?: string | null
   customerId?: string | null
   attemptNo: number
   amountMinor: number

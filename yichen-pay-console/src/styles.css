@@ -245,6 +245,11 @@ a {
   font-weight: 600;
 }
 
+.text-warning {
+  color: #b54708;
+  font-weight: 600;
+}
+
 /* ---------- 状态徽标 ---------- */
 
 .status-pill {
