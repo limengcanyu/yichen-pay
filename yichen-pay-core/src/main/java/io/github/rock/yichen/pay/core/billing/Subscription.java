@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.core.billing;
 
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
@@ -53,6 +54,8 @@ public final class Subscription {
     private Money pendingAmount;
     /** 待生效金额来源的价目版本。 */
     private String pendingPlanPriceId;
+    /** 暂停起点，为空表示当前不在暂停中（ADR 0057）。 */
+    private Instant pausedAt;
 
     private Subscription(
             String id,
@@ -285,6 +288,49 @@ public final class Subscription {
             String pendingPlanCode,
             Money pendingAmount,
             String pendingPlanPriceId) {
+        return restore(
+                id,
+                customerId,
+                planCode,
+                amount,
+                currentPeriodStart,
+                currentPeriodEnd,
+                trialEnd,
+                createdAt,
+                status,
+                cancelAtPeriodEnd,
+                updatedAt,
+                version,
+                billingPeriod,
+                periodAnchorDay,
+                planPriceId,
+                pendingPlanCode,
+                pendingAmount,
+                pendingPlanPriceId,
+                null);
+    }
+
+    /** 从持久化状态恢复，带上暂停起点（ADR 0057）。 */
+    public static Subscription restore(
+            String id,
+            String customerId,
+            String planCode,
+            Money amount,
+            Instant currentPeriodStart,
+            Instant currentPeriodEnd,
+            Instant trialEnd,
+            Instant createdAt,
+            SubscriptionStatus status,
+            boolean cancelAtPeriodEnd,
+            Instant updatedAt,
+            long version,
+            BillingPeriod billingPeriod,
+            Integer periodAnchorDay,
+            String planPriceId,
+            String pendingPlanCode,
+            Money pendingAmount,
+            String pendingPlanPriceId,
+            Instant pausedAt) {
         Subscription subscription = new Subscription(
                 id,
                 customerId,
@@ -304,6 +350,7 @@ public final class Subscription {
         subscription.pendingPlanCode = pendingPlanCode;
         subscription.pendingAmount = pendingAmount;
         subscription.pendingPlanPriceId = pendingPlanPriceId;
+        subscription.pausedAt = pausedAt;
         return subscription;
     }
 
@@ -315,6 +362,40 @@ public final class Subscription {
     /** 当期扣款失败。 */
     public void markPastDue(Instant now) {
         transitionTo(SubscriptionStatus.PAST_DUE, now);
+    }
+
+    /**
+     * 暂停：只允许正常的计费中订阅，账期冻结、不再出账，已出账单照常收款（ADR 0057）。
+     * <p>
+     * 已登记到期取消（{@code cancelAtPeriodEnd}）的订阅不允许暂停：「到期取消」与「暂停顺延」
+     * 两个时间点会互相打架，先撤销取消再暂停。待生效的换套餐登记保留，恢复后仍在期末生效。
+     */
+    public void pause(Instant now) {
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (!status.canTransitionTo(SubscriptionStatus.PAUSED) || cancelAtPeriodEnd) {
+            throw new IllegalStateTransitionException(id, status, SubscriptionStatus.PAUSED);
+        }
+        this.status = SubscriptionStatus.PAUSED;
+        this.pausedAt = now;
+        this.updatedAt = now;
+    }
+
+    /**
+     * 恢复：按暂停时长整体顺延账期，不重开当期、不按天折算、不退款（ADR 0057）。
+     * <p>
+     * {@code PAST_DUE} 也能迁到 {@code ACTIVE}，但那是扣款恢复，不能借这个入口平移账期，
+     * 所以这里显式要求当前是 {@code PAUSED}。
+     */
+    public void resume(Instant now) {
+        Objects.requireNonNull(now, "变更时间不能为空");
+        if (status != SubscriptionStatus.PAUSED || pausedAt == null) {
+            throw new IllegalStateTransitionException(id, status, SubscriptionStatus.ACTIVE);
+        }
+        long shiftSeconds = Math.max(0, Duration.between(pausedAt, now).getSeconds());
+        this.currentPeriodStart = currentPeriodStart.plusSeconds(shiftSeconds);
+        this.currentPeriodEnd = currentPeriodEnd.plusSeconds(shiftSeconds);
+        this.pausedAt = null;
+        transitionTo(SubscriptionStatus.ACTIVE, now);
     }
 
     /**
@@ -582,6 +663,11 @@ public final class Subscription {
 
     public boolean isCancelAtPeriodEnd() {
         return cancelAtPeriodEnd;
+    }
+
+    /** 暂停起点，为空表示未暂停（ADR 0057）。 */
+    public Instant pausedAt() {
+        return pausedAt;
     }
 
     public Instant updatedAt() {

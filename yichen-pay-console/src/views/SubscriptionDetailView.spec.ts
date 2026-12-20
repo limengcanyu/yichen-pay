@@ -426,4 +426,17 @@ describe('SubscriptionDetailView', () => {
     const labels = wrapper.findAll('button').map((item) => item.text())
     expect(labels).not.toContain('换套餐')
   })
+
+  it('已暂停订阅展示暂停于时间', async () => {
+    getSubscriptionDetailMock.mockResolvedValue({
+      ...baseDetail,
+      status: 'PAUSED',
+      pausedAt: '2026-12-15T08:00:00Z'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已暂停')
+    expect(wrapper.text()).toContain('暂停于')
+  })
 })

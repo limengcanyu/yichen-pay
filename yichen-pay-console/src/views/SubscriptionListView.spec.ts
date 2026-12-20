@@ -8,12 +8,16 @@ const {
   cancelSubscriptionMock,
   activateSubscriptionMock,
   issueSubscriptionInvoiceMock,
+  pauseSubscriptionMock,
+  resumeSubscriptionMock,
   pushMock
 } = vi.hoisted(() => ({
   listSubscriptionsMock: vi.fn(),
   cancelSubscriptionMock: vi.fn(),
   activateSubscriptionMock: vi.fn(),
   issueSubscriptionInvoiceMock: vi.fn(),
+  pauseSubscriptionMock: vi.fn(),
+  resumeSubscriptionMock: vi.fn(),
   pushMock: vi.fn()
 }))
 
@@ -27,6 +31,8 @@ vi.mock('@/api/console', () => ({
   cancelSubscription: cancelSubscriptionMock,
   activateSubscription: activateSubscriptionMock,
   issueSubscriptionInvoice: issueSubscriptionInvoiceMock,
+  pauseSubscription: pauseSubscriptionMock,
+  resumeSubscription: resumeSubscriptionMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -84,6 +90,8 @@ describe('SubscriptionListView', () => {
     cancelSubscriptionMock.mockReset()
     activateSubscriptionMock.mockReset()
     issueSubscriptionInvoiceMock.mockReset()
+    pauseSubscriptionMock.mockReset()
+    resumeSubscriptionMock.mockReset()
   })
 
   it('展示订阅状态、账期与分页信息', async () => {
@@ -179,6 +187,87 @@ describe('SubscriptionListView', () => {
 
     expect(issueSubscriptionInvoiceMock).toHaveBeenCalledWith('SUB-TRIAL-1')
     expect(document.body.textContent).toContain('待支付')
+    confirm.mockRestore()
+  })
+
+  it('暂停按钮只给未登记到期取消的正常订阅，确认后调用接口并刷新', async () => {
+    listSubscriptionsMock.mockResolvedValue({
+      items: [
+        {
+          ...subscriptions[0],
+          id: 'SUB-ACTIVE-3',
+          customerId: 'C-3',
+          status: 'ACTIVE',
+          trialEnd: null,
+          cancelAtPeriodEnd: false,
+          pausedAt: null
+        },
+        {
+          ...subscriptions[0],
+          id: 'SUB-CANCELING-4',
+          customerId: 'C-4',
+          status: 'ACTIVE',
+          trialEnd: null,
+          cancelAtPeriodEnd: true
+        }
+      ],
+      total: 2,
+      page: 0,
+      size: 20
+    })
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    pauseSubscriptionMock.mockResolvedValue({ id: 'SUB-ACTIVE-3', status: 'PAUSED' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const pauses = wrapper.findAll('button').filter((item) => item.text() === '暂停')
+    expect(pauses).toHaveLength(1)
+
+    await pauses[0].trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(pauseSubscriptionMock).toHaveBeenCalledWith('SUB-ACTIVE-3')
+    expect(listSubscriptionsMock).toHaveBeenCalledTimes(2)
+    confirm.mockRestore()
+  })
+
+  it('已暂停订阅展示暂停时间与恢复按钮，且不再给出账入口', async () => {
+    listSubscriptionsMock.mockResolvedValue({
+      items: [
+        {
+          ...subscriptions[0],
+          id: 'SUB-PAUSED-5',
+          customerId: 'C-5',
+          status: 'PAUSED',
+          trialEnd: null,
+          pausedAt: '2026-12-15T00:00:00Z'
+        }
+      ],
+      total: 1,
+      page: 0,
+      size: 20
+    })
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    resumeSubscriptionMock.mockResolvedValue({ id: 'SUB-PAUSED-5', status: 'ACTIVE' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已暂停')
+    expect(wrapper.text()).toContain('暂停于')
+    const labels = wrapper.findAll('button').map((item) => item.text())
+    expect(labels).toContain('恢复')
+    expect(labels).not.toContain('出账')
+    expect(labels).not.toContain('暂停')
+
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '恢复')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(resumeSubscriptionMock).toHaveBeenCalledWith('SUB-PAUSED-5')
+    expect(listSubscriptionsMock).toHaveBeenCalledTimes(2)
     confirm.mockRestore()
   })
 })

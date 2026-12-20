@@ -153,13 +153,15 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                             current_period_start, current_period_end, trial_end, cancel_at_period_end,
                             created_at, updated_at, version, merchant_id, plan_price_id,
                             period_unit, period_length, period_anchor_day,
-                            pending_plan_code, pending_amount_minor, pending_plan_price_id)
+                            pending_plan_code, pending_amount_minor, pending_plan_price_id,
+                            paused_at)
                         VALUES (
                             :id, :customerId, :planCode, :amountMinor, :currency, :status,
                             :currentPeriodStart, :currentPeriodEnd, :trialEnd, :cancelAtPeriodEnd,
                             :createdAt, :updatedAt, :version, :merchantId, :planPriceId,
                             :periodUnit, :periodLength, :periodAnchorDay,
-                            :pendingPlanCode, :pendingAmountMinor, :pendingPlanPriceId)
+                            :pendingPlanCode, :pendingAmountMinor, :pendingPlanPriceId,
+                            :pausedAt)
                         """)
                 .param("merchantId", merchantId)
                 .param("planPriceId", planPriceId == null ? subscription.planPriceId() : planPriceId)
@@ -194,6 +196,7 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                                 ? null
                                 : subscription.pendingAmount().minorUnits())
                 .param("pendingPlanPriceId", subscription.pendingPlanPriceId())
+                .param("pausedAt", subscription.pausedAt() == null ? null : Timestamp.from(subscription.pausedAt()))
                 .update();
     }
 
@@ -212,6 +215,7 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                             pending_plan_code = :pendingPlanCode,
                             pending_amount_minor = :pendingAmountMinor,
                             pending_plan_price_id = :pendingPlanPriceId,
+                            paused_at = :pausedAt,
                             updated_at = :updatedAt,
                             version = :version + 1
                         WHERE id = :id AND version = :version
@@ -231,6 +235,7 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                 .param("currentPeriodStart", Timestamp.from(subscription.currentPeriodStart()))
                 .param("currentPeriodEnd", Timestamp.from(subscription.currentPeriodEnd()))
                 .param("cancelAtPeriodEnd", subscription.isCancelAtPeriodEnd())
+                .param("pausedAt", subscription.pausedAt() == null ? null : Timestamp.from(subscription.pausedAt()))
                 .param("updatedAt", Timestamp.from(subscription.updatedAt()))
                 .param("version", subscription.version())
                 .update();
@@ -324,6 +329,9 @@ public class JdbcSubscriptionRepository implements SubscriptionRepository {
                 rs.getObject("pending_amount_minor", Long.class) == null
                         ? null
                         : Money.ofMinor(rs.getLong("pending_amount_minor"), currency),
-                rs.getString("pending_plan_price_id"));
+                rs.getString("pending_plan_price_id"),
+                rs.getTimestamp("paused_at") == null
+                        ? null
+                        : rs.getTimestamp("paused_at").toInstant());
     }
 }

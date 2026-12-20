@@ -10,6 +10,7 @@ import io.github.rock.yichen.pay.core.billing.PlanPrice;
 import io.github.rock.yichen.pay.core.billing.Subscription;
 import io.github.rock.yichen.pay.core.billing.SubscriptionStatus;
 import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.port.InvoiceRepository;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
@@ -126,8 +127,27 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     }
 
     @Override
+    public void pauseSubscription(String id, String scopeMerchantId) {
+        Subscription subscription = requireSubscription(id, scopeMerchantId);
+        subscription.pause(clock.instant());
+        subscriptions.update(subscription);
+    }
+
+    @Override
+    public void resumeSubscription(String id, String scopeMerchantId) {
+        Subscription subscription = requireSubscription(id, scopeMerchantId);
+        subscription.resume(clock.instant());
+        subscriptions.update(subscription);
+    }
+
+    @Override
     public String issueInvoice(String subscriptionId, IssueInvoiceCommand command, String scopeMerchantId) {
         Subscription subscription = requireSubscription(subscriptionId, scopeMerchantId);
+        // 暂停中不出账：账期已冻结，凭空造一期应收只会让客户觉得系统算错（ADR 0057）
+        if (subscription.status() != SubscriptionStatus.TRIALING
+                && subscription.status() != SubscriptionStatus.ACTIVE) {
+            throw new IllegalStateTransitionException(subscriptionId, subscription.status(), SubscriptionStatus.ACTIVE);
+        }
         return invoiceWriter.issueCurrentPeriod(subscription, command.dueAt(), clock.instant());
     }
 

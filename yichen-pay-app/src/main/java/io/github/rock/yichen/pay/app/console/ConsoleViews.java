@@ -236,6 +236,8 @@ public final class ConsoleViews {
             String pendingPlanCode,
             Long pendingAmountMinor,
             boolean cancelAtPeriodEnd,
+            /** 暂停起点，为空表示未暂停（ADR 0057）。 */
+            Instant pausedAt,
             Instant createdAt,
             Instant updatedAt) {}
 
@@ -298,6 +300,8 @@ public final class ConsoleViews {
             /** 待生效变更的生效时间，等于当前账期结束。 */
             Instant pendingEffectiveAt,
             boolean cancelAtPeriodEnd,
+            /** 暂停起点，为空表示未暂停（ADR 0057）。 */
+            Instant pausedAt,
             Instant createdAt,
             Instant updatedAt,
             PaymentMethodSummary paymentMethod,

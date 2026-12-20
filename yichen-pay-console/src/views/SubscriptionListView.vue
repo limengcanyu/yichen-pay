@@ -55,6 +55,9 @@
               {{ statusLabel(row.status) }}
             </span>
             <div v-if="row.cancelAtPeriodEnd" class="cell-sub">到期取消</div>
+            <div v-if="row.status === 'PAUSED'" class="cell-sub">
+              暂停于 {{ formatTime(row.pausedAt) }}
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="当前账期" min-width="200">
@@ -74,7 +77,7 @@
             <span class="time">{{ formatTime(row.updatedAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="230" align="right">
+        <el-table-column label="操作" width="300" align="right">
           <template #default="{ row }">
             <el-button
               v-if="row.status === 'TRIALING'"
@@ -86,7 +89,25 @@
               结束试用
             </el-button>
             <el-button
-              v-if="row.status !== 'CANCELED'"
+              v-if="row.status === 'ACTIVE' && !row.cancelAtPeriodEnd"
+              link
+              type="warning"
+              :loading="actingId === row.id"
+              @click="pauseRow(row)"
+            >
+              暂停
+            </el-button>
+            <el-button
+              v-if="row.status === 'PAUSED'"
+              link
+              type="success"
+              :loading="actingId === row.id"
+              @click="resumeRow(row)"
+            >
+              恢复
+            </el-button>
+            <el-button
+              v-if="row.status !== 'CANCELED' && row.status !== 'PAUSED'"
               link
               type="primary"
               :loading="actingId === row.id"
@@ -126,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-// 订阅列表可读，也能取消、结束试用与按当前账期手动出账（ADR 0040 / 0041）。
+// 订阅列表可读，也能取消、结束试用、暂停/恢复与按当前账期手动出账（ADR 0040 / 0041 / 0057）。
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -136,6 +157,8 @@ import PageHeader from '@/components/PageHeader.vue'
 import {
   activateSubscription,
   cancelSubscription,
+  pauseSubscription,
+  resumeSubscription,
   issueSubscriptionInvoice,
   listSubscriptions
 } from '@/api/console'
@@ -146,6 +169,7 @@ import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/u
 const STATUS_OPTIONS = [
   { value: 'TRIALING', label: '试用中' },
   { value: 'ACTIVE', label: '正常' },
+  { value: 'PAUSED', label: '已暂停' },
   { value: 'PAST_DUE', label: '逾期' },
   { value: 'CANCELED', label: '已取消' }
 ]
@@ -256,6 +280,38 @@ async function activateRow(row: Subscription): Promise<void> {
   await runAction(row.id, async () => {
     const detail = await activateSubscription(row.id)
     return `订阅已激活，状态：${statusLabel(detail.status)}`
+  })
+}
+
+async function pauseRow(row: Subscription): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '暂停后账期冻结、不再自动出账；账期内已开出的账单仍会继续扣款。恢复时账期按暂停时长顺延。确认暂停？',
+      '暂停订阅',
+      { type: 'warning', confirmButtonText: '确认暂停', cancelButtonText: '返回' }
+    )
+  } catch {
+    return
+  }
+  await runAction(row.id, async () => {
+    const detail = await pauseSubscription(row.id)
+    return `订阅已暂停，状态：${statusLabel(detail.status)}`
+  })
+}
+
+async function resumeRow(row: Subscription): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      '恢复后当前账期按暂停时长整体顺延，不补出暂停期间的账单。确认恢复？',
+      '恢复订阅',
+      { type: 'info', confirmButtonText: '确认恢复', cancelButtonText: '返回' }
+    )
+  } catch {
+    return
+  }
+  await runAction(row.id, async () => {
+    const detail = await resumeSubscription(row.id)
+    return `订阅已恢复，状态：${statusLabel(detail.status)}`
   })
 }
 

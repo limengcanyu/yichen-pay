@@ -38,6 +38,20 @@ public interface SubscriptionApplicationService {
 
     void activateSubscription(String id, String scopeMerchantId);
 
+    /** 暂停订阅：账期冻结、不再出账，只允许 ACTIVE（ADR 0057）。 */
+    default void pauseSubscription(String id) {
+        pauseSubscription(id, null);
+    }
+
+    void pauseSubscription(String id, String scopeMerchantId);
+
+    /** 恢复订阅：按暂停时长顺延账期，只允许 PAUSED（ADR 0057）。 */
+    default void resumeSubscription(String id) {
+        resumeSubscription(id, null);
+    }
+
+    void resumeSubscription(String id, String scopeMerchantId);
+
     /** 按当前账期出账；同一账期重复调用返回既有账单号。 */
     default String issueInvoice(String subscriptionId, IssueInvoiceCommand command) {
         return issueInvoice(subscriptionId, command, null);

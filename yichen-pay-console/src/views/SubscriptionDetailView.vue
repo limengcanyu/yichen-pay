@@ -105,6 +105,10 @@
               <div class="label">试用结束</div>
               <div class="value time">{{ formatTime(subscription.trialEnd) }}</div>
             </div>
+            <div v-if="subscription.pausedAt" class="detail-item">
+              <div class="label">暂停于</div>
+              <div class="value time">{{ formatTime(subscription.pausedAt) }}</div>
+            </div>
             <div class="detail-item">
               <div class="label">商户</div>
               <div class="value mono">{{ subscription.merchantId || '-' }}</div>

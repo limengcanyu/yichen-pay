@@ -226,6 +226,8 @@ export interface Subscription {
   currentPeriodEnd: string
   trialEnd?: string | null
   cancelAtPeriodEnd: boolean
+  /** 暂停起点；为空表示未暂停（ADR 0057）。 */
+  pausedAt?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -503,6 +505,8 @@ export interface SubscriptionOverview {
   currentPeriodStart: string
   currentPeriodEnd: string
   trialEnd?: string | null
+  /** 暂停起点；为空表示未暂停（ADR 0057）。 */
+  pausedAt?: string | null
   /** 账期规则快照，存量为空（ADR 0049）。 */
   periodUnit?: string | null
   periodLength?: number | null

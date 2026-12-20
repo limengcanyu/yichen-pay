@@ -81,6 +81,7 @@
 | M43 | 订阅变更撤销 | ✅ 已完成（M43-1） |
 | M44 | 订阅变更资金闭环 | ✅ 已完成（M44-1） |
 | M45 | 账单查询与运营视角 | ✅ 已完成（M45-1、M45-2） |
+| M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -592,6 +593,24 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M46-1 订阅暂停与恢复：`SubscriptionStatus` 加 `PAUSED`，白名单只与 `ACTIVE` 互通
+  （`PAUSED → CANCELED` 保留），`Subscription.pause(Instant)` / `resume(Instant)`；
+  暂停只允许 `ACTIVE` 且未登记到期取消（`trialEnd` 在跑的 `TRIALING` 不允许），记 `paused_at`、账期不动；
+  恢复按 `shift = max(0, now - paused_at)` 整体平移 `currentPeriodStart/End`，不重开当期、不折算、不退款，
+  账期规则与锚定日不变；`resume` 显式要求 `PAUSED`，`PAST_DUE → ACTIVE` 仍走扣款成功路径；
+  `paused_at` 独立成列（V25）而不复用 `updated_at`（后者有多个写入方，与 ADR 0039 借用它的前提不同），
+  V26 重建 `ck_subscription_status` 允许 `PAUSED`；三个定时任务零改动：
+  `SubscriptionBillingJob` 只扫 `ACTIVE`、`InvoiceOverdueJob` 只处理 `ACTIVE`、`PastDueClosureJob` 只扫 `PAST_DUE`，
+  而 `SubscriptionChargeJob` 只看账单状态，**暂停前已出账单继续扣款**（这是暂停的语义边界，不是遗漏）；
+  `issueInvoice` 在非 `TRIALING`/`ACTIVE` 时抛 `IllegalStateTransitionException` → 400；
+  控制台 `POST /api/console/billing/subscriptions/{subscriptionId}/pause|resume`（审计
+  `SUBSCRIPTION_PAUSE` / `SUBSCRIPTION_RESUME`），`ConsoleSecurityConfig` 把两个 POST 并入 M36-1 那组
+  `authenticated()` 并排在 `/api/console/billing/**` 的 `PLATFORM_ADMIN` 之前；`ConsoleViews.SubscriptionRow` /
+  `SubscriptionDetailView` 加 `pausedAt`；开放 API 不提供暂停（运营动作）；
+  前端订阅列表「暂停」（仅 `ACTIVE` 且未登记到期取消）/「恢复」（仅 `PAUSED`）与暂停状态筛选，
+  暂停行不再给出账入口，详情页展示「暂停于」；测试 core `SubscriptionTest` +2、
+  `SubscriptionPauseIntegrationTest` 2 例（暂停冻结账期 + 顺延恢复出账、控制台审计与 400/404/401）；
+  设计取舍见 `docs/adr/0057-subscription-pause.md`
 - M45-2 账单金额概览：`GET /api/console/billing/invoices/summary` 一次返回
   `{totalCount, totalAmountMinor, byStatus[], byKind[]}`，`ConsoleQueryRepository.invoiceSummary`
   只打一条 `GROUP BY i.status, i.invoice_kind` 的交叉表，在 Java 里折叠成两个分桶并累加总计，

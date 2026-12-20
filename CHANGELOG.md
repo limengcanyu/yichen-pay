@@ -7,6 +7,12 @@
 
 ### 新增
 
+- M46-1 订阅暂停与恢复：订阅新增 `PAUSED` 状态与控制台 `POST /api/console/billing/subscriptions/{id}/pause|resume`
+  （审计 `SUBSCRIPTION_PAUSE` / `SUBSCRIPTION_RESUME`）。只有未登记到期取消的 `ACTIVE` 订阅能暂停，
+  暂停后记 `paused_at`、账期冻结且不再自动出账，账期内已开出的账单仍继续扣款；恢复只接受 `PAUSED`，
+  当前账期按暂停时长整体顺延，不重开、不折算、不补出暂停期间账单；`PAST_DUE` 恢复仍走扣款成功路径；
+  暂停中手动出账 400；三个定时任务代码零改动（V25 加列、V26 重建状态约束）；控制台列表加暂停/恢复按钮
+  与暂停状态筛选，详情页展示暂停时间（ADR 0057）
 - M45-2 账单金额概览：`GET /api/console/billing/invoices/summary` 一次返回总计与按状态、按类型的分桶
   （`byStatus` / `byKind` 各带数量与金额合计），服务端一条 `GROUP BY` 聚合，不是把当页金额相加；
   筛选支持 `subscriptionId` / `merchantId` / `kind`，商户用户强制本商户；作废账单计入总计并单独成桶；

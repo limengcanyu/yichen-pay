@@ -435,6 +435,58 @@ class SubscriptionTest {
                 .downgradePlanNow("BASIC", Money.ofMinor(4_900, CNY), null, NOW));
     }
 
+    @Test
+    @DisplayName("暂停冻结账期，恢复按暂停时长整体顺延（ADR 0057）")
+    void pausesAndResumesWithShiftedPeriod() {
+        Subscription subscription = activeSubscription();
+        Instant pausedAt = PERIOD_START.plus(Duration.ofDays(10));
+        subscription.pause(pausedAt);
+        assertEquals(SubscriptionStatus.PAUSED, subscription.status());
+        assertEquals(pausedAt, subscription.pausedAt());
+        // 暂停本身不动账期
+        assertEquals(PERIOD_START, subscription.currentPeriodStart());
+        assertEquals(PERIOD_END, subscription.currentPeriodEnd());
+
+        Instant resumedAt = pausedAt.plus(Duration.ofDays(5));
+        subscription.resume(resumedAt);
+
+        assertEquals(SubscriptionStatus.ACTIVE, subscription.status());
+        assertEquals(null, subscription.pausedAt());
+        assertEquals(PERIOD_START.plus(Duration.ofDays(5)), subscription.currentPeriodStart());
+        assertEquals(PERIOD_END.plus(Duration.ofDays(5)), subscription.currentPeriodEnd());
+        assertEquals(resumedAt, subscription.updatedAt());
+    }
+
+    @Test
+    @DisplayName("暂停只允许 ACTIVE 且未登记到期取消，恢复只允许 PAUSED（ADR 0057）")
+    void rejectsIllegalPauseAndResume() {
+        // 试用中不能暂停
+        assertThrows(
+                IllegalStateTransitionException.class, () -> newSubscription().pause(NOW));
+
+        // 已登记到期取消的订阅不能暂停
+        Subscription cancelling = activeSubscription();
+        cancelling.cancel(PERIOD_START);
+        assertTrue(cancelling.isCancelAtPeriodEnd());
+        assertThrows(IllegalStateTransitionException.class, () -> cancelling.pause(PERIOD_START));
+
+        // 未暂停不能恢复
+        assertThrows(IllegalStateTransitionException.class, () -> activeSubscription()
+                .resume(PERIOD_START));
+
+        // 逾期的恢复走扣款，不走 resume，账期不能被平移
+        Subscription pastDue = activeSubscription();
+        pastDue.markPastDue(PERIOD_START);
+        assertThrows(IllegalStateTransitionException.class, () -> pastDue.resume(PERIOD_START));
+        assertEquals(PERIOD_END, pastDue.currentPeriodEnd());
+
+        // 暂停中可以直接取消（终态）
+        Subscription paused = activeSubscription();
+        paused.pause(PERIOD_START);
+        paused.cancel(PERIOD_START);
+        assertEquals(SubscriptionStatus.CANCELED, paused.status());
+    }
+
     private Subscription newSubscription() {
         return Subscription.create(
                 "SUB-1", "C-1", "PRO", Money.ofMinor(9_900, CNY), PERIOD_START, PERIOD_END, TRIAL_END, NOW);

@@ -370,6 +370,22 @@ export async function cancelSubscription(subscriptionId: string): Promise<Subscr
   return data
 }
 
+/** 暂停订阅：冻结账期与出账，账期内已出账单仍会继续扣款（ADR 0057）。 */
+export async function pauseSubscription(subscriptionId: string): Promise<SubscriptionDetail> {
+  const { data } = await http.post<SubscriptionDetail>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/pause`
+  )
+  return data
+}
+
+/** 恢复订阅：账期按暂停时长整体顺延，不补账、不折算。 */
+export async function resumeSubscription(subscriptionId: string): Promise<SubscriptionDetail> {
+  const { data } = await http.post<SubscriptionDetail>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/resume`
+  )
+  return data
+}
+
 /** 结束试用，立即转入正常计费。 */
 export async function activateSubscription(subscriptionId: string): Promise<SubscriptionDetail> {
   const { data } = await http.post<SubscriptionDetail>(

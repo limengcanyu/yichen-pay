@@ -177,6 +177,47 @@ public class ConsoleBillingController {
         return detail;
     }
 
+    /**
+     * 暂停订阅：只允许 {@code ACTIVE}，账期冻结、不再出账，已出账单照常收款（ADR 0057）。
+     * 商户用户只能暂停本商户订阅，越权按不存在返回 404。
+     */
+    @PostMapping("/billing/subscriptions/{subscriptionId}/pause")
+    public SubscriptionDetail pauseSubscription(
+            @PathVariable String subscriptionId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        subscriptions.pauseSubscription(subscriptionId, scope);
+        SubscriptionDetail detail = subscriptions.querySubscription(subscriptionId, scope);
+        auditRecorder.record(
+                authentication,
+                "SUBSCRIPTION_PAUSE",
+                "SUBSCRIPTION",
+                subscriptionId,
+                scope,
+                "控制台暂停订阅，结果状态=" + detail.status());
+        return detail;
+    }
+
+    /** 恢复订阅：按暂停时长顺延账期，只允许 {@code PAUSED}（ADR 0057）。 */
+    @PostMapping("/billing/subscriptions/{subscriptionId}/resume")
+    public SubscriptionDetail resumeSubscription(
+            @PathVariable String subscriptionId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        subscriptions.resumeSubscription(subscriptionId, scope);
+        SubscriptionDetail detail = subscriptions.querySubscription(subscriptionId, scope);
+        auditRecorder.record(
+                authentication,
+                "SUBSCRIPTION_RESUME",
+                "SUBSCRIPTION",
+                subscriptionId,
+                scope,
+                "控制台恢复订阅，结果状态=" + detail.status() + "，账期=" + detail.periodStart() + "~" + detail.periodEnd());
+        return detail;
+    }
+
     /** 按订阅当前账期手动出账；同账期重复调用返回既有账单，不产生第二张。 */
     @PostMapping("/billing/subscriptions/{subscriptionId}/invoices")
     public InvoiceDetail issueInvoice(

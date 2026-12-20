@@ -303,7 +303,7 @@ public class ConsoleQueryRepository {
                                s.status, s.current_period_start, s.current_period_end, s.trial_end,
                                s.period_unit, s.period_length, s.period_anchor_day,
                                s.pending_plan_code, s.pending_amount_minor,
-                               s.cancel_at_period_end, s.created_at, s.updated_at
+                               s.cancel_at_period_end, s.paused_at, s.created_at, s.updated_at
                         FROM subscription s"""
                                 + where)
                 .params(params)
@@ -324,6 +324,9 @@ public class ConsoleQueryRepository {
                         rs.getString("pending_plan_code"),
                         rs.getObject("pending_amount_minor", Long.class),
                         rs.getBoolean("cancel_at_period_end"),
+                        rs.getTimestamp("paused_at") == null
+                                ? null
+                                : rs.getTimestamp("paused_at").toInstant(),
                         rs.getTimestamp("created_at").toInstant(),
                         rs.getTimestamp("updated_at").toInstant()))
                 .optional();
@@ -432,6 +435,7 @@ public class ConsoleQueryRepository {
                 row.pendingAmountMinor(),
                 row.pendingPlanCode() == null ? null : row.currentPeriodEnd(),
                 row.cancelAtPeriodEnd(),
+                row.pausedAt(),
                 row.createdAt(),
                 row.updatedAt(),
                 paymentMethod.orElse(null),
@@ -588,7 +592,7 @@ public class ConsoleQueryRepository {
                                s.status, s.current_period_start, s.current_period_end, s.trial_end,
                                s.period_unit, s.period_length, s.period_anchor_day,
                                s.pending_plan_code, s.pending_amount_minor,
-                               s.cancel_at_period_end, s.created_at, s.updated_at
+                               s.cancel_at_period_end, s.paused_at, s.created_at, s.updated_at
                         """
                                 + fromClause
                                 + where
@@ -611,6 +615,9 @@ public class ConsoleQueryRepository {
                         rs.getString("pending_plan_code"),
                         rs.getObject("pending_amount_minor", Long.class),
                         rs.getBoolean("cancel_at_period_end"),
+                        rs.getTimestamp("paused_at") == null
+                                ? null
+                                : rs.getTimestamp("paused_at").toInstant(),
                         rs.getTimestamp("created_at").toInstant(),
                         rs.getTimestamp("updated_at").toInstant()))
                 .list();

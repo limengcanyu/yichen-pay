@@ -90,6 +90,13 @@ Swagger Editor、Postman 或 Apifox 调试。
   账单转 `VOID` 并写入 `voidReason`。账单存在在途支付单（`CREATED` / `PAYING`）返回 409，已支付或已作废
   返回 400 —— 回调回写对非 `OPEN` 账单静默跳过，先作废再扣款会让资金与应收脱钩。作废只作用于账单，
   不动订阅与账本，作废后该账单退出逾期与扣款扫描（ADR 0042）
+- 订阅暂停（ADR 0057）：控制台 `POST /api/console/billing/subscriptions/{id}/pause|resume` 暂停与恢复。
+  只有未登记到期取消的 `ACTIVE` 订阅能暂停（`TRIALING` 与到期取消中返回 400），暂停后状态为 `PAUSED`、
+  记 `paused_at`，账期冻结且不再自动出账；账期内已开出的账单仍由扣款任务继续扣（扣款任务只看账单状态）。
+  恢复只接受 `PAUSED`，当前账期按 `max(0, now - paused_at)` 整体平移，不重开当期、不折算、不补出暂停期间账单；
+  `PAST_DUE → ACTIVE` 是扣款成功路径，走不了 `resume`。暂停中手动出账返回 400。开放 API 不提供暂停，
+  这是运营动作。三个定时任务代码零改动：计费任务只扫 `ACTIVE`、逾期任务只处理 `ACTIVE`、
+  宽限期任务只扫 `PAST_DUE`
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），
