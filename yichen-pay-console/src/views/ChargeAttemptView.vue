@@ -40,10 +40,11 @@
             <div class="mono">{{ row.invoiceId }}</div>
             <div class="cell-sub mono">
               {{ row.subscriptionId || '-' }}
-              <span v-if="row.subscriptionStatus === 'PAUSED'" class="cell-sub text-warning">
-                暂停冻结
-              </span>
-              <span v-else-if="row.subscriptionStatus" class="cell-sub muted">
+              <span
+                v-if="row.subscriptionStatus"
+                class="cell-sub"
+                :class="row.subscriptionStatus === 'PAUSED' ? 'text-warning' : 'muted'"
+              >
                 {{ statusLabel(row.subscriptionStatus) }}
               </span>
             </div>
@@ -67,6 +68,11 @@
             </span>
           </template>
         </el-table-column>
+        <el-table-column label="停滞原因" min-width="150">
+          <template #default="{ row }">
+            <span :class="stallTone(row.stallReason)">{{ stallLabel(row.stallReason) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="失败原因" min-width="220">
           <template #default="{ row }">
             <span :class="row.failureReason ? 'text-danger' : 'muted'">
@@ -82,7 +88,7 @@
         <el-table-column label="操作" width="100" align="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.status === 'FAILED' && isAdmin && row.subscriptionStatus !== 'PAUSED'"
+              v-if="row.status === 'FAILED' && isAdmin && canRetry(row)"
               link
               type="primary"
               :loading="retryingId === row.paymentOrderId"
@@ -95,6 +101,12 @@
               class="muted"
             >
               暂停中
+            </span>
+            <span
+              v-else-if="row.status === 'FAILED' && row.stallReason === 'NO_PAYMENT_METHOD'"
+              class="muted"
+            >
+              待绑卡
             </span>
             <span v-else class="muted">-</span>
           </template>
@@ -119,7 +131,8 @@
 </template>
 
 <script setup lang="ts">
-// 扣款尝试按登录商户切片，商户用户只读；手动重扣仅平台管理员可见、订阅暂停时不给入口（ADR 0038 / 0059）。
+// 扣款尝试按登录商户切片，商户用户只读；手动重扣仅平台管理员可见，订阅暂停或缺支付方式时不给入口
+// （ADR 0038 / 0059 / 0060）。
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -131,6 +144,15 @@ import { errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import type { ChargeAttempt } from '@/api/types'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
+
+/** 停滞原因文案（ADR 0060）：后端只给枚举，翻译与配色在展示层。 */
+const STALL_REASONS: Record<string, { label: string; tone: string }> = {
+  PAUSED: { label: '订阅已暂停', tone: 'text-warning' },
+  IN_FLIGHT: { label: '扣款在途', tone: 'muted' },
+  NO_PAYMENT_METHOD: { label: '未绑支付方式', tone: 'text-danger' },
+  EXHAUSTED: { label: '阶梯已耗尽', tone: 'text-danger' },
+  RETRY_WAIT: { label: '等待重试', tone: 'muted' }
+}
 
 const STATUS_OPTIONS = [
   { value: 'CREATED', label: '待支付' },
@@ -191,6 +213,25 @@ function onSizeChange(value: number): void {
   size.value = value
   page.value = 0
   load()
+}
+
+function stallLabel(reason?: string | null): string {
+  if (!reason) {
+    return '-'
+  }
+  return STALL_REASONS[reason]?.label ?? reason
+}
+
+function stallTone(reason?: string | null): string {
+  if (!reason) {
+    return 'muted'
+  }
+  return STALL_REASONS[reason]?.tone ?? 'muted'
+}
+
+/** 暂停与缺支付方式时后端必然 409，前端不摆一个注定白跑的按钮。 */
+function canRetry(row: ChargeAttempt): boolean {
+  return row.stallReason !== 'PAUSED' && row.stallReason !== 'NO_PAYMENT_METHOD'
 }
 
 function openPayment(paymentOrderId: string): void {

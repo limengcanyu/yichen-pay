@@ -3370,6 +3370,14 @@ components:
           nullable: true
           enum: [TRIALING, ACTIVE, PAUSED, PAST_DUE, CANCELED]
           description: 订阅当前状态；`PAUSED` 表示这笔账单被暂停冻结，恢复前不会重扣（ADR 0058 / 0059）
+        stallReason:
+          type: string
+          nullable: true
+          enum: [PAUSED, IN_FLIGHT, NO_PAYMENT_METHOD, EXHAUSTED, RETRY_WAIT]
+          description: |
+            扣款停滞原因（ADR 0060），null 表示无需归因（账单已收口或从未失败）：
+            `PAUSED` 订阅暂停；`IN_FLIGHT` 有在途扣款单；`NO_PAYMENT_METHOD` 无有效支付方式；
+            `EXHAUSTED` 失败次数超过重试阶梯；`RETRY_WAIT` 在阶梯等待期内
         customerId:
           type: string
           nullable: true

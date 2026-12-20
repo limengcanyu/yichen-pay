@@ -18,7 +18,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -81,7 +80,7 @@ public class SubscriptionChargeJob {
         this.clock = clock;
         this.lead = Duration.ofSeconds(Math.max(0, leadSeconds));
         this.batchSize = Math.max(1, batchSize);
-        this.retryDelaysDays = parseDelays(retryDelaysDays);
+        this.retryDelaysDays = ChargeStallReasonResolver.parseStages(retryDelaysDays);
         this.succeededCounter = Counter.builder("yichen.billing.charge.succeeded")
                 .description("自动扣款成功的账单数")
                 .register(registry);
@@ -244,19 +243,6 @@ public class SubscriptionChargeJob {
         subscriptions.update(subscription);
         log.warn("扣款重试阶梯耗尽，订阅转 PAST_DUE: subscriptionId={}, invoiceId={}", subscription.id(), invoice.id());
         return Outcome.EXHAUSTED;
-    }
-
-    private static List<Integer> parseDelays(String raw) {
-        List<Integer> parsed = Arrays.stream(raw.split(","))
-                .map(String::trim)
-                .filter(item -> !item.isEmpty())
-                .map(Integer::valueOf)
-                .filter(days -> days > 0)
-                .toList();
-        if (parsed.isEmpty()) {
-            throw new IllegalArgumentException("扣款重试间隔配置不能为空: " + raw);
-        }
-        return parsed;
     }
 
     private enum Outcome {

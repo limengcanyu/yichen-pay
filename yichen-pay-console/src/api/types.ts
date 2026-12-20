@@ -197,6 +197,8 @@ export interface ChargeAttempt {
   subscriptionId?: string | null
   /** 订阅当前状态；`PAUSED` 表示账单被暂停冻结，恢复前不会重扣（ADR 0059）。 */
   subscriptionStatus?: string | null
+  /** 扣款停滞原因：PAUSED / IN_FLIGHT / NO_PAYMENT_METHOD / EXHAUSTED / RETRY_WAIT（ADR 0060）。 */
+  stallReason?: string | null
   customerId?: string | null
   attemptNo: number
   amountMinor: number

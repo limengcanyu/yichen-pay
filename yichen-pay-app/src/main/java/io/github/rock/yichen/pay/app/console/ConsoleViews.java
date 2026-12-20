@@ -180,6 +180,8 @@ public final class ConsoleViews {
             String status,
             String channelTradeNo,
             String failureReason,
+            /** 扣款停滞原因，见 ADR 0060；null 表示无需归因（账单已收口或从未失败）。 */
+            String stallReason,
             Instant createdAt,
             Instant updatedAt) {}
 

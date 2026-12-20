@@ -82,7 +82,7 @@
 | M44 | 订阅变更资金闭环 | ✅ 已完成（M44-1） |
 | M45 | 账单查询与运营视角 | ✅ 已完成（M45-1、M45-2） |
 | M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1、M46-2） |
-| M47 | 暂停运营可见性 | ✅ 已完成（M47-1） |
+| M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -594,6 +594,20 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M47-2 扣款停滞原因归因：新增 `ChargeStallReason`（`PAUSED` / `IN_FLIGHT` / `NO_PAYMENT_METHOD` /
+  `EXHAUSTED` / `RETRY_WAIT`）与 `ChargeStallReasonResolver`（`@Component`，只吃投影标量、不查库），
+  优先级 `PAUSED` 先于 `IN_FLIGHT` 先于缺支付方式先于耗尽，与 `SubscriptionChargeJob.attempt` 的短路顺序对齐；
+  阶梯长度从 `yichen.billing.charge.retry-delays-days` 读，`parseStages` 抽成静态方法由任务与解析器共用
+  （job 的 `parseDelays` 删除）；`ConsoleViews.ChargeAttemptRow` 加 `stallReason`，
+  **扣款尝试的 select 列抽成 `CHARGE_ATTEMPT_COLUMNS` + `CHARGE_ATTEMPT_FROM` 常量**，列表与两处详情尝试链共用，
+  根治 M47-1「加字段漏改详情链 → `rs.getString` 抛异常 → 详情接口 500」那类回归；新增列：
+  `i.status AS invoice_status`、`COUNT(*) FILTER (WHERE po.status='FAILED') OVER (PARTITION BY po.invoice_id)`、
+  同款 `PAYING` 计数、`EXISTS` 取 `ACTIVE` 支付方式（窗口函数在 WHERE 之后算，按 `status` 过滤不失真）；
+  前端扣款尝试页新增「停滞原因」列（`PAUSED` 警示色、`EXHAUSTED`/`NO_PAYMENT_METHOD` 危险色），
+  重扣条件再收 `stallReason !== 'NO_PAYMENT_METHOD'`，该行显示「待绑卡」；
+  openapi `ChargeAttempt` 加 `stallReason`（paths 仍 73）；测试 `ChargeStallReasonIntegrationTest` 4 例
+  （等待重试、阶梯耗尽、解绑支付方式、暂停优先）+ `ChargeAttemptView.spec.ts` +1；
+  设计取舍见 `docs/adr/0060-charge-stall-reason.md`
 - M47-1 暂停状态的运营可见性：`ConsoleViews.ChargeAttemptRow` 在 `subscriptionId` 后加
   `subscriptionStatus`，`ConsoleQueryRepository.listChargeAttempts` 的 select 补 `s.status AS subscription_status`
   ——**复用已有 `JOIN subscription`**（ADR 0038 商户切片就是靠它），不加子查询/第二个 join，计数查询不动；

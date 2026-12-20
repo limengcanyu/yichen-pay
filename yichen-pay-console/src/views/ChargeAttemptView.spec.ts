@@ -159,7 +159,8 @@ describe('ChargeAttemptView', () => {
       items: [
         {
           ...attempts[0],
-          subscriptionStatus: 'PAUSED'
+          subscriptionStatus: 'PAUSED',
+          stallReason: 'PAUSED'
         },
         {
           ...attempts[1],
@@ -175,9 +176,36 @@ describe('ChargeAttemptView', () => {
 
     const buttons = wrapper.findAll('button').filter((button) => button.text() === '重扣')
     expect(buttons).toHaveLength(0)
-    expect(wrapper.text()).toContain('暂停冻结')
+    expect(wrapper.text()).toContain('订阅已暂停')
     expect(wrapper.text()).toContain('暂停中')
     // 正常订阅的已成功尝试不额外打状态标签
     expect(wrapper.text()).toContain('正常')
+  })
+
+  it('缺支付方式与阶梯耗尽的失败尝试标出原因，缺支付方式不给重扣', async () => {
+    listChargeAttemptsMock.mockResolvedValue({
+      items: [
+        { ...attempts[0], subscriptionStatus: 'ACTIVE', stallReason: 'NO_PAYMENT_METHOD' },
+        {
+          ...attempts[0],
+          paymentOrderId: 'PO-FAILED-2',
+          status: 'FAILED',
+          subscriptionStatus: 'PAST_DUE',
+          stallReason: 'EXHAUSTED'
+        }
+      ],
+      total: 2,
+      page: 0,
+      size: 20
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('未绑支付方式')
+    expect(wrapper.text()).toContain('待绑卡')
+    expect(wrapper.text()).toContain('阶梯已耗尽')
+    const buttons = wrapper.findAll('button').filter((button) => button.text() === '重扣')
+    // 只有阶梯耗尽的行还留着人工重扣入口
+    expect(buttons).toHaveLength(1)
   })
 })

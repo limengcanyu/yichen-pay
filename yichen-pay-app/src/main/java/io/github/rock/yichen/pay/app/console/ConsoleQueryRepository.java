@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.billing.ChargeStallReasonResolver;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -16,10 +17,37 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ConsoleQueryRepository {
 
+    /**
+     * 扣款尝试共用列（ADR 0060）：列表与订阅/账单详情的两处尝试链必须用同一份，
+     * 否则新增投影字段时漏改其中一处会让 {@code mapChargeAttempt} 直接抛异常（M47-1 踩过）。
+     */
+    private static final String CHARGE_ATTEMPT_COLUMNS =
+            """
+            SELECT po.id, po.invoice_id, i.subscription_id, s.status AS subscription_status,
+                   i.status AS invoice_status, s.customer_id,
+                   COUNT(*) FILTER (WHERE po.status = 'FAILED') OVER (PARTITION BY po.invoice_id) AS failed_attempts,
+                   COUNT(*) FILTER (WHERE po.status = 'PAYING') OVER (PARTITION BY po.invoice_id) AS in_flight_attempts,
+                   EXISTS (SELECT 1 FROM subscription_payment_method pm
+                           WHERE pm.subscription_id = i.subscription_id AND pm.status = 'ACTIVE') AS has_payment_method,
+                   ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
+                   po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
+                   po.failure_reason, po.created_at, po.updated_at
+            """;
+
+    private static final String CHARGE_ATTEMPT_FROM =
+            """
+            FROM payment_order po
+            JOIN invoice i ON i.id = po.invoice_id
+            JOIN subscription s ON s.id = i.subscription_id
+            """;
+
     private final JdbcClient jdbc;
 
-    public ConsoleQueryRepository(JdbcClient jdbc) {
+    private final ChargeStallReasonResolver stallReasonResolver;
+
+    public ConsoleQueryRepository(JdbcClient jdbc, ChargeStallReasonResolver stallReasonResolver) {
         this.jdbc = jdbc;
+        this.stallReasonResolver = stallReasonResolver;
     }
 
     public ConsoleViews.PageResponse<ConsoleViews.PaymentRow> listPayments(
@@ -253,12 +281,7 @@ public class ConsoleQueryRepository {
             params.put("invoiceId", invoiceId);
         }
 
-        String fromClause =
-                """
-                FROM payment_order po
-                JOIN invoice i ON i.id = po.invoice_id
-                JOIN subscription s ON s.id = i.subscription_id
-                """;
+        String fromClause = CHARGE_ATTEMPT_FROM;
         long total = jdbc.sql("SELECT COUNT(*)" + fromClause + where)
                 .params(params)
                 .query(Long.class)
@@ -266,17 +289,10 @@ public class ConsoleQueryRepository {
 
         params.put("limit", size);
         params.put("offset", (long) page * size);
-        List<ConsoleViews.ChargeAttemptRow> items = jdbc.sql(
-                        """
-                        SELECT po.id, po.invoice_id, i.subscription_id, s.status AS subscription_status,
-                               s.customer_id,
-                               ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
-                               po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
-                               po.failure_reason, po.created_at, po.updated_at
-                        """
-                                + fromClause
-                                + where
-                                + " ORDER BY po.created_at DESC, po.id DESC LIMIT :limit OFFSET :offset")
+        List<ConsoleViews.ChargeAttemptRow> items = jdbc.sql(CHARGE_ATTEMPT_COLUMNS
+                        + fromClause
+                        + where
+                        + " ORDER BY po.created_at DESC, po.id DESC LIMIT :limit OFFSET :offset")
                 .params(params)
                 .query((rs, rowNum) -> mapChargeAttempt(rs))
                 .list();
@@ -401,18 +417,10 @@ public class ConsoleQueryRepository {
                         rs.getTimestamp("created_at").toInstant()))
                 .list();
 
-        List<ConsoleViews.ChargeAttemptRow> recentAttempts = jdbc.sql(
-                        """
-                        SELECT po.id, po.invoice_id, i.subscription_id, s.status AS subscription_status, s.customer_id,
-                               ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
-                               po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
-                               po.failure_reason, po.created_at, po.updated_at
-                        FROM payment_order po
-                        JOIN invoice i ON i.id = po.invoice_id
-                        JOIN subscription s ON s.id = i.subscription_id
-                        WHERE i.subscription_id = :id
-                        ORDER BY po.created_at DESC, po.id DESC LIMIT :limit
-                        """)
+        List<ConsoleViews.ChargeAttemptRow> recentAttempts = jdbc.sql(CHARGE_ATTEMPT_COLUMNS
+                        + CHARGE_ATTEMPT_FROM
+                        + " WHERE i.subscription_id = :id"
+                        + " ORDER BY po.created_at DESC, po.id DESC LIMIT :limit")
                 .param("id", subscriptionId)
                 .param("limit", DETAIL_RECENT_LIMIT)
                 .query((rs, rowNum) -> mapChargeAttempt(rs))
@@ -509,18 +517,10 @@ public class ConsoleQueryRepository {
         }
         ConsoleViews.InvoiceDetailView detail = found.get();
 
-        List<ConsoleViews.ChargeAttemptRow> attempts = jdbc.sql(
-                        """
-                        SELECT po.id, po.invoice_id, i.subscription_id, s.status AS subscription_status, s.customer_id,
-                               ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
-                               po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
-                               po.failure_reason, po.created_at, po.updated_at
-                        FROM payment_order po
-                        JOIN invoice i ON i.id = po.invoice_id
-                        JOIN subscription s ON s.id = i.subscription_id
-                        WHERE po.invoice_id = :id
-                        ORDER BY po.created_at, po.id
-                        """)
+        List<ConsoleViews.ChargeAttemptRow> attempts = jdbc.sql(CHARGE_ATTEMPT_COLUMNS
+                        + CHARGE_ATTEMPT_FROM
+                        + " WHERE po.invoice_id = :id"
+                        + " ORDER BY po.created_at, po.id")
                 .param("id", invoiceId)
                 .query((rs, rowNum) -> mapChargeAttempt(rs))
                 .list();
@@ -544,7 +544,17 @@ public class ConsoleQueryRepository {
     /** 详情页关联片段的服务端上限：够看清情况，需要全量再去列表页过滤。 */
     static final int DETAIL_RECENT_LIMIT = 5;
 
-    private static ConsoleViews.ChargeAttemptRow mapChargeAttempt(ResultSet rs) throws SQLException {
+    /** 把投影里的四个标量交给解析器折叠成一个原因（ADR 0060）。 */
+    private String stallReason(ResultSet rs) throws SQLException {
+        return stallReasonResolver.resolve(
+                rs.getString("invoice_status"),
+                rs.getString("subscription_status"),
+                rs.getInt("failed_attempts"),
+                rs.getInt("in_flight_attempts"),
+                rs.getBoolean("has_payment_method"));
+    }
+
+    private ConsoleViews.ChargeAttemptRow mapChargeAttempt(ResultSet rs) throws SQLException {
         return new ConsoleViews.ChargeAttemptRow(
                 rs.getString("id"),
                 rs.getString("invoice_id"),
@@ -558,6 +568,7 @@ public class ConsoleQueryRepository {
                 rs.getString("status"),
                 rs.getString("channel_trade_no"),
                 rs.getString("failure_reason"),
+                stallReason(rs),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());
     }

@@ -106,6 +106,11 @@ Swagger Editor、Postman 或 Apifox 调试。
   控制台在订阅号后显示状态，`PAUSED` 行标「暂停冻结」并把「重扣」换成「暂停中」——后端 409 仍保留，
   前端隐藏只是少一次白跑；订阅详情在 `PAUSED` 时提示「恢复前不会发起扣款」。
   账单投影（`Invoice`，与开放 API 共用）不加订阅状态，需要时看账单详情的来源订阅
+- 扣款停滞原因（ADR 0060）：扣款尝试行新增 `stallReason`，由 `ChargeStallReasonResolver` 按固定优先级折叠
+  `PAUSED` > `IN_FLIGHT` > `NO_PAYMENT_METHOD` > `EXHAUSTED` > `RETRY_WAIT`，后者要求失败次数已超过
+  `yichen.billing.charge.retry-delays-days` 的档位数；`null` 表示账单已收口或从未失败。
+  阶梯长度与扣款任务共用 `parseStages`，解析只有一份。扣款尝试列表与订阅/账单详情的尝试链共用同一组
+  select 列（`CHARGE_ATTEMPT_COLUMNS`），新增投影字段不会再漏改详情链
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），
