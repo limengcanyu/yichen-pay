@@ -1277,6 +1277,37 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/console/billing/subscriptions/{subscriptionId}/plan-change:
+    delete:
+      tags: [控制台]
+      summary: 撤销待生效的换套餐
+      description: |
+        清空尚未生效的换套餐登记，不改套餐、金额、账期，不产生账单与退款；没有登记时 409（ADR 0053）。
+        写 `SUBSCRIPTION_PLAN_CHANGE_CANCEL` 审计；商户用户越权与不存在统一 404。
+      operationId: consoleCancelSubscriptionPlanChange
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 撤销后的订阅；`pendingPlanCode` 为 null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/console/billing/subscriptions/{subscriptionId}/payment-method:
     post:
       tags: [控制台]
@@ -2284,6 +2315,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlanChangeQuote'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/subscriptions/{id}/plan-change:
+    delete:
+      tags: [订阅]
+      summary: 撤销待生效的换套餐
+      description: |
+        清空尚未生效的换套餐登记（`pendingPlanCode` / `pendingAmountMinor` / `pendingEffectiveAt`），
+        不改套餐、金额与账期，不产生账单与退款；没有登记或状态不允许返回 409（ADR 0053）。
+      operationId: cancelSubscriptionPlanChange
+      security: [{ApiKeyAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 撤销后的订阅；`pendingPlanCode` 为 null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionDetail'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

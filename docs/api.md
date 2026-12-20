@@ -28,6 +28,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/subscriptions/from-plan` | 按套餐编码建订阅（金额与账期由套餐推导） |
 | `GET` | `/api/subscriptions/{id}/plan-quote?planId=...` | 换套餐报价（升级返回立即生效与补差，降级返回期末） |
 | `POST` | `/api/subscriptions/{id}/plan` | 换套餐（试用期与升级立即生效，降级期末生效） |
+| `DELETE` | `/api/subscriptions/{id}/plan-change` | 撤销待生效的换套餐（无登记 409） |
 | `POST` | `/api/subscriptions/{id}/activate` | 结束试用，进入 `ACTIVE` |
 | `POST` | `/api/subscriptions/{id}/cancel` | 取消订阅（`ACTIVE` 登记为到期取消） |
 | `POST` | `/api/subscriptions/{id}/invoices` | 按当前账期出账（同账期幂等） |
@@ -122,6 +123,11 @@ Swagger Editor、Postman 或 Apifox 调试。
   `pendingEffectiveAt`），到当前账期结束后由计费任务切换并按新金额出账，**不折算、不退款、不重开账单**；
   `PAST_DUE` / `CANCELED`、归档套餐、缺在售价目、币种不一致、与当前套餐等价均 409。目标金额取套餐
   在售价目快照；目标套餐必须与订阅同商户，商户用户越权与不存在统一 404；写审计
+- 撤销待生效（ADR 0053）：`DELETE /api/subscriptions/{id}/plan-change` 与控制台
+  `DELETE /api/console/billing/subscriptions/{subscriptionId}/plan-change` 清空
+  `pendingPlanCode` / `pendingAmountMinor` / `pendingEffectiveAt`，套餐、金额、账期都不变，不产生账单与退款；
+  没有待生效登记（或状态不允许）返回 409，让前端把它当「状态已变化」处理；控制台写审计
+  `SUBSCRIPTION_PLAN_CHANGE_CANCEL`
 - 换套餐报价（ADR 0052）：`GET /api/subscriptions/{id}/plan-quote?planId=...` 与控制台
   `GET /api/console/billing/subscriptions/{subscriptionId}/plan-quote?planId=...` 共用同一段按秒折算，
   返回 `effective`（`NOW` / `NEXT_PERIOD`）、`currentAmountMinor`、`newAmountMinor`、

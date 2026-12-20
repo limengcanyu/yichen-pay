@@ -356,6 +356,33 @@ class SubscriptionTest {
     }
 
     @Test
+    @DisplayName("撤销待生效换套餐只清空登记，不动金额与账期")
+    void cancelsPendingPlanChange() {
+        Subscription subscription = activeSubscription();
+        subscription.schedulePlanChange("TEAM", Money.ofMinor(19_900, CNY), "PRC-2", NOW);
+
+        subscription.cancelPendingPlanChange(NOW.plusSeconds(60));
+
+        assertFalse(subscription.hasPendingPlanChange());
+        assertEquals("PRO", subscription.planCode());
+        assertEquals(Money.ofMinor(9_900, CNY), subscription.amount());
+        assertEquals(PERIOD_END, subscription.currentPeriodEnd());
+        assertEquals(NOW.plusSeconds(60), subscription.updatedAt());
+    }
+
+    @Test
+    @DisplayName("没有待生效登记时撤销是空操作，不刷新 updatedAt")
+    void cancelWithoutPendingIsNoop() {
+        Subscription subscription = activeSubscription();
+        Instant before = subscription.updatedAt();
+
+        subscription.cancelPendingPlanChange(NOW.plusSeconds(60));
+
+        assertFalse(subscription.hasPendingPlanChange());
+        assertEquals(before, subscription.updatedAt());
+    }
+
+    @Test
     @DisplayName("正常计费中升级立即替换金额并清空待生效登记")
     void upgradesPlanImmediately() {
         Subscription subscription = activeSubscription();

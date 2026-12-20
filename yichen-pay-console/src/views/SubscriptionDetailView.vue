@@ -79,6 +79,14 @@
                 {{ pendingAmountLabel }}
                 <div class="cell-sub time">
                   生效时间 {{ formatTime(subscription.pendingEffectiveAt) }}
+                  <el-button
+                    link
+                    type="danger"
+                    :loading="cancellingPlan"
+                    @click="cancelPendingPlan"
+                  >
+                    撤销
+                  </el-button>
                 </div>
               </div>
             </div>
@@ -346,11 +354,12 @@
 // 订阅详情：一屏看清订阅状态、支付方式、账单统计与最近账单和扣款尝试（ADR 0045）。
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, CopyDocument, Refresh } from '@element-plus/icons-vue'
 
 import {
   bindSubscriptionPaymentMethod,
+  cancelSubscriptionPlanChange,
   changeSubscriptionPlan,
   getSubscriptionDetail,
   quoteSubscriptionPlanChange,
@@ -435,6 +444,7 @@ const planOptions = ref<Plan[]>([])
 const changePlanForm = reactive({ planId: '' })
 const changePlanQuote = ref<PlanChangeQuote | null>(null)
 const quotingPlan = ref(false)
+const cancellingPlan = ref(false)
 
 async function openChangePlan(): Promise<void> {
   changePlanForm.planId = ''
@@ -447,6 +457,32 @@ async function openChangePlan(): Promise<void> {
   } catch (e) {
     planOptions.value = []
     ElMessage.error(errorMessage(e))
+  }
+}
+
+async function cancelPendingPlan(): Promise<void> {
+  const current = subscription.value
+  if (!current) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `撤销待生效的套餐 ${current.pendingPlanCode}？撤销后当前账期结束仍按 ${current.planCode} 续费。`,
+      '撤销待生效换套餐',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  cancellingPlan.value = true
+  try {
+    await cancelSubscriptionPlanChange(current.id)
+    ElMessage.success('已撤销待生效的换套餐')
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    cancellingPlan.value = false
   }
 }
 

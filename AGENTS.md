@@ -78,6 +78,7 @@
 | M40 | 存量订阅迁移到新价目 | ✅ 已完成 |
 | M41 | 订阅支付方式换卡与账期精细化 | ✅ 已完成 |
 | M42 | 订阅变更收口 | ✅ 已完成（M42-1、M42-2、M42-3） |
+| M43 | 订阅变更撤销 | ✅ 已完成（M43-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -589,6 +590,18 @@ M8-M19 摘要：
   `SubscriptionDetailView.spec.ts` 6 例（新增换卡提交与按钮文案）；设计取舍见
   `docs/adr/0048-console-payment-method-rebind.md`
 
+- M43-1 撤销待生效的换套餐登记：领域方法 `Subscription.cancelPendingPlanChange`（ADR 0051 已就位，
+  无登记时空操作、不刷新 `updatedAt`）补上入口——`SubscriptionApplicationService.cancelPendingPlanChange(
+  id, scopeMerchantId)` 用 `requireSubscription` 做存在性与商户归属校验（越权 404），
+  无 `pendingPlanCode` 或状态非 `ACTIVE` 抛 `PlanChangeRejectedException` → 409（不静默成功）；
+  开放 API `DELETE /api/subscriptions/{id}/plan-change`、控制台
+  `DELETE /api/console/billing/subscriptions/{subscriptionId}/plan-change`（审计
+  `SUBSCRIPTION_PLAN_CHANGE_CANCEL`，detail 记撤销后的套餐与金额）；**安全配置必须把该 `DELETE` 与
+  取消/结束试用/换套餐同组声明 `authenticated()` 并排在 `/api/console/billing/**` 的 `PLATFORM_ADMIN`
+  之前**；只清空待生效三字段，不动套餐、金额、账期，不产生账单与退款；控制台订阅详情「待生效」行加
+  「撤销」（`ElMessageBox.confirm`，成功后重新拉详情）；测试 core `SubscriptionTest` 2 例 +
+  `CancelPlanChangeIntegrationTest` 3 例（撤销后期末仍按原套餐出账、无登记 409、越权 404、
+  控制台审计与未登录 401）；设计取舍见 `docs/adr/0053-cancel-pending-plan-change.md`
 - M42-3 升级立即生效并按秒折算补差：core 新增 `InvoiceKind`（`PERIOD` / `PRORATION`）与
   `BillingProration`（`remaining` / `upgradeDelta`，纯整数按秒折算 `(amount×remaining + total/2)/total`），
   两侧先折算再相减；`Subscription.upgradePlanNow` 只允许 `ACTIVE` 且新价更高，立即替换

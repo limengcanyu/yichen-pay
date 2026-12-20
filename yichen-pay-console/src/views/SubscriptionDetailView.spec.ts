@@ -8,6 +8,7 @@ const {
   bindSubscriptionPaymentMethodMock,
   changeSubscriptionPlanMock,
   quoteSubscriptionPlanChangeMock,
+  cancelSubscriptionPlanChangeMock,
   listPlansMock,
   pushMock
 } = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ const {
   bindSubscriptionPaymentMethodMock: vi.fn(),
   changeSubscriptionPlanMock: vi.fn(),
   quoteSubscriptionPlanChangeMock: vi.fn(),
+  cancelSubscriptionPlanChangeMock: vi.fn(),
   listPlansMock: vi.fn(),
   pushMock: vi.fn()
 }))
@@ -29,6 +31,7 @@ vi.mock('@/api/console', () => ({
   bindSubscriptionPaymentMethod: bindSubscriptionPaymentMethodMock,
   changeSubscriptionPlan: changeSubscriptionPlanMock,
   quoteSubscriptionPlanChange: quoteSubscriptionPlanChangeMock,
+  cancelSubscriptionPlanChange: cancelSubscriptionPlanChangeMock,
   listPlans: listPlansMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -117,6 +120,7 @@ describe('SubscriptionDetailView', () => {
     bindSubscriptionPaymentMethodMock.mockReset()
     changeSubscriptionPlanMock.mockReset()
     quoteSubscriptionPlanChangeMock.mockReset()
+    cancelSubscriptionPlanChangeMock.mockReset()
     listPlansMock.mockReset()
     pushMock.mockReset()
   })
@@ -348,6 +352,35 @@ describe('SubscriptionDetailView', () => {
 
     expect(wrapper.text()).toContain('下一账期生效')
     expect(wrapper.text()).toContain('不补差')
+  })
+
+  it('待生效行可撤销，撤销后重新拉详情', async () => {
+    getSubscriptionDetailMock.mockResolvedValueOnce({
+      ...baseDetail,
+      pendingPlanCode: 'TEAM',
+      pendingAmountMinor: 29900,
+      pendingEffectiveAt: '2026-12-31T00:00:00Z'
+    })
+    getSubscriptionDetailMock.mockResolvedValue(baseDetail)
+    cancelSubscriptionPlanChangeMock.mockResolvedValue(baseDetail)
+    const wrapper = mountView()
+    await flushPromises()
+
+    const cancelButton = wrapper.findAll('button').find((item) => item.text() === '撤销')
+    expect(cancelButton).toBeTruthy()
+    await cancelButton!.trigger('click')
+    await flushPromises()
+
+    // ElMessageBox 的确认按钮走 DOM 点击（文案随 locale 变化，按主按钮定位）
+    const confirm = document.querySelector(
+      '.el-message-box__btns .el-button--primary'
+    ) as HTMLElement | null
+    expect(confirm).toBeTruthy()
+    confirm!.click()
+    await flushPromises()
+
+    expect(cancelSubscriptionPlanChangeMock).toHaveBeenCalledWith('SUB-1')
+    expect(getSubscriptionDetailMock).toHaveBeenCalledTimes(2)
   })
 
   it('逾期订阅不展示换套餐入口', async () => {

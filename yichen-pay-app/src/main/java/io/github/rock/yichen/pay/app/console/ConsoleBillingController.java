@@ -13,6 +13,7 @@ import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.Void
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -205,6 +206,24 @@ public class ConsoleBillingController {
                 scope,
                 "控制台换卡，渠道=" + detail.provider() + "，卡=" + detail.brand() + " **** " + detail.last4() + "，"
                         + detail.expMonth() + "/" + detail.expYear());
+        return detail;
+    }
+
+    /** 撤销待生效的换套餐登记：没有登记时 409，不产生账单与退款（ADR 0053）。 */
+    @DeleteMapping("/billing/subscriptions/{subscriptionId}/plan-change")
+    public SubscriptionDetail cancelPendingPlanChange(
+            @PathVariable String subscriptionId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        SubscriptionDetail detail = subscriptions.cancelPendingPlanChange(subscriptionId, scope);
+        auditRecorder.record(
+                authentication,
+                "SUBSCRIPTION_PLAN_CHANGE_CANCEL",
+                "SUBSCRIPTION",
+                subscriptionId,
+                scope,
+                "控制台撤销待生效换套餐，套餐=" + detail.planCode() + "，金额=" + detail.amountMinor());
         return detail;
     }
 

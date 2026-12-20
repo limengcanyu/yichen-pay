@@ -424,6 +424,16 @@ export async function quoteSubscriptionPlanChange(
   return data
 }
 
+/** 撤销待生效的换套餐：没有登记时后端返回 409（ADR 0053）。 */
+export async function cancelSubscriptionPlanChange(
+  subscriptionId: string
+): Promise<SubscriptionDetail> {
+  const { data } = await http.delete<SubscriptionDetail>(
+    `/billing/subscriptions/${encodeURIComponent(subscriptionId)}/plan-change`
+  )
+  return data
+}
+
 /** 换套餐：试用期与升级立即生效，降级登记到下一账期生效（ADR 0051 / 0052）。 */
 export async function changeSubscriptionPlan(
   subscriptionId: string,

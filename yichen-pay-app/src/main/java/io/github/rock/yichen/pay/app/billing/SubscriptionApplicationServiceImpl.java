@@ -156,6 +156,21 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
     }
 
     @Override
+    public SubscriptionDetail cancelPendingPlanChange(String subscriptionId, String scopeMerchantId) {
+        Subscription subscription = requireSubscription(subscriptionId, scopeMerchantId);
+        if (subscription.pendingPlanCode() == null) {
+            throw new PlanChangeRejectedException("没有待生效的换套餐登记，无需撤销");
+        }
+        if (subscription.status() != SubscriptionStatus.ACTIVE) {
+            throw new PlanChangeRejectedException(
+                    "订阅状态不允许撤销换套餐: " + subscription.status().name());
+        }
+        subscription.cancelPendingPlanChange(clock.instant());
+        subscriptions.update(subscription);
+        return toDetail(subscription);
+    }
+
+    @Override
     public PlanChangeQuote quotePlanChange(String subscriptionId, String planId, String scopeMerchantId) {
         Subscription subscription = requireSubscription(subscriptionId, scopeMerchantId);
         if (planId == null || planId.isBlank()) {

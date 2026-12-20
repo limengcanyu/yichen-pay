@@ -96,6 +96,8 @@ public class ConsoleSecurityConfig {
                         .authenticated()
                         // 取消、结束试用、手动出账、换卡、换套餐与账单作废是商户自助动作，不扣钱；
                         // 越权由用例层按 404 拒绝
+                        .requestMatchers(HttpMethod.DELETE, "/api/console/billing/subscriptions/*/plan-change")
+                        .authenticated()
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/console/billing/subscriptions/*/cancel",

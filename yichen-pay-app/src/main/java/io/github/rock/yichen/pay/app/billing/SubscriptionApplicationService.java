@@ -81,6 +81,13 @@ public interface SubscriptionApplicationService {
 
     PlanChangeQuote quotePlanChange(String subscriptionId, String planId, String scopeMerchantId);
 
+    /** 撤销尚未生效的换套餐登记；没有登记或状态不允许时 409（ADR 0053）。 */
+    default SubscriptionDetail cancelPendingPlanChange(String subscriptionId) {
+        return cancelPendingPlanChange(subscriptionId, null);
+    }
+
+    SubscriptionDetail cancelPendingPlanChange(String subscriptionId, String scopeMerchantId);
+
     default List<InvoiceDetail> listInvoices(String subscriptionId, int limit) {
         return listInvoices(subscriptionId, limit, null);
     }

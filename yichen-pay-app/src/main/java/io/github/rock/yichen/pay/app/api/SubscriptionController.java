@@ -8,6 +8,7 @@ import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -125,6 +126,15 @@ public class SubscriptionController {
     }
 
     /** 换套餐报价：升级立即生效并给出补差金额，降级回下一账期生效（ADR 0052）。 */
+    /** 撤销待生效的换套餐登记：没有登记时 409，不产生账单与退款（ADR 0053）。 */
+    @DeleteMapping("/{id}/plan-change")
+    public SubscriptionApplicationService.SubscriptionDetail cancelPendingPlanChange(
+            @PathVariable String id,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        return service.cancelPendingPlanChange(id, ApiMerchantScope.of(merchantKey, merchantId));
+    }
+
     @GetMapping("/{id}/plan-quote")
     public SubscriptionApplicationService.PlanChangeQuote quotePlanChange(
             @PathVariable String id,

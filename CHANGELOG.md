@@ -7,6 +7,10 @@
 
 ### 新增
 
+- M43-1 撤销待生效的换套餐登记：开放 API `DELETE /api/subscriptions/{id}/plan-change` 与控制台
+  `DELETE /api/console/billing/subscriptions/{subscriptionId}/plan-change`（审计
+  `SUBSCRIPTION_PLAN_CHANGE_CANCEL`）清空 `pending_plan_code` / 金额 / 价目，套餐与账期不变，
+  不产生账单与退款；没有待生效登记时 409；控制台订阅详情待生效行新增「撤销」按钮（ADR 0053）
 - M42-3 升级立即生效并按秒折算补差：`ACTIVE` 订阅换到更高价套餐时立即切换并按剩余时间补差，
   生成独立补差账单（`invoice_kind=PRORATION`，V24，账期从变更时刻到当前账期结束、`dueAt` 为变更时刻
   交给自动扣款任务当轮扣款），补差为 0 时不落账单但套餐照常切换；降级仍按 ADR 0051 期末生效、不退款；
