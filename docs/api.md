@@ -63,6 +63,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/reconciliation/batches?bizDate=` | 批次按单个业务日收窄（趋势柱下钻用） |
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
 | `POST` | `/api/console/reconciliation/tickets/resolve` | 批量处理差异工单（三段结果，备注必填，仅平台管理员） |
+| `GET` | `/api/console/reconciliation/tickets/aging` | 工单账龄四档积压（四档固定全量返回，商户切片） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -176,6 +177,15 @@ Swagger Editor、Postman 或 Apifox 调试。
   汇总一条会让 N 张工单只有一条可查。**权限必须显式并列声明**：`tickets/*/resolve` 是精确路径，
   不覆盖 `tickets/resolve`，漏了就落到 `authenticated()`，商户能关掉任意工单（本阶段一并修掉）。
   控制台只在工单页做「勾选当前页 + 批量处理」，已处理行不可勾选
+- 工单账龄与积压（ADR 0074）：`GET /api/console/reconciliation/tickets/aging` 给待处理工单的四档账龄
+  （`LT_1D` / `D1_3` / `D3_7` / `GT_7`）、每档条数与金额合计，外加待处理总数与最老等待秒数。
+  **四档固定全量返回、0 也在**（同 ADR 0062）：缺一块分不清「没有」和「没查」；`oldestOpenSeconds`
+  无待处理时为 `null` 而不是 0——`0` 会被读成「刚有一张」。账龄基准取注入的 `Clock` 而不是 SQL 的
+  `now()`：测试要能构造「压了 10 天」的数据并精确断言每一档。金额口径 `COALESCE(local, channel, 0)`：
+  本地侧优先（我们的账），本地没有这一笔（渠道独有）才用渠道侧；**两侧不相加**，金额不一致本质是同一笔
+  钱的两条记录，相加会算两遍。只统计 `OPEN`（已处理工单的账龄没有运营含义），商户切片沿用
+  `recon_item.merchant_id`，无主工单只对平台可见。控制台工单页顶部一行五块（待处理 + 四档），
+  账龄不受列表筛选影响——它是全部待处理的快照，按状态筛出来的是子集
 - 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
   业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
   `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block

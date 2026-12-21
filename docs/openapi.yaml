@@ -1765,6 +1765,28 @@ paths:
                 $ref: '#/components/schemas/ReconTicketRowPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/console/reconciliation/tickets/aging:
+    get:
+      tags: [控制台]
+      summary: 差异工单的账龄与积压
+      description: |
+        待处理工单按账龄分四档（`LT_1D` / `D1_3` / `D3_7` / `GT_7`），**四档固定全量返回，0 也在**——
+        缺一块分不清「没有」和「没查」（ADR 0074）。只统计 `OPEN`；账龄基准用服务端时钟。
+        金额口径为「本地侧优先，本地为空取渠道侧」的求和，**两侧不相加**（金额不一致仍是同一笔钱）。
+        `oldestOpenSeconds` 无待处理工单时为 `null` 而不是 0。商户用户只看本商户明细的工单，
+        渠道独有且匹配不上本地单的无主工单只对平台可见。只读，不写审计。
+      operationId: consoleReconciliationTicketAging
+      security:
+        - ConsoleSession: []
+      responses:
+        '200':
+          description: 账龄快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconTicketAgingView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/console/reconciliation/tickets/resolve:
     post:
       tags: [控制台]
@@ -3092,6 +3114,35 @@ components:
           type: string
           nullable: true
           description: 处理备注
+    ReconTicketAgingBucket:
+      type: object
+      required: [bucket, tickets, amountMinor]
+      properties:
+        bucket:
+          type: string
+          enum: [LT_1D, D1_3, D3_7, GT_7]
+        tickets:
+          type: integer
+          description: 该档待处理工单数
+        amountMinor:
+          type: integer
+          description: 该档金额合计（最小货币单位），单侧取值不相加；多币种不折算
+    ReconTicketAgingView:
+      type: object
+      required: [openTickets, oldestOpenSeconds, buckets]
+      properties:
+        openTickets:
+          type: integer
+          description: 待处理工单总数
+        oldestOpenSeconds:
+          type: integer
+          nullable: true
+          description: 最老待处理工单已等待秒数；没有待处理时为 null，不是 0
+        buckets:
+          type: array
+          description: 固定四档、固定顺序、0 也在
+          items:
+            $ref: '#/components/schemas/ReconTicketAgingBucket'
     ResolveTicketsRequest:
       type: object
       description: 批量处理工单的入参；remark 批量必填（单条端点仍可空）。

@@ -7,6 +7,15 @@
 
 ### 变更
 
+- M54-1 工单账龄与积压：`GET /api/console/reconciliation/tickets/aging` 给待处理工单的四档账龄
+  （`LT_1D` / `D1_3` / `D3_7` / `GT_7`）的条数与金额合计，外加待处理总数与最老等待秒数。四档**固定全量
+  返回、0 也在**；`oldestOpenSeconds` 无待处理时为 `null` 而不是 0；账龄基准取注入的 `Clock` 而不是
+  SQL 的 `now()`，测试可精确断言每一档；金额口径 `COALESCE(local, channel, 0)` 单侧取值不相加；只统计
+  `OPEN`，商户切片沿用 `recon_item.merchant_id`。控制台工单页顶部加「待处理 + 四档」五块积压快照
+  （ADR 0074）。本段踩坑：①`? - INTERVAL '1 day'` 里 JDBC 参数类型被推断成 interval，PG 报
+  `operator does not exist: timestamp with time zone > interval`，必须写 `CAST(:asOf AS timestamptz)`；
+  ②`:merchantId` 后直接接 text block 的 `GROUP BY` 会粘成 `merchantIdGROUP`（AGENTS.md 记过的坑），
+  where 两侧显式补 `"\n"`
 - M53-2 差异工单批量处理：`POST /api/console/reconciliation/tickets/resolve`，body
   `{ticketIds, remark}`，ids 去重后 1..200、备注 trim 后 1..200 字（批量必留依据，单条端点行为不变）。
   逐条独立、不加事务，返回 `{resolved, skipped, missing}` 三段 id（已处理算幂等跳过，不存在单独列出），

@@ -267,6 +267,19 @@ public final class ConsoleViews {
     /** 批量处理工单（ADR 0073）：ids 去重后 1..200，remark trim 后 1..200 字（批量必须留依据）。 */
     public record ResolveTicketsRequest(List<String> ticketIds, String remark) {}
 
+    /**
+     * 工单账龄分档（ADR 0074）：`bucket` 取 `LT_1D` / `D1_3` / `D3_7` / `GT_7`，四档固定全量返回，
+     * 0 也在。金额按「本地侧优先、缺失取渠道侧」求和，两侧不相加（同一笔钱不能算两遍）。
+     */
+    public record ReconTicketAgingBucket(String bucket, long tickets, long amountMinor) {}
+
+    /**
+     * 工单积压快照（ADR 0074）：{@code oldestOpenSeconds} 无待处理工单时为 null，不是 0——
+     * 0 会被读成「刚有一张」，null 才是「没有」。
+     */
+    public record ReconTicketAgingView(
+            long openTickets, Long oldestOpenSeconds, List<ReconTicketAgingBucket> buckets) {}
+
     /** Webhook 配置视图；secret 只返回是否已配置，不回显明文。 */
     public record WebhookConfigView(
             String merchantId,

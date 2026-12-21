@@ -15,6 +15,20 @@
     </PageHeader>
 
     <div class="panel">
+      <div class="section aging-section">
+        <div class="detail-grid">
+          <div class="detail-item">
+            <div class="label">待处理</div>
+            <div class="value strong">{{ aging?.openTickets ?? 0 }} 张</div>
+            <div class="cell-sub">{{ oldestText }}</div>
+          </div>
+          <div v-for="card in agingCards" :key="card.bucket" class="detail-item">
+            <div class="label">{{ card.label }}</div>
+            <div class="value strong">{{ card.tickets }} 张</div>
+            <div class="cell-sub">{{ formatAmount(card.amountMinor) }}</div>
+          </div>
+        </div>
+      </div>
       <div class="filter-bar">
         <el-select
           v-model="status"
@@ -148,15 +162,15 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Check, CopyDocument, Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listTickets, resolveTickets } from '@/api/console'
+import { getTicketAging, listTickets, resolveTickets } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { ReconTicketRow } from '@/api/types'
+import type { ReconTicketAgingView, ReconTicketRow } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/format'
 
@@ -175,18 +189,51 @@ const selected = ref<ReconTicketRow[]>([])
 const resolveVisible = ref(false)
 const resolving = ref(false)
 const remark = ref('')
+const aging = ref<ReconTicketAgingView | null>(null)
+
+/** 四档文案固定，顺序由服务端给（0 也在），前端只做展示不排序。 */
+const AGING_LABELS: Record<string, string> = {
+  LT_1D: '不足 1 天',
+  D1_3: '1–3 天',
+  D3_7: '3–7 天',
+  GT_7: '超过 7 天'
+}
+
+const agingCards = computed(() =>
+  (aging.value?.buckets ?? []).map((item) => ({
+    ...item,
+    label: AGING_LABELS[item.bucket] ?? item.bucket
+  }))
+)
+
+/** `oldestOpenSeconds` 为 null 表示没有待处理，不能显示成「0 天」。 */
+const oldestText = computed(() => {
+  const seconds = aging.value?.oldestOpenSeconds
+  if (seconds === null || seconds === undefined) {
+    return '当前没有待处理工单'
+  }
+  if (seconds < 86400) {
+    return '最老不足 1 天'
+  }
+  return `最老等待 ${Math.floor(seconds / 86400)} 天`
+})
 
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const data = await listTickets({
-      page: page.value,
-      size: size.value,
-      status: status.value || undefined,
-      diffType: diffType.value || undefined
-    })
+    const [data, agingData] = await Promise.all([
+      listTickets({
+        page: page.value,
+        size: size.value,
+        status: status.value || undefined,
+        diffType: diffType.value || undefined
+      }),
+      getTicketAging()
+    ])
     rows.value = data.items
     total.value = data.total
+    // 账龄不受列表筛选影响：它是「全部待处理」的积压快照，按状态筛出来的是子集
+    aging.value = agingData
     // 翻页 / 换筛选后旧勾选已不在当前页，留着会让人以为选中的是眼前的行
     selected.value = []
   } catch (e) {

@@ -89,6 +89,7 @@
 | M51 | 支付与退款按日趋势 | ✅ 已完成（M51-1、M51-2） |
 | M52 | 对账差异趋势 | ✅ 已完成（M52-1、M52-2） |
 | M53 | 差异工单 | ✅ 已完成（M53-1、M53-2） |
+| M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -811,6 +812,23 @@ ORDER BY` 看似没事，
   （部分成功三段+备注 trim+逐条审计、重复 id 去重、商户 403 且状态不变、参数校验三类 400、未登录 401）+
   `ReconciliationTicketView.spec.ts` 8 例；
   设计取舍见 `docs/adr/0073-recon-ticket-batch-resolve.md`
+- M54-1 工单账龄与积压：`GET /api/console/reconciliation/tickets/aging` 走
+  `ConsoleQueryRepository.reconTicketAging(merchantId, asOf)`，**只读投影不进 `ReconciliationService`**
+  （与 `listReconTickets` 同层）。四档 `LT_1D` / `D1_3` / `D3_7` / `GT_7` **固定全量返回、0 也在**（同
+  ADR 0062）；`oldestOpenSeconds` 无待处理时为 `null` 不是 0。账龄基准是控制器注入的 `Clock` 的 `Instant`
+  传参，**不用 SQL 的 `now()`**——否则测试只能靠 `now() - interval` 反推，「压了 10 天」和「实现算错」
+  会一起错。金额口径 `COALESCE(local, channel, 0)`：本地优先、本地为空取渠道、**两侧不相加**（金额不一致
+  是同一笔钱的两条记录）；只统计 `OPEN`；商户切片走 `recon_item.merchant_id`，无主工单只平台可见。
+  两条 SQL：分桶聚合（`GROUP BY` 的 bucket 表达式在 SQL 里算）+ 总数/最老（与分桶混写要窗口函数，
+  不值得）。**本段踩的两个坑**：①`WHEN t.created_at > :asOf - INTERVAL '1 day'` 里 JDBC 参数类型被
+  推断成 interval，PG 报 `operator does not exist: timestamp with time zone > interval`，必须写
+  `CAST(:asOf AS timestamptz)`；②`:merchantId` 后直接接 text block 的 `GROUP BY` 粘成
+  `merchantIdGROUP`（AGENTS.md 已记过两次的坑），where 两侧要显式补 `"\n"`。测试造数据也用 Java 算好
+  `Timestamp` 传参，`make_interval(?, ?)` 会因参数类型无法推断直接语法错误。前端工单页顶部一行五块
+  （待处理 + 四档），账龄**不受列表状态筛选影响**（它是全部待处理的快照，筛出来的是子集）。
+  测试 `ReconTicketAgingIntegrationTest` 4 例（四档与单侧金额、空态 null 与四档全 0、商户切片含无主、
+  未登录 401）+ `ReconciliationTicketView.spec.ts` 10 例；
+  设计取舍见 `docs/adr/0074-recon-ticket-aging.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

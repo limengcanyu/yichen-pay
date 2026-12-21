@@ -173,6 +173,21 @@ export interface ReconTicketRow {
   updatedAt: string
 }
 
+/** 工单账龄分档（ADR 0074）：四档固定全量返回，0 也在。 */
+export interface ReconTicketAgingBucket {
+  bucket: 'LT_1D' | 'D1_3' | 'D3_7' | 'GT_7'
+  tickets: number
+  /** 单侧金额求和：本地优先，本地为空取渠道；两侧不相加。 */
+  amountMinor: number
+}
+
+export interface ReconTicketAgingView {
+  openTickets: number
+  /** 无待处理工单时为 null，不是 0。 */
+  oldestOpenSeconds: number | null
+  buckets: ReconTicketAgingBucket[]
+}
+
 /** 批量处理工单结果（ADR 0073）：三段都是 id 列表，调用方要按结果勾掉成功的。 */
 export interface BatchResolveResult {
   /** 本次真正从待处理改成已处理的。 */

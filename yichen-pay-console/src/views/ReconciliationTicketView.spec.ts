@@ -6,9 +6,10 @@ import { nextTick } from 'vue'
 import ReconciliationTicketView from '@/views/ReconciliationTicketView.vue'
 import type { ReconTicketRow } from '@/api/types'
 
-const { listTicketsMock, resolveTicketsMock, pushMock } = vi.hoisted(() => ({
+const { listTicketsMock, resolveTicketsMock, ticketAgingMock, pushMock } = vi.hoisted(() => ({
   listTicketsMock: vi.fn(),
   resolveTicketsMock: vi.fn(),
+  ticketAgingMock: vi.fn(),
   pushMock: vi.fn()
 }))
 
@@ -20,6 +21,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/console', () => ({
   listTickets: listTicketsMock,
   resolveTickets: resolveTicketsMock,
+  getTicketAging: ticketAgingMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -85,6 +87,16 @@ describe('ReconciliationTicketView', () => {
       .mockReset()
       .mockResolvedValue({ items: tickets, total: 2, page: 0, size: 20, totalPages: 1 })
     resolveTicketsMock.mockReset().mockResolvedValue({ resolved: [], skipped: [], missing: [] })
+    ticketAgingMock.mockReset().mockResolvedValue({
+      openTickets: 2,
+      oldestOpenSeconds: 900000,
+      buckets: [
+        { bucket: 'LT_1D', tickets: 1, amountMinor: 1000 },
+        { bucket: 'D1_3', tickets: 1, amountMinor: 1200 },
+        { bucket: 'D3_7', tickets: 0, amountMinor: 0 },
+        { bucket: 'GT_7', tickets: 0, amountMinor: 0 }
+      ]
+    })
     pushMock.mockReset()
   })
 
@@ -158,6 +170,41 @@ describe('ReconciliationTicketView', () => {
       name: 'reconciliation-detail',
       params: { batchId: 'RB-1' }
     })
+  })
+
+  it('顶部展示账龄四档与最老等待，0 档也渲染', async () => {
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+    await nextTick()
+
+    expect(ticketAgingMock).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('待处理')
+    expect(wrapper.text()).toContain('最老等待 10 天')
+    expect(wrapper.text()).toContain('不足 1 天')
+    expect(wrapper.text()).toContain('1–3 天')
+    expect(wrapper.text()).toContain('3–7 天')
+    expect(wrapper.text()).toContain('超过 7 天')
+    expect(wrapper.text()).toContain('10.00')
+    expect(wrapper.text()).toContain('12.00')
+  })
+
+  it('没有待处理工单时最老等待显示「当前没有」，不是 0 天', async () => {
+    ticketAgingMock.mockResolvedValue({
+      openTickets: 0,
+      oldestOpenSeconds: null,
+      buckets: [
+        { bucket: 'LT_1D', tickets: 0, amountMinor: 0 },
+        { bucket: 'D1_3', tickets: 0, amountMinor: 0 },
+        { bucket: 'D3_7', tickets: 0, amountMinor: 0 },
+        { bucket: 'GT_7', tickets: 0, amountMinor: 0 }
+      ]
+    })
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+    await nextTick()
+
+    expect(wrapper.text()).toContain('当前没有待处理工单')
+    expect(wrapper.text()).not.toContain('最老等待 0 天')
   })
 
   it('勾选待处理工单后批量处理：备注必填，提交带 id 列表，toast 三段结果并刷新', async () => {

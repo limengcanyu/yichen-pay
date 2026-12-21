@@ -561,6 +561,86 @@ public class ConsoleQueryRepository {
      * <p>条件是等值过滤，用 {@code WHERE 1 = 1} 累加而不是在 text block 后面拼字符串：
      * 后者少一个空格就会变成 {@code FROM xWHERE}（ADR 0071 踩过）。
      */
+    /**
+     * 工单账龄分档（ADR 0074）：只统计 `OPEN`，按服务端时钟算账龄，四档固定全量返回（0 也在）。
+     *
+     * <p>金额口径 `COALESCE(local, channel, 0)`——两侧相加会把同一笔钱算两遍；都取渠道侧则「本地独有」时
+     * 金额恒为 0。商户切片走 `recon_item.merchant_id`（与 ADR 0072 同口径）。
+     */
+    public ConsoleViews.ReconTicketAgingView reconTicketAging(String merchantId, Instant asOf) {
+        StringBuilder where = new StringBuilder(" WHERE t.status = 'OPEN'");
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("asOf", Timestamp.from(asOf));
+        if (merchantId != null) {
+            where.append(" AND i.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+
+        Map<String, ConsoleViews.ReconTicketAgingBucket> found = new LinkedHashMap<>();
+        jdbc.sql(
+                        """
+                        SELECT CASE
+                                 WHEN t.created_at > CAST(:asOf AS timestamptz) - INTERVAL '1 day' THEN 'LT_1D'
+                                 WHEN t.created_at > CAST(:asOf AS timestamptz) - INTERVAL '3 days' THEN 'D1_3'
+                                 WHEN t.created_at > CAST(:asOf AS timestamptz) - INTERVAL '7 days' THEN 'D3_7'
+                                 ELSE 'GT_7'
+                               END AS bucket,
+                               COUNT(*) AS tickets,
+                               COALESCE(SUM(COALESCE(i.local_amount_minor, i.channel_amount_minor, 0)), 0)
+                                   AS amount_minor
+                        FROM recon_diff_ticket t
+                        JOIN recon_item i ON i.id = t.recon_item_id
+                        """
+                                // where 两侧都要显式换行：text block 吃掉首个换行，`:merchantId` 会粘成
+                                // `merchantIdGROUP`（AGENTS.md 记过两次的坑）
+                                + "\n"
+                                + where
+                                + "\n"
+                                + """
+                                GROUP BY bucket
+                                """)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ReconTicketAgingBucket(
+                        rs.getString("bucket"), rs.getLong("tickets"), rs.getLong("amount_minor")))
+                .list()
+                .forEach(bucket -> found.put(bucket.bucket(), bucket));
+
+        // 固定按档位顺序全量返回：前端卡片布局稳定，也避免「没有」被当成「没查」
+        List<ConsoleViews.ReconTicketAgingBucket> buckets = new ArrayList<>();
+        for (String bucket : List.of("LT_1D", "D1_3", "D3_7", "GT_7")) {
+            buckets.add(found.getOrDefault(bucket, new ConsoleViews.ReconTicketAgingBucket(bucket, 0, 0)));
+        }
+
+        // 总数与最老等待单独一条：与分桶聚合混在一起要写窗口函数，不值得
+        StringBuilder summaryWhere = new StringBuilder(" WHERE t.status = 'OPEN'");
+        Map<String, Object> summaryParams = new LinkedHashMap<>();
+        if (merchantId != null) {
+            summaryWhere.append(" AND i.merchant_id = :merchantId");
+            summaryParams.put("merchantId", merchantId);
+        }
+        Map<String, Object> summary = jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS open_tickets, MIN(t.created_at) AS oldest
+                        FROM recon_diff_ticket t
+                        JOIN recon_item i ON i.id = t.recon_item_id
+                        """
+                                + summaryWhere)
+                .params(summaryParams)
+                .query((rs, rowNum) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("openTickets", rs.getLong("open_tickets"));
+                    row.put("oldest", rs.getTimestamp("oldest"));
+                    return row;
+                })
+                .single();
+        long openTickets = (Long) summary.get("openTickets");
+        Timestamp oldest = (Timestamp) summary.get("oldest");
+        Long oldestOpenSeconds = oldest == null
+                ? null
+                : Math.max(0L, asOf.getEpochSecond() - oldest.toInstant().getEpochSecond());
+        return new ConsoleViews.ReconTicketAgingView(openTickets, oldestOpenSeconds, buckets);
+    }
+
     public ConsoleViews.PageResponse<ConsoleViews.ReconTicketRow> listReconTickets(
             String merchantId, String status, String diffType, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");

@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.console;
 import io.github.rock.yichen.pay.app.reconciliation.ChannelStatementImportService;
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -39,6 +40,7 @@ public class ConsoleReconciliationController {
     private final ReconciliationService reconciliationService;
     private final ChannelStatementImportService statementImportService;
     private final ConsoleAuditRecorder auditRecorder;
+    private final Clock clock;
     /** 批量处理工单的条数上限（ADR 0073）：一页最多 100 条，200 留余量。 */
     private static final int MAX_BATCH_TICKETS = 200;
 
@@ -53,11 +55,13 @@ public class ConsoleReconciliationController {
             ReconciliationService reconciliationService,
             ChannelStatementImportService statementImportService,
             ConsoleAuditRecorder auditRecorder,
+            Clock clock,
             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone) {
         this.queryRepository = queryRepository;
         this.reconciliationService = reconciliationService;
         this.statementImportService = statementImportService;
         this.auditRecorder = auditRecorder;
+        this.clock = clock;
         this.reconciliationZone = ZoneId.of(reconciliationZone);
     }
 
@@ -206,6 +210,17 @@ public class ConsoleReconciliationController {
                 "",
                 request.remark() == null ? "" : request.remark());
         return ticket;
+    }
+
+    /**
+     * 工单账龄与积压（ADR 0074）：只读快照，四档固定全量返回（0 也在），商户只看本商户切片。
+     *
+     * <p>账龄基准用注入的 {@code Clock} 而不是 SQL 的 {@code now()}：测试要能构造「压了 10 天」的数据并
+     * 精确断言每一档，实现与用例共用同一个时间点。
+     */
+    @GetMapping("/reconciliation/tickets/aging")
+    public ConsoleViews.ReconTicketAgingView reconTicketAging(@AuthenticationPrincipal ConsoleUser user) {
+        return queryRepository.reconTicketAging(ConsoleSupport.tenantScope(user), clock.instant());
     }
 
     /**

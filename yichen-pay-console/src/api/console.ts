@@ -2,6 +2,7 @@ import { http } from './http'
 import type {
   AuditLogRow,
   BatchDetail,
+  ReconTicketAgingView,
   BatchResolveResult,
   ChannelStatement,
   ChargeAttempt,
@@ -264,6 +265,12 @@ export async function listTickets(query: TicketQuery): Promise<PageResult<ReconT
   const { data } = await http.get<PageResult<ReconTicketRow>>('/reconciliation/tickets', {
     params: query
   })
+  return data
+}
+
+/** 工单账龄与积压（ADR 0074）：只读快照，四档固定全量返回。 */
+export async function getTicketAging(): Promise<ReconTicketAgingView> {
+  const { data } = await http.get<ReconTicketAgingView>('/reconciliation/tickets/aging')
   return data
 }
 
