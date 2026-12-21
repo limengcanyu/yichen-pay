@@ -24,7 +24,9 @@
         <el-table-column label="退款单号" min-width="210">
           <template #default="{ row }">
             <div class="id-cell">
-              <span class="mono" :title="row.id">{{ shortId(row.id) }}</span>
+              <el-link type="primary" class="mono" :title="row.id" @click="openRefund(row.id)">
+                {{ shortId(row.id) }}
+              </el-link>
               <button class="copy-btn" title="复制单号" @click="copyText(row.id)">
                 <el-icon><CopyDocument /></el-icon>
               </button>
@@ -157,6 +159,10 @@ function onSizeChange(value: number): void {
   size.value = value
   page.value = 0
   load()
+}
+
+function openRefund(id: string): void {
+  router.push({ name: 'refund-detail', params: { id } })
 }
 
 function openPayment(paymentOrderId: string): void {

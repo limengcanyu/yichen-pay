@@ -128,6 +128,12 @@ Swagger Editor、Postman 或 Apifox 调试。
   金额不符，避免「没记账」被误报成「记错数」；支付链覆盖 `SUCCEEDED`、`PARTIALLY_REFUNDED`、`REFUNDED`
   三个状态（退过款的单最容易被人工动过）。`checkedPayments` / `checkedRefunds` 是扫描条数而非差异数；
   三类分桶固定全量返回。只读、不写审计、**不提供补账动作**，且刻意只给平台管理员
+- 退款单详情（ADR 0065）：`GET /api/console/refunds/{id}` 返回退款本体、来源支付单摘要（金额、累计退款、
+  可退余额、状态、渠道与渠道交易号）与凭证摘要（凭证号 `JE-REFUND-<退款单号>`、发生时间、借贷合计）。
+  退款单没有 `merchant_id`，商户归属沿 `payment_order_id` 继承，越权与不存在统一 404；
+  `ledger` 为 `null` 只表示「未入账」——只有退款成功才记账，处理中与失败本来就没有凭证，
+  该不该有凭证由账本一致性巡检统一判定，详情不做判定。凭证号前缀与记账端共用
+  `PaymentPosting` 的常量，巡检 SQL 改用参数绑定同一个前缀
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

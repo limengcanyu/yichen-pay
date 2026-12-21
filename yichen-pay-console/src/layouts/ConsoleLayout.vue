@@ -151,6 +151,7 @@ const pageTitle = computed(() => {
   const path = route.path
   if (path.startsWith('/payments/')) return '支付单详情'
   if (path.startsWith('/payments')) return '支付单'
+  if (path.startsWith('/refunds/')) return '退款详情'
   if (path.startsWith('/refunds')) return '退款单'
   if (path.startsWith('/api-keys')) return '我的 API Key'
   if (path.startsWith('/webhooks')) return 'Webhook 投递'

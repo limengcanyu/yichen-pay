@@ -29,6 +29,11 @@ const router = createRouter({
         },
         { path: 'refunds', name: 'refunds', component: () => import('@/views/RefundListView.vue') },
         {
+          path: 'refunds/:id',
+          name: 'refund-detail',
+          component: () => import('@/views/RefundDetailView.vue')
+        },
+        {
           path: 'api-keys',
           name: 'api-keys',
           component: () => import('@/views/MyApiKeysView.vue')

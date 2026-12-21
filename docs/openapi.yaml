@@ -1762,6 +1762,31 @@ paths:
                 $ref: '#/components/schemas/RefundPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/console/refunds/{id}:
+    get:
+      tags: [控制台]
+      summary: 查询退款单详情
+      description: |
+        返回退款本体、来源支付单摘要与该退款的记账凭证摘要（ADR 0065）。
+        商户用户访问其他商户的退款单返回 404，避免泄露存在性；商户归属沿支付单继承。
+        凭证摘要为 `null` 表示未入账（退款处理中或失败时本来没有凭证），不代表账本异常，
+        该不该有凭证由账本一致性巡检统一判定。
+      operationId: consoleGetRefund
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/RefundId'
+      responses:
+        '200':
+          description: 退款单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/reconciliation/batches:
     get:
       tags: [控制台]
@@ -2658,6 +2683,14 @@ components:
       schema:
         type: string
         example: PO-0123456789abcdef
+    RefundId:
+      name: id
+      in: path
+      required: true
+      description: 退款单号
+      schema:
+        type: string
+        example: RF-0123456789abcdef
     CsrfHeader:
       name: X-XSRF-TOKEN
       in: header
@@ -4062,6 +4095,90 @@ components:
         updatedAt:
           type: string
           format: date-time
+    PaymentBrief:
+      type: object
+      required: [id, merchantOrderNo, amountMinor, refundedMinor, currency, status, createdAt]
+      properties:
+        id:
+          type: string
+          description: 支付单号
+        merchantOrderNo:
+          type: string
+        amountMinor:
+          type: integer
+          format: int64
+        refundedMinor:
+          type: integer
+          format: int64
+          description: 该支付单累计退款（含本笔）
+        currency:
+          type: string
+        status:
+          type: string
+        provider:
+          type: string
+          nullable: true
+        channelTradeNo:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    LedgerBrief:
+      type: object
+      required: [entryNo, occurredAt, debitMinor, creditMinor]
+      properties:
+        entryNo:
+          type: string
+          description: 凭证号，格式为 JE-REFUND-<退款单号>
+        occurredAt:
+          type: string
+          format: date-time
+        debitMinor:
+          type: integer
+          format: int64
+        creditMinor:
+          type: integer
+          format: int64
+    RefundDetail:
+      type: object
+      required:
+        [id, paymentOrderId, merchantId, amountMinor, currency, status, createdAt, updatedAt, payment]
+      properties:
+        id:
+          type: string
+        paymentOrderId:
+          type: string
+        merchantId:
+          type: string
+        merchantOrderNo:
+          type: string
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+        channelRefundNo:
+          type: string
+          nullable: true
+        failureReason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        payment:
+          $ref: '#/components/schemas/PaymentBrief'
+        ledger:
+          allOf:
+            - $ref: '#/components/schemas/LedgerBrief'
+          nullable: true
+          description: 未入账时为 null；退款处理中或失败时本来没有凭证，不代表账本异常
     RefundPage:
       type: object
       required: [items, total, page, size]

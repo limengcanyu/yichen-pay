@@ -3,10 +3,9 @@ import ElementPlus from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getLedgerIntegrityMock, pushMock, infoMock } = vi.hoisted(() => ({
+const { getLedgerIntegrityMock, pushMock } = vi.hoisted(() => ({
   getLedgerIntegrityMock: vi.fn(),
-  pushMock: vi.fn(),
-  infoMock: vi.fn()
+  pushMock: vi.fn()
 }))
 
 vi.mock('vue-router', () => ({
@@ -23,7 +22,7 @@ vi.mock('@/api/console', () => ({
 
 vi.mock('element-plus', async () => {
   const actual = await vi.importActual<typeof import('element-plus')>('element-plus')
-  return { ...actual, ElMessage: { ...actual.ElMessage, info: infoMock, error: vi.fn() } }
+  return { ...actual, ElMessage: { ...actual.ElMessage, error: vi.fn() } }
 })
 
 import LedgerIntegrityView from './LedgerIntegrityView.vue'
@@ -157,7 +156,7 @@ describe('LedgerIntegrityView', () => {
     expect(getLedgerIntegrityMock).toHaveBeenLastCalledWith(500)
   })
 
-  it('支付单跳支付详情，退款单提示无详情页并跳退款列表', async () => {
+  it('支付单跳支付详情，退款单跳退款详情', async () => {
     getLedgerIntegrityMock.mockResolvedValue(
       view({
         totalFindings: 2,
@@ -194,7 +193,6 @@ describe('LedgerIntegrityView', () => {
     expect(pushMock).toHaveBeenCalledWith({ name: 'payment-detail', params: { id: 'PO-1' } })
 
     await links[1].trigger('click')
-    expect(infoMock).toHaveBeenCalledWith(expect.stringContaining('RF-1'))
-    expect(pushMock).toHaveBeenLastCalledWith({ name: 'refunds' })
+    expect(pushMock).toHaveBeenLastCalledWith({ name: 'refund-detail', params: { id: 'RF-1' } })
   })
 })

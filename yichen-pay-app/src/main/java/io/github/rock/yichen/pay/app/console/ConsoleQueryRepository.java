@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.billing.ChargeStallReason;
 import io.github.rock.yichen.pay.app.billing.ChargeStallReasonResolver;
+import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -154,6 +155,84 @@ public class ConsoleQueryRepository {
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /**
+     * 退款详情（ADR 0065）：本体 join 来源支付单按租户过滤，命中后补该退款的凭证摘要。
+     *
+     * <p>退款单没有 {@code merchant_id}，商户归属沿 {@code payment_order_id} 继承（与列表同一路径）。
+     * 凭证号前缀引用 {@code PaymentPosting} 常量，与记账端同源；拿不到凭证只返回 {@code ledger = null}，
+     * 不做判定——「该不该有凭证」归 ADR 0063 的巡检。
+     */
+    public Optional<ConsoleViews.RefundDetailView> findRefundDetail(String refundId, String merchantId) {
+        StringBuilder where = new StringBuilder(" WHERE r.id = :id");
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("id", refundId);
+        if (merchantId != null) {
+            where.append(" AND p.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+
+        Optional<ConsoleViews.RefundDetailView> found = jdbc.sql(
+                        """
+                        SELECT r.id, r.payment_order_id, p.merchant_id, p.merchant_order_no,
+                               r.amount_minor, r.currency, r.status, r.channel_refund_no,
+                               r.failure_reason, r.created_at, r.updated_at,
+                               p.amount_minor AS pay_amount_minor, p.refunded_minor AS pay_refunded_minor,
+                               p.currency AS pay_currency, p.status AS pay_status, p.provider AS pay_provider,
+                               p.channel_trade_no AS pay_channel_trade_no, p.created_at AS pay_created_at
+                        FROM refund_order r
+                        JOIN payment_order p ON p.id = r.payment_order_id"""
+                                + where)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.RefundDetailView(
+                        rs.getString("id"),
+                        rs.getString("payment_order_id"),
+                        rs.getString("merchant_id"),
+                        rs.getString("merchant_order_no"),
+                        rs.getLong("amount_minor"),
+                        rs.getString("currency"),
+                        rs.getString("status"),
+                        rs.getString("channel_refund_no"),
+                        rs.getString("failure_reason"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant(),
+                        new ConsoleViews.PaymentBrief(
+                                rs.getString("payment_order_id"),
+                                rs.getString("merchant_order_no"),
+                                rs.getLong("pay_amount_minor"),
+                                rs.getLong("pay_refunded_minor"),
+                                rs.getString("pay_currency"),
+                                rs.getString("pay_status"),
+                                rs.getString("pay_provider"),
+                                rs.getString("pay_channel_trade_no"),
+                                rs.getTimestamp("pay_created_at").toInstant()),
+                        null))
+                .optional();
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        ConsoleViews.RefundDetailView detail = found.get();
+
+        Optional<ConsoleViews.LedgerBrief> ledger = jdbc.sql(
+                        """
+                        SELECT je.entry_no, je.occurred_at,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                        FROM journal_entry je
+                        LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                        WHERE je.entry_no = :entryNo
+                        GROUP BY je.entry_no, je.occurred_at
+                        """)
+                .param("entryNo", PaymentPosting.REFUND_ENTRY_PREFIX + refundId)
+                .query((rs, rowNum) -> new ConsoleViews.LedgerBrief(
+                        rs.getString("entry_no"),
+                        rs.getTimestamp("occurred_at").toInstant(),
+                        rs.getLong("debit_total"),
+                        rs.getLong("credit_total")))
+                .optional();
+
+        return Optional.of(detail.withLedger(ledger.orElse(null)));
     }
 
     public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconBatches(
@@ -378,8 +457,8 @@ public class ConsoleQueryRepository {
     /**
      * 账本一致性巡检（ADR 0063）：最近 {@code limit} 条成功单据，与按凭证号规则推导出的凭证比对。
      *
-     * <p>凭证号规则来自 {@code PaymentPosting}：支付 {@code JE-PAY-<单号>}、退款 {@code JE-REFUND-<单号>}，
-     * 规则若升级必须同步这里。两条链分开查、各自限流，避免一次全表扫描。
+     * <p>凭证号前缀引用 {@code PaymentPosting} 的常量（{@code PAYMENT_ENTRY_PREFIX} / {@code REFUND_ENTRY_PREFIX}），
+     * 与记账端同源。两条链分开查、各自限流，避免一次全表扫描。
      */
     public ConsoleViews.LedgerIntegrityView ledgerIntegrity(String merchantId, int limit) {
         LedgerScan payments = paymentLedgerFindings(merchantId, limit);
@@ -421,6 +500,7 @@ public class ConsoleQueryRepository {
             where.append(" AND po.merchant_id = :merchantId");
             params.put("merchantId", merchantId);
         }
+        params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
         params.put("limit", limit);
         List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
                         """
@@ -429,7 +509,7 @@ public class ConsoleQueryRepository {
                                COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
                                COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
                         FROM payment_order po
-                        LEFT JOIN journal_entry je ON je.entry_no = 'JE-PAY-' || po.id
+                        LEFT JOIN journal_entry je ON je.entry_no = :payPrefix || po.id
                         LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                         """
                                 + where
@@ -468,6 +548,7 @@ public class ConsoleQueryRepository {
             where.append(" AND po.merchant_id = :merchantId");
             params.put("merchantId", merchantId);
         }
+        params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
         params.put("limit", limit);
         List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
                         """
@@ -477,7 +558,7 @@ public class ConsoleQueryRepository {
                                COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
                         FROM refund_order ro
                         JOIN payment_order po ON po.id = ro.payment_order_id
-                        LEFT JOIN journal_entry je ON je.entry_no = 'JE-REFUND-' || ro.id
+                        LEFT JOIN journal_entry je ON je.entry_no = :refundPrefix || ro.id
                         LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                         """
                                 + where

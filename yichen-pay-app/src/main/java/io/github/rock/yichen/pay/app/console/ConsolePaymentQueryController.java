@@ -53,4 +53,12 @@ public class ConsolePaymentQueryController {
                 ConsoleSupport.page(page),
                 ConsoleSupport.pageSize(size));
     }
+
+    /** 退款详情（ADR 0065）：商户用户访问其他商户的退款单返回 404，不泄露存在性。 */
+    @GetMapping("/refunds/{id}")
+    public ConsoleViews.RefundDetailView getRefund(@AuthenticationPrincipal ConsoleUser user, @PathVariable String id) {
+        return queryRepository
+                .findRefundDetail(id, ConsoleSupport.tenantScope(user))
+                .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + id));
+    }
 }

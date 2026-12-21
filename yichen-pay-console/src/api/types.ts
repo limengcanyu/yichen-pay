@@ -612,3 +612,41 @@ export interface LedgerIntegrityView {
   byIssue: LedgerIntegrityBucket[]
   findings: LedgerIntegrityFinding[]
 }
+
+/** 退款详情里的来源支付单摘要：完整信息去支付详情看（ADR 0065）。 */
+export interface PaymentBrief {
+  id: string
+  merchantOrderNo: string
+  amountMinor: number
+  refundedMinor: number
+  currency: string
+  status: string
+  provider?: string | null
+  channelTradeNo?: string | null
+  createdAt: string
+}
+
+/** 退款详情里的凭证摘要；只给凭证号、发生时间与借贷合计，不展开逐条分录（ADR 0065）。 */
+export interface LedgerBrief {
+  entryNo: string
+  occurredAt: string
+  debitMinor: number
+  creditMinor: number
+}
+
+/** 退款详情：本体 + 来源支付单摘要 + 凭证摘要；`ledger` 为空表示未入账，不代表账本异常。 */
+export interface RefundOverview {
+  id: string
+  paymentOrderId: string
+  merchantId: string
+  merchantOrderNo: string
+  amountMinor: number
+  currency: string
+  status: string
+  channelRefundNo?: string | null
+  failureReason?: string | null
+  createdAt: string
+  updatedAt: string
+  payment: PaymentBrief
+  ledger?: LedgerBrief | null
+}

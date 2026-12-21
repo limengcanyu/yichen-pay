@@ -100,6 +100,60 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant updatedAt) {}
 
+    /** 退款详情里的来源支付单摘要：完整信息点单号去支付详情，这里只回答「从哪笔钱里退的」。 */
+    public record PaymentBrief(
+            String id,
+            String merchantOrderNo,
+            long amountMinor,
+            long refundedMinor,
+            String currency,
+            String status,
+            String provider,
+            String channelTradeNo,
+            Instant createdAt) {}
+
+    /**
+     * 退款详情里的凭证摘要（ADR 0065）：只给凭证号、发生时间与借贷合计，不展开逐条分录。
+     *
+     * <p>退款处理中或失败时本来就没有凭证，所以详情里 {@code ledger} 为空表示「未入账」，
+     * 不等于是账本异常——该不该有凭证由 ADR 0063 的巡检统一判定。
+     */
+    public record LedgerBrief(String entryNo, Instant occurredAt, long debitMinor, long creditMinor) {}
+
+    public record RefundDetailView(
+            String id,
+            String paymentOrderId,
+            String merchantId,
+            String merchantOrderNo,
+            long amountMinor,
+            String currency,
+            String status,
+            String channelRefundNo,
+            String failureReason,
+            Instant createdAt,
+            Instant updatedAt,
+            PaymentBrief payment,
+            LedgerBrief ledger) {
+
+        /** 主查询先建出不带凭证的详情，再补上该退款的凭证摘要。 */
+        public RefundDetailView withLedger(LedgerBrief ledger) {
+            return new RefundDetailView(
+                    id,
+                    paymentOrderId,
+                    merchantId,
+                    merchantOrderNo,
+                    amountMinor,
+                    currency,
+                    status,
+                    channelRefundNo,
+                    failureReason,
+                    createdAt,
+                    updatedAt,
+                    payment,
+                    ledger);
+        }
+    }
+
     public record ReconBatchRow(
             String id,
             LocalDate bizDate,

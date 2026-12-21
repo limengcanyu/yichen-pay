@@ -20,6 +20,7 @@ import type {
   LedgerIntegrityView,
   Merchant,
   MerchantApiKey,
+  RefundOverview,
   MerchantWebhookConfig,
   PageResult,
   Plan,
@@ -84,6 +85,12 @@ export interface RefundQuery {
 
 export async function listRefunds(query: RefundQuery): Promise<PageResult<ConsoleRefund>> {
   const { data } = await http.get<PageResult<ConsoleRefund>>('/refunds', { params: query })
+  return data
+}
+
+/** 退款详情：本体 + 来源支付单摘要 + 凭证摘要；越权与不存在后端返回 404（ADR 0065）。 */
+export async function getRefundDetail(id: string): Promise<RefundOverview> {
+  const { data } = await http.get<RefundOverview>(`/refunds/${encodeURIComponent(id)}`)
   return data
 }
 

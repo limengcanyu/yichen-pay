@@ -64,7 +64,7 @@
               >
                 {{ shortId(row.orderId) }}
               </el-link>
-              <el-link v-else type="primary" class="mono" @click="openRefunds(row.orderId)">
+              <el-link v-else type="primary" class="mono" @click="openRefund(row.orderId)">
                 {{ shortId(row.orderId) }}
               </el-link>
             </div>
@@ -199,10 +199,9 @@ function openPayment(orderId: string): void {
   router.push({ name: 'payment-detail', params: { id: orderId } })
 }
 
-/** 退款单没有详情页：跳退款列表，并把单号告诉用户，避免让人以为列表会自动筛好（ADR 0064）。 */
-function openRefunds(orderId: string): void {
-  ElMessage.info(`退款单详情页尚未提供，请在退款列表中查找 ${orderId}`)
-  router.push({ name: 'refunds' })
+/** 退款单详情由 ADR 0065 补上，差异可以直接落到退款本体与它的凭证。 */
+function openRefund(orderId: string): void {
+  router.push({ name: 'refund-detail', params: { id: orderId } })
 }
 
 async function load(): Promise<void> {

@@ -461,3 +461,13 @@ a {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- 退款详情：未入账时的中性说明（ADR 0065） ---------- */
+
+.ledger-empty p {
+  margin: 0 0 8px;
+}
+
+.ledger-empty p:last-child {
+  margin-bottom: 0;
+}

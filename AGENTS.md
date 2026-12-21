@@ -85,6 +85,7 @@
 | M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
 | M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
 | M49 | 账本一致性 | ✅ 已完成（M49-1、M49-2） |
+| M50 | 退款可观测性 | 🚧 进行中（M50-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -640,12 +641,34 @@ M8-M19 摘要：
   差异标签与时间。差异文案与配色在展示层 `ISSUE_META`（`MISSING_ENTRY`/`UNBALANCED_ENTRY` 危险、
   `AMOUNT_MISMATCH` 警示），后端只给枚举，同 `STALL_REASONS` 的做法；`limit` 选择器 100/200/500/1000
   就是它的「翻页」（接口是最近 N 条，不是分页游标）；**页面没有任何写操作**，不提供补账/忽略/标记已处理；
-  `PAYMENT` 行跳 `payment-detail`，`REFUND` 行没有详情页——先 `ElMessage.info` 报出单号再跳 `/refunds`，
-  不要假装列表能自动筛好（`RefundListView` 不读 query）；`api/types.ts` 加
+  `PAYMENT` 行跳 `payment-detail`，`REFUND` 行当时没有详情页——先 `ElMessage.info` 报出单号再跳 `/refunds`，
+  不要假装列表能自动筛好（`RefundListView` 不读 query；M50-1 已补详情页并改为直跳 `refund-detail`）；
+  `api/types.ts` 加
   `LedgerIntegrityIssue` / `LedgerIntegrityFinding` / `LedgerIntegrityBucket` / `LedgerIntegrityView`，
   `api/console.ts` 加 `getLedgerIntegrity(limit)`；测试 `LedgerIntegrityView.spec.ts` 6 例（默认 limit、
   六块数字与三桶占位、差异明细、空态、切换窗口重拉、两类单号跳转）；设计取舍见
   `docs/adr/0064-ledger-integrity-view.md`
+- M50-1 退款单详情页：`GET /api/console/refunds/{id}` 返回**本体 + 来源支付单摘要 + 凭证摘要**三块
+  （`ConsoleViews.RefundDetailView` / `PaymentBrief` / `LedgerBrief`，`withLedger` 补链同
+  `InvoiceDetailView.withChargeAttempts`）。退款单**没有 `merchant_id`**，商户归属沿 `payment_order_id`
+  `JOIN payment_order` 继承（与 `listRefunds` 同一条路径），越权与不存在统一 404。
+  凭证号前缀从字面量收敛为常量：`PaymentPosting.PAYMENT_ENTRY_PREFIX` / `REFUND_ENTRY_PREFIX`，
+  记账端、巡检 SQL 与详情查询三处同源；**巡检 SQL 里前缀要用 `params.put("payPrefix", ...)` 参数绑定**，
+  不要拼进 text block（首版写 `... = '""" + 前缀 + """' || po.id`，text block 开分隔符后必须换行，
+  编译期才报错）。
+  **凭证为 `null` 只是「未入账」，不是异常**：只有退款成功才记账，`PROCESSING` / `FAILED` 本来没有凭证，
+  页面按状态给中性文案，`SUCCEEDED` 缺凭证才提示「可能漏记」并指向账本巡检——详情页不重复实现判定
+  （口径只在 ADR 0063 的巡检）。
+  **安全配置零改动**：`/api/console/refunds` 与 `/refunds/{id}` 都落在末尾 `/api/console/**` 的
+  `authenticated()`，没有精确匹配声明参与优先级，既不要补进 `PLATFORM_ADMIN`（退款是商户自己的钱），
+  也不用补进 `authenticated()` 精确组（ADR 0045/0062 的坑只出现在前面有精确匹配抢走路径时）。
+  前端新增 `RefundDetailView.vue` 与路由 `refunds/:id`（name `refund-detail`），`RefundListView` 的退款单号
+  从纯文本改成链接，`LedgerIntegrityView` 的 `REFUND` 行改直跳详情，`ConsoleLayout.pageTitle` 加
+  「退款详情」（`/refunds/` 必须排在 `/refunds` 之前）；`api/types.ts` 加 `PaymentBrief` /
+  `LedgerBrief` / `RefundOverview`，`api/console.ts` 加 `getRefundDetail`；测试
+  `RefundDetailIntegrationTest` 4 例（本体+支付摘要+凭证、删凭证后 `ledger` 为空但状态照实、商户切片 404、
+  未登录 401）+ `RefundDetailView.spec.ts` 7 例 + `LedgerIntegrityView.spec.ts` 退款跳转改判；设计取舍见
+  `docs/adr/0065-refund-detail.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行
