@@ -540,6 +540,49 @@ export interface ChargeStallBucket {
 }
 
 /** 扣款停滞概览：按待收账单去重后按原因分桶，五个原因固定全量返回（ADR 0062）。 */
+/** 今日支付/退款统计（ADR 0077）：金额只算成功，币种沿用不拆口径。 */
+export interface OverviewOrderStats {
+  total: number
+  succeeded: number
+  failed: number
+  succeededAmountMinor: number
+}
+
+/** 今日对账积压：只统计待处理工单，最老等待为 null 表示没有待处理。 */
+export interface OverviewReconStats {
+  openTickets: number
+  oldestOpenSeconds: number | null
+}
+
+/** 账本巡检快照：扫描条数用于区分「没差异」与「没巡检」。 */
+export interface OverviewLedgerStats {
+  checkedPayments: number
+  checkedRefunds: number
+  findings: number
+}
+
+export interface OverviewWebhookStats {
+  pending: number
+  dead: number
+}
+
+export interface OverviewChargeStats {
+  stalledInvoices: number
+  stalledAmountMinor: number
+}
+
+/** 控制台运营总览（ADR 0077）：六个区块一次返回，口径与各列表页一致。 */
+export interface ConsoleOverview {
+  asOf: string
+  bizDate: string
+  payments: OverviewOrderStats
+  refunds: OverviewOrderStats
+  recon: OverviewReconStats
+  ledger: OverviewLedgerStats
+  webhook: OverviewWebhookStats
+  charge: OverviewChargeStats
+}
+
 export interface ChargeStallSummary {
   stalledInvoices: number
   stalledAmountMinor: number

@@ -1,0 +1,124 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { getOverviewMock, pushMock } = vi.hoisted(() => ({
+  getOverviewMock: vi.fn(),
+  pushMock: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: pushMock }),
+  useRoute: () => ({ path: '/overview', query: {} })
+}))
+
+vi.mock('@/api/console', () => ({
+  getOverview: getOverviewMock,
+  login: vi.fn(),
+  logout: vi.fn(),
+  fetchMe: vi.fn()
+}))
+
+import OverviewView from './OverviewView.vue'
+import { useAuthStore } from '@/stores/auth'
+
+function overview(overrides: Record<string, unknown> = {}) {
+  return {
+    asOf: '2026-12-21T06:00:00Z',
+    bizDate: '2026-12-21',
+    payments: { total: 12, succeeded: 10, failed: 2, succeededAmountMinor: 128800 },
+    refunds: { total: 3, succeeded: 2, failed: 1, succeededAmountMinor: 19900 },
+    recon: { openTickets: 2, oldestOpenSeconds: 7200 },
+    ledger: { checkedPayments: 10, checkedRefunds: 2, findings: 1 },
+    webhook: { pending: 4, dead: 1 },
+    charge: { stalledInvoices: 3, stalledAmountMinor: 59700 },
+    ...overrides
+  }
+}
+
+function mountView(admin = true) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const auth = useAuthStore()
+  auth.user = {
+    id: admin ? 'USR-ADMIN' : 'USR-MERCHANT',
+    username: admin ? 'admin' : 'merchant',
+    role: admin ? 'PLATFORM_ADMIN' : 'MERCHANT_USER',
+    merchantId: admin ? null : 'MRC-A',
+    platformAdmin: admin
+  }
+  return mount(OverviewView, { global: { plugins: [pinia, ElementPlus] } })
+}
+
+describe('OverviewView', () => {
+  beforeEach(() => {
+    getOverviewMock.mockReset().mockResolvedValue(overview())
+    pushMock.mockReset()
+  })
+
+  it('六个区块展示今日金额、积压与业务日', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(getOverviewMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('业务日 2026-12-21')
+    expect(wrapper.text()).toContain('1288.00')
+    expect(wrapper.text()).toContain('成功 10 笔 · 失败 2 笔 · 共 12 笔')
+    expect(wrapper.text()).toContain('199.00')
+    expect(wrapper.text()).toContain('2 张待处理')
+    expect(wrapper.text()).toContain('最老等待 2 小时')
+    expect(wrapper.text()).toContain('4 待投递')
+    expect(wrapper.text()).toContain('3 张账单')
+    expect(wrapper.text()).toContain('597.00')
+  })
+
+  it('账本有差异时标题显示处数并标红', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('1 处对不上')
+    expect(wrapper.text()).toContain('已巡检支付 10 条、退款 2 条')
+    expect(wrapper.find('.stat-value.text-danger').exists()).toBe(true)
+  })
+
+  it('没有扫到单据时不说成正常', async () => {
+    getOverviewMock.mockResolvedValue(
+      overview({
+        recon: { openTickets: 0, oldestOpenSeconds: null },
+        ledger: { checkedPayments: 0, checkedRefunds: 0, findings: 0 }
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前没有待处理工单')
+    expect(wrapper.text()).toContain('最近无单据可巡检')
+  })
+
+  it('总览里不放任何写操作按钮，只有刷新', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const labels = wrapper.findAll('button').map((button) => button.text())
+    expect(labels).toEqual(['刷新'])
+  })
+
+  it('点击区块跳转到对应列表页', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const link = wrapper.findAll('.el-link').find((item) => item.text() === '差异工单')
+    await link!.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith({ name: 'reconciliation-tickets' })
+  })
+
+  it('商户用户看不到账本巡检入口（该页仅管理员）', async () => {
+    const wrapper = mountView(false)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('账本巡检')
+    const link = wrapper.findAll('.el-link').find((item) => item.text() === '账本巡检')
+    expect(link).toBeUndefined()
+  })
+})

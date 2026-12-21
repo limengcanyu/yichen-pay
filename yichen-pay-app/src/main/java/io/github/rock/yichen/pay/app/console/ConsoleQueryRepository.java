@@ -1056,7 +1056,8 @@ public class ConsoleQueryRepository {
         StringBuilder where = new StringBuilder(" WHERE po.status IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
-            where.append(" AND po.merchant_id = :merchantId");
+            // 尾随空格不能省：下面拼的是文本块，开头换行会被剥离，粘起来就成了 merchantIdGROUP
+            where.append(" AND po.merchant_id = :merchantId ");
             params.put("merchantId", merchantId);
         }
         params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
@@ -1104,7 +1105,8 @@ public class ConsoleQueryRepository {
         StringBuilder where = new StringBuilder(" WHERE ro.status = 'SUCCEEDED'");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
-            where.append(" AND po.merchant_id = :merchantId");
+            // 尾随空格不能省：下面拼的是文本块，开头换行会被剥离，粘起来就成了 merchantIdGROUP
+            where.append(" AND po.merchant_id = :merchantId ");
             params.put("merchantId", merchantId);
         }
         params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
@@ -1710,6 +1712,93 @@ public class ConsoleQueryRepository {
                 })
                 .single();
     }
+
+    /**
+     * 运营总览（ADR 0077）：六个区块复用一个入口，全部是既有口径的复用，不定义第二套统计。
+     *
+     * <p>「今日」按 {@code zone} 的本地日算半开区间 {@code [from, to)}，由调用方传注入 Clock 推出的时间点；
+     * 支付按 {@code created_at}、退款按 {@code refund_order.created_at}，金额只累加成功。
+     */
+    public ConsoleViews.ConsoleOverviewView overview(String merchantId, Instant asOf, ZoneId zone) {
+        LocalDate bizDate = asOf.atZone(zone).toLocalDate();
+        Instant from = bizDate.atStartOfDay(zone).toInstant();
+        Instant to = bizDate.plusDays(1).atStartOfDay(zone).toInstant();
+
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("from", Timestamp.from(from));
+        params.put("to", Timestamp.from(to));
+        if (merchantId != null) {
+            params.put("merchantId", merchantId);
+        }
+        String paymentScope = merchantId == null ? "" : " AND merchant_id = :merchantId";
+        String refundScope = merchantId == null ? "" : " AND po.merchant_id = :merchantId";
+
+        ConsoleViews.OverviewOrderStats payments = jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS total,
+                               COUNT(*) FILTER (WHERE status = 'SUCCEEDED') AS succeeded,
+                               COUNT(*) FILTER (WHERE status = 'FAILED') AS failed,
+                               COALESCE(SUM(amount_minor) FILTER (WHERE status = 'SUCCEEDED'), 0) AS amount
+                        FROM payment_order
+                        WHERE created_at >= :from AND created_at < :to"""
+                                + paymentScope)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.OverviewOrderStats(
+                        rs.getLong("total"), rs.getLong("succeeded"), rs.getLong("failed"), rs.getLong("amount")))
+                .single();
+
+        // 退款单没有 merchant_id，商户切片经所属支付单 join
+        ConsoleViews.OverviewOrderStats refunds = jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS total,
+                               COUNT(*) FILTER (WHERE ro.status = 'SUCCEEDED') AS succeeded,
+                               COUNT(*) FILTER (WHERE ro.status = 'FAILED') AS failed,
+                               COALESCE(SUM(ro.amount_minor) FILTER (WHERE ro.status = 'SUCCEEDED'), 0) AS amount
+                        FROM refund_order ro
+                        JOIN payment_order po ON po.id = ro.payment_order_id
+                        WHERE ro.created_at >= :from AND ro.created_at < :to"""
+                                + refundScope)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.OverviewOrderStats(
+                        rs.getLong("total"), rs.getLong("succeeded"), rs.getLong("failed"), rs.getLong("amount")))
+                .single();
+
+        // 积压只数 OPEN；最老等待与账龄端点同口径（null 表示没有待处理）
+        record ReconRow(long openTickets, Timestamp oldest) {}
+        ReconRow recon = jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS open_tickets, MIN(t.created_at) AS oldest
+                        FROM recon_diff_ticket t
+                        JOIN recon_item i ON i.id = t.recon_item_id
+                        WHERE t.status = 'OPEN'"""
+                                + (merchantId == null ? "" : " AND i.merchant_id = :merchantId")
+                                + "\n")
+                .params(params)
+                .query((rs, rowNum) -> new ReconRow(rs.getLong("open_tickets"), rs.getTimestamp("oldest")))
+                .single();
+        Long oldestSeconds = recon.oldest() == null
+                ? null
+                : Math.max(0, asOf.getEpochSecond() - recon.oldest().toInstant().getEpochSecond());
+
+        // 巡检只扫最近 50 条：首页要的是「有没有差异」，不是全量审计
+        ConsoleViews.LedgerIntegrityView ledgerView = ledgerIntegrity(merchantId, OVERVIEW_LEDGER_LIMIT);
+        ConsoleViews.WebhookDeliverySummary webhookView = webhookDeliverySummary(merchantId);
+        ConsoleViews.ChargeStallSummaryView chargeView = summarizeChargeStalls(merchantId);
+
+        return new ConsoleViews.ConsoleOverviewView(
+                asOf,
+                bizDate,
+                payments,
+                refunds,
+                new ConsoleViews.OverviewReconStats(recon.openTickets(), oldestSeconds),
+                new ConsoleViews.OverviewLedgerStats(
+                        ledgerView.checkedPayments(), ledgerView.checkedRefunds(), ledgerView.totalFindings()),
+                new ConsoleViews.OverviewWebhookStats(webhookView.pending(), webhookView.dead()),
+                new ConsoleViews.OverviewChargeStats(chargeView.stalledInvoices(), chargeView.stalledAmountMinor()));
+    }
+
+    /** 概览里账本巡检的扫描上限（ADR 0077）：首页只看「最近有没有对不上的」，不做全量。 */
+    private static final int OVERVIEW_LEDGER_LIMIT = 50;
 
     /** 渠道流水按业务日区间查询，provider 为空表示不区分渠道。 */
     public ConsoleViews.PageResponse<ConsoleViews.ChannelStatementRow> listChannelStatements(

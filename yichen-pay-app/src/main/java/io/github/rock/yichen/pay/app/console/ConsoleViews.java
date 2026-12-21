@@ -273,6 +273,36 @@ public final class ConsoleViews {
      */
     public record ReconTicketTimelineEntry(String action, String actor, String detail, Instant createdAt) {}
 
+    /** 今日支付/退款统计（ADR 0077）：只统计半开区间内的创建时间，金额只算成功。 */
+    public record OverviewOrderStats(long total, long succeeded, long failed, long succeededAmountMinor) {}
+
+    /** 今日对账积压（ADR 0077）：只统计 `OPEN`，最老等待为 null 表示没有待处理。 */
+    public record OverviewReconStats(long openTickets, Long oldestOpenSeconds) {}
+
+    /** 账本巡检快照（ADR 0077）：扫描条数用于区分「没差异」与「没巡检」。 */
+    public record OverviewLedgerStats(int checkedPayments, int checkedRefunds, long findings) {}
+
+    /** Webhook 积压（ADR 0077）：只给待投递与死信，SENT 对首页没有意义。 */
+    public record OverviewWebhookStats(long pending, long dead) {}
+
+    /** 扣款停滞（ADR 0077）：与扣款尝试页同一口径（一张账单只落一个桶）。 */
+    public record OverviewChargeStats(long stalledInvoices, long stalledAmountMinor) {}
+
+    /**
+     * 控制台运营总览（ADR 0077）：六个区块一次返回，全部复用各页面已有的只读投影。
+     *
+     * <p>口径耦合是已知成本：任何区块改了统计方式，必须同步这里与对应页面，否则首页与列表会互相打脸。
+     */
+    public record ConsoleOverviewView(
+            Instant asOf,
+            LocalDate bizDate,
+            OverviewOrderStats payments,
+            OverviewOrderStats refunds,
+            OverviewReconStats recon,
+            OverviewLedgerStats ledger,
+            OverviewWebhookStats webhook,
+            OverviewChargeStats charge) {}
+
     /**
      * 工单对应的本地单据（ADR 0076）：只给跳转与确认身份所需的最小字段，不复刻单据详情。
      * {@code null} 表示本地没有这张单（`CHANNEL_ONLY` 天生如此），不是错误。

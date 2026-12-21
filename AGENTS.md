@@ -91,6 +91,7 @@
 | M53 | 差异工单 | ✅ 已完成（M53-1、M53-2） |
 | M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
 | M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
+| M56 | 控制台运营总览 | ✅ 已完成（M56-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -856,6 +857,21 @@ ORDER BY` 看似没事，
   测试 `ReconTicketDetailIntegrationTest` 加 2 例（支付单反查 + 本地无单为 null、退款单经支付单取渠道）；
   前端详情页「本地单号」行按 `kind` 跳 `payment-detail` / `refund-detail`，spec +3 例。
   设计取舍见 `docs/adr/0076-recon-ticket-local-order.md`
+- M56-1 控制台运营总览：`GET /api/console/overview` 一次返回六个区块（今日支付/退款、对账积压、账本巡检、
+  Webhook 积压、扣款停滞），全部**复用既有只读投影**（`webhookDeliverySummary` / `summarizeChargeStalls` /
+  `ledgerIntegrity` + 两条自己写的计数 SQL），不新增表、不改领域、不写审计。核心决策是「概览不定义第二套
+  口径」：任何区块改了统计方式必须同步这里，否则首页与列表互相打脸。「今日」由注入的 `Clock` + 对账时区算
+  半开区间（测试要能造「昨天的单不算今天」）；支付按 `created_at`、退款按 `refund_order.created_at`，金额只
+  累加成功，中间态只计笔数；退款单无 `merchant_id`，商户切片经 `payment_order` join。`ledger` 给扫描条数 +
+  差异条数：都为 0 时前端显示「最近无单据可巡检」而不是「一切正常」。首页只放跳转不放动作（「一键重扣」这类
+  按钮不能出现在最易误点的位置）。**顺带修掉一个潜伏 bug**：`paymentLedgerFindings` / `refundLedgerFindings`
+  的商户分支 `where.append(" AND po.merchant_id = :merchantId")` 没有尾随空格，拼文本块时粘成
+  `merchantIdGROUP`——此前账本巡检只给管理员（`merchantId` 恒为 null）从未触发，概览对商户切片调用当场暴露；
+  两处都补了空格（同 AGENTS 记录的 `merchantIdGROUP` 坑）。`ConsoleSecurityConfig` 无需改动（`/overview`
+  落 `/api/console/**` 的 `authenticated()`）。前端新增 `/overview` 并把默认首页从 `/payments` 改过来，
+  六块卡片（账本差异标红、商户不显示账本巡检入口），spec 6 例；后端 `ConsoleOverviewIntegrationTest` 5 例
+  （今日口径与昨日排除、只数 OPEN 与 oldest 为 null、Webhook 与扣款停滞、账本扫描数与差异数、商户切片 + 401）。
+  设计取舍见 `docs/adr/0077-console-overview.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

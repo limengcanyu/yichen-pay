@@ -8,6 +8,7 @@ import io.github.rock.yichen.pay.app.console.ConsoleAuditLogController;
 import io.github.rock.yichen.pay.app.console.ConsoleAuthController;
 import io.github.rock.yichen.pay.app.console.ConsoleBillingController;
 import io.github.rock.yichen.pay.app.console.ConsoleMerchantController;
+import io.github.rock.yichen.pay.app.console.ConsoleOverviewController;
 import io.github.rock.yichen.pay.app.console.ConsolePaymentQueryController;
 import io.github.rock.yichen.pay.app.console.ConsolePlanController;
 import io.github.rock.yichen.pay.app.console.ConsoleReconciliationController;
@@ -86,7 +87,8 @@ class OpenApiContractTest {
                 ConsoleStatsController.class,
                 ConsoleMerchantController.class,
                 ConsoleWebhookController.class,
-                ConsoleAuditLogController.class)) {
+                ConsoleAuditLogController.class,
+                ConsoleOverviewController.class)) {
             String base = "";
             RequestMapping root = controller.getAnnotation(RequestMapping.class);
             if (root != null && root.value().length > 0) {

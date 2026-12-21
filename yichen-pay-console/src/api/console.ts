@@ -8,6 +8,7 @@ import type {
   ChargeAttempt,
   ChargeRetryResult,
   ChargeStallSummary,
+  ConsoleOverview,
   ConsolePayment,
   PaymentDetail,
   ConsoleRefund,
@@ -633,5 +634,11 @@ export async function getReconciliationDaily(
   const { data } = await http.get<ReconciliationDailyView>('/reconciliation/daily', {
     params: query
   })
+  return data
+}
+
+/** 运营总览（ADR 0077）：一次请求拿六个区块，「今日」由服务端按对账时区算。 */
+export async function getOverview(): Promise<ConsoleOverview> {
+  const { data } = await http.get<ConsoleOverview>('/overview')
   return data
 }

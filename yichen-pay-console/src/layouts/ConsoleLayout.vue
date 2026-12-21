@@ -60,7 +60,7 @@
     <div class="body">
       <header class="topbar">
         <el-breadcrumb separator="/">
-          <el-breadcrumb-item :to="{ path: '/payments' }">控制台</el-breadcrumb-item>
+          <el-breadcrumb-item :to="{ path: '/overview' }">控制台</el-breadcrumb-item>
           <el-breadcrumb-item>{{ pageTitle }}</el-breadcrumb-item>
         </el-breadcrumb>
 
@@ -113,6 +113,7 @@ import {
   Goods,
   Key,
   Memo,
+  Odometer,
   RefreshLeft,
   Shop,
   Tickets,
@@ -128,6 +129,7 @@ const router = useRouter()
 const auth = useAuthStore()
 
 const tradeNav = [
+  { path: '/overview', label: '运营总览', icon: Odometer },
   { path: '/payments', label: '支付单', icon: Wallet },
   { path: '/refunds', label: '退款单', icon: RefreshLeft },
   { path: '/webhooks', label: 'Webhook 投递', icon: Bell },
@@ -151,6 +153,7 @@ const adminNav = [
 
 const pageTitle = computed(() => {
   const path = route.path
+  if (path.startsWith('/overview')) return '运营总览'
   if (path.startsWith('/payments/')) return '支付单详情'
   if (path.startsWith('/payments')) return '支付单'
   if (path.startsWith('/refunds/')) return '退款详情'

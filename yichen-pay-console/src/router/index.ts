@@ -16,7 +16,12 @@ const router = createRouter({
       path: '/',
       component: ConsoleLayout,
       children: [
-        { path: '', redirect: '/payments' },
+        { path: '', redirect: '/overview' },
+        {
+          path: 'overview',
+          name: 'overview',
+          component: () => import('@/views/OverviewView.vue')
+        },
         {
           path: 'payments',
           name: 'payments',

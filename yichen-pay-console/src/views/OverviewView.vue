@@ -1,0 +1,207 @@
+<template>
+  <div>
+    <PageHeader title="运营总览" description="今天的钱与积压一屏看完，数字与各列表页同一口径">
+      <template #actions>
+        <span class="muted biz-date">业务日 {{ data?.bizDate || '-' }}</span>
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      </template>
+    </PageHeader>
+
+    <div v-loading="loading" class="overview-grid">
+      <section class="panel section stat-card">
+        <div class="section-head">
+          <h3 class="section-title">今日支付</h3>
+          <el-link type="primary" @click="go('payments')">支付单</el-link>
+        </div>
+        <div class="stat-value">{{ formatAmount(data?.payments.succeededAmountMinor) }}</div>
+        <div class="stat-line">
+          成功 {{ data?.payments.succeeded ?? 0 }} 笔 · 失败 {{ data?.payments.failed ?? 0 }} 笔 ·
+          共 {{ data?.payments.total ?? 0 }} 笔
+        </div>
+      </section>
+
+      <section class="panel section stat-card">
+        <div class="section-head">
+          <h3 class="section-title">今日退款</h3>
+          <el-link type="primary" @click="go('refunds')">退款单</el-link>
+        </div>
+        <div class="stat-value">{{ formatAmount(data?.refunds.succeededAmountMinor) }}</div>
+        <div class="stat-line">
+          成功 {{ data?.refunds.succeeded ?? 0 }} 笔 · 失败 {{ data?.refunds.failed ?? 0 }} 笔 · 共
+          {{ data?.refunds.total ?? 0 }} 笔
+        </div>
+      </section>
+
+      <section class="panel section stat-card">
+        <div class="section-head">
+          <h3 class="section-title">对账积压</h3>
+          <el-link type="primary" @click="go('reconciliation-tickets')">差异工单</el-link>
+        </div>
+        <div class="stat-value" :class="reconTone">{{ data?.recon.openTickets ?? 0 }} 张待处理</div>
+        <div class="stat-line">{{ reconOldestText }}</div>
+      </section>
+
+      <section class="panel section stat-card">
+        <div class="section-head">
+          <h3 class="section-title">账本巡检</h3>
+          <el-link v-if="auth.isAdmin" type="primary" @click="go('ledger-integrity')">
+            账本巡检
+          </el-link>
+        </div>
+        <div class="stat-value" :class="ledgerTone">{{ ledgerHeadline }}</div>
+        <div class="stat-line">{{ ledgerScanText }}</div>
+      </section>
+
+      <section class="panel section stat-card">
+        <div class="section-head">
+          <h3 class="section-title">Webhook 积压</h3>
+          <el-link type="primary" @click="go('webhooks')">投递记录</el-link>
+        </div>
+        <div class="stat-value" :class="data?.webhook.dead ? 'text-danger' : ''">
+          {{ data?.webhook.pending ?? 0 }} 待投递
+        </div>
+        <div class="stat-line">
+          死信
+          <span :class="data?.webhook.dead ? 'text-danger' : 'muted'">{{
+            data?.webhook.dead ?? 0
+          }}</span>
+          条 · Webhook 关闭时待投递会持续堆积
+        </div>
+      </section>
+
+      <section class="panel section stat-card">
+        <div class="section-head">
+          <h3 class="section-title">扣款停滞</h3>
+          <el-link type="primary" @click="go('charge-attempts')">扣款尝试</el-link>
+        </div>
+        <div class="stat-value">{{ data?.charge.stalledInvoices ?? 0 }} 张账单</div>
+        <div class="stat-line">
+          {{ formatAmount(data?.charge.stalledAmountMinor) }} 待收 · 一张账单只算一次
+        </div>
+      </section>
+    </div>
+
+    <p class="hint">
+      「今日」按对账时区的业务日计算，金额只累加成功的单据；各区块点进去就是同一口径的列表页。
+    </p>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { Refresh } from '@element-plus/icons-vue'
+
+import PageHeader from '@/components/PageHeader.vue'
+import { getOverview } from '@/api/console'
+import type { ConsoleOverview } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
+import { formatAmount } from '@/utils/format'
+
+const router = useRouter()
+const auth = useAuthStore()
+
+const data = ref<ConsoleOverview | null>(null)
+const loading = ref(false)
+
+const reconTone = computed(() => ((data.value?.recon.openTickets ?? 0) > 0 ? 'text-warning' : ''))
+const reconOldestText = computed(() => {
+  const seconds = data.value?.recon.oldestOpenSeconds
+  if (seconds === null || seconds === undefined) {
+    return '当前没有待处理工单'
+  }
+  if (seconds < 3600) {
+    return `最老等待 ${Math.floor(seconds / 60)} 分钟`
+  }
+  if (seconds < 86400) {
+    return `最老等待 ${Math.floor(seconds / 3600)} 小时`
+  }
+  return `最老等待 ${Math.floor(seconds / 86400)} 天`
+})
+
+/** 0 差异且扫过单据才算「对得上」；一条都没扫时不能显示成正常（ADR 0063/0077）。 */
+const ledgerTone = computed(() => {
+  const ledger = data.value?.ledger
+  if (!ledger) {
+    return ''
+  }
+  return ledger.findings > 0 ? 'text-danger' : ''
+})
+
+const ledgerHeadline = computed(() => {
+  const ledger = data.value?.ledger
+  if (!ledger) {
+    return '-'
+  }
+  return ledger.findings > 0 ? `${ledger.findings} 处对不上` : '无差异'
+})
+
+const ledgerScanText = computed(() => {
+  const ledger = data.value?.ledger
+  if (!ledger) {
+    return ''
+  }
+  const scanned = ledger.checkedPayments + ledger.checkedRefunds
+  if (scanned === 0) {
+    return '最近无单据可巡检'
+  }
+  return `已巡检支付 ${ledger.checkedPayments} 条、退款 ${ledger.checkedRefunds} 条`
+})
+
+function go(name: string): void {
+  router.push({ name })
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    data.value = await getOverview()
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.biz-date {
+  margin-right: 12px;
+  font-size: 12px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 650;
+  color: var(--el-text-color-primary);
+}
+
+.stat-line {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 1100px) {
+  .overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

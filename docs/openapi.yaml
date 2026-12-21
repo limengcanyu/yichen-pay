@@ -1610,6 +1610,27 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/overview:
+    get:
+      tags: [控制台]
+      summary: 运营总览
+      description: 一次返回六个区块：今日支付/退款（业务日半开区间，金额只算成功）、对账积压（只数待处理工单与最老等待）、
+        账本巡检（扫描条数与差异条数）、Webhook 积压（待投递与死信）、扣款停滞（与扣款尝试页同一口径）。
+        所有数字复用各列表页已有的只读投影，概览不定义第二套口径（ADR 0077）。只读，不写审计；商户用户只看本商户。
+      operationId: consoleOverview
+      security:
+        - ConsoleSession: []
+      responses:
+        '200':
+          description: 运营总览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleOverviewView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/billing/ledger-integrity:
     get:
       tags: [控制台]
@@ -4347,6 +4368,93 @@ components:
           description: 差异明细，按单据时间倒序，支付链与退款链合并后返回
           items:
             $ref: '#/components/schemas/LedgerIntegrityFinding'
+    ConsoleOverviewView:
+      type: object
+      required: [asOf, bizDate, payments, refunds, recon, ledger, webhook, charge]
+      properties:
+        asOf:
+          type: string
+          format: date-time
+          description: 服务端计算快照所用时间点
+        bizDate:
+          type: string
+          format: date
+          description: 上述时间点在对账时区（yichen.reconciliation.zone）下的业务日
+        payments:
+          $ref: '#/components/schemas/OverviewOrderStats'
+        refunds:
+          $ref: '#/components/schemas/OverviewOrderStats'
+        recon:
+          $ref: '#/components/schemas/OverviewReconStats'
+        ledger:
+          $ref: '#/components/schemas/OverviewLedgerStats'
+        webhook:
+          $ref: '#/components/schemas/OverviewWebhookStats'
+        charge:
+          $ref: '#/components/schemas/OverviewChargeStats'
+    OverviewOrderStats:
+      type: object
+      required: [total, succeeded, failed, succeededAmountMinor]
+      properties:
+        total:
+          type: integer
+          format: int64
+          description: 今日创建的笔数（含支付中/处理中等中间态）
+        succeeded:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+        succeededAmountMinor:
+          type: integer
+          format: int64
+          description: 只累加成功单据的金额，最小货币单位
+    OverviewReconStats:
+      type: object
+      required: [openTickets]
+      properties:
+        openTickets:
+          type: integer
+          format: int64
+        oldestOpenSeconds:
+          type: integer
+          format: int64
+          nullable: true
+          description: 最老待处理工单的等待秒数；没有待处理时为 null，不是 0
+    OverviewLedgerStats:
+      type: object
+      required: [checkedPayments, checkedRefunds, findings]
+      properties:
+        checkedPayments:
+          type: integer
+          description: 支付链扫描条数（不是差异数）
+        checkedRefunds:
+          type: integer
+        findings:
+          type: integer
+          format: int64
+          description: 两类差异合计；与扫描条数同为 0 时表示没有可巡检的单据
+    OverviewWebhookStats:
+      type: object
+      required: [pending, dead]
+      properties:
+        pending:
+          type: integer
+          format: int64
+        dead:
+          type: integer
+          format: int64
+    OverviewChargeStats:
+      type: object
+      required: [stalledInvoices, stalledAmountMinor]
+      properties:
+        stalledInvoices:
+          type: integer
+          format: int64
+        stalledAmountMinor:
+          type: integer
+          format: int64
     ChargeStallSummaryView:
       type: object
       required: [stalledInvoices, stalledAmountMinor, buckets]
