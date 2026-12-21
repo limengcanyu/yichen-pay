@@ -465,24 +465,43 @@ public class ConsoleQueryRepository {
         return Optional.of(detail.withLedger(ledger.orElse(null)));
     }
 
+    /**
+     * 对账批次分页（ADR 0071）：{@code bizDate} 是精确单日而不是区间——对账的钻取单位就是「这一天这批」，
+     * 区间语义只留在按日趋势端点里。
+     *
+     * <p>日期条件写成 {@code (CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))}，
+     * 不拼接 {@code WHERE}：text block 拼接少一个空格就会变成 {@code FROM recon_batchWHERE}，
+     * 而这类错误只在空条件时暴露（AGENTS 里 `:merchantIdGROUP` 那个坑的同类）。
+     */
     public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconBatches(
-            String merchantId, int page, int size) {
+            String merchantId, LocalDate bizDate, int page, int size) {
         if (merchantId != null) {
-            return listMerchantReconBatches(merchantId, page, size);
+            return listMerchantReconBatches(merchantId, bizDate, page, size);
         }
-        long total =
-                jdbc.sql("SELECT COUNT(*) FROM recon_batch").query(Long.class).single();
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("bizDate", bizDate);
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+
+        long total = jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM recon_batch
+                        WHERE (CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))
+                        """)
+                .param("bizDate", bizDate)
+                .query(Long.class)
+                .single();
 
         List<ConsoleViews.ReconBatchRow> items = jdbc.sql(
                         """
                         SELECT id, biz_date, provider, status, total_count, matched_count, diff_count,
                                created_at, completed_at
                         FROM recon_batch
+                        WHERE (CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))
                         ORDER BY biz_date DESC, created_at DESC
                         LIMIT :limit OFFSET :offset
                         """)
-                .param("limit", size)
-                .param("offset", (long) page * size)
+                .params(params)
                 .query((rs, rowNum) -> mapReconBatch(rs))
                 .list();
 
@@ -491,14 +510,22 @@ public class ConsoleQueryRepository {
 
     /** 商户视角：只返回包含本商户明细的批次，汇总数按本商户明细重算。 */
     private ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listMerchantReconBatches(
-            String merchantId, int page, int size) {
+            String merchantId, LocalDate bizDate, int page, int size) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("merchantId", merchantId);
+        params.put("bizDate", bizDate);
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+
         long total = jdbc.sql(
                         """
                         SELECT COUNT(DISTINCT b.id)
                         FROM recon_batch b
                         JOIN recon_item i ON i.batch_id = b.id AND i.merchant_id = :merchantId
+                        WHERE (CAST(:bizDate AS date) IS NULL OR b.biz_date = CAST(:bizDate AS date))
                         """)
                 .param("merchantId", merchantId)
+                .param("bizDate", bizDate)
                 .query(Long.class)
                 .single();
 
@@ -511,13 +538,12 @@ public class ConsoleQueryRepository {
                                b.created_at, b.completed_at
                         FROM recon_batch b
                         JOIN recon_item i ON i.batch_id = b.id AND i.merchant_id = :merchantId
+                        WHERE (CAST(:bizDate AS date) IS NULL OR b.biz_date = CAST(:bizDate AS date))
                         GROUP BY b.id
                         ORDER BY b.biz_date DESC, b.created_at DESC
                         LIMIT :limit OFFSET :offset
                         """)
-                .param("merchantId", merchantId)
-                .param("limit", size)
-                .param("offset", (long) page * size)
+                .params(params)
                 .query((rs, rowNum) -> mapReconBatch(rs))
                 .list();
 

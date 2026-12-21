@@ -87,7 +87,7 @@
 | M49 | 账本一致性 | ✅ 已完成（M49-1、M49-2） |
 | M50 | 退款可观测性 | ✅ 已完成（M50-1、M50-2、M50-3） |
 | M51 | 支付与退款按日趋势 | ✅ 已完成（M51-1、M51-2） |
-| M52 | 对账差异趋势 | 🚧 进行中（M52-1） |
+| M52 | 对账差异趋势 | ✅ 已完成（M52-1、M52-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -755,6 +755,24 @@ M8-M19 摘要：
   不用动（控制器已在）。测试 `ReconciliationDailyIntegrationTest` 6 例（两天聚合与空日补 0、零差异批次可见、
   工单只数 OPEN 且不放大明细、商户切片与越权无效、区间 400、未登录 401；直接插三张表，真实对账路径已由
   `ReconciliationIntegrationTest` 覆盖）；设计取舍见 `docs/adr/0070-reconciliation-daily.md`
+- M52-2 对账趋势下钻：`GET /api/console/reconciliation/batches` 加可选 `bizDate`（`@DateTimeFormat(ISO.DATE)`），
+  **精确单日不是区间**——对账的钻取单位就是「这一天这批」，区间语义留在趋势端点；`listReconBatches` 与
+  `listMerchantReconBatches` 都加这个条件，商户那条仍按本商户明细重算汇总。**坑（已踩）**：第一版在
+  text block 后面拼 `" WHERE biz_date = :bizDate"`，空条件时拼成 `FROM recon_batch
+ORDER BY` 看似没事，
+  但带条件时 `:bizDate` 前后缺空格导致 PG 报 `syntax error at or near "biz_date"`；改成
+  `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 后彻底不拼字符串——与 ADR 0062
+  的 `:merchantIdGROUP` 是同一类错误，**拼接 SQL 的条件一律优先用「NULL 即不过滤」表达**。前端
+  `ReconciliationListView` 顶部加趋势区：四类差异在柱内按当天占比堆叠（`flex-direction: column-reverse`
+  + 每段 `height: value/total`）、差异为 0 但有批次的天画 2px 灰细柱（`.is-clean`，表示「跑了且对平」，
+  不画假数据）、`openTickets > 0` 落红点；点柱 `router.replace({query:{bizDate}})` 锁定该日并重查，
+  `batches === 0` 不可点（空列表容易被当成页面坏了，同 ADR 0069）；列表上方 `el-tag closable` 显示
+  「仅看 X 的业务日」，关闭清 query 回全量。趋势样式与 `PaymentListView` 各自 scoped 一份——
+  **第三处出现时应抽 `DailyTrendPanel` 组件**，本轮不抽以免动已验收的支付页。测试
+  `ReconciliationBatchDateFilterIntegrationTest` 3 例（管理员过滤且 total 跟着走、商户切片与别人批次不可见、
+  非法日期 400 与未登录 401）+ `ReconciliationListView.spec.ts` 9 例（+4：趋势合计与堆叠柱、点柱锁定、
+  空柱不可点、URL 锁定与关闭；既有 5 例的 `listBatches` 断言补 `bizDate: undefined`）；
+  设计取舍见 `docs/adr/0071-reconciliation-drilldown.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

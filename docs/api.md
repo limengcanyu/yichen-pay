@@ -60,6 +60,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
+| `GET` | `/api/console/reconciliation/batches?bizDate=` | 批次按单个业务日收窄（趋势柱下钻用） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -157,6 +158,13 @@ Swagger Editor、Postman 或 Apifox 调试。
   上限 92 天，`from` 晚于 `to` 或超上限返回 400。只给原始计数、不预先算比率（成功率的分母口径留在展示层），
   多币种按最小单位直接相加不折算。商户切片沿用 `tenantScope`：商户用户强制本商户、传别人的 `merchantId`
   无效，管理员默认全平台可收窄
+- 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
+  业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
+  `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block
+  拼接少一个空格就会变成 `FROM recon_batchWHERE`，而这类错误只在**空条件**时才暴露（与 AGENTS 里
+  `:merchantIdGROUP` 同类）。前端对账页顶部加趋势区（四类差异堆叠柱 + 批次数 + 未处理工单红点），
+  点有批次的那天锁定该业务日、列表上出现可关闭的日期标签；`batches === 0` 的柱不可点，点进去空列表
+  比点不动更容易被当成页面坏了
 - 对账差异按日趋势（ADR 0070）：`GET /api/console/reconciliation/daily` 每天给出批次数、五种差异
   各自的条数与当前仍 `OPEN` 的工单数。**按 `recon_batch.biz_date` 归日而不是创建时间**——批次能被重跑，
   重跑会换创建时间但换不了业务日，按创建时间归日会让「重跑一次」把历史某天的差异搬到今天。

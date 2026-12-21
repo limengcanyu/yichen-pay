@@ -1,21 +1,25 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElTag } from 'element-plus'
 import { createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listBatchesMock, pushMock } = vi.hoisted(() => ({
+const { listBatchesMock, dailyMock, pushMock, replaceMock, routeState } = vi.hoisted(() => ({
   listBatchesMock: vi.fn(),
-  pushMock: vi.fn()
+  dailyMock: vi.fn(),
+  pushMock: vi.fn(),
+  replaceMock: vi.fn(),
+  routeState: { query: {} as Record<string, string> }
 }))
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: pushMock }),
-  useRoute: () => ({ query: {} })
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
+  useRoute: () => routeState
 }))
 
 vi.mock('@/api/console', () => ({
   listBatches: listBatchesMock,
+  getReconciliationDaily: dailyMock,
   triggerReconciliation: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
@@ -48,6 +52,27 @@ const batches = [
   }
 ]
 
+/** 第 i 天的日期：count 天里第 i 项（0 最早）。 */
+function isoDaysAgo(days: number): string {
+  const date = new Date()
+  date.setDate(date.getDate() - days)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+function statDays(count: number) {
+  return Array.from({ length: count }, (_, i) => ({
+    date: isoDaysAgo(count - 1 - i),
+    batches: 0,
+    matched: 0,
+    localOnly: 0,
+    channelOnly: 0,
+    amountMismatch: 0,
+    statusMismatch: 0,
+    openTickets: 0
+  }))
+}
+
 function mountView() {
   const pinia = createPinia()
   const wrapper = mount(ReconciliationListView, {
@@ -59,14 +84,23 @@ function mountView() {
 describe('ReconciliationListView', () => {
   beforeEach(() => {
     listBatchesMock.mockReset().mockResolvedValue({ items: batches, total: 2, page: 0, size: 20 })
+    dailyMock
+      .mockReset()
+      .mockResolvedValue({ from: isoDaysAgo(6), to: isoDaysAgo(0), days: statDays(7) })
     pushMock.mockReset()
+    replaceMock.mockReset()
+    routeState.query = {}
   })
 
   it('展示批次、差异高亮与分页信息', async () => {
     const { wrapper } = mountView()
     await flushPromises()
 
-    expect(listBatchesMock).toHaveBeenCalledWith({ page: 0, size: 20 })
+    expect(listBatchesMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      bizDate: undefined
+    })
     expect(wrapper.text()).toContain('RB-1')
     expect(wrapper.text()).toContain('2026-12-16')
     expect(wrapper.text()).toContain('共 2 个批次 · 第 1 页 · 每页 20 条')
@@ -115,6 +149,92 @@ describe('ReconciliationListView', () => {
     expect(pushMock).toHaveBeenCalledWith({
       name: 'reconciliation-detail',
       params: { batchId: 'RB-1' }
+    })
+  })
+
+  it('趋势区展示合计与各天柱，未处理工单标红点', async () => {
+    const days = statDays(7)
+    days[3] = {
+      ...days[3],
+      batches: 2,
+      matched: 5,
+      localOnly: 3,
+      channelOnly: 1,
+      amountMismatch: 0,
+      statusMismatch: 1,
+      openTickets: 2
+    }
+    days[5] = { ...days[5], batches: 1, matched: 8 }
+    dailyMock.mockResolvedValue({ from: days[0].date, to: days[6].date, days })
+
+    const { wrapper } = mountView()
+    await flushPromises()
+
+    expect(dailyMock).toHaveBeenCalledWith({ from: isoDaysAgo(6) })
+    expect(wrapper.text()).toContain('近 7 天差异趋势')
+    expect(wrapper.text()).toContain('本地多')
+    expect(wrapper.text()).toContain('已对平')
+    // 合计：批次 3、一致 13、差异 5、工单 2
+    const totals = wrapper.findAll('.trend-total-value').map((node) => node.text())
+    expect(totals).toEqual(['3', '13', '5', '2'])
+    expect(wrapper.findAll('.trend-bar.is-dirty')).toHaveLength(1)
+    expect(wrapper.findAll('.trend-bar.is-clean')).toHaveLength(1)
+    expect(wrapper.findAll('.trend-fail')).toHaveLength(1)
+  })
+
+  it('点有批次的柱锁定该业务日并按 bizDate 重查', async () => {
+    const days = statDays(7)
+    days[6] = { ...days[6], batches: 1, localOnly: 2 }
+    dailyMock.mockResolvedValue({ from: days[0].date, to: days[6].date, days })
+
+    const { wrapper } = mountView()
+    await flushPromises()
+    replaceMock.mockClear()
+    listBatchesMock.mockClear()
+
+    await wrapper.findAll('.trend-col')[6].trigger('click')
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith({ query: { bizDate: days[6].date } })
+    expect(listBatchesMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      bizDate: days[6].date
+    })
+    expect(wrapper.text()).toContain(`仅看 ${days[6].date} 的业务日`)
+  })
+
+  it('没跑对账的那天点柱不动，避免空结果误导', async () => {
+    const { wrapper } = mountView()
+    await flushPromises()
+    replaceMock.mockClear()
+    listBatchesMock.mockClear()
+
+    await wrapper.findAll('.trend-col')[2].trigger('click')
+    await flushPromises()
+
+    expect(replaceMock).not.toHaveBeenCalled()
+    expect(listBatchesMock).not.toHaveBeenCalled()
+  })
+
+  it('从 URL 锁定业务日进入，关闭标签回到全部批次', async () => {
+    const day = isoDaysAgo(3)
+    routeState.query = { bizDate: day }
+    const { wrapper } = mountView()
+    await flushPromises()
+
+    expect(listBatchesMock).toHaveBeenCalledWith({ page: 0, size: 20, bizDate: day })
+    expect(wrapper.text()).toContain(`仅看 ${day} 的业务日`)
+
+    const tag = wrapper.findComponent(ElTag)
+    tag.vm.$emit('close', new MouseEvent('click'))
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith({ query: {} })
+    expect(listBatchesMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      bizDate: undefined
     })
   })
 

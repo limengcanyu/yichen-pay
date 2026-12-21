@@ -54,13 +54,17 @@ public class ConsoleReconciliationController {
         this.reconciliationZone = ZoneId.of(reconciliationZone);
     }
 
+    /**
+     * 对账批次分页；{@code bizDate} 精确到单个业务日（ADR 0071），给趋势端点做下钻用，不是区间。
+     */
     @GetMapping("/reconciliation/batches")
     public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconciliationBatches(
             @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate bizDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return queryRepository.listReconBatches(
-                ConsoleSupport.tenantScope(user), ConsoleSupport.page(page), ConsoleSupport.pageSize(size));
+                ConsoleSupport.tenantScope(user), bizDate, ConsoleSupport.page(page), ConsoleSupport.pageSize(size));
     }
 
     /**

@@ -1922,6 +1922,13 @@ paths:
         - name: size
           in: query
           schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: bizDate
+          in: query
+          description: |
+            精确到单个业务日（ADR 0071），给按日趋势柱下钻用；**不是区间**——对账的钻取单位就是
+            「这一天这批」，区间语义留在 `/api/console/reconciliation/daily`。与其他条件并存，
+            省略表示不限日期；格式非法返回 400。
+          schema: {type: string, format: date}
       responses:
         '200':
           description: 分页结果

@@ -672,3 +672,22 @@ export interface DailyStatsView {
   to: string
   days: DailyStatRow[]
 }
+
+/** 对账差异按业务日一行（ADR 0070）；openTickets 是当前快照，不是历史值。 */
+export interface ReconciliationDailyRow {
+  date: string
+  batches: number
+  matched: number
+  localOnly: number
+  channelOnly: number
+  amountMismatch: number
+  statusMismatch: number
+  openTickets: number
+}
+
+/** 对账差异趋势区间：同样已补齐空日。 */
+export interface ReconciliationDailyView {
+  from: string
+  to: string
+  days: ReconciliationDailyRow[]
+}

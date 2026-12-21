@@ -7,6 +7,11 @@
 
 ### 变更
 
+- M52-2 对账趋势下钻：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，精确到单个业务日
+  而不是区间（ADR 0071）；条件写成 `(CAST(:bizDate AS date) IS NULL OR biz_date = ...)` 而非拼接
+  `WHERE`，避开 text block 拼接缺空格只在空条件时暴露的坑。控制台对账页顶部加趋势区（四类差异堆叠柱 +
+  批次数 + 未处理工单红点），点有批次的那天锁定业务日、列表出现可关闭的日期标签；`batches = 0` 的柱
+  不可点
 - M52-1 对账差异按日趋势：`GET /api/console/reconciliation/daily` 每天给出批次数、五种差异条数与当前
   仍 `OPEN` 的工单数（ADR 0070）。按 `recon_batch.biz_date` 归日而不是创建时间——批次能被重跑，重跑不该
   把历史某天的差异搬到今天；以批次为主表左连明细，零差异批次也出现；明细与工单分别按日聚合再左连接，

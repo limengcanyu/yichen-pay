@@ -12,6 +12,7 @@ import type {
   ConsoleUser,
   ConsoleUserRow,
   DailyStatsView,
+  ReconciliationDailyView,
   CreateApiKeyResult,
   Invoice,
   InvoiceDetail,
@@ -238,6 +239,8 @@ export async function createUser(payload: {
 export interface BatchQuery {
   page: number
   size: number
+  /** 精确单日（ADR 0071），给趋势柱下钻用；不是区间。 */
+  bizDate?: string
 }
 
 export async function listBatches(query: BatchQuery): Promise<PageResult<ReconBatch>> {
@@ -571,5 +574,19 @@ export interface DailyStatsQuery {
 /** 支付与退款的按日趋势（ADR 0068），日界与日终对账同一时区。 */
 export async function getDailyStats(query: DailyStatsQuery = {}): Promise<DailyStatsView> {
   const { data } = await http.get<DailyStatsView>('/stats/daily', { params: query })
+  return data
+}
+
+export interface ReconciliationDailyQuery {
+  from?: string
+  to?: string
+}
+
+export async function getReconciliationDaily(
+  query: ReconciliationDailyQuery = {}
+): Promise<ReconciliationDailyView> {
+  const { data } = await http.get<ReconciliationDailyView>('/reconciliation/daily', {
+    params: query
+  })
   return data
 }
