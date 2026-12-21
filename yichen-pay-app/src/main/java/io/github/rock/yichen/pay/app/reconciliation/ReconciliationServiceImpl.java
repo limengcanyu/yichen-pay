@@ -32,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ReconciliationServiceImpl implements ReconciliationService {
 
+    /** 重跑对比的每组明细上限，与计数解耦（ADR 0079）。 */
+    private static final int RERUN_DETAIL_LIMIT = 200;
+
     private static final String CHANNEL_SUCCESS = "SUCCEEDED";
     private static final String MATCHED = "MATCHED";
     private static final String OPEN = "OPEN";
@@ -175,14 +178,90 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     @Override
     @Transactional
-    public BatchSummary rerunBatch(String batchId) {
+    public RerunResult rerunBatch(String batchId) {
         BatchSummary existing =
                 repository.findBatchById(batchId).orElseThrow(() -> new NoSuchElementException("对账批次不存在: " + batchId));
+        // 删旧批次前先留全量快照，否则重跑完就再也说不清「修好了哪几张」（ADR 0079）
+        Map<String, String> before = diffTypes(repository.findItems(batchId, null));
         // 外键无级联，按依赖顺序删除旧批次，再对同一业务日复算
         repository.deleteTicketsByBatch(batchId);
         repository.deleteItemsByBatch(batchId);
         repository.deleteBatch(batchId);
-        return reconcile(existing.bizDate());
+        BatchSummary batch = reconcile(existing.bizDate());
+        Map<String, String> after = diffTypes(repository.findItems(batch.id(), null));
+        return new RerunResult(batch, compare(existing.id(), existing.bizDate(), before, after));
+    }
+
+    /**
+     * 全量快照（含 {@code MATCHED}）：只留差异项会让「已对平」与「该项不存在」混成同一个 {@code null}，
+     * 而这两者对运营是两件事（ADR 0079）。
+     */
+    private static Map<String, String> diffTypes(List<ReconItem> items) {
+        Map<String, String> snapshot = new TreeMap<>();
+        for (ReconItem item : items) {
+            snapshot.put(key(item.kind(), item.bizNo()), item.diffType());
+        }
+        return snapshot;
+    }
+
+    private static int countDiff(Map<String, String> snapshot) {
+        return (int)
+                snapshot.values().stream().filter(type -> !MATCHED.equals(type)).count();
+    }
+
+    /** 按 {@code kind|bizNo} 对齐两次快照，切出 closed / opened / changed / unchanged（ADR 0079）。 */
+    private static RerunComparison compare(
+            String previousBatchId, LocalDate bizDate, Map<String, String> before, Map<String, String> after) {
+        List<DiffChange> closed = new ArrayList<>();
+        List<DiffChange> opened = new ArrayList<>();
+        List<DiffChange> changed = new ArrayList<>();
+        int unchanged = 0;
+        for (Map.Entry<String, String> entry : before.entrySet()) {
+            if (MATCHED.equals(entry.getValue())) {
+                continue;
+            }
+            String[] parts = entry.getKey().split("\\|", 2);
+            String afterType = after.get(entry.getKey());
+            if (afterType == null) {
+                // 该项在新批次里彻底消失：可能是单被删了，不能算「已修好」
+                closed.add(new DiffChange(parts[0], parts[1], entry.getValue(), null));
+            } else if (MATCHED.equals(afterType)) {
+                closed.add(new DiffChange(parts[0], parts[1], entry.getValue(), MATCHED));
+            } else if (afterType.equals(entry.getValue())) {
+                unchanged++;
+            } else {
+                changed.add(new DiffChange(parts[0], parts[1], entry.getValue(), afterType));
+            }
+        }
+        for (Map.Entry<String, String> entry : after.entrySet()) {
+            String beforeType = before.get(entry.getKey());
+            if (MATCHED.equals(entry.getValue()) || (beforeType != null && !MATCHED.equals(beforeType))) {
+                continue;
+            }
+            // 旧批次没有该项（beforeType 为 null）或本来就对平，都算这次新开出来的差异
+            String[] parts = entry.getKey().split("\\|", 2);
+            opened.add(new DiffChange(parts[0], parts[1], beforeType, entry.getValue()));
+        }
+        boolean truncated = truncate(closed) | truncate(opened) | truncate(changed);
+        return new RerunComparison(
+                previousBatchId,
+                bizDate,
+                countDiff(before),
+                countDiff(after),
+                unchanged,
+                closed,
+                opened,
+                changed,
+                truncated);
+    }
+
+    /** 明细按组截断，计数不受影响：宁可说「仅列前 N 条」也不要把差异数报小（ADR 0079）。 */
+    private static boolean truncate(List<DiffChange> changes) {
+        if (changes.size() <= RERUN_DETAIL_LIMIT) {
+            return false;
+        }
+        changes.subList(RERUN_DETAIL_LIMIT, changes.size()).clear();
+        return true;
     }
 
     private List<ReconItem> classify(List<LocalRecord> locals, List<ChannelStatementRecord> channels) {
@@ -253,7 +332,12 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         return MATCHED;
     }
 
-    private String key(ChannelStatementPort.Kind kind, String bizNo) {
+    /** 对账项上的 kind 是字符串（渠道流水一侧是枚举），对齐键统一为 {@code kind|bizNo}。 */
+    private static String key(String kind, String bizNo) {
+        return kind + "|" + bizNo;
+    }
+
+    private static String key(ChannelStatementPort.Kind kind, String bizNo) {
         return kind.name() + "|" + bizNo;
     }
 

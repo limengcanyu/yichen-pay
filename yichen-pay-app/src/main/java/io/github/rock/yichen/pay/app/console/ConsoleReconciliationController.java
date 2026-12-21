@@ -185,14 +185,28 @@ public class ConsoleReconciliationController {
         return result;
     }
 
-    /** 平台管理员重跑批次：删除旧批次后按同一业务日复算，用于补录流水后闭合差异。 */
+    /**
+     * 平台管理员重跑批次：删除旧批次后按同一业务日复算，用于补录流水后闭合差异。
+     *
+     * <p>响应带「重跑前后的差异对比」（ADR 0079）：闭合、新开、类型变化与未变的计数必须能对上两个总数。
+     */
     @PostMapping("/reconciliation/batches/{batchId}/rerun")
-    public ReconciliationService.BatchSummary rerunReconciliationBatch(
+    public ReconciliationService.RerunResult rerunReconciliationBatch(
             @PathVariable String batchId, Authentication authentication) {
-        ReconciliationService.BatchSummary summary = reconciliationService.rerunBatch(batchId);
+        ReconciliationService.RerunResult result = reconciliationService.rerunBatch(batchId);
+        ReconciliationService.RerunComparison comparison = result.comparison();
         auditRecorder.record(
-                authentication, "RECON_BATCH_RERUN", "RECON_BATCH", batchId, "", "newBatchId=" + summary.id());
-        return summary;
+                authentication,
+                "RECON_BATCH_RERUN",
+                "RECON_BATCH",
+                batchId,
+                "",
+                "newBatchId=" + result.batch().id()
+                        + ",closed=" + comparison.closed().size()
+                        + ",opened=" + comparison.opened().size()
+                        + ",changed=" + comparison.changed().size()
+                        + ",unchanged=" + comparison.unchangedCount());
+        return result;
     }
 
     /** 平台管理员处理差错工单；已处理的工单重复提交不会再次变更。 */

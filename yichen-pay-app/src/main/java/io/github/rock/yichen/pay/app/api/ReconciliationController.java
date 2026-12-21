@@ -55,7 +55,8 @@ public class ReconciliationController {
      */
     @PostMapping("/batches/{batchId}/rerun")
     public ReconciliationService.BatchSummary rerun(@PathVariable String batchId) {
-        return service.rerunBatch(batchId);
+        // 开放 API 契约保持 BatchSummary：对比是控制台运营证据，不进开放契约（ADR 0079）
+        return service.rerunBatch(batchId).batch();
     }
 
     @PostMapping("/tickets/{ticketId}/resolve")

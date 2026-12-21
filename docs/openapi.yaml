@@ -2126,11 +2126,11 @@ paths:
         - $ref: '#/components/parameters/CsrfHeader'
       responses:
         '200':
-          description: 重新生成的批次摘要
+          description: 新批次与重跑前后的差异对比
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BatchSummary'
+                $ref: '#/components/schemas/RerunResult'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3309,6 +3309,74 @@ components:
           type: string
           format: date-time
           nullable: true
+    RerunResult:
+      type: object
+      required: [batch, comparison]
+      properties:
+        batch:
+          $ref: '#/components/schemas/BatchSummary'
+        comparison:
+          $ref: '#/components/schemas/RerunComparison'
+    RerunComparison:
+      description: >
+        重跑前后的差异对比。两条恒等式成立：closed + changed + unchangedCount = previousDiffCount；
+        opened + changed + unchangedCount = diffCount（ADR 0079）。
+      type: object
+      required:
+        [previousBatchId, bizDate, previousDiffCount, diffCount, unchangedCount, closed, opened, changed, truncated]
+      properties:
+        previousBatchId:
+          type: string
+          example: RB-0123456789abcdef
+        bizDate:
+          type: string
+          format: date
+          example: '2026-12-04'
+        previousDiffCount:
+          type: integer
+          example: 12
+        diffCount:
+          type: integer
+          example: 3
+        unchangedCount:
+          type: integer
+          example: 2
+        closed:
+          type: array
+          description: 旧有差异、新批次已对平或该项不再存在；toDiffType 为 null 表示该项不在本次范围
+          items:
+            $ref: '#/components/schemas/RerunDiffChange'
+        opened:
+          type: array
+          description: 新批次有差异、旧批次没有差异或没有该项
+          items:
+            $ref: '#/components/schemas/RerunDiffChange'
+        changed:
+          type: array
+          description: 两批次都是差异但类型变了
+          items:
+            $ref: '#/components/schemas/RerunDiffChange'
+        truncated:
+          type: boolean
+          description: 任一明细组被截断（每组上限 200 条，计数仍是真实值）
+    RerunDiffChange:
+      type: object
+      required: [kind, bizNo]
+      properties:
+        kind:
+          type: string
+          enum: [PAYMENT, REFUND]
+        bizNo:
+          type: string
+          example: PO-0123456789abcdef
+        fromDiffType:
+          type: string
+          nullable: true
+          enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH, null]
+        toDiffType:
+          type: string
+          nullable: true
+          enum: [MATCHED, LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH, null]
     BatchDetail:
       type: object
       required: [batch, items, tickets]

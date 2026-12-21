@@ -127,6 +127,37 @@ export interface ReconBatch {
   completedAt?: string | null
 }
 
+/** 重跑对比里单条差异的变化（ADR 0079）：from 为 null 表示旧批次没有该项。 */
+export interface RerunDiffChange {
+  kind: 'PAYMENT' | 'REFUND'
+  bizNo: string
+  fromDiffType?: string | null
+  toDiffType?: string | null
+}
+
+/**
+ * 重跑前后的差异对比。两条恒等式成立：
+ * `closed + changed + unchangedCount = previousDiffCount`、
+ * `opened + changed + unchangedCount = diffCount`。
+ */
+export interface RerunComparison {
+  previousBatchId: string
+  bizDate: string
+  previousDiffCount: number
+  diffCount: number
+  unchangedCount: number
+  closed: RerunDiffChange[]
+  opened: RerunDiffChange[]
+  changed: RerunDiffChange[]
+  /** 任一明细组被截断（每组上限 200 条，计数仍是真实值） */
+  truncated: boolean
+}
+
+export interface RerunBatchResult {
+  batch: ReconBatch
+  comparison: RerunComparison
+}
+
 export interface ReconItem {
   id: number
   kind: 'PAYMENT' | 'REFUND'

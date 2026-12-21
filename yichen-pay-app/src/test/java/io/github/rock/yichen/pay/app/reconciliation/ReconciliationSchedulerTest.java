@@ -63,7 +63,7 @@ class ReconciliationSchedulerTest {
             }
 
             @Override
-            public BatchSummary rerunBatch(String batchId) {
+            public RerunResult rerunBatch(String batchId) {
                 throw new UnsupportedOperationException();
             }
         };
@@ -102,7 +102,7 @@ class ReconciliationSchedulerTest {
             }
 
             @Override
-            public BatchSummary rerunBatch(String batchId) {
+            public RerunResult rerunBatch(String batchId) {
                 throw new UnsupportedOperationException();
             }
         };

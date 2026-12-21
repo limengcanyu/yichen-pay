@@ -174,6 +174,8 @@
         </div>
       </div>
     </template>
+
+    <RerunComparisonDialog v-model="comparisonVisible" :comparison="comparison" />
   </div>
 </template>
 
@@ -183,9 +185,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, CopyDocument, Download, RefreshRight } from '@element-plus/icons-vue'
 
+import RerunComparisonDialog from '@/components/RerunComparisonDialog.vue'
 import { downloadBatchItemsCsv, getBatch, rerunBatch, resolveTicket } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { BatchDetail, ReconTicket } from '@/api/types'
+import type { BatchDetail, ReconTicket, RerunComparison } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/format'
@@ -196,6 +199,8 @@ const auth = useAuthStore()
 const detail = ref<BatchDetail | null>(null)
 const loading = ref(false)
 const rerunning = ref(false)
+const comparisonVisible = ref(false)
+const comparison = ref<RerunComparison | null>(null)
 const resolving = ref<string | null>(null)
 
 async function load(): Promise<void> {
@@ -241,9 +246,11 @@ async function rerun(): Promise<void> {
   }
   rerunning.value = true
   try {
-    const batch = await rerunBatch(detail.value.batch.id)
-    await router.replace({ name: 'reconciliation-detail', params: { batchId: batch.id } })
-    ElMessage.success('已重新生成批次')
+    const result = await rerunBatch(detail.value.batch.id)
+    // 先留在旧页面看对比，关掉对话框后再跟着新批次走（ADR 0079）
+    comparison.value = result.comparison
+    comparisonVisible.value = true
+    await router.replace({ name: 'reconciliation-detail', params: { batchId: result.batch.id } })
     await load()
   } catch (e) {
     ElMessage.error(errorMessage(e))

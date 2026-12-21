@@ -92,6 +92,7 @@
 | M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
 | M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
+| M57 | 对账重跑对比 | ✅ 已完成（M57-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -857,6 +858,27 @@ ORDER BY` 看似没事，
   测试 `ReconTicketDetailIntegrationTest` 加 2 例（支付单反查 + 本地无单为 null、退款单经支付单取渠道）；
   前端详情页「本地单号」行按 `kind` 跳 `payment-detail` / `refund-detail`，spec +3 例。
   设计取舍见 `docs/adr/0076-recon-ticket-local-order.md`
+- M57-1 对账批次重跑前的差异对比：`rerunBatch` 在删旧批次**之前**把 `recon_item` 读成内存快照
+  （`findItems(batchId, null)`，含 `MATCHED`），复算后再读新批次，按 `kind|bizNo` 对齐切出四组：
+  `closed`（旧差异 → `MATCHED`，或该项已不存在给 `toDiffType=null`）、`opened`（`fromDiffType` 为 `null`
+  或 `MATCHED`）、`changed`（类型变了）、`unchangedCount`（只计数）。**快照必须保留 `MATCHED`**：只留差异项
+  会让「已对平」与「该项不存在」混成同一个 `null`，而这两件事对运营完全不同（首版踩过，集成测试当场抓到）。
+  两条恒等式 `closed + changed + unchanged = previousDiffCount`、`opened + changed + unchanged = diffCount`
+  是给运营和测试的对账口径。**不新增表**：对比是一次动作的结果，落表会变成可能与当前批次不一致的历史快照。
+  明细每组上限 200 条（`RERUN_DETAIL_LIMIT`）、超限 `truncated=true` 但计数是真实值；`compare` / `truncate`
+  都是私有静态方法，`key` 补了 `String` 重载（`ReconItem.kind()` 是字符串，流水侧是枚举）。
+  **开放 API 契约不动**：`ReconciliationController` 只取 `result.batch()`；控制台
+  `POST /api/console/reconciliation/batches/{batchId}/rerun` 返回 `RerunResult` 并把四组计数写进审计 detail。
+  `openapi.yaml` 的 `paths` 仍 83，新增 `RerunResult` / `RerunComparison` / `RerunDiffChange` 三个 schema，
+  控制台端点 200 改成 `RerunResult`。`ConsoleSecurityConfig` 零改动。前端新增
+  `components/RerunComparisonDialog.vue`（四块数字 + 两条恒等式文案 + 三张前后对照表 + 截断提示；
+  `toDiffType=null` 显示「不在本次范围」而非「一致」），`ReconciliationDetailView` 重跑后先弹对比再
+  `router.replace` 到新批次；`api/console.ts` 的 `rerunBatch` 返回 `RerunBatchResult`。
+  测试：`ReconciliationRerunComparisonIntegrationTest` 4 例（闭合/新开/变化/未变同场 + 两条恒等式、
+  旧项消失 `to=null`、无差异重跑全 0、新批次可查）、`ReconciliationIntegrationTest.rerunBatchClosesDiff...`
+  补对比断言、`ConsoleIntegrationTest` 断言响应含 `comparison` 与审计 detail 含 `closed=`；
+  前端 `RerunComparisonDialog.spec.ts` 6 例 + 新建 `ReconciliationDetailView.spec.ts` 2 例。
+  设计取舍见 `docs/adr/0079-recon-rerun-comparison.md`
 - M56-2 运营总览的下钻：纯前端，**后端与契约零改动**（不新增端点、不加参、`paths` 仍 83）。六张卡片点进
   列表时各带「让数字对得上」的那一个维度：今日支付/退款带 `from=<bizDate>&to=<bizDate>`（用具体日期而非
   `today=1`，链接可复现，且直接复用 M51-2 的区间参数与锁定标签）、对账积压带 `status=OPEN`、Webhook 积压按

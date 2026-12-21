@@ -66,6 +66,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/reconciliation/tickets/resolve` | 批量处理差异工单（三段结果，备注必填，仅平台管理员） |
 | `GET` | `/api/console/reconciliation/tickets/aging` | 工单账龄四档积压（四档固定全量返回，商户切片） |
 | `GET` | `/api/console/reconciliation/tickets/{ticketId}` | 工单详情：工单本体 + 批次摘要 + 处置时间线 + 本地单据回指 |
+| `POST` | `/api/console/reconciliation/batches/{batchId}/rerun` | 重跑批次并返回重跑前后差异对比（仅平台管理员） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -210,6 +211,14 @@ Swagger Editor、Postman 或 Apifox 调试。
   （403 等于承认工单号存在），无主工单只对平台可见。只读不写审计；**详情页不放处理按钮**——处理仍在
   批次详情（单条）与工单列表（批量），放第四个入口等于给「不清楚上下文就点掉」开门。
   前端工单列表加「工单号」列点进 `/reconciliation/tickets/:ticketId`
+- 重跑前后的差异对比（ADR 0079）：控制台 `POST /api/console/reconciliation/batches/{batchId}/rerun` 的响应
+  从「新批次摘要」变成 `{batch, comparison}`。`comparison` 给出 `closed`（旧有差异、重跑后对平或该项已不在
+  本次范围）/ `opened`（重跑后才出现的差异）/ `changed`（仍是差异但类型变了）/ `unchangedCount`，两条恒等式
+  必须成立：`closed + changed + unchangedCount = previousDiffCount`、`opened + changed + unchangedCount =
+  diffCount`。`closed` 里 `toDiffType` 为 `null` 表示旧差异项在新批次里根本不存在（本地单被删等），不能读成
+  「已修好」。明细每组最多 200 条、超出时 `truncated=true` 但计数仍是真实值。**开放 API 的
+  `POST /api/reconciliation/batches/{batchId}/rerun` 仍返回 `BatchSummary`**，SDK 不受影响；控制台的对比结果
+  与四组计数同时写进审计 `RECON_BATCH_RERUN` 的 detail
 - 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
   业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
   `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block
@@ -326,7 +335,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 重复导入不会产生重复记录；缺省渠道取 `yichen.reconciliation.provider`。
 
 补录或修正流水后，用 `POST /api/reconciliation/batches/{batchId}/rerun` 删除旧批次并对同一业务日复算，
-差异工单随之闭合。日终自动对账默认关闭，设置 `YICHEN_RECON_SCHEDULER_ENABLED=true` 后按
+差异工单随之闭合。该端点响应仍是批次摘要；控制台同名端点额外返回「重跑前后差异对比」（ADR 0079），
+闭合、新开、类型变化与未变四组计数必须能对上重跑前后的两个差异总数。日终自动对账默认关闭，设置 `YICHEN_RECON_SCHEDULER_ENABLED=true` 后按
 `YICHEN_RECON_CRON`（默认上海时区 01:30）对前一业务日执行。
 
 

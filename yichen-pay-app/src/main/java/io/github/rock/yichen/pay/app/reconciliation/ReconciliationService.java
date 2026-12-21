@@ -35,8 +35,40 @@ public interface ReconciliationService {
     /** 批量处理结果：本次真正处理的、幂等跳过的、找不到的，各自给出 id。 */
     record BatchResolveResult(List<String> resolved, List<String> skipped, List<String> missing) {}
 
-    /** 删除已有批次并对同一业务日重新对账，用于补录流水或修正数据后复算。 */
-    BatchSummary rerunBatch(String batchId);
+    /**
+     * 删除已有批次并对同一业务日重新对账，用于补录流水或修正数据后复算。
+     *
+     * <p>返回新批次与「重跑前后差异对比」（ADR 0079）：闭合多少、新开多少、类型变化多少、还剩多少没变。
+     */
+    RerunResult rerunBatch(String batchId);
+
+    /** 重跑结果：新批次 + 与旧批次的差异对比。 */
+    record RerunResult(BatchSummary batch, RerunComparison comparison) {}
+
+    /**
+     * 重跑前后的差异对比。两条恒等式必须成立（ADR 0079）：
+     * {@code closed + changed + unchangedCount = previousDiffCount}、
+     * {@code opened + changed + unchangedCount = diffCount}。
+     *
+     * @param closed 旧有差异、新批次已对平或该项不再存在
+     * @param opened 新批次有差异、旧批次没有差异或没有该项
+     * @param changed 两批次都是差异但类型变了
+     * @param unchangedCount 两批次都是差异且类型相同（只给计数）
+     * @param truncated 任一明细组被截断（每组上限 200 条，计数仍是真实值）
+     */
+    record RerunComparison(
+            String previousBatchId,
+            LocalDate bizDate,
+            int previousDiffCount,
+            int diffCount,
+            int unchangedCount,
+            List<DiffChange> closed,
+            List<DiffChange> opened,
+            List<DiffChange> changed,
+            boolean truncated) {}
+
+    /** 单条差异在两批次之间的变化；{@code fromDiffType} 为 null 表示旧批次没有该项。 */
+    record DiffChange(String kind, String bizNo, String fromDiffType, String toDiffType) {}
 
     record BatchSummary(
             String id,

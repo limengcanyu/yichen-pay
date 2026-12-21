@@ -230,16 +230,25 @@ class ReconciliationIntegrationTest {
 
         statements.record(statement(ChannelStatementPort.Kind.PAYMENT, "fake-" + paymentId, 10_000, "SUCCEEDED"));
 
-        ReconciliationService.BatchSummary rerun = reconciliation.rerunBatch(first.id());
-        ReconciliationService.BatchDetail rerunDetail = reconciliation.queryBatch(rerun.id());
+        ReconciliationService.RerunResult rerun = reconciliation.rerunBatch(first.id());
+        ReconciliationService.BatchDetail rerunDetail =
+                reconciliation.queryBatch(rerun.batch().id());
 
         // 旧批次被删除后复算，生成新批次；差异闭合
         assertThrows(NoSuchElementException.class, () -> reconciliation.queryBatch(first.id()));
-        assertEquals(1, rerun.totalCount());
-        assertEquals(1, rerun.matchedCount());
-        assertEquals(0, rerun.diffCount());
+        assertEquals(1, rerun.batch().totalCount());
+        assertEquals(1, rerun.batch().matchedCount());
+        assertEquals(0, rerun.batch().diffCount());
         assertTrue(rerunDetail.tickets().isEmpty());
         assertEquals("MATCHED", rerunDetail.items().get(0).diffType());
+        // 重跑对比（ADR 0079）：1 张差异已闭合，无新开、无类型变化
+        assertEquals(1, rerun.comparison().previousDiffCount());
+        assertEquals(0, rerun.comparison().diffCount());
+        assertEquals(1, rerun.comparison().closed().size());
+        assertEquals("LOCAL_ONLY", rerun.comparison().closed().get(0).fromDiffType());
+        assertEquals("MATCHED", rerun.comparison().closed().get(0).toDiffType());
+        assertTrue(rerun.comparison().opened().isEmpty());
+        assertTrue(rerun.comparison().changed().isEmpty());
     }
 
     @Test

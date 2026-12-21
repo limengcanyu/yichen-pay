@@ -7,6 +7,12 @@
 
 ### 变更
 
+- M57-1 对账批次重跑前的差异对比：控制台 `POST /api/console/reconciliation/batches/{batchId}/rerun` 返回
+  `{batch, comparison}`，`comparison` 给出 `closed` / `opened` / `changed` / `unchangedCount`，两条恒等式
+  （`closed + changed + unchanged = previousDiffCount`、`opened + changed + unchanged = diffCount`）保证数字
+  对得上；旧差异项在新批次消失时 `toDiffType=null` 显示「不在本次范围」，不并入已对平；明细每组上限 200 条，
+  超限 `truncated=true` 但计数是真实值。开放 API 仍返回 `BatchSummary`，契约与 SDK 不受影响；审计
+  `RECON_BATCH_RERUN` 记录四组计数（ADR 0079）
 - M56-2 运营总览下钻：概览六块跳列表时带上让数字对得上的筛选——今日支付/退款带 `from/to` 具体业务日、
   对账积压带 `status=OPEN`、Webhook 积压优先 `PENDING` 再 `DEAD`、扣款停滞带 `status=FAILED`；目标页只在
   初始化读一次 URL，之后改筛选不回写，不做跨页筛选记忆、不把概览数字传到目标页比对。纯前端，后端与

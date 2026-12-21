@@ -317,6 +317,9 @@ class ConsoleIntegrationTest {
         String newBatchId = jsonField(rerun.getBody(), "id");
         assertNotNull(newBatchId);
         assertFalse(BATCH_ID.equals(newBatchId));
+        // 响应带重跑前后对比（ADR 0079），不是只有新批次摘要
+        assertTrue(rerun.getBody().contains("\"comparison\""));
+        assertTrue(rerun.getBody().contains("\"previousDiffCount\""));
 
         assertEquals(
                 404,
@@ -463,6 +466,9 @@ class ConsoleIntegrationTest {
         assertTrue(logs.getBody().contains("RECON_BATCH_RERUN"));
         assertTrue(logs.getBody().contains(BATCH_ID));
         assertTrue(logs.getBody().contains("admin"));
+        // 审计 detail 记下四组计数，事后能复核这次重跑收敛了多少
+        assertTrue(logs.getBody().contains("closed="));
+        assertTrue(logs.getBody().contains("unchanged="));
 
         ResponseEntity<String> ticketLogs =
                 get("/api/console/audit-logs?action=RECON_TICKET_RESOLVE", admin.cookieHeader());

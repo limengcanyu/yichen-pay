@@ -16,6 +16,7 @@ import type {
   ConsoleUserRow,
   DailyStatsView,
   ReconciliationDailyView,
+  RerunBatchResult,
   CreateApiKeyResult,
   Invoice,
   InvoiceDetail,
@@ -291,9 +292,9 @@ export async function getBatch(batchId: string): Promise<BatchDetail> {
   return data
 }
 
-/** 重跑批次需要平台管理员权限，返回同一业务日重新生成的批次摘要。 */
-export async function rerunBatch(batchId: string): Promise<ReconBatch> {
-  const { data } = await http.post<ReconBatch>(
+/** 重跑批次需要平台管理员权限，返回新批次与重跑前后的差异对比（ADR 0079）。 */
+export async function rerunBatch(batchId: string): Promise<RerunBatchResult> {
+  const { data } = await http.post<RerunBatchResult>(
     `/reconciliation/batches/${encodeURIComponent(batchId)}/rerun`
   )
   return data
