@@ -35,6 +35,25 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant updatedAt) {}
 
+    /**
+     * 支付详情（ADR 0066）：{@link PaymentRow} 的全部字段 + 该支付单的退款记录（倒序，上限 200 条）。
+     *
+     * <p>契约上是 {@code ConsolePayment} 的兼容扩展，原有字段一个不改。
+     */
+    public record PaymentDetailView(
+            String id,
+            String merchantId,
+            String merchantOrderNo,
+            long amountMinor,
+            String currency,
+            String status,
+            String provider,
+            String channelTradeNo,
+            long refundedMinor,
+            Instant createdAt,
+            Instant updatedAt,
+            List<RefundRow> refunds) {}
+
     /** rateLimitPerMinute 为空表示跟随全局商户配额配置。 */
     public record MerchantRow(String id, String code, String name, String status, Integer rateLimitPerMinute) {}
 

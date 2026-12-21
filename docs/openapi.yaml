@@ -409,7 +409,10 @@ paths:
     get:
       tags: [控制台]
       summary: 查询支付单详情
-      description: 商户用户访问其他商户的支付单返回 404，避免泄露存在性。
+      description: |
+        支付本体字段与控制台支付列表一致，向后兼容 `ConsolePayment`；额外返回 `refunds`（ADR 0066），
+        为本支付单的退款记录，按创建时间倒序，最多 200 条。
+        商户用户访问其他商户的支付单返回 404，避免泄露存在性。
       operationId: consoleGetPayment
       security:
         - ConsoleSession: []
@@ -417,11 +420,11 @@ paths:
         - $ref: '#/components/parameters/PaymentId'
       responses:
         '200':
-          description: 支付单详情
+          description: 支付单详情，附带该支付单的退款记录
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConsolePayment'
+                $ref: '#/components/schemas/ConsolePaymentDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -3236,6 +3239,20 @@ components:
         updatedAt:
           type: string
           format: date-time
+    ConsolePaymentDetail:
+      description: |
+        控制台支付详情（ADR 0066）：`ConsolePayment` 的全部字段 + 本单退款记录。
+        字段只做追加，旧的 `ConsolePayment` 消费方可直接沿用。
+      allOf:
+        - $ref: '#/components/schemas/ConsolePayment'
+        - type: object
+          required: [refunds]
+          properties:
+            refunds:
+              type: array
+              description: 本支付单的退款记录，按创建时间倒序，最多 200 条；无退款时为空数组
+              items:
+                $ref: '#/components/schemas/Refund'
     Merchant:
       type: object
       required: [id, code, name, status]

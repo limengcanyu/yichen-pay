@@ -34,10 +34,12 @@ public class ConsolePaymentQueryController {
                 ConsoleSupport.pageSize(size));
     }
 
+    /** 支付详情带该单的退款记录（ADR 0066），字段向后兼容 {@code ConsolePayment}。 */
     @GetMapping("/payments/{id}")
-    public ConsoleViews.PaymentRow getPayment(@AuthenticationPrincipal ConsoleUser user, @PathVariable String id) {
+    public ConsoleViews.PaymentDetailView getPayment(
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable String id) {
         return queryRepository
-                .findPayment(id, ConsoleSupport.tenantScope(user))
+                .findPaymentDetail(id, ConsoleSupport.tenantScope(user))
                 .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
     }
 

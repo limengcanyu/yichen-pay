@@ -41,6 +41,11 @@ export interface ConsoleRefund {
   updatedAt: string
 }
 
+/** 支付详情（ADR 0066）：ConsolePayment 的兼容扩展，多一段本单退款记录。 */
+export interface PaymentDetail extends ConsolePayment {
+  refunds: ConsoleRefund[]
+}
+
 export interface Merchant {
   id: string
   code: string

@@ -85,7 +85,7 @@
 | M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
 | M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
 | M49 | 账本一致性 | ✅ 已完成（M49-1、M49-2） |
-| M50 | 退款可观测性 | 🚧 进行中（M50-1 已完成） |
+| M50 | 退款可观测性 | 🚧 进行中（M50-1、M50-2 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -669,6 +669,20 @@ M8-M19 摘要：
   `RefundDetailIntegrationTest` 4 例（本体+支付摘要+凭证、删凭证后 `ledger` 为空但状态照实、商户切片 404、
   未登录 401）+ `RefundDetailView.spec.ts` 7 例 + `LedgerIntegrityView.spec.ts` 退款跳转改判；设计取舍见
   `docs/adr/0065-refund-detail.md`
+- M50-2 支付详情的退款记录：`GET /api/console/payments/{id}` 的返回从 `ConsolePayment` 扩成
+  `ConsolePaymentDetail`——**原有字段一个不改，只追 `refunds`**，契约用 `allOf: [ConsolePayment] + refunds` 表达，
+  所以是向后兼容扩展，旧消费方不用动（控制器返回类型换成 `ConsoleViews.PaymentDetailView`，
+  由 `findPaymentDetail` 先走既有 `findPayment` 做租户切片、未命中直接空，再取退款行）。
+  退款行投影抽成 `REFUND_COLUMNS` + `REFUND_FROM` + `mapRefund`，**退款列表与支付详情共用一份**——
+  同 `CHARGE_ATTEMPT_COLUMNS` 的教训，加字段漏改一处就是运行时 `rs.getString` 抛异常。
+  退款记录按 `created_at DESC, id DESC` 倒序、`LIMIT 200`（`REFUND_DETAIL_LIMIT`）：一笔支付理论上能退上万次，
+  详情页不承担全量导出。**空态分两种**——`refundedMinor = 0` 是「还没退过款」，`refundedMinor > 0` 却取不到行
+  只可能是被上限截断，文案改提示去退款列表；把截断读成「没退过」会把资金状态看反。
+  **安全配置零改动**：路径没变，照旧落 `/api/console/**` 的 `authenticated()` + `tenantScope`。
+  前端 `PaymentDetailView.vue` 加「退款记录」表（退款单号链接跳 `refund-detail`、金额、状态、渠道退款号、
+  失败原因、时间），`api/types.ts` 加 `PaymentDetail extends ConsolePayment`，`getPayment` 返回类型换成它；
+  这个页面此前**没有任何前端测试**，本轮一并补上 `PaymentDetailView.spec.ts` 6 例；设计取舍见
+  `docs/adr/0066-payment-detail-refunds.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

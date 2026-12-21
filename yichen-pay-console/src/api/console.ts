@@ -7,6 +7,7 @@ import type {
   ChargeRetryResult,
   ChargeStallSummary,
   ConsolePayment,
+  PaymentDetail,
   ConsoleRefund,
   ConsoleUser,
   ConsoleUserRow,
@@ -72,8 +73,8 @@ export async function listPayments(query: PaymentQuery): Promise<PageResult<Cons
   return data
 }
 
-export async function getPayment(id: string): Promise<ConsolePayment> {
-  const { data } = await http.get<ConsolePayment>(`/payments/${encodeURIComponent(id)}`)
+export async function getPayment(id: string): Promise<PaymentDetail> {
+  const { data } = await http.get<PaymentDetail>(`/payments/${encodeURIComponent(id)}`)
   return data
 }
 

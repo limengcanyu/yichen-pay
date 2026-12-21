@@ -45,6 +45,26 @@ public class ConsoleQueryRepository {
             JOIN subscription s ON s.id = i.subscription_id
             """;
 
+    /**
+     * 退款行共用投影（ADR 0066）：退款列表与支付详情的退款记录必须用同一份，
+     * 否则加字段时漏改一处会让 {@code mapRefund} 直接抛异常（同 CHARGE_ATTEMPT_COLUMNS 的教训）。
+     */
+    private static final String REFUND_COLUMNS =
+            """
+            SELECT r.id, r.payment_order_id, p.merchant_id, p.merchant_order_no,
+                   r.amount_minor, r.currency, r.status, r.channel_refund_no,
+                   r.failure_reason, r.created_at, r.updated_at
+            """;
+
+    private static final String REFUND_FROM =
+            """
+            FROM refund_order r
+            JOIN payment_order p ON p.id = r.payment_order_id
+            """;
+
+    /** 支付详情里退款记录的上限（ADR 0066）：一笔支付理论上可退很多次，详情页不做全量导出。 */
+    static final int REFUND_DETAIL_LIMIT = 200;
+
     private final JdbcClient jdbc;
 
     private final ChargeStallReasonResolver stallReasonResolver;
@@ -101,6 +121,43 @@ public class ConsoleQueryRepository {
                 .optional();
     }
 
+    /**
+     * 支付详情（ADR 0066）：支付本体 + 该支付单的退款记录（倒序，上限 {@link #REFUND_DETAIL_LIMIT}）。
+     *
+     * <p>先按租户过滤取本体，未命中直接返回空（不泄露存在性）；命中再取退款记录，
+     * 退款行与退款列表共用同一份投影。
+     */
+    public Optional<ConsoleViews.PaymentDetailView> findPaymentDetail(String paymentId, String merchantId) {
+        Optional<ConsoleViews.PaymentRow> found = findPayment(paymentId, merchantId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        ConsoleViews.PaymentRow row = found.get();
+
+        List<ConsoleViews.RefundRow> refunds = jdbc.sql(REFUND_COLUMNS
+                        + REFUND_FROM
+                        + " WHERE r.payment_order_id = :paymentId"
+                        + " ORDER BY r.created_at DESC, r.id DESC LIMIT :limit")
+                .param("paymentId", paymentId)
+                .param("limit", REFUND_DETAIL_LIMIT)
+                .query((rs, rowNum) -> mapRefund(rs))
+                .list();
+
+        return Optional.of(new ConsoleViews.PaymentDetailView(
+                row.id(),
+                row.merchantId(),
+                row.merchantOrderNo(),
+                row.amountMinor(),
+                row.currency(),
+                row.status(),
+                row.provider(),
+                row.channelTradeNo(),
+                row.refundedMinor(),
+                row.createdAt(),
+                row.updatedAt(),
+                refunds));
+    }
+
     public List<ConsoleViews.MerchantRow> listMerchants() {
         return jdbc.sql("SELECT id, code, name, status, rate_limit_per_minute FROM merchant ORDER BY created_at, id")
                 .query((rs, rowNum) -> new ConsoleViews.MerchantRow(
@@ -114,7 +171,6 @@ public class ConsoleQueryRepository {
 
     public ConsoleViews.PageResponse<ConsoleViews.RefundRow> listRefunds(
             String merchantId, String status, int page, int size) {
-        String from = " FROM refund_order r JOIN payment_order p ON p.id = r.payment_order_id";
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
@@ -126,32 +182,19 @@ public class ConsoleQueryRepository {
             params.put("status", status);
         }
 
-        long total = jdbc.sql("SELECT COUNT(*)" + from + where)
+        long total = jdbc.sql("SELECT COUNT(*)" + REFUND_FROM + where)
                 .params(params)
                 .query(Long.class)
                 .single();
 
         params.put("limit", size);
         params.put("offset", (long) page * size);
-        List<ConsoleViews.RefundRow> items = jdbc.sql(
-                        "SELECT r.id, r.payment_order_id, p.merchant_id, p.merchant_order_no, "
-                                + "r.amount_minor, r.currency, r.status, r.channel_refund_no, "
-                                + "r.failure_reason, r.created_at, r.updated_at"
-                                + from + where
-                                + " ORDER BY r.created_at DESC, r.id DESC LIMIT :limit OFFSET :offset")
+        List<ConsoleViews.RefundRow> items = jdbc.sql(REFUND_COLUMNS
+                        + REFUND_FROM
+                        + where
+                        + " ORDER BY r.created_at DESC, r.id DESC LIMIT :limit OFFSET :offset")
                 .params(params)
-                .query((rs, rowNum) -> new ConsoleViews.RefundRow(
-                        rs.getString("id"),
-                        rs.getString("payment_order_id"),
-                        rs.getString("merchant_id"),
-                        rs.getString("merchant_order_no"),
-                        rs.getLong("amount_minor"),
-                        rs.getString("currency"),
-                        rs.getString("status"),
-                        rs.getString("channel_refund_no"),
-                        rs.getString("failure_reason"),
-                        rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("updated_at").toInstant()))
+                .query((rs, rowNum) -> mapRefund(rs))
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
@@ -1216,6 +1259,22 @@ public class ConsoleQueryRepository {
                 rs.getString("provider"),
                 rs.getString("channel_trade_no"),
                 rs.getLong("refunded_minor"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    /** 退款行映射：与 {@link #REFUND_COLUMNS} 一一对应，列表与支付详情共用（ADR 0066）。 */
+    private ConsoleViews.RefundRow mapRefund(ResultSet rs) throws SQLException {
+        return new ConsoleViews.RefundRow(
+                rs.getString("id"),
+                rs.getString("payment_order_id"),
+                rs.getString("merchant_id"),
+                rs.getString("merchant_order_no"),
+                rs.getLong("amount_minor"),
+                rs.getString("currency"),
+                rs.getString("status"),
+                rs.getString("channel_refund_no"),
+                rs.getString("failure_reason"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());
     }

@@ -87,6 +87,49 @@
             </div>
           </div>
         </div>
+
+        <div class="section">
+          <h3 class="section-title">退款记录</h3>
+          <el-table :data="payment.refunds" :empty-text="refundsEmptyText">
+            <el-table-column label="退款单号" min-width="230">
+              <template #default="{ row }">
+                <el-link type="primary" class="mono" @click="openRefund(row.id)">
+                  {{ row.id }}
+                </el-link>
+              </template>
+            </el-table-column>
+            <el-table-column label="金额" width="130" align="right">
+              <template #default="{ row }">
+                <span class="mono">{{ formatAmount(row.amountMinor, row.currency) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }">
+                <span class="status-pill" :class="statusClass(row.status)">
+                  {{ statusLabel(row.status) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="渠道退款号" min-width="200">
+              <template #default="{ row }">
+                <span class="mono muted">{{ row.channelRefundNo || '-' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="失败原因" min-width="200">
+              <template #default="{ row }">
+                <span class="muted">{{ row.failureReason || '-' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="创建时间" min-width="160">
+              <template #default="{ row }">
+                <span class="time">{{ formatTime(row.createdAt) }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <p class="muted">
+            按创建时间倒序，最多 {{ REFUND_LIMIT }} 条；点退款单号可看该笔退款的凭证。
+          </p>
+        </div>
       </div>
     </template>
   </div>
@@ -98,22 +141,36 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, CopyDocument } from '@element-plus/icons-vue'
 
+// 支付详情：金额概览 + 交易信息 + 本单退款记录（ADR 0066）。
 import { getPayment } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { ConsolePayment } from '@/api/types'
+import type { PaymentDetail } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
-const payment = ref<ConsolePayment | null>(null)
+const payment = ref<PaymentDetail | null>(null)
 const loading = ref(false)
+/** 与后端 ConsoleQueryRepository.REFUND_DETAIL_LIMIT 对齐，只用于文案（ADR 0066）。 */
+const REFUND_LIMIT = 200
 
 const remainingMinor = computed(() => {
   if (!payment.value) {
     return 0
   }
   return Math.max(payment.value.amountMinor - payment.value.refundedMinor, 0)
+})
+
+/**
+ * 空态分两种：没退过款是常态；累计退款大于 0 却没有行只可能是被上限截断，
+ * 提示去退款列表，避免把「被截断」读成「没退过」。
+ */
+const refundsEmptyText = computed(() => {
+  if (!payment.value || payment.value.refundedMinor <= 0) {
+    return '这笔支付还没有退款'
+  }
+  return '退款记录未在详情里展示，请到退款列表按商户查看'
 })
 
 async function load(): Promise<void> {
@@ -131,6 +188,10 @@ async function load(): Promise<void> {
 
 function goBack(): void {
   router.push({ name: 'payments' })
+}
+
+function openRefund(id: string): void {
+  router.push({ name: 'refund-detail', params: { id } })
 }
 
 onMounted(load)
