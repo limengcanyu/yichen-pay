@@ -211,6 +211,25 @@ public class JdbcReconciliationRepository {
         return spec.query((rs, rowNum) -> mapTicket(rs)).list();
     }
 
+    /**
+     * 按 id 批量取工单（ADR 0073）：一条 {@code IN} 查询顶替 200 次单查；入参为空时直接返回空列表，
+     * 不让 SQL 拼出 {@code IN ()} 这种非法语法。
+     */
+    public List<ReconciliationService.ReconTicket> findTicketsByIds(List<String> ticketIds) {
+        if (ticketIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql(
+                        """
+                        SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at
+                        FROM recon_diff_ticket
+                        WHERE id IN (:ticketIds)
+                        """)
+                .param("ticketIds", ticketIds)
+                .query((rs, rowNum) -> mapTicket(rs))
+                .list();
+    }
+
     public Optional<ReconciliationService.ReconTicket> findTicket(String ticketId) {
         return jdbc.sql(
                         """

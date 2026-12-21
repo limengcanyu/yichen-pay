@@ -62,6 +62,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
 | `GET` | `/api/console/reconciliation/batches?bizDate=` | 批次按单个业务日收窄（趋势柱下钻用） |
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
+| `POST` | `/api/console/reconciliation/tickets/resolve` | 批量处理差异工单（三段结果，备注必填，仅平台管理员） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -165,7 +166,16 @@ Swagger Editor、Postman 或 Apifox 调试。
   两侧金额/状态，本地侧为空表示渠道独有（不能当 0）。商户视角按 `recon_item.merchant_id` 切片，
   渠道独有且匹配不上本地单的无主流水只对平台可见。**这条推翻了 ADR 0071 的「不做工单独立页」**：
   趋势把差异条数摆到首屏后，运营的下一步就是「这条谁在处理」，而按批次组织等于用「哪天跑的」
-  去找「哪条没结」。控制台页面是 `/reconciliation/tickets`，处理动作仍在批次详情里
+  去找「哪条没结」。控制台页面是 `/reconciliation/tickets`，逐条处理仍在批次详情里
+- 差异工单批量处理（ADR 0073）：`POST /api/console/reconciliation/tickets/resolve`，body 是
+  `{ticketIds, remark}`，ids 去重后 1..200，`remark` trim 后 1..200 字——**批量必留依据**（单条端点
+  仍允许空备注，既有行为不动）。逐条独立、**不加事务**：部分成功比整批回滚有用，运营不会因为一条撞
+  并发就重来一遍。返回三段 id 列表 `{resolved, skipped, missing}`：`skipped` 是本来就已处理的
+  （幂等不是失败），`missing` 不存在（同 ADR 0038 不区分越权与不存在）；返回 id 而不是计数，前端要按
+  结果勾掉成功的。审计按工单逐条写 `RECON_TICKET_RESOLVE`（target 是工单号，detail 前缀 `batch:`）——
+  汇总一条会让 N 张工单只有一条可查。**权限必须显式并列声明**：`tickets/*/resolve` 是精确路径，
+  不覆盖 `tickets/resolve`，漏了就落到 `authenticated()`，商户能关掉任意工单（本阶段一并修掉）。
+  控制台只在工单页做「勾选当前页 + 批量处理」，已处理行不可勾选
 - 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
   业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
   `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block

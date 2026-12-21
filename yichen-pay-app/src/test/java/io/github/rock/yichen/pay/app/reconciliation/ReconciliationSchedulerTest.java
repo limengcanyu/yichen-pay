@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -57,6 +58,11 @@ class ReconciliationSchedulerTest {
             }
 
             @Override
+            public BatchResolveResult resolveTickets(List<String> ticketIds, String remark) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public BatchSummary rerunBatch(String batchId) {
                 throw new UnsupportedOperationException();
             }
@@ -87,6 +93,11 @@ class ReconciliationSchedulerTest {
 
             @Override
             public ReconTicket resolveTicket(String ticketId, String remark) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public BatchResolveResult resolveTickets(List<String> ticketIds, String remark) {
                 throw new UnsupportedOperationException();
             }
 

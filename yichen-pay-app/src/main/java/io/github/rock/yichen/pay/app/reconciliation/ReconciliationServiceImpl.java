@@ -9,6 +9,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -139,6 +141,36 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         }
         repository.resolveTicket(ticketId, remark, clock.instant());
         return repository.findTicket(ticketId).orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
+    }
+
+    /**
+     * 批量处理工单（ADR 0073）：**不加 {@code @Transactional}**——一条失败不能把整批回滚，
+     * 否则运营看到「处理 20 条、失败 1 条」却等于一条都没处理，只能重来。
+     */
+    @Override
+    public BatchResolveResult resolveTickets(List<String> ticketIds, String remark) {
+        // 同一次请求里重复勾选不应算两条；LinkedHashSet 保留入参顺序，返回结果与用户看到的一致
+        List<String> ids = List.copyOf(new LinkedHashSet<>(ticketIds));
+        Map<String, ReconTicket> found = new HashMap<>();
+        for (ReconTicket ticket : repository.findTicketsByIds(ids)) {
+            found.put(ticket.id(), ticket);
+        }
+        Instant now = clock.instant();
+        List<String> resolved = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        for (String id : ids) {
+            ReconTicket ticket = found.get(id);
+            if (ticket == null) {
+                missing.add(id);
+            } else if (RESOLVED.equals(ticket.status())) {
+                skipped.add(id);
+            } else {
+                repository.resolveTicket(id, remark, now);
+                resolved.add(id);
+            }
+        }
+        return new BatchResolveResult(resolved, skipped, missing);
     }
 
     @Override

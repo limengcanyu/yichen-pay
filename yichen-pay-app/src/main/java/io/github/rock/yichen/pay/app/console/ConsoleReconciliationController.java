@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
@@ -38,6 +39,12 @@ public class ConsoleReconciliationController {
     private final ReconciliationService reconciliationService;
     private final ChannelStatementImportService statementImportService;
     private final ConsoleAuditRecorder auditRecorder;
+    /** 批量处理工单的条数上限（ADR 0073）：一页最多 100 条，200 留余量。 */
+    private static final int MAX_BATCH_TICKETS = 200;
+
+    /** 工单处理说明上限，与 `recon_diff_ticket.remark`（VARCHAR 512）留余量对应。 */
+    private static final int MAX_TICKET_REMARK = 200;
+
     /** 控制台对账展示与 CSV 导出的业务日时区。 */
     private final ZoneId reconciliationZone;
 
@@ -199,6 +206,43 @@ public class ConsoleReconciliationController {
                 "",
                 request.remark() == null ? "" : request.remark());
         return ticket;
+    }
+
+    /**
+     * 批量处理差错工单（ADR 0073）：逐条独立、部分成功，返回 resolved / skipped / missing 三段 id。
+     *
+     * <p>备注必填（1..200 字）：一次关掉几十条差异，没有依据事后无法解释。已处理的计 skipped（幂等），
+     * 不存在的计 missing（不区分「越权」与「不存在」，同 ADR 0038）。每条真正处理的工单各写一条审计。
+     */
+    @PostMapping("/reconciliation/tickets/resolve")
+    public ReconciliationService.BatchResolveResult resolveReconciliationTickets(
+            @RequestBody ConsoleViews.ResolveTicketsRequest request, Authentication authentication) {
+        List<String> ids = request.ticketIds() == null
+                ? List.of()
+                : request.ticketIds().stream()
+                        .filter(Objects::nonNull)
+                        .map(String::trim)
+                        .filter(id -> !id.isEmpty())
+                        .distinct()
+                        .toList();
+        if (ids.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "至少选择一张工单");
+        }
+        if (ids.size() > MAX_BATCH_TICKETS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "一次最多处理 " + MAX_BATCH_TICKETS + " 张工单");
+        }
+        String remark = request.remark() == null ? "" : request.remark().trim();
+        if (remark.isEmpty() || remark.length() > MAX_TICKET_REMARK) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "处理说明必填，且不超过 " + MAX_TICKET_REMARK + " 字");
+        }
+
+        ReconciliationService.BatchResolveResult result = reconciliationService.resolveTickets(ids, remark);
+        // 按工单逐条留痕：拿工单号能查到谁在什么时候关的；skipped / missing 没有状态变更，不写审计
+        for (String ticketId : result.resolved()) {
+            auditRecorder.record(
+                    authentication, "RECON_TICKET_RESOLVE", "RECON_TICKET", ticketId, "", "batch:" + remark);
+        }
+        return result;
     }
 
     /** 导出批次明细 CSV，按登录用户租户范围切片；带 BOM 便于 Excel 识别 UTF-8。 */

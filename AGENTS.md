@@ -88,7 +88,7 @@
 | M50 | 退款可观测性 | ✅ 已完成（M50-1、M50-2、M50-3） |
 | M51 | 支付与退款按日趋势 | ✅ 已完成（M51-1、M51-2） |
 | M52 | 对账差异趋势 | ✅ 已完成（M52-1、M52-2） |
-| M53 | 差异工单 | ✅ 已完成（M53-1） |
+| M53 | 差异工单 | ✅ 已完成（M53-1、M53-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -791,6 +791,26 @@ ORDER BY` 看似没事，
   `ReconTicketListIntegrationTest` 4 例（OPEN 优先与投影字段、状态与类型过滤各自与叠加、商户切片含无主流水、
   未登录 401）+ `ReconciliationTicketView.spec.ts` 5 例（首屏与金额备注、状态筛选、类型筛选、批次跳转、空态）；
   设计取舍见 `docs/adr/0072-recon-ticket-list.md`
+- M53-2 差异工单批量处理：`POST /api/console/reconciliation/tickets/resolve`（body
+  `ConsoleViews.ResolveTicketsRequest{ticketIds, remark}`），ids 去重后 1..200、`remark` trim 后 1..200 字——
+  **批量必留依据**，单条端点仍允许空备注（既有行为不动）。`ReconciliationService.resolveTickets` 逐条独立、
+  **不加 `@Transactional`**：一条撞并发就整批回滚会把「20 条失败 1 条」变成「一条都没处理」；返回
+  `BatchResolveResult{resolved, skipped, missing}` 三段 id（已处理算幂等跳过，不是失败；返回 id 而不是
+  计数，前端要按结果勾掉成功的）。`JdbcReconciliationRepository.findTicketsByIds`（一条 `IN` 查询，
+  空入参直接返回空列表，避免拼出 `IN ()`）顶替 200 次单查；`mapTicket` 复用单查的映射。审计按工单逐条写
+  `RECON_TICKET_RESOLVE`（target 是工单号、detail 前缀 `batch:`），skipped / missing 不写。
+  **权限必须显式并列**：`ConsoleSecurityConfig` 里 `tickets/*/resolve` 是精确匹配，不覆盖
+  `tickets/resolve`，漏配就落到 `/api/console/**` 的 `authenticated()`，商户能关掉任意工单（ADR 0045 /
+  0062 同款坑，本轮一并修掉）。前端工单页加 `type="selection"` 列（`row-key="id"`、`selectable` 只放行
+  `OPEN`）+「批量处理」按钮（未选禁用、显示选中数）+ `el-dialog` 备注必填，提交后 toast 三段结果并刷新，
+  `load()` 里清空 `selected`（翻页后旧勾选不在当前页）。**本段踩的坑**：①测试类 javadoc 里写
+  `{@code tickets/*/resolve}` 会因 `*/` 提前结束注释，编译报「需要 class、interface、enum 或 record」，
+  要写成 `&#42;` 或绕开星号；②`ReconciliationSchedulerTest` 的两个匿名 `ReconciliationService` 替身
+  必须补新抽象方法，否则 testCompile 直接失败；③未登录用例要先 `GET /api/console/auth/csrf` 带 token 再
+  POST，否则被 CSRF 拦成 403 而不是 401（M41-1 同款）。测试 `ReconTicketBatchResolveIntegrationTest` 5 例
+  （部分成功三段+备注 trim+逐条审计、重复 id 去重、商户 403 且状态不变、参数校验三类 400、未登录 401）+
+  `ReconciliationTicketView.spec.ts` 8 例；
+  设计取舍见 `docs/adr/0073-recon-ticket-batch-resolve.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

@@ -264,6 +264,9 @@ public final class ConsoleViews {
     /** 差错工单处理请求；remark 为空表示仅标记已处理。 */
     public record ResolveTicketRequest(String remark) {}
 
+    /** 批量处理工单（ADR 0073）：ids 去重后 1..200，remark trim 后 1..200 字（批量必须留依据）。 */
+    public record ResolveTicketsRequest(List<String> ticketIds, String remark) {}
+
     /** Webhook 配置视图；secret 只返回是否已配置，不回显明文。 */
     public record WebhookConfigView(
             String merchantId,

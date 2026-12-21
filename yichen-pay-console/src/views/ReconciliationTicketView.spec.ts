@@ -1,13 +1,14 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import { nextTick } from 'vue'
 import ReconciliationTicketView from '@/views/ReconciliationTicketView.vue'
 import type { ReconTicketRow } from '@/api/types'
 
-const { listTicketsMock, pushMock } = vi.hoisted(() => ({
+const { listTicketsMock, resolveTicketsMock, pushMock } = vi.hoisted(() => ({
   listTicketsMock: vi.fn(),
+  resolveTicketsMock: vi.fn(),
   pushMock: vi.fn()
 }))
 
@@ -18,6 +19,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/console', () => ({
   listTickets: listTicketsMock,
+  resolveTickets: resolveTicketsMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -82,6 +84,7 @@ describe('ReconciliationTicketView', () => {
     listTicketsMock
       .mockReset()
       .mockResolvedValue({ items: tickets, total: 2, page: 0, size: 20, totalPages: 1 })
+    resolveTicketsMock.mockReset().mockResolvedValue({ resolved: [], skipped: [], missing: [] })
     pushMock.mockReset()
   })
 
@@ -155,6 +158,76 @@ describe('ReconciliationTicketView', () => {
       name: 'reconciliation-detail',
       params: { batchId: 'RB-1' }
     })
+  })
+
+  it('勾选待处理工单后批量处理：备注必填，提交带 id 列表，toast 三段结果并刷新', async () => {
+    resolveTicketsMock.mockResolvedValue({
+      resolved: ['RT-1'],
+      skipped: ['RT-3'],
+      missing: ['RT-9']
+    })
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+    listTicketsMock.mockClear()
+
+    const table = wrapper.findAllComponents({ name: 'ElTable' })[0]
+    table.vm.$emit('selection-change', [tickets[0]])
+    await nextTick()
+
+    const batchButton = wrapper.findAll('button').find((item) => item.text().includes('批量处理'))
+    expect(batchButton!.attributes('disabled')).toBeUndefined()
+    expect(batchButton!.text()).toContain('(1)')
+    await batchButton!.trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.findAllComponents({ name: 'ElDialog' })[0]
+    expect(dialog.props('modelValue')).toBe(true)
+    expect(wrapper.text()).toContain('将处理')
+    const textarea = wrapper.findAllComponents({ name: 'ElInput' })[0]
+    textarea.vm.$emit('update:modelValue', '  渠道账单已核对  ')
+    await nextTick()
+
+    const submit = wrapper.findAll('button').find((item) => item.text() === '确认处理')
+    await submit!.trigger('click')
+    await flushPromises()
+
+    expect(resolveTicketsMock).toHaveBeenCalledWith(['RT-1'], '渠道账单已核对')
+    expect(dialog.props('modelValue')).toBe(false)
+    expect(listTicketsMock).toHaveBeenCalled()
+  })
+
+  it('备注为空时不提交，只提示', async () => {
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+
+    wrapper.findAllComponents({ name: 'ElTable' })[0].vm.$emit('selection-change', [tickets[0]])
+    await nextTick()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text().includes('批量处理'))!
+      .trigger('click')
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '确认处理')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(resolveTicketsMock).not.toHaveBeenCalled()
+  })
+
+  it('已处理的工单不可勾选，未勾选时批量按钮禁用', async () => {
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+
+    const selectionColumn = wrapper.findAllComponents({ name: 'ElTableColumn' })[0]
+    const selectable = selectionColumn.props('selectable') as (row: ReconTicketRow) => boolean
+    expect(selectable(tickets[0])).toBe(true)
+    expect(selectable(tickets[1])).toBe(false)
+
+    const batchButton = wrapper.findAll('button').find((item) => item.text().includes('批量处理'))
+    expect(batchButton!.attributes('disabled')).toBeDefined()
   })
 
   it('没有工单时展示空状态', async () => {

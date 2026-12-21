@@ -2,6 +2,7 @@ import { http } from './http'
 import type {
   AuditLogRow,
   BatchDetail,
+  BatchResolveResult,
   ChannelStatement,
   ChargeAttempt,
   ChargeRetryResult,
@@ -287,6 +288,18 @@ export async function resolveTicket(ticketId: string, remark: string): Promise<R
     `/reconciliation/tickets/${encodeURIComponent(ticketId)}/resolve`,
     { remark }
   )
+  return data
+}
+
+/** 批量处理工单（ADR 0073）：逐条独立、部分成功，备注必填。 */
+export async function resolveTickets(
+  ticketIds: string[],
+  remark: string
+): Promise<BatchResolveResult> {
+  const { data } = await http.post<BatchResolveResult>('/reconciliation/tickets/resolve', {
+    ticketIds,
+    remark
+  })
   return data
 }
 

@@ -7,6 +7,14 @@
 
 ### 变更
 
+- M53-2 差异工单批量处理：`POST /api/console/reconciliation/tickets/resolve`，body
+  `{ticketIds, remark}`，ids 去重后 1..200、备注 trim 后 1..200 字（批量必留依据，单条端点行为不变）。
+  逐条独立、不加事务，返回 `{resolved, skipped, missing}` 三段 id（已处理算幂等跳过，不存在单独列出），
+  审计按工单逐条写 `RECON_TICKET_RESOLVE`。**修掉权限缺口**：`tickets/*/resolve` 是精确路径，
+  批量端点必须在 `ConsoleSecurityConfig` 里并列声明 `PLATFORM_ADMIN`，否则会落到 `authenticated()`
+  让商户关掉任意工单。控制台工单页加勾选列与「批量处理」对话框（只勾待处理行、备注必填、toast 三段
+  结果并刷新），新增 `JdbcReconciliationRepository.findTicketsByIds` 用一条 `IN` 查询顶替 N 次单查
+  （ADR 0073）
 - M53-1 差异工单独立列表：`GET /api/console/reconciliation/tickets` 跨批次分页，`OPEN` 优先排序再按创建
   时间倒序，`status` / `diffType` 等值过滤，商户视角按 `recon_item.merchant_id` 切片（ADR 0072，部分推翻
   ADR 0071 的「不做工单独立页」）。控制台新增 `/reconciliation/tickets` 页面与「差异工单」菜单项，

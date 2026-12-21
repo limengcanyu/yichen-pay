@@ -1,7 +1,15 @@
 <template>
   <div>
-    <PageHeader title="差异工单" description="跨批次看待处理的对账差异，处理动作仍在批次详情里">
+    <PageHeader title="差异工单" description="跨批次看待处理的对账差异，可勾选当前页批量处理">
       <template #actions>
+        <el-button
+          type="primary"
+          :icon="Check"
+          :disabled="selected.length === 0"
+          @click="openResolve"
+        >
+          批量处理{{ selected.length ? ` (${selected.length})` : '' }}
+        </el-button>
         <el-button :icon="Refresh" @click="load">刷新</el-button>
       </template>
     </PageHeader>
@@ -32,10 +40,17 @@
             :value="item"
           />
         </el-select>
-        <span class="hint">待处理的排在最前 · 点批次号进详情处理</span>
+        <span class="hint">待处理的排在最前 · 只有待处理的能勾选 · 点批次号进详情</span>
       </div>
 
-      <el-table v-loading="loading" :data="rows" empty-text="暂无差异工单">
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        row-key="id"
+        empty-text="暂无差异工单"
+        @selection-change="onSelectionChange"
+      >
+        <el-table-column type="selection" width="46" :selectable="canSelect" />
         <el-table-column prop="bizDate" label="业务日" width="120" />
         <el-table-column label="批次号" min-width="220">
           <template #default="{ row }">
@@ -110,6 +125,25 @@
         />
       </div>
     </div>
+
+    <el-dialog v-model="resolveVisible" title="批量处理工单" width="520px">
+      <p class="dialog-lead">
+        将处理 <strong>{{ selected.length }}</strong> 张工单，统一填一条处理说明。
+        已处理过的会跳过，不存在的会单独列出来。
+      </p>
+      <el-input
+        v-model="remark"
+        type="textarea"
+        :rows="3"
+        maxlength="200"
+        show-word-limit
+        placeholder="必填，例如：渠道账单已核对，本地补单"
+      />
+      <template #footer>
+        <el-button @click="resolveVisible = false">取消</el-button>
+        <el-button type="primary" :loading="resolving" @click="submitResolve">确认处理</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -117,10 +151,10 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { CopyDocument, Refresh } from '@element-plus/icons-vue'
+import { Check, CopyDocument, Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listTickets } from '@/api/console'
+import { listTickets, resolveTickets } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { ReconTicketRow } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
@@ -137,6 +171,10 @@ const size = ref(20)
 const total = ref(0)
 const rows = ref<ReconTicketRow[]>([])
 const loading = ref(false)
+const selected = ref<ReconTicketRow[]>([])
+const resolveVisible = ref(false)
+const resolving = ref(false)
+const remark = ref('')
 
 async function load(): Promise<void> {
   loading.value = true
@@ -149,6 +187,8 @@ async function load(): Promise<void> {
     })
     rows.value = data.items
     total.value = data.total
+    // 翻页 / 换筛选后旧勾选已不在当前页，留着会让人以为选中的是眼前的行
+    selected.value = []
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
@@ -172,6 +212,54 @@ function onSizeChange(value: number): void {
   load()
 }
 
+/** 只有待处理的能勾选：已处理再提交只会被跳过，让用户点得动纯属误导。 */
+function canSelect(row: ReconTicketRow): boolean {
+  return row.status === 'OPEN'
+}
+
+function onSelectionChange(rows: ReconTicketRow[]): void {
+  selected.value = rows
+}
+
+function openResolve(): void {
+  remark.value = ''
+  resolveVisible.value = true
+}
+
+async function submitResolve(): Promise<void> {
+  const text = remark.value.trim()
+  if (!text) {
+    ElMessage.warning('处理说明必填')
+    return
+  }
+  if (text.length > 200) {
+    ElMessage.warning('处理说明不能超过 200 字')
+    return
+  }
+  const ids = selected.value.map((row) => row.id)
+  if (ids.length === 0) {
+    return
+  }
+  resolving.value = true
+  try {
+    const result = await resolveTickets(ids, text)
+    const parts = [`已处理 ${result.resolved.length} 张`]
+    if (result.skipped.length) {
+      parts.push(`跳过 ${result.skipped.length} 张（已处理过）`)
+    }
+    if (result.missing.length) {
+      parts.push(`未找到 ${result.missing.length} 张`)
+    }
+    ElMessage.success(parts.join('，'))
+    resolveVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    resolving.value = false
+  }
+}
+
 function openBatch(batchId: string): void {
   router.push({ name: 'reconciliation-detail', params: { batchId } })
 }
@@ -188,3 +276,11 @@ function kindLabel(kind: string): string {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.dialog-lead {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+</style>

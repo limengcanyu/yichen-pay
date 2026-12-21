@@ -1765,6 +1765,39 @@ paths:
                 $ref: '#/components/schemas/ReconTicketRowPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/console/reconciliation/tickets/resolve:
+    post:
+      tags: [控制台]
+      summary: 批量处理对账差异工单
+      description: |
+        一次处理多张工单（ADR 0073）：`ticketIds` 去重后 1..200 条，`remark` 必填（trim 后 1..200 字）。
+        逐条独立，不做整体事务——部分成功，返回三段 id 列表：`resolved` 本次真正处理的、`skipped` 本来就是
+        已处理的（幂等，不是失败）、`missing` 不存在的。只有平台管理员可调用；每条真正处理的工单各写一条
+        审计 `RECON_TICKET_RESOLVE`，`skipped` / `missing` 不写。
+      operationId: consoleBatchResolveReconciliationTickets
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveTicketsRequest'
+      responses:
+        '200':
+          description: 三段处理结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResolveResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/billing/charge-attempts/summary:
     get:
       tags: [控制台]
@@ -3059,6 +3092,45 @@ components:
           type: string
           nullable: true
           description: 处理备注
+    ResolveTicketsRequest:
+      type: object
+      description: 批量处理工单的入参；remark 批量必填（单条端点仍可空）。
+      required: [ticketIds, remark]
+      properties:
+        ticketIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: 工单号；重复值会被去重
+          items:
+            type: string
+            example: RT-0123456789abcdef
+        remark:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 统一处理说明，trim 后必须有内容
+          example: 渠道账单已核对，本地补单
+    BatchResolveResult:
+      type: object
+      description: 批量处理结果；逐条独立，部分成功也算 200，调用方要按三段列表处理。
+      required: [resolved, skipped, missing]
+      properties:
+        resolved:
+          type: array
+          description: 本次真正从待处理改成已处理的工单号
+          items:
+            type: string
+        skipped:
+          type: array
+          description: 本来就是已处理的（幂等跳过，不是失败）
+          items:
+            type: string
+        missing:
+          type: array
+          description: 不存在的工单号
+          items:
+            type: string
     ChannelStatementInput:
       type: object
       required: [kind, bizNo, amountMinor, currency, status, occurredAt]

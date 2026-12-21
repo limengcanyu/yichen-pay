@@ -173,6 +173,16 @@ export interface ReconTicketRow {
   updatedAt: string
 }
 
+/** 批量处理工单结果（ADR 0073）：三段都是 id 列表，调用方要按结果勾掉成功的。 */
+export interface BatchResolveResult {
+  /** 本次真正从待处理改成已处理的。 */
+  resolved: string[]
+  /** 本来就是已处理的——幂等跳过，不是失败。 */
+  skipped: string[]
+  /** id 不存在。 */
+  missing: string[]
+}
+
 export interface BatchDetail {
   batch: ReconBatch
   items: ReconItem[]

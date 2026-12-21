@@ -24,6 +24,17 @@ public interface ReconciliationService {
     /** 处理差错工单，幂等：已处理的不再变更。 */
     ReconTicket resolveTicket(String ticketId, String remark);
 
+    /**
+     * 批量处理差错工单（ADR 0073）：逐条独立、部分成功，不做整体事务。
+     *
+     * <p>已处理计入 {@code skipped}（幂等，不是失败），不存在的 id 计入 {@code missing}；
+     * 返回 id 列表而不是计数，调用方要按结果勾掉成功的。
+     */
+    BatchResolveResult resolveTickets(List<String> ticketIds, String remark);
+
+    /** 批量处理结果：本次真正处理的、幂等跳过的、找不到的，各自给出 id。 */
+    record BatchResolveResult(List<String> resolved, List<String> skipped, List<String> missing) {}
+
     /** 删除已有批次并对同一业务日重新对账，用于补录流水或修正数据后复算。 */
     BatchSummary rerunBatch(String batchId);
 

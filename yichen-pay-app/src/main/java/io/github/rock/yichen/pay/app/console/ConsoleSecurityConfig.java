@@ -78,7 +78,10 @@ public class ConsoleSecurityConfig {
                                 HttpMethod.POST,
                                 "/api/console/reconciliation/batches",
                                 "/api/console/reconciliation/batches/*/rerun",
-                                "/api/console/reconciliation/tickets/*/resolve")
+                                "/api/console/reconciliation/tickets/*/resolve",
+                                // 批量处理必须单独列：上一行只匹配一段路径，新路径会落到 /api/console/** 的
+                                // authenticated()，等于让商户关掉任意工单（ADR 0073）
+                                "/api/console/reconciliation/tickets/resolve")
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/reconciliation/statements")
                         .hasRole("PLATFORM_ADMIN")
