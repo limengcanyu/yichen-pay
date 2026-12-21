@@ -6,6 +6,63 @@
       </template>
     </PageHeader>
 
+    <div class="panel trend-panel">
+      <div class="section-head trend-head">
+        <span class="section-title">近 {{ rangeDays }} 天收付趋势</span>
+        <el-radio-group v-model="rangeDays" size="small" @change="loadStats">
+          <el-radio-button :value="7">7 天</el-radio-button>
+          <el-radio-button :value="30">30 天</el-radio-button>
+        </el-radio-group>
+      </div>
+
+      <div class="trend-totals">
+        <div class="trend-total">
+          <span class="trend-total-label">实收</span>
+          <span class="trend-total-value is-success">{{
+            formatAmount(statsTotal.paidMinor, '元')
+          }}</span>
+          <span class="trend-total-sub">{{ statsTotal.paidCount }} 笔</span>
+        </div>
+        <div class="trend-total">
+          <span class="trend-total-label">支付失败</span>
+          <span class="trend-total-value is-danger">{{ statsTotal.failedCount }}</span>
+          <span class="trend-total-sub">笔</span>
+        </div>
+        <div class="trend-total">
+          <span class="trend-total-label">退款</span>
+          <span class="trend-total-value is-warning">{{
+            formatAmount(statsTotal.refundedMinor, '元')
+          }}</span>
+          <span class="trend-total-sub">{{ statsTotal.refundedCount }} 笔</span>
+        </div>
+      </div>
+
+      <div v-loading="statsLoading" class="trend-chart">
+        <div v-for="day in statsDays" :key="day.date" class="trend-col" :title="trendTip(day)">
+          <div class="trend-bars">
+            <span class="trend-bar is-paid" :style="{ height: barHeight(day.paidMinor) }"></span>
+            <span
+              class="trend-bar is-refunded"
+              :style="{ height: barHeight(day.refundedMinor) }"
+            ></span>
+          </div>
+          <span class="trend-day">{{ dayLabel(day.date) }}</span>
+          <span
+            v-if="day.failedCount > 0"
+            class="trend-fail"
+            :title="`${day.failedCount} 笔支付失败`"
+          ></span>
+        </div>
+      </div>
+
+      <div class="trend-foot">
+        <span class="trend-legend"><i class="trend-dot is-paid"></i>实收</span>
+        <span class="trend-legend"><i class="trend-dot is-refunded"></i>退款</span>
+        <span class="trend-legend"><i class="trend-dot is-failed"></i>当天有支付失败</span>
+        <span class="trend-note">日界与日终对账同一时区；多币种按分直接相加，不折算</span>
+      </div>
+    </div>
+
     <div class="panel">
       <div class="filter-bar">
         <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 150px">
@@ -97,15 +154,15 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { CopyDocument, Refresh, Search } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listPayments } from '@/api/console'
+import { getDailyStats, listPayments } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { ConsolePayment } from '@/api/types'
+import type { ConsolePayment, DailyStatRow } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
@@ -122,6 +179,9 @@ const STATUS_OPTIONS = [
 
 const router = useRouter()
 const filters = reactive({ status: '', merchantOrderNo: '' })
+const rangeDays = ref(7)
+const statsDays = ref<DailyStatRow[]>([])
+const statsLoading = ref(false)
 const page = ref(0)
 const size = ref(20)
 const total = ref(0)
@@ -173,5 +233,209 @@ function openDetail(id: string): void {
   router.push({ name: 'payment-detail', params: { id } })
 }
 
-onMounted(load)
+const statsTotal = computed(() =>
+  statsDays.value.reduce(
+    (acc, day) => ({
+      paidCount: acc.paidCount + day.paidCount,
+      paidMinor: acc.paidMinor + day.paidMinor,
+      failedCount: acc.failedCount + day.failedCount,
+      refundedCount: acc.refundedCount + day.refundedCount,
+      refundedMinor: acc.refundedMinor + day.refundedMinor
+    }),
+    { paidCount: 0, paidMinor: 0, failedCount: 0, refundedCount: 0, refundedMinor: 0 }
+  )
+)
+
+/** 柱高按区间内单日最大值归一，0 就是没有柱子，不画基线假数据。 */
+const statsMaxMinor = computed(() =>
+  Math.max(1, ...statsDays.value.map((day) => Math.max(day.paidMinor, day.refundedMinor)))
+)
+
+function barHeight(minor: number): string {
+  return `${(minor / statsMaxMinor.value) * 100}%`
+}
+
+/** 横轴只显示月-日，年由区间唯一确定。 */
+function dayLabel(date: string): string {
+  return date.slice(5)
+}
+
+function trendTip(day: DailyStatRow): string {
+  return [
+    day.date,
+    `实收 ${formatAmount(day.paidMinor, '元')}（${day.paidCount} 笔）`,
+    `支付失败 ${day.failedCount} 笔`,
+    `退款 ${formatAmount(day.refundedMinor, '元')}（${day.refundedCount} 笔）`
+  ].join('\n')
+}
+
+function isoDaysAgo(days: number): string {
+  const date = new Date()
+  date.setDate(date.getDate() - days)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+async function loadStats(): Promise<void> {
+  statsLoading.value = true
+  try {
+    const view = await getDailyStats({ from: isoDaysAgo(rangeDays.value - 1), to: isoDaysAgo(0) })
+    statsDays.value = view.days
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+    statsDays.value = []
+  } finally {
+    statsLoading.value = false
+  }
+}
+
+onMounted(() => {
+  load()
+  loadStats()
+})
 </script>
+
+<style scoped>
+.trend-head {
+  padding: 16px 18px 0;
+}
+
+.trend-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+  padding: 4px 18px 12px;
+}
+
+.trend-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.trend-total-label {
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.trend-total-value {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-total-value.is-success {
+  color: #16a34a;
+}
+
+.trend-total-value.is-warning {
+  color: #d97706;
+}
+
+.trend-total-value.is-danger {
+  color: #dc2626;
+}
+
+.trend-total-sub {
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-height: 130px;
+  padding: 0 18px 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.trend-col {
+  display: flex;
+  flex: 1 0 22px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 22px;
+  max-width: 64px;
+  height: 110px;
+  cursor: default;
+}
+
+.trend-bars {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+}
+
+.trend-bar {
+  width: 45%;
+  max-width: 14px;
+  border-radius: 3px 3px 0 0;
+}
+
+.trend-bar.is-paid {
+  background: #34d399;
+}
+
+.trend-bar.is-refunded {
+  background: #fbbf24;
+}
+
+.trend-day {
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-fail {
+  width: 5px;
+  height: 5px;
+  background: #ef4444;
+  border-radius: 50%;
+}
+
+.trend-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 18px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.trend-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.trend-dot.is-paid {
+  background: #34d399;
+}
+
+.trend-dot.is-refunded {
+  background: #fbbf24;
+}
+
+.trend-dot.is-failed {
+  background: #ef4444;
+  border-radius: 50%;
+}
+
+.trend-note {
+  margin-left: auto;
+  color: #94a3b8;
+}
+</style>

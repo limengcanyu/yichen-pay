@@ -7,6 +7,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -156,6 +158,77 @@ public class ConsoleQueryRepository {
                 row.createdAt(),
                 row.updatedAt(),
                 refunds));
+    }
+
+    /**
+     * 按业务日聚合支付与退款（ADR 0068）。
+     *
+     * <p>日界用 {@code created_at AT TIME ZONE :zone}，时区由调用方传入（与日终对账同一口径）；
+     * 支付与退款各自按日聚合后 {@code FULL OUTER JOIN}，避免两条查询在两次快照上合并。
+     * 空日由调用方补齐，这里只返回有数据的日。
+     */
+    public List<ConsoleViews.DailyStatRow> dailyStats(LocalDate from, LocalDate to, String merchantId, ZoneId zone) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("zone", zone.getId());
+        params.put("fromTs", Timestamp.from(from.atStartOfDay(zone).toInstant()));
+        params.put("toTs", Timestamp.from(to.plusDays(1).atStartOfDay(zone).toInstant()));
+
+        String payScope = "";
+        String refundScope = "";
+        if (merchantId != null) {
+            payScope = " AND merchant_id = :merchantId";
+            refundScope = " AND p.merchant_id = :merchantId";
+            params.put("merchantId", merchantId);
+        }
+
+        // 支付成功的三个状态：只算 SUCCEEDED 会漏掉退过款的单（同 ADR 0063 的范围）
+        String sql =
+                """
+                WITH pay AS (
+                    SELECT (created_at AT TIME ZONE :zone)::date AS d,
+                           COUNT(*) FILTER (
+                               WHERE status IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')) AS paid_count,
+                           COALESCE(SUM(amount_minor) FILTER (
+                               WHERE status IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')), 0) AS paid_minor,
+                           COUNT(*) FILTER (WHERE status = 'FAILED') AS failed_count
+                    FROM payment_order
+                    WHERE created_at >= :fromTs AND created_at < :toTs
+                    """
+                        + payScope
+                        + """
+                    GROUP BY 1
+                ), refund AS (
+                    SELECT (r.created_at AT TIME ZONE :zone)::date AS d,
+                           COUNT(*) AS refunded_count,
+                           COALESCE(SUM(r.amount_minor), 0) AS refunded_minor
+                    FROM refund_order r
+                    JOIN payment_order p ON p.id = r.payment_order_id
+                    WHERE r.status = 'SUCCEEDED' AND r.created_at >= :fromTs AND r.created_at < :toTs
+                    """
+                        + refundScope
+                        + """
+                    GROUP BY 1
+                )
+                SELECT COALESCE(pay.d, refund.d) AS d,
+                       COALESCE(pay.paid_count, 0) AS paid_count,
+                       COALESCE(pay.paid_minor, 0) AS paid_minor,
+                       COALESCE(pay.failed_count, 0) AS failed_count,
+                       COALESCE(refund.refunded_count, 0) AS refunded_count,
+                       COALESCE(refund.refunded_minor, 0) AS refunded_minor
+                FROM pay FULL OUTER JOIN refund ON pay.d = refund.d
+                ORDER BY d
+                """;
+
+        return jdbc.sql(sql)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.DailyStatRow(
+                        rs.getDate("d").toLocalDate(),
+                        rs.getLong("paid_count"),
+                        rs.getLong("paid_minor"),
+                        rs.getLong("failed_count"),
+                        rs.getLong("refunded_count"),
+                        rs.getLong("refunded_minor")))
+                .list();
     }
 
     public List<ConsoleViews.MerchantRow> listMerchants() {

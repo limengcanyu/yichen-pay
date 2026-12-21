@@ -56,6 +56,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（按登录商户切片，商户只读） |
 | `GET` | `/api/console/billing/charge-attempts/summary` | 扣款停滞概览（按待收账单去重，按原因分桶，五个原因固定返回） |
 | `GET` | `/api/console/billing/ledger-integrity?limit=` | 账本一致性巡检（凭证缺失/不平/金额不符，仅平台管理员） |
+| `GET` | `/api/console/stats/daily?from=&to=&merchantId=` | 支付与退款按日趋势（空日补 0，日界同对账时区） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -143,6 +144,16 @@ Swagger Editor、Postman 或 Apifox 调试。
   是可组合的等值条件；其他商户的支付单命中返回空列表而不是 404（列表语义下「没有」与「不是你的」
   同一件事，结果不泄露存在性）。控制台据此把支付详情的「在退款列表中查看」做成稳定回程：
   列表页以标签形式锁定「仅看支付单」，关闭标签时清参数并 `replace` 掉 URL 上的 `paymentId`
+- 按日趋势（ADR 0068）：`GET /api/console/stats/daily?from=&to=` 按业务日返回五个标量——支付成功
+  （`SUCCEEDED` / `PARTIALLY_REFUNDED` / `REFUNDED` 三个状态都算实收）的笔数与金额、支付失败笔数、
+  退款成功的笔数与金额。日界用 `(created_at AT TIME ZONE :zone)::date`，`zone` 复用
+  `yichen.reconciliation.zone`（默认 `Asia/Shanghai`）——**刻意与日终对账同一口径**，否则同一笔支付在
+  对账页和统计页会落到不同日期。支付与退款各自按日聚合后在**一条 SQL** 里 `FULL OUTER JOIN`，
+  不用两条查询在 Java 里 merge（避免两次快照与漏填标量）。服务端按 `from..to` 逐日补 0、区间连续：
+  空日是有信息量的，连续两天零支付和完全没有这两天不是一回事。默认近 7 天（`to` 为服务端时区今天），
+  上限 92 天，`from` 晚于 `to` 或超上限返回 400。只给原始计数、不预先算比率（成功率的分母口径留在展示层），
+  多币种按最小单位直接相加不折算。商户切片沿用 `tenantScope`：商户用户强制本商户、传别人的 `merchantId`
+  无效，管理员默认全平台可收窄
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

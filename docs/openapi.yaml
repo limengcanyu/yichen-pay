@@ -1627,6 +1627,49 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/stats/daily:
+    get:
+      tags: [控制台]
+      summary: 支付与退款按日趋势
+      description: 按业务日给出支付成功（含部分退款、已退款）的笔数与金额、支付失败笔数、
+        退款成功的笔数与金额。日界用 yichen.reconciliation.zone（默认 Asia/Shanghai），
+        与日终对账同一口径；区间内空日补 0，days 连续。只给原始计数、不预先算比率，
+        多币种按分直接相加不折算（ADR 0068）。商户用户只看本商户。
+      operationId: consoleDailyStats
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: 起始业务日（含），省略为 to 往前 6 天
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: 结束业务日（含），省略为服务端时区的今天
+          schema:
+            type: string
+            format: date
+        - name: merchantId
+          in: query
+          required: false
+          description: 仅平台管理员可用；商户用户传值无效，恒按本商户切片
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 按日统计，区间连续
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleDailyStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/console/billing/charge-attempts/summary:
     get:
       tags: [控制台]
@@ -3245,6 +3288,50 @@ components:
         updatedAt:
           type: string
           format: date-time
+    ConsoleDailyStatRow:
+      type: object
+      description: 按业务日的一行统计，只给原始计数（ADR 0068）
+      required: [date, paidCount, paidMinor, failedCount, refundedCount, refundedMinor]
+      properties:
+        date:
+          type: string
+          format: date
+          description: 业务日（按 yichen.reconciliation.zone 归日）
+        paidCount:
+          type: integer
+          format: int64
+          description: 支付成功笔数（SUCCEEDED / PARTIALLY_REFUNDED / REFUNDED）
+        paidMinor:
+          type: integer
+          format: int64
+          description: 支付成功金额合计（最小货币单位，多币种直接相加）
+        failedCount:
+          type: integer
+          format: int64
+          description: 支付失败笔数（FAILED），只计笔数不计金额
+        refundedCount:
+          type: integer
+          format: int64
+          description: 退款成功笔数，按退款自身的业务日归日
+        refundedMinor:
+          type: integer
+          format: int64
+          description: 退款成功金额合计（最小货币单位）
+    ConsoleDailyStats:
+      type: object
+      description: 按日趋势区间，days 已补齐空日、按日期升序（ADR 0068）
+      required: [from, to, days]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsoleDailyStatRow'
     ConsolePaymentDetail:
       description: |
         控制台支付详情（ADR 0066）：`ConsolePayment` 的全部字段 + 本单退款记录。

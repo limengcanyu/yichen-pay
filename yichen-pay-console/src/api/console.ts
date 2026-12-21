@@ -11,6 +11,7 @@ import type {
   ConsoleRefund,
   ConsoleUser,
   ConsoleUserRow,
+  DailyStatsView,
   CreateApiKeyResult,
   Invoice,
   InvoiceDetail,
@@ -550,5 +551,18 @@ export async function getInvoiceDetail(invoiceId: string): Promise<InvoiceOvervi
   const { data } = await http.get<InvoiceOverview>(
     `/billing/invoices/${encodeURIComponent(invoiceId)}`
   )
+  return data
+}
+
+export interface DailyStatsQuery {
+  /** 起始业务日 YYYY-MM-DD；省略为服务端默认的近 7 天。 */
+  from?: string
+  to?: string
+  merchantId?: string
+}
+
+/** 支付与退款的按日趋势（ADR 0068），日界与日终对账同一时区。 */
+export async function getDailyStats(query: DailyStatsQuery = {}): Promise<DailyStatsView> {
+  const { data } = await http.get<DailyStatsView>('/stats/daily', { params: query })
   return data
 }

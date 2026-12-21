@@ -85,7 +85,8 @@
 | M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
 | M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
 | M49 | 账本一致性 | ✅ 已完成（M49-1、M49-2） |
-| M50 | 退款可观测性 | 🚧 进行中（M50-1、M50-2、M50-3 已完成） |
+| M50 | 退款可观测性 | ✅ 已完成（M50-1、M50-2、M50-3） |
+| M51 | 支付与退款按日趋势 | 🚧 进行中（M51-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -698,6 +699,25 @@ M8-M19 摘要：
   `RefundListView` 此前无前端测试，本轮补 `RefundListView.spec.ts` 5 例（首屏分页、锁定收窄与标签、
   关闭标签清 query、锁定空态文案、状态筛选重查）＋ `PaymentDetailView.spec.ts` 回程 +1；
   设计取舍见 `docs/adr/0067-refund-list-by-payment.md`
+- M51-1 支付与退款按日趋势：新增 `GET /api/console/stats/daily?from=&to=&merchantId=`，每天返回
+  `date` / `paidCount` / `paidMinor` / `failedCount` / `refundedCount` / `refundedMinor` 六个标量。
+  **日界跟对账同一个时区**：`(created_at AT TIME ZONE :zone)::date`，`zone` 从
+  `yichen.reconciliation.zone`（默认 `Asia/Shanghai`）读，区间边界用该时区的 `[from 00:00, to+1 00:00)`；
+  若统计自定 UTC 或服务器时区，同一笔支付会在对账页与统计页落到不同日期，先得解释口径差异。
+  支付成功的三个状态 `SUCCEEDED` / `PARTIALLY_REFUNDED` / `REFUNDED` 都计入实收（只查 `SUCCEEDED`
+  会漏掉全部退过款的单，同 ADR 0063 的坑）；失败单只计笔数不计金额。支付与退款各自 `GROUP BY` 后在
+  **一条 SQL** 里 `FULL OUTER JOIN`，用 `COUNT(*) FILTER` / `SUM(...) FILTER` 一次算多状态——不用两条
+  查询在 Java merge（两次快照 + 漏填标量）。**空日由控制器补 0**（`dailyStats` 只返回有数据的日），
+  横轴才不会被有数据的天压扁。默认 `to=今天`、`from=to-6`，上限 92 天，越界与 `from>to` 都是 400
+  （`ResponseStatusException`，不走 `ApiExceptionHandler`）。**不预计算比率**（分母口径留给展示层）、
+  多币种按分直接相加不折算（同 ADR 0056 口径）。`ConsoleStatsController` 的 zone 注入照
+  `ConsoleReconciliationController` 的 `@Value` 构造参数范式；`/api/console/stats/**` 落
+  `/api/console/**` 的宽匹配 `authenticated()`，**`ConsoleSecurityConfig` 零改动**；
+  但 `OpenApiContractTest` 的控制器清单**必须手工加 `ConsoleStatsController`**——那个列表是白名单，
+  漏加会报「spec 有、控制器没有」的假差异。前端 `PaymentListView.vue` 顶部加趋势区：三块合计数字 +
+  每天两根柱（实收绿、退款黄，高度按区间内单日最大值归一，0 值不画柱），有支付失败的天在柱下加红点，
+  `title` 给当天五个数字；7/30 天用 `el-radio-group` 只换区间参数，**不引入图表库、不做点击下钻**；
+  该页此前无前端测试，本轮补 `PaymentListView.spec.ts` 6 例；设计取舍见 `docs/adr/0068-daily-stats.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

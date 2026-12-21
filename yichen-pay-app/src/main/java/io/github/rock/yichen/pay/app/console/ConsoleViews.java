@@ -54,6 +54,17 @@ public final class ConsoleViews {
             Instant updatedAt,
             List<RefundRow> refunds) {}
 
+    /**
+     * 按业务日的一行统计（ADR 0068）：当天支付成功笔数/金额、支付失败笔数、退款成功笔数/金额。
+     *
+     * <p>只给原始计数，不预先算比率——比率的分母口径留在展示层，口径变了不用改接口。
+     */
+    public record DailyStatRow(
+            LocalDate date, long paidCount, long paidMinor, long failedCount, long refundedCount, long refundedMinor) {}
+
+    /** 按日趋势区间：`days` 已补齐空日（0 也返回），前端不用补洞。 */
+    public record DailyStatsView(LocalDate from, LocalDate to, List<DailyStatRow> days) {}
+
     /** rateLimitPerMinute 为空表示跟随全局商户配额配置。 */
     public record MerchantRow(String id, String code, String name, String status, Integer rateLimitPerMinute) {}
 

@@ -655,3 +655,20 @@ export interface RefundOverview {
   payment: PaymentBrief
   ledger?: LedgerBrief | null
 }
+
+/** 按日趋势的一天（ADR 0068）：只给原始计数，比率留在展示层。 */
+export interface DailyStatRow {
+  date: string
+  paidCount: number
+  paidMinor: number
+  failedCount: number
+  refundedCount: number
+  refundedMinor: number
+}
+
+/** 按日趋势区间：`days` 已由服务端补齐空日（0 也返回），前端不用补洞。 */
+export interface DailyStatsView {
+  from: string
+  to: string
+  days: DailyStatRow[]
+}
