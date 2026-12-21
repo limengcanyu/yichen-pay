@@ -164,11 +164,27 @@ describe('ReconciliationTicketView', () => {
     const { wrapper } = mountView()
     await vi.dynamicImportSettled()
 
-    await wrapper.findAll('.el-link')[0].trigger('click')
+    // 新增「工单号」列后批次号不再是第一个链接，按文案定位
+    const batchLink = wrapper.findAll('.el-link').find((link) => link.text() === 'RB-1')
+    await batchLink?.trigger('click')
 
     expect(pushMock).toHaveBeenCalledWith({
       name: 'reconciliation-detail',
       params: { batchId: 'RB-1' }
+    })
+  })
+
+  it('点工单号跳转到工单详情，展示的是短号', async () => {
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+
+    const ticketLink = wrapper.findAll('.el-link').find((link) => link.text() === 'RT-1')
+    expect(ticketLink).toBeTruthy()
+    await ticketLink?.trigger('click')
+
+    expect(pushMock).toHaveBeenCalledWith({
+      name: 'reconciliation-ticket-detail',
+      params: { ticketId: 'RT-1' }
     })
   })
 

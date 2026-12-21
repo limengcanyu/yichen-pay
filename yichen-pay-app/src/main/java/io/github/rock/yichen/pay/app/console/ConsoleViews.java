@@ -268,6 +268,19 @@ public final class ConsoleViews {
     public record ResolveTicketsRequest(List<String> ticketIds, String remark) {}
 
     /**
+     * 工单处置时间线的一条（ADR 0075）：直接来自 `audit_log`，`action` 目前只有
+     * `RECON_TICKET_RESOLVE`，`detail` 批量处理时带 `batch:` 前缀。
+     */
+    public record ReconTicketTimelineEntry(String action, String actor, String detail, Instant createdAt) {}
+
+    /**
+     * 工单详情（ADR 0075）：{@code ticket} 复用列表投影，{@code batch} 是**原始批次行**——不按商户重算
+     * （批次汇总是全批次的，商户视角下的切片在批次列表接口里），{@code timeline} 按时间正序。
+     */
+    public record ReconTicketDetail(
+            ReconTicketRow ticket, ReconBatchRow batch, List<ReconTicketTimelineEntry> timeline) {}
+
+    /**
      * 工单账龄分档（ADR 0074）：`bucket` 取 `LT_1D` / `D1_3` / `D3_7` / `GT_7`，四档固定全量返回，
      * 0 也在。金额按「本地侧优先、缺失取渠道侧」求和，两侧不相加（同一笔钱不能算两遍）。
      */

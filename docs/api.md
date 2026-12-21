@@ -64,6 +64,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
 | `POST` | `/api/console/reconciliation/tickets/resolve` | 批量处理差异工单（三段结果，备注必填，仅平台管理员） |
 | `GET` | `/api/console/reconciliation/tickets/aging` | 工单账龄四档积压（四档固定全量返回，商户切片） |
+| `GET` | `/api/console/reconciliation/tickets/{ticketId}` | 工单详情：工单本体 + 批次摘要 + 处置时间线 |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -186,6 +187,14 @@ Swagger Editor、Postman 或 Apifox 调试。
   钱的两条记录，相加会算两遍。只统计 `OPEN`（已处理工单的账龄没有运营含义），商户切片沿用
   `recon_item.merchant_id`，无主工单只对平台可见。控制台工单页顶部一行五块（待处理 + 四档），
   账龄不受列表筛选影响——它是全部待处理的快照，按状态筛出来的是子集
+- 工单详情与处置时间线（ADR 0075）：`GET /api/console/reconciliation/tickets/{ticketId}` 一次返回
+  `ticket`（与列表同一投影）、`batch`（**原始批次行**，不按商户重算）与 `timeline`。时间线直接读
+  `audit_log`（`target_type='RECON_TICKET'`、`target_id=<工单号>`），**不新建工单流水表**——审计已经是状态
+  变更的唯一留痕点，再写一张两处不一致时没人知道信哪条；按时间**正序**（审计页是倒序），没有处理记录给
+  `[]`。审计页没有 target 过滤维度，这个端点替它承担「按工单追溯」。商户用户越权与不存在**统一 404**
+  （403 等于承认工单号存在），无主工单只对平台可见。只读不写审计；**详情页不放处理按钮**——处理仍在
+  批次详情（单条）与工单列表（批量），放第四个入口等于给「不清楚上下文就点掉」开门。
+  前端工单列表加「工单号」列点进 `/reconciliation/tickets/:ticketId`
 - 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
   业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
   `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block

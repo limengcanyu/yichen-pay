@@ -90,6 +90,7 @@
 | M52 | 对账差异趋势 | ✅ 已完成（M52-1、M52-2） |
 | M53 | 差异工单 | ✅ 已完成（M53-1、M53-2） |
 | M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
+| M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -829,6 +830,21 @@ ORDER BY` 看似没事，
   测试 `ReconTicketAgingIntegrationTest` 4 例（四档与单侧金额、空态 null 与四档全 0、商户切片含无主、
   未登录 401）+ `ReconciliationTicketView.spec.ts` 10 例；
   设计取舍见 `docs/adr/0074-recon-ticket-aging.md`
+- M55-1 工单详情与处置时间线：`GET /api/console/reconciliation/tickets/{ticketId}` 走
+  `ConsoleQueryRepository.findReconTicketDetail(ticketId, merchantId)`，**三查询组装**（工单行 + 批次摘要 +
+  审计时间线），不新增仓储端口、不改表。工单投影与 `listReconTickets` 完全一致（同一字段列表），避免详情与
+  列表两套口径；`batch` 用原始 `recon_batch` 行**不按商户重算**（批次汇总对平台与商户含义不同，重算口径在
+  批次列表）；`timeline` 直接读 `audit_log` 的 `target_type='RECON_TICKET'` + `target_id`，按
+  `created_at, id` **正序**（审计页是倒序），没有记录给 `[]`——**不新建工单流水表**，审计已经是状态变更的
+  唯一留痕点，写两处不一致时没人知道信哪条；也**不扩 `AuditLogRepository.list` 的过滤参数**（那是审计页的
+  契约，多一维会牵动前端与 openapi）。路由与精确匹配的 `tickets/aging` 共存，PathPattern 按具体性排序不会
+  误命中。越权与不存在**统一 404**，无主工单只平台可见；只读不写审计。**`ConsoleSecurityConfig` 无需改动**
+  （GET 落 `/api/console/**` 的 `authenticated()`，商户读本商户）。测试造数据注意：`recon_batch` 有
+  `matched + diff = total` 约束，写 `insertBatch(3, 2)` 却只插 1 张工单会让「批次摘要」断言自相矛盾
+  ——造数据与断言必须同源。前端工单列表加「工单号」列（短号 + 复制）点进
+  `/reconciliation/tickets/:ticketId`（路由必须声明在 `reconciliation/tickets` 之后、`reconciliation/:batchId`
+  之前），详情页只读：工单信息、来源批次（链到批次详情）、处理时间线，**不放处理按钮**（处理仍在批次详情与
+  列表）。设计取舍见 `docs/adr/0075-recon-ticket-detail.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

@@ -40,6 +40,7 @@ import type {
   PlanChangeQuote,
   CreatePlanInput,
   ReconBatch,
+  ReconTicketDetail,
   ReconTicketRow,
   ReconTicket,
   StatementImportInput,
@@ -265,6 +266,14 @@ export async function listTickets(query: TicketQuery): Promise<PageResult<ReconT
   const { data } = await http.get<PageResult<ReconTicketRow>>('/reconciliation/tickets', {
     params: query
   })
+  return data
+}
+
+/** 工单详情与处置时间线（ADR 0075）：一次取齐工单、批次摘要与时间线。 */
+export async function getTicketDetail(ticketId: string): Promise<ReconTicketDetail> {
+  const { data } = await http.get<ReconTicketDetail>(
+    `/reconciliation/tickets/${encodeURIComponent(ticketId)}`
+  )
   return data
 }
 

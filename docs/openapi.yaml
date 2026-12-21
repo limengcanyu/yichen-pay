@@ -2115,6 +2115,35 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/reconciliation/tickets/{ticketId}:
+    get:
+      tags: [控制台]
+      summary: 差异工单详情与处置时间线
+      description: |
+        一次取齐工单本体、原始批次摘要与审计时间线（ADR 0075）。`ticket` 与列表同一投影；
+        `batch` 是**原始批次行**，不按商户重算（重算口径在批次列表接口）；`timeline` 来自
+        `audit_log`（`target_type='RECON_TICKET'`、`target_id=<工单号>`），按时间**正序**，
+        没有处理记录时为 `[]`。商户用户只能读本商户明细的工单，越权与不存在**统一 404**；
+        渠道独有且匹配不上本地单的无主工单只对平台可见。只读，不写审计。
+      operationId: consoleReconciliationTicketDetail
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema: {type: string, example: RT-0123456789abcdef}
+      responses:
+        '200':
+          description: 工单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconTicketDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/reconciliation/tickets/{ticketId}/resolve:
     post:
       tags: [控制台]
@@ -4606,6 +4635,37 @@ components:
           type: integer
         size:
           type: integer
+    ReconTicketDetail:
+      type: object
+      description: 工单详情（ADR 0075）：工单本体 + 原始批次摘要 + 正序审计时间线。
+      required: [ticket, batch, timeline]
+      properties:
+        ticket:
+          $ref: '#/components/schemas/ReconTicketRow'
+        batch:
+          $ref: '#/components/schemas/BatchSummary'
+        timeline:
+          type: array
+          description: 处置时间线，按时间正序；没有处理记录时为 []
+          items:
+            $ref: '#/components/schemas/ReconTicketTimelineEntry'
+    ReconTicketTimelineEntry:
+      type: object
+      description: 一条工单处置留痕，直接来自 audit_log；批量处理的 detail 带 `batch:` 前缀。
+      required: [action, createdAt]
+      properties:
+        action:
+          type: string
+          example: RECON_TICKET_RESOLVE
+        actor:
+          type: string
+          nullable: true
+        detail:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
     ReconTicketRow:
       type: object
       description: |

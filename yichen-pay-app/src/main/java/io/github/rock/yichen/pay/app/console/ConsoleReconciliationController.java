@@ -224,6 +224,20 @@ public class ConsoleReconciliationController {
     }
 
     /**
+     * 工单详情（ADR 0075）：工单本体 + 原始批次摘要 + 审计时间线，一次取齐。
+     *
+     * <p>路由与精确匹配的 {@code /reconciliation/tickets/aging} 共存：PathPattern 按具体性排序，
+     * {@code aging} 永远先命中，不会落到这里当 ticketId。越权与不存在统一 404（同 ADR 0038）。
+     */
+    @GetMapping("/reconciliation/tickets/{ticketId}")
+    public ConsoleViews.ReconTicketDetail reconTicketDetail(
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable String ticketId) {
+        return queryRepository
+                .findReconTicketDetail(ticketId, ConsoleSupport.tenantScope(user))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单不存在"));
+    }
+
+    /**
      * 批量处理差错工单（ADR 0073）：逐条独立、部分成功，返回 resolved / skipped / missing 三段 id。
      *
      * <p>备注必填（1..200 字）：一次关掉几十条差异，没有依据事后无法解释。已处理的计 skipped（幂等），

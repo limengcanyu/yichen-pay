@@ -715,6 +715,101 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
+    /**
+     * 工单详情（ADR 0075）：工单本体 + 原始批次摘要 + 审计时间线。
+     *
+     * <p>工单投影与 {@link #listReconTickets} 完全一致，避免详情与列表两套口径。{@code merchantId} 非空时
+     * 只放行本商户明细的工单；越权与不存在都返回 {@link Optional#empty()}，由调用方统一 404。
+     */
+    public Optional<ConsoleViews.ReconTicketDetail> findReconTicketDetail(String ticketId, String merchantId) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("ticketId", ticketId);
+        if (merchantId != null) {
+            params.put("merchantId", merchantId);
+        }
+        String where = " WHERE t.id = :ticketId" + (merchantId == null ? "" : " AND i.merchant_id = :merchantId");
+
+        Optional<ConsoleViews.ReconTicketRow> ticket = jdbc.sql(
+                        """
+                        SELECT t.id, t.batch_id, b.biz_date, b.provider, t.recon_item_id,
+                               i.kind, i.biz_no, i.merchant_id, i.local_amount_minor, i.channel_amount_minor,
+                               i.currency, i.local_status, i.channel_status,
+                               t.diff_type, t.status, t.remark, t.created_at, t.updated_at
+                        FROM recon_diff_ticket t
+                        JOIN recon_item i ON i.id = t.recon_item_id
+                        JOIN recon_batch b ON b.id = t.batch_id
+                        """
+                                + where)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ReconTicketRow(
+                        rs.getString("id"),
+                        rs.getString("batch_id"),
+                        rs.getDate("biz_date").toLocalDate(),
+                        rs.getString("provider"),
+                        rs.getLong("recon_item_id"),
+                        rs.getString("kind"),
+                        rs.getString("biz_no"),
+                        rs.getString("merchant_id"),
+                        rs.getObject("local_amount_minor", Long.class),
+                        rs.getObject("channel_amount_minor", Long.class),
+                        rs.getString("currency"),
+                        rs.getString("local_status"),
+                        rs.getString("channel_status"),
+                        rs.getString("diff_type"),
+                        rs.getString("status"),
+                        rs.getString("remark"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()))
+                .optional();
+        if (ticket.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // 批次摘要是原始行，不按商户重算：同一批次里的差异数量对平台与商户含义不同，重算口径在批次列表
+        Optional<ConsoleViews.ReconBatchRow> batch = jdbc.sql(
+                        """
+                        SELECT id, biz_date, provider, status, total_count, matched_count, diff_count,
+                               created_at, completed_at
+                        FROM recon_batch WHERE id = :batchId
+                        """)
+                .param("batchId", ticket.get().batchId())
+                .query((rs, rowNum) -> {
+                    var completedAt = rs.getTimestamp("completed_at");
+                    return new ConsoleViews.ReconBatchRow(
+                            rs.getString("id"),
+                            rs.getDate("biz_date").toLocalDate(),
+                            rs.getString("provider"),
+                            rs.getString("status"),
+                            rs.getInt("total_count"),
+                            rs.getInt("matched_count"),
+                            rs.getInt("diff_count"),
+                            rs.getTimestamp("created_at").toInstant(),
+                            completedAt == null ? null : completedAt.toInstant());
+                })
+                .optional();
+        if (batch.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // 时间线正序：审计页是倒序，这里要讲「先创建、后处理」的过程
+        List<ConsoleViews.ReconTicketTimelineEntry> timeline = jdbc.sql(
+                        """
+                        SELECT action, actor, detail, created_at
+                        FROM audit_log
+                        WHERE target_type = 'RECON_TICKET' AND target_id = :ticketId
+                        ORDER BY created_at, id
+                        """)
+                .param("ticketId", ticketId)
+                .query((rs, rowNum) -> new ConsoleViews.ReconTicketTimelineEntry(
+                        rs.getString("action"),
+                        rs.getString("actor"),
+                        rs.getString("detail"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
+
+        return Optional.of(new ConsoleViews.ReconTicketDetail(ticket.get(), batch.get(), timeline));
+    }
+
     /** Webhook 投递记录直接来自 Outbox；商户用户只能看到本商户事件。 */
     public ConsoleViews.PageResponse<ConsoleViews.WebhookDeliveryRow> listWebhookDeliveries(
             String merchantId, String status, int page, int size) {

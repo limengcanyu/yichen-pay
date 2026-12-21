@@ -116,6 +116,12 @@ const router = createRouter({
           component: () => import('@/views/ReconciliationTicketView.vue')
         },
         {
+          // 同样要排在 reconciliation/:batchId 之前，否则第一个路径段会被当成批次号
+          path: 'reconciliation/tickets/:ticketId',
+          name: 'reconciliation-ticket-detail',
+          component: () => import('@/views/ReconciliationTicketDetailView.vue')
+        },
+        {
           path: 'reconciliation/:batchId',
           name: 'reconciliation-detail',
           component: () => import('@/views/ReconciliationDetailView.vue')

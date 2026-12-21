@@ -173,6 +173,22 @@ export interface ReconTicketRow {
   updatedAt: string
 }
 
+/** 工单处置时间线的一条（ADR 0075）：直接来自审计日志，按时间正序。 */
+export interface ReconTicketTimelineEntry {
+  action: string
+  actor?: string | null
+  detail?: string | null
+  createdAt: string
+}
+
+/** 工单详情（ADR 0075）：批次摘要是原始批次行，不按商户重算。 */
+export interface ReconTicketDetail {
+  ticket: ReconTicketRow
+  batch: ReconBatch
+  /** 没有处理记录时是 []，不是 null */
+  timeline: ReconTicketTimelineEntry[]
+}
+
 /** 工单账龄分档（ADR 0074）：四档固定全量返回，0 也在。 */
 export interface ReconTicketAgingBucket {
   bucket: 'LT_1D' | 'D1_3' | 'D3_7' | 'GT_7'

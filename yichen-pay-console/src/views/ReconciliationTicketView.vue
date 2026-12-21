@@ -54,7 +54,7 @@
             :value="item"
           />
         </el-select>
-        <span class="hint">待处理的排在最前 · 只有待处理的能勾选 · 点批次号进详情</span>
+        <span class="hint">待处理的排在最前 · 只有待处理的能勾选 · 点工单号 / 批次号进详情</span>
       </div>
 
       <el-table
@@ -66,6 +66,18 @@
       >
         <el-table-column type="selection" width="46" :selectable="canSelect" />
         <el-table-column prop="bizDate" label="业务日" width="120" />
+        <el-table-column label="工单号" min-width="160">
+          <template #default="{ row }">
+            <div class="id-cell">
+              <el-link type="primary" class="mono" @click="openTicket(row.id)">{{
+                shortId(row.id)
+              }}</el-link>
+              <button class="copy-btn" title="复制工单号" @click="copyText(row.id)">
+                <el-icon><CopyDocument /></el-icon>
+              </button>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="批次号" min-width="220">
           <template #default="{ row }">
             <el-link type="primary" class="mono" @click="openBatch(row.batchId)">{{
@@ -309,6 +321,16 @@ async function submitResolve(): Promise<void> {
 
 function openBatch(batchId: string): void {
   router.push({ name: 'reconciliation-detail', params: { batchId } })
+}
+
+function openTicket(ticketId: string): void {
+  router.push({ name: 'reconciliation-ticket-detail', params: { ticketId } })
+}
+
+/** 工单号是 `RT-<uuid>`，整串放进列里会把表格撑开；列表只给前 8 位，复制拿全号。 */
+function shortId(id: string): string {
+  const body = id.startsWith('RT-') ? id.slice(3) : id
+  return `RT-${body.slice(0, 8)}`
 }
 
 function kindLabel(kind: string): string {
