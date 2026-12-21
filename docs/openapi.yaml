@@ -1684,6 +1684,50 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/console/reconciliation/daily:
+    get:
+      tags: [控制台]
+      summary: 对账差异按日趋势
+      description: 按业务日给出每天的批次数与各类型差异条数。按 recon_batch.biz_date 归日而不是创建时间——
+        批次可以被重跑，重跑不该把历史某天的差异搬到今天；零差异的批次同样出现，跑了对账一条不差
+        与没跑对账是两件事；区间内空日补 0，days 连续。openTickets 是当前快照：历史日里后来处理掉的
+        工单不再计入，处置过程看审计日志（ADR 0070）。商户用户的批次数据「包含本商户明细的批次」，
+        没有本商户明细的批次对其不可见。
+      operationId: consoleReconciliationDaily
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: 起始业务日（含），省略为 to 往前 6 天
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: 结束业务日（含），省略为服务端时区的今天
+          schema:
+            type: string
+            format: date
+        - name: merchantId
+          in: query
+          required: false
+          description: 仅平台管理员可用；商户用户传值无效，恒按本商户明细切片
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 按日差异，区间连续
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleReconciliationDaily'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/console/billing/charge-attempts/summary:
     get:
       tags: [控制台]
@@ -3356,6 +3400,58 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConsoleDailyStatRow'
+    ConsoleReconciliationDailyRow:
+      type: object
+      description: 按业务日的一行对账统计（ADR 0070）
+      required: [date, batches, matched, localOnly, channelOnly, amountMismatch, statusMismatch, openTickets]
+      properties:
+        date:
+          type: string
+          format: date
+          description: 业务日（recon_batch.biz_date，不受重跑影响）
+        batches:
+          type: integer
+          format: int64
+          description: 当日批次数；商户视角为「包含本商户明细的批次」数
+        matched:
+          type: integer
+          format: int64
+          description: 一致（MATCHED）的明细条数
+        localOnly:
+          type: integer
+          format: int64
+          description: 本地有、渠道无（LOCAL_ONLY）
+        channelOnly:
+          type: integer
+          format: int64
+          description: 渠道有、本地无（CHANNEL_ONLY）
+        amountMismatch:
+          type: integer
+          format: int64
+          description: 金额不符（AMOUNT_MISMATCH）
+        statusMismatch:
+          type: integer
+          format: int64
+          description: 状态不符（STATUS_MISMATCH）
+        openTickets:
+          type: integer
+          format: int64
+          description: 当日产生、当前仍 OPEN 的差异工单数（当前快照，不是历史值）
+    ConsoleReconciliationDaily:
+      type: object
+      description: 对账差异按日区间，days 已补齐空日、按日期升序（ADR 0070）
+      required: [from, to, days]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsoleReconciliationDailyRow'
     ConsolePaymentDetail:
       description: |
         控制台支付详情（ADR 0066）：`ConsolePayment` 的全部字段 + 本单退款记录。

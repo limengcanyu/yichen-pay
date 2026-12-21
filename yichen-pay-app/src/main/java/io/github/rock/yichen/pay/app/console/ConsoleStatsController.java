@@ -26,12 +26,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/console/stats")
 public class ConsoleStatsController {
 
-    /** 一次最多 92 天（一个季度）：再长属于报表导出，不该在页面上画。 */
-    static final int MAX_DAYS = 92;
-
-    /** 不传 from 时的默认窗口长度：近 7 天。 */
-    static final int DEFAULT_DAYS = 7;
-
     private final ConsoleQueryRepository queryRepository;
     private final ZoneId statsZone;
 
@@ -56,10 +50,10 @@ public class ConsoleStatsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) String merchantId) {
         LocalDate end = to != null ? to : LocalDate.now(statsZone);
-        LocalDate start = from != null ? from : end.minusDays(DEFAULT_DAYS - 1L);
+        LocalDate start = from != null ? from : end.minusDays(ConsoleSupport.DEFAULT_TREND_DAYS - 1L);
         ConsoleSupport.requireOrderedDays(start, end);
-        if (ChronoUnit.DAYS.between(start, end) + 1 > MAX_DAYS) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "区间最多 " + MAX_DAYS + " 天");
+        if (ChronoUnit.DAYS.between(start, end) + 1 > ConsoleSupport.MAX_TREND_DAYS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "区间最多 " + ConsoleSupport.MAX_TREND_DAYS + " 天");
         }
 
         String scope = ConsoleSupport.tenantScope(user);

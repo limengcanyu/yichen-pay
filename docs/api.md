@@ -59,6 +59,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/stats/daily?from=&to=&merchantId=` | 支付与退款按日趋势（空日补 0，日界同对账时区） |
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
+| `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -156,6 +157,15 @@ Swagger Editor、Postman 或 Apifox 调试。
   上限 92 天，`from` 晚于 `to` 或超上限返回 400。只给原始计数、不预先算比率（成功率的分母口径留在展示层），
   多币种按最小单位直接相加不折算。商户切片沿用 `tenantScope`：商户用户强制本商户、传别人的 `merchantId`
   无效，管理员默认全平台可收窄
+- 对账差异按日趋势（ADR 0070）：`GET /api/console/reconciliation/daily` 每天给出批次数、五种差异
+  各自的条数与当前仍 `OPEN` 的工单数。**按 `recon_batch.biz_date` 归日而不是创建时间**——批次能被重跑，
+  重跑会换创建时间但换不了业务日，按创建时间归日会让「重跑一次」把历史某天的差异搬到今天。
+  以批次为主表左连明细，**零差异的批次也出现**：那天跑了对账一条不差，与那天没跑对账是两件事，
+  缺了前者会让运营以为调度挂了。明细与工单分别按日聚合再左连接，三表一次连会按工单数放大明细计数。
+  `openTickets` 是**当前快照**，历史日后来处理掉的工单不再计入，处置过程看审计日志。
+  商户视角的 `batches` 只数「包含本商户明细的批次」，且用内连接——左连接会让没本商户明细的批次
+  也冒出一行 0，等于告诉商户「平台那天还跑了别的」。区间语义与支付趋势一致（空日补 0、默认 7 天、
+  上限 92 天、`from > to` 400）
 - 列表日期区间与趋势下钻（ADR 0069）：`GET /api/console/payments` 与 `/refunds` 新增可选的 `from` / `to`
   （`YYYY-MM-DD`，**都含端点**），与 `status`、`merchantOrderNo`、`paymentId` 是可组合条件而不是互斥模式。
   条件写成 `created_at >= :fromTs AND created_at < :toTs`，边界由 `yichen.reconciliation.zone` 换算，

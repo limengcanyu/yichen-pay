@@ -41,6 +41,12 @@ final class ConsoleSupport {
      *
      * <p>日期区间的语义统一在这里把关，趋势端点与列表端点共用，避免两处文案与行为分叉（ADR 0069）。
      */
+    /** 趋势类端点一次最多返回 92 天（一个季度）：再长属于报表导出，不该在页面上画。 */
+    static final int MAX_TREND_DAYS = 92;
+
+    /** 趋势类端点不传 from 时的默认窗口：近 7 天。两个趋势页共用，避免默认窗口各说各话。 */
+    static final int DEFAULT_TREND_DAYS = 7;
+
     static void requireOrderedDays(LocalDate from, LocalDate to) {
         if (from != null && to != null && from.isAfter(to)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from 不能晚于 to");

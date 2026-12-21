@@ -86,7 +86,8 @@
 | M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
 | M49 | 账本一致性 | ✅ 已完成（M49-1、M49-2） |
 | M50 | 退款可观测性 | ✅ 已完成（M50-1、M50-2、M50-3） |
-| M51 | 支付与退款按日趋势 | 🚧 进行中（M51-1、M51-2） |
+| M51 | 支付与退款按日趋势 | ✅ 已完成（M51-1、M51-2） |
+| M52 | 对账差异趋势 | 🚧 进行中（M52-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -737,6 +738,23 @@ M8-M19 摘要：
   `PaymentListView.spec.ts` 10 例（+4：点实收柱锁定、点退款柱跳转、空柱不可点、URL 锁定与关闭）+
   `RefundListView.spec.ts` 7 例（+2：区间标签单日写法、关闭区间保留 paymentId）；
   设计取舍见 `docs/adr/0069-list-date-range.md`
+- M52-1 对账差异按日趋势：`GET /api/console/reconciliation/daily`（`from`/`to`/`merchantId`，语义完全复用
+  ADR 0069 的区间与 0068 的空日补 0），每天给 `batches` / `matched` / `localOnly` / `channelOnly` /
+  `amountMismatch` / `statusMismatch` / `openTickets`。**按 `recon_batch.biz_date` 归日，不用 `created_at`**：
+  批次可被重跑，重跑会换创建时间但不该换天，否则「重跑一次」会把历史某天的差异搬到今天；`biz_date` 是 DATE
+  列，也没有 0068 那种 `AT TIME ZONE` 换日问题。**以 `recon_batch` 为主表 LEFT JOIN `recon_item`**——
+  零差异批次（`total_count = 0`）必须出现，「跑了对账一条不差」和「没跑对账」是两件事，用明细做主表会把它
+  悄悄吞掉。明细与工单**各起一个按 biz_date 聚合的子查询再左连接**，三表一次连会按工单数放大明细计数
+  （测试里同一明细挂两张工单专门钉这条）。`COUNT(*) FILTER (WHERE diff_type = ...)` 一次算五种类型。
+  商户视角两处不同：`batches` 用 `COUNT(DISTINCT i.batch_id)`、且 **LEFT JOIN 换成 JOIN**——左连接会让没本
+  商户明细的批次也冒一行 0，等于告诉商户「平台那天还跑了别的批次」；管理员用 `COUNT(DISTINCT b.id)`。
+  `openTickets` 只数 `status = 'OPEN'`，是**当前快照**（历史日后来处理掉的会减），ADR 和接口描述都写明，
+  免得下次当 bug 修。`92`/`7` 从 `ConsoleStatsController` 挪到 `ConsoleSupport.MAX_TREND_DAYS` /
+  `DEFAULT_TREND_DAYS` 共用：两个趋势页各自定义默认窗口，用户会看到「支付看 7 天、对账看 30 天」的怪现象。
+  `ConsoleSecurityConfig` 零改动（`/api/console/**` 已是 `authenticated()`）；`OpenApiContractTest` 白名单
+  不用动（控制器已在）。测试 `ReconciliationDailyIntegrationTest` 6 例（两天聚合与空日补 0、零差异批次可见、
+  工单只数 OPEN 且不放大明细、商户切片与越权无效、区间 400、未登录 401；直接插三张表，真实对账路径已由
+  `ReconciliationIntegrationTest` 覆盖）；设计取舍见 `docs/adr/0070-reconciliation-daily.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

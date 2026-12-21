@@ -6,11 +6,16 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -22,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /** 控制台对账：批次查询与触发、渠道流水、差错工单与明细导出。 */
 @RestController
@@ -55,6 +61,40 @@ public class ConsoleReconciliationController {
             @RequestParam(defaultValue = "20") int size) {
         return queryRepository.listReconBatches(
                 ConsoleSupport.tenantScope(user), ConsoleSupport.page(page), ConsoleSupport.pageSize(size));
+    }
+
+    /**
+     * 对账差异按业务日趋势（ADR 0070）：空日补 0、区间连续，按 {@code biz_date} 归日而不是创建时间。
+     *
+     * <p>{@code openTickets} 是当前快照——历史日的工单后来处理掉就不再计入，处置过程看审计日志。
+     */
+    @GetMapping("/reconciliation/daily")
+    public ConsoleViews.ReconciliationDailyView reconciliationDaily(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String merchantId) {
+        LocalDate end = to != null ? to : LocalDate.now(reconciliationZone);
+        LocalDate start = from != null ? from : end.minusDays(ConsoleSupport.DEFAULT_TREND_DAYS - 1L);
+        ConsoleSupport.requireOrderedDays(start, end);
+        if (ChronoUnit.DAYS.between(start, end) + 1 > ConsoleSupport.MAX_TREND_DAYS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "区间最多 " + ConsoleSupport.MAX_TREND_DAYS + " 天");
+        }
+
+        String scope = ConsoleSupport.tenantScope(user);
+        String merchantFilter = scope != null ? scope : ConsoleSupport.blankToNull(merchantId);
+
+        // 空日补 0：连续两天零差异和完全没有这两批是两件事，横轴不能被有数据的天压扁
+        Map<LocalDate, ConsoleViews.ReconciliationDailyRow> byDate = new LinkedHashMap<>();
+        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+            byDate.put(day, new ConsoleViews.ReconciliationDailyRow(day, 0, 0, 0, 0, 0, 0, 0));
+        }
+        for (ConsoleViews.ReconciliationDailyRow row :
+                queryRepository.reconciliationDaily(start, end, merchantFilter)) {
+            byDate.put(row.date(), row);
+        }
+
+        return new ConsoleViews.ReconciliationDailyView(start, end, new ArrayList<>(byDate.values()));
     }
 
     @GetMapping("/reconciliation/batches/{batchId}")

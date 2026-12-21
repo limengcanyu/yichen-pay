@@ -251,6 +251,86 @@ public class ConsoleQueryRepository {
                 .list();
     }
 
+    /**
+     * 对账差异按业务日聚合（ADR 0070）。
+     *
+     * <p>以 {@code recon_batch} 为主表左连明细：**零差异的批次也要出现在趋势里**——「那天跑了对账、一条不差」
+     * 与「那天没跑对账」是两件事，缺了前者会让运营以为调度挂了。工单另起一个子查询按 biz_date 聚合再左连接，
+     * 三表一次连会按工单数放大明细计数。
+     *
+     * <p>商户视角的 {@code batches} 数「包含本商户明细的批次」而不是批次数，与 {@code listReconBatches} 同口径，
+     * 不暴露平台上当天跑了几个渠道；没本商户明细的批次对该商户不出现。
+     */
+    public List<ConsoleViews.ReconciliationDailyRow> reconciliationDaily(
+            LocalDate from, LocalDate to, String merchantId) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("fromDate", from);
+        params.put("toDate", to);
+
+        // 商户视角必须用内连接：左连接会让「没本商户明细的批次」也冒出一行（各项 0），
+        // 等于告诉商户「平台那天还跑了别的批次」
+        String itemJoinType = "LEFT JOIN";
+        String itemJoin = "";
+        String ticketScope = "";
+        String batchCount = "COUNT(DISTINCT b.id)";
+        if (merchantId != null) {
+            itemJoinType = "JOIN";
+            itemJoin = " AND i.merchant_id = :merchantId";
+            ticketScope = " AND i.merchant_id = :merchantId";
+            batchCount = "COUNT(DISTINCT i.batch_id)";
+            params.put("merchantId", merchantId);
+        }
+
+        String sql =
+                """
+                WITH daily AS (
+                    SELECT b.biz_date AS d,
+                           %s AS batches,
+                           COUNT(*) FILTER (WHERE i.diff_type = 'MATCHED') AS matched,
+                           COUNT(*) FILTER (WHERE i.diff_type = 'LOCAL_ONLY') AS local_only,
+                           COUNT(*) FILTER (WHERE i.diff_type = 'CHANNEL_ONLY') AS channel_only,
+                           COUNT(*) FILTER (WHERE i.diff_type = 'AMOUNT_MISMATCH') AS amount_mismatch,
+                           COUNT(*) FILTER (WHERE i.diff_type = 'STATUS_MISMATCH') AS status_mismatch
+                    FROM recon_batch b
+                    %s recon_item i ON i.batch_id = b.id%s
+                    WHERE b.biz_date >= :fromDate AND b.biz_date <= :toDate
+                    GROUP BY b.biz_date
+                ), ticket AS (
+                    SELECT b.biz_date AS d, COUNT(*) AS open_tickets
+                    FROM recon_diff_ticket t
+                    JOIN recon_item i ON i.id = t.recon_item_id
+                    JOIN recon_batch b ON b.id = i.batch_id
+                    WHERE t.status = 'OPEN' AND b.biz_date >= :fromDate AND b.biz_date <= :toDate%s
+                    GROUP BY b.biz_date
+                )
+                SELECT daily.d AS d,
+                       daily.batches,
+                       daily.matched,
+                       daily.local_only,
+                       daily.channel_only,
+                       daily.amount_mismatch,
+                       daily.status_mismatch,
+                       COALESCE(ticket.open_tickets, 0) AS open_tickets
+                FROM daily
+                LEFT JOIN ticket ON ticket.d = daily.d
+                ORDER BY daily.d
+                """
+                        .formatted(batchCount, itemJoinType, itemJoin, ticketScope);
+
+        return jdbc.sql(sql)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ReconciliationDailyRow(
+                        rs.getDate("d").toLocalDate(),
+                        rs.getLong("batches"),
+                        rs.getLong("matched"),
+                        rs.getLong("local_only"),
+                        rs.getLong("channel_only"),
+                        rs.getLong("amount_mismatch"),
+                        rs.getLong("status_mismatch"),
+                        rs.getLong("open_tickets")))
+                .list();
+    }
+
     public List<ConsoleViews.MerchantRow> listMerchants() {
         return jdbc.sql("SELECT id, code, name, status, rate_limit_per_minute FROM merchant ORDER BY created_at, id")
                 .query((rs, rowNum) -> new ConsoleViews.MerchantRow(

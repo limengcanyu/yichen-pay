@@ -7,6 +7,12 @@
 
 ### 变更
 
+- M52-1 对账差异按日趋势：`GET /api/console/reconciliation/daily` 每天给出批次数、五种差异条数与当前
+  仍 `OPEN` 的工单数（ADR 0070）。按 `recon_batch.biz_date` 归日而不是创建时间——批次能被重跑，重跑不该
+  把历史某天的差异搬到今天；以批次为主表左连明细，零差异批次也出现；明细与工单分别按日聚合再左连接，
+  避免按工单数放大明细计数；商户视角只数含本商户明细的批次并用内连接，不暴露平台上跑了几个渠道。
+  区间语义与支付趋势一致（空日补 0、默认 7 天、上限 92 天、`from > to` 400），`92`/`7` 抽到
+  `ConsoleSupport.MAX_TREND_DAYS`/`DEFAULT_TREND_DAYS` 由两个趋势端点共用
 - M51-2 列表日期区间与趋势下钻：`GET /api/console/payments` 与 `/refunds` 新增可选 `from` / `to`
   （含端点，ADR 0069），边界按 `yichen.reconciliation.zone` 换算、与按日趋势同一口径，与 `status`、
   `merchantOrderNo`、`paymentId` 可组合；两端都给且 `from > to` 返回 400，校验收敛到

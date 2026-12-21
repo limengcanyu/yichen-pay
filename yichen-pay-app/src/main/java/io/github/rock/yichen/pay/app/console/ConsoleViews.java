@@ -65,6 +65,25 @@ public final class ConsoleViews {
     /** 按日趋势区间：`days` 已补齐空日（0 也返回），前端不用补洞。 */
     public record DailyStatsView(LocalDate from, LocalDate to, List<DailyStatRow> days) {}
 
+    /**
+     * 对账差异按日一行（ADR 0070）。按 {@code biz_date} 归日而不是创建时间——批次可以被重跑，
+     * 重跑不该把历史某天的差异搬到今天。
+     *
+     * <p>{@code openTickets} 是**当前快照**：历史日里后来被处理掉的工单不再计入，历史处置过程看审计日志。
+     */
+    public record ReconciliationDailyRow(
+            LocalDate date,
+            long batches,
+            long matched,
+            long localOnly,
+            long channelOnly,
+            long amountMismatch,
+            long statusMismatch,
+            long openTickets) {}
+
+    /** 对账差异趋势区间：同样已补齐空日。 */
+    public record ReconciliationDailyView(LocalDate from, LocalDate to, List<ReconciliationDailyRow> days) {}
+
     /** rateLimitPerMinute 为空表示跟随全局商户配额配置。 */
     public record MerchantRow(String id, String code, String name, String status, Integer rateLimitPerMinute) {}
 
