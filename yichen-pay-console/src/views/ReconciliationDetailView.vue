@@ -173,6 +173,49 @@
           <el-empty v-else description="无差错工单" :image-size="64" />
         </div>
       </div>
+
+      <!-- 重跑留痕（ADR 0080）：只存计数，批次号可能已不在表里，因此只展示短号 -->
+      <div v-if="auth.isAdmin" class="panel">
+        <div class="section">
+          <h3 class="section-title">重跑记录</h3>
+          <p class="hint">
+            同一业务日的每次重跑都会留一条记录，倒序排列；批次号可能已被后续重跑删除。
+          </p>
+          <el-table v-if="rerunLogs.length" :data="rerunLogs" empty-text="暂无重跑记录">
+            <el-table-column label="重跑时间" min-width="170">
+              <template #default="{ row }">
+                <span class="time">{{ formatTime(row.createdAt) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="operator" label="操作人" width="140" />
+            <el-table-column label="重跑前差异" width="120" align="right">
+              <template #default="{ row }">{{ row.previousDiffCount }}</template>
+            </el-table-column>
+            <el-table-column label="重跑后差异" width="120" align="right">
+              <template #default="{ row }">
+                <span :class="{ 'text-success': row.diffCount === 0 }">{{ row.diffCount }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="闭合 / 新开 / 变化 / 未变" min-width="200">
+              <template #default="{ row }">
+                <span class="mono">
+                  {{ row.closedCount }} / {{ row.openedCount }} / {{ row.changedCount }} /
+                  {{ row.unchangedCount }}
+                </span>
+                <span v-if="row.truncated" class="hint">明细曾截断</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="批次（旧 → 新）" min-width="240">
+              <template #default="{ row }">
+                <span class="mono muted">
+                  {{ shortId(row.previousBatchId) }} → {{ shortId(row.newBatchId) }}
+                </span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-else description="本次业务日尚无重跑记录" :image-size="64" />
+        </div>
+      </div>
     </template>
 
     <RerunComparisonDialog v-model="comparisonVisible" :comparison="comparison" />
@@ -186,12 +229,18 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, CopyDocument, Download, RefreshRight } from '@element-plus/icons-vue'
 
 import RerunComparisonDialog from '@/components/RerunComparisonDialog.vue'
-import { downloadBatchItemsCsv, getBatch, rerunBatch, resolveTicket } from '@/api/console'
+import {
+  downloadBatchItemsCsv,
+  getBatch,
+  listRerunLogs,
+  rerunBatch,
+  resolveTicket
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { BatchDetail, ReconTicket, RerunComparison } from '@/api/types'
+import type { BatchDetail, ReconRerunLog, ReconTicket, RerunComparison } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { copyText } from '@/utils/clipboard'
-import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/format'
+import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -202,6 +251,7 @@ const rerunning = ref(false)
 const comparisonVisible = ref(false)
 const comparison = ref<RerunComparison | null>(null)
 const resolving = ref<string | null>(null)
+const rerunLogs = ref<ReconRerunLog[]>([])
 
 async function load(): Promise<void> {
   const batchId = String(route.params.batchId)
@@ -213,6 +263,20 @@ async function load(): Promise<void> {
     ElMessage.error(errorMessage(e))
   } finally {
     loading.value = false
+  }
+  await loadRerunLogs()
+}
+
+/** 重跑记录是辅助信息：读不到不影响批次本体，静默退化为空表。 */
+async function loadRerunLogs(): Promise<void> {
+  if (!auth.isAdmin || !detail.value) {
+    rerunLogs.value = []
+    return
+  }
+  try {
+    rerunLogs.value = await listRerunLogs(detail.value.batch.bizDate)
+  } catch {
+    rerunLogs.value = []
   }
 }
 
@@ -289,3 +353,10 @@ async function resolveTicketRow(ticket: ReconTicket): Promise<void> {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.text-success {
+  color: #2f9e44;
+  font-weight: 600;
+}
+</style>

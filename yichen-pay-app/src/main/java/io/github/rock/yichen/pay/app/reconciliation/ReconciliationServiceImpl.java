@@ -32,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ReconciliationServiceImpl implements ReconciliationService {
 
+    /** 重跑历史的单次条数上限，够看清「这天重跑了几次」即可（ADR 0080）。 */
+    private static final int RERUN_LOG_MAX_LIMIT = 200;
+
     /** 重跑对比的每组明细上限，与计数解耦（ADR 0079）。 */
     private static final int RERUN_DETAIL_LIMIT = 200;
 
@@ -178,7 +181,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     @Override
     @Transactional
-    public RerunResult rerunBatch(String batchId) {
+    public RerunResult rerunBatch(String batchId, String operator) {
         BatchSummary existing =
                 repository.findBatchById(batchId).orElseThrow(() -> new NoSuchElementException("对账批次不存在: " + batchId));
         // 删旧批次前先留全量快照，否则重跑完就再也说不清「修好了哪几张」（ADR 0079）
@@ -189,7 +192,16 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         repository.deleteBatch(batchId);
         BatchSummary batch = reconcile(existing.bizDate());
         Map<String, String> after = diffTypes(repository.findItems(batch.id(), null));
-        return new RerunResult(batch, compare(existing.id(), existing.bizDate(), before, after));
+        RerunComparison comparison = compare(existing.id(), existing.bizDate(), before, after);
+        // 与删除/复算同一事务：重跑成功就一定有留痕，失败就一条都没有（ADR 0080）
+        repository.insertRerunLog(existing, batch, comparison, operator, clock.instant());
+        return new RerunResult(batch, comparison);
+    }
+
+    @Override
+    public List<RerunLog> rerunLogs(LocalDate bizDate, int limit) {
+        Objects.requireNonNull(bizDate, "业务日不能为空");
+        return repository.findRerunLogs(bizDate, Math.max(1, Math.min(limit, RERUN_LOG_MAX_LIMIT)));
     }
 
     /**

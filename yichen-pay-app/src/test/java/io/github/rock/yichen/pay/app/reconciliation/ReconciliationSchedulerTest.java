@@ -63,7 +63,12 @@ class ReconciliationSchedulerTest {
             }
 
             @Override
-            public RerunResult rerunBatch(String batchId) {
+            public RerunResult rerunBatch(String batchId, String operator) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public List<RerunLog> rerunLogs(LocalDate bizDate, int limit) {
                 throw new UnsupportedOperationException();
             }
         };
@@ -102,7 +107,12 @@ class ReconciliationSchedulerTest {
             }
 
             @Override
-            public RerunResult rerunBatch(String batchId) {
+            public RerunResult rerunBatch(String batchId, String operator) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public List<RerunLog> rerunLogs(LocalDate bizDate, int limit) {
                 throw new UnsupportedOperationException();
             }
         };

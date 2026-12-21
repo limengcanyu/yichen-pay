@@ -167,6 +167,69 @@ public class JdbcReconciliationRepository {
                 .update();
     }
 
+    /** 重跑留痕：只存计数，两个批次号是历史值（无外键，ADR 0080）。 */
+    public void insertRerunLog(
+            ReconciliationService.BatchSummary previous,
+            ReconciliationService.BatchSummary current,
+            ReconciliationService.RerunComparison comparison,
+            String operator,
+            Instant createdAt) {
+        jdbc.sql(
+                        """
+                        INSERT INTO recon_rerun_log (previous_batch_id, new_batch_id, biz_date, provider,
+                                                     previous_diff_count, diff_count, closed_count, opened_count,
+                                                     changed_count, unchanged_count, truncated, operator, created_at)
+                        VALUES (:previousBatchId, :newBatchId, :bizDate, :provider,
+                                :previousDiffCount, :diffCount, :closedCount, :openedCount,
+                                :changedCount, :unchangedCount, :truncated, :operator, :createdAt)
+                        """)
+                .param("previousBatchId", previous.id())
+                .param("newBatchId", current.id())
+                .param("bizDate", Date.valueOf(current.bizDate()))
+                .param("provider", current.provider())
+                .param("previousDiffCount", comparison.previousDiffCount())
+                .param("diffCount", comparison.diffCount())
+                .param("closedCount", comparison.closed().size())
+                .param("openedCount", comparison.opened().size())
+                .param("changedCount", comparison.changed().size())
+                .param("unchangedCount", comparison.unchangedCount())
+                .param("truncated", comparison.truncated())
+                .param("operator", operator == null || operator.isBlank() ? "unknown" : operator)
+                .param("createdAt", Timestamp.from(createdAt))
+                .update();
+    }
+
+    public List<ReconciliationService.RerunLog> findRerunLogs(LocalDate bizDate, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT id, previous_batch_id, new_batch_id, biz_date, provider,
+                               previous_diff_count, diff_count, closed_count, opened_count,
+                               changed_count, unchanged_count, truncated, operator, created_at
+                        FROM recon_rerun_log
+                        WHERE biz_date = :bizDate
+                        ORDER BY created_at DESC, id DESC
+                        LIMIT :limit
+                        """)
+                .param("bizDate", Date.valueOf(bizDate))
+                .param("limit", limit)
+                .query((rs, rowNum) -> new ReconciliationService.RerunLog(
+                        rs.getLong("id"),
+                        rs.getString("previous_batch_id"),
+                        rs.getString("new_batch_id"),
+                        rs.getObject("biz_date", LocalDate.class),
+                        rs.getString("provider"),
+                        rs.getInt("previous_diff_count"),
+                        rs.getInt("diff_count"),
+                        rs.getInt("closed_count"),
+                        rs.getInt("opened_count"),
+                        rs.getInt("changed_count"),
+                        rs.getInt("unchanged_count"),
+                        rs.getBoolean("truncated"),
+                        rs.getString("operator"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
+    }
+
     public List<ReconciliationService.ReconItem> findItems(String batchId, String merchantId) {
         String sql =
                 """

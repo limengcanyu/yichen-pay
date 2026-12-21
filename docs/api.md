@@ -67,6 +67,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/reconciliation/tickets/aging` | 工单账龄四档积压（四档固定全量返回，商户切片） |
 | `GET` | `/api/console/reconciliation/tickets/{ticketId}` | 工单详情：工单本体 + 批次摘要 + 处置时间线 + 本地单据回指 |
 | `POST` | `/api/console/reconciliation/batches/{batchId}/rerun` | 重跑批次并返回重跑前后差异对比（仅平台管理员） |
+| `GET` | `/api/console/reconciliation/rerun-logs?bizDate=&limit=` | 该业务日的重跑历史（只存计数，倒序，仅平台管理员） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -219,6 +220,14 @@ Swagger Editor、Postman 或 Apifox 调试。
   「已修好」。明细每组最多 200 条、超出时 `truncated=true` 但计数仍是真实值。**开放 API 的
   `POST /api/reconciliation/batches/{batchId}/rerun` 仍返回 `BatchSummary`**，SDK 不受影响；控制台的对比结果
   与四组计数同时写进审计 `RECON_BATCH_RERUN` 的 detail
+- 重跑历史（ADR 0080）：`recon_rerun_log` 只增不改，每次重跑在同一事务里写一条，记
+  `previousBatchId` / `newBatchId` / 四组计数 / `truncated` / `operator` / `createdAt`。**两个批次号故意不加
+  外键**：旧批次在本次重跑里被删、新批次下次重跑也会被删，加了外键要么删除失败、要么日志被级联清掉；它们
+  可能指向已不存在的批次，这是设计前提。**只存计数不存明细**——要看具体哪几张，去当时的批次明细与工单。
+  查询按业务日而不是按批次：`GET /api/console/reconciliation/rerun-logs?bizDate=YYYY-MM-DD`（`limit` 默认 20、
+  上限 200）倒序返回，运营复盘看的是「这天重跑了几次、每次收敛多少」。操作人由调用方传入：控制台取登录
+  用户名，开放 API 触发的重跑统一记 `api`（`rerunBatch(String)` 变成 default 方法委托）。端点归平台管理员，
+  批次详情页底部「重跑记录」小节只对管理员显示，读失败静默退化为空表
 - 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
   业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
   `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block

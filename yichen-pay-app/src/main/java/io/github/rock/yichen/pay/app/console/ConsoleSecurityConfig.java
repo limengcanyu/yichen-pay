@@ -83,7 +83,8 @@ public class ConsoleSecurityConfig {
                                 // authenticated()，等于让商户关掉任意工单（ADR 0073）
                                 "/api/console/reconciliation/tickets/resolve")
                         .hasRole("PLATFORM_ADMIN")
-                        .requestMatchers("/api/console/reconciliation/statements")
+                        .requestMatchers(
+                                "/api/console/reconciliation/statements", "/api/console/reconciliation/rerun-logs")
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/audit-logs")
                         .hasRole("PLATFORM_ADMIN")

@@ -39,8 +39,34 @@ public interface ReconciliationService {
      * 删除已有批次并对同一业务日重新对账，用于补录流水或修正数据后复算。
      *
      * <p>返回新批次与「重跑前后差异对比」（ADR 0079）：闭合多少、新开多少、类型变化多少、还剩多少没变。
+     * 每次重跑都会写一条只增不改的 `recon_rerun_log`（ADR 0080）。
      */
-    RerunResult rerunBatch(String batchId);
+    RerunResult rerunBatch(String batchId, String operator);
+
+    /** 开放 API 没有用户身份，统一记为 {@code api}。 */
+    default RerunResult rerunBatch(String batchId) {
+        return rerunBatch(batchId, "api");
+    }
+
+    /** 按业务日查重跑历史，倒序；只看计数，明细看当时的批次（ADR 0080）。 */
+    List<RerunLog> rerunLogs(LocalDate bizDate, int limit);
+
+    /** 一次重跑的留痕：两个批次号都是历史值，可能已被后续重跑删除。 */
+    record RerunLog(
+            long id,
+            String previousBatchId,
+            String newBatchId,
+            LocalDate bizDate,
+            String provider,
+            int previousDiffCount,
+            int diffCount,
+            int closedCount,
+            int openedCount,
+            int changedCount,
+            int unchangedCount,
+            boolean truncated,
+            String operator,
+            Instant createdAt) {}
 
     /** 重跑结果：新批次 + 与旧批次的差异对比。 */
     record RerunResult(BatchSummary batch, RerunComparison comparison) {}

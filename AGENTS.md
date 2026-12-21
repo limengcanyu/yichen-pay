@@ -92,7 +92,7 @@
 | M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
 | M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
-| M57 | 对账重跑对比 | ✅ 已完成（M57-1） |
+| M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -858,6 +858,25 @@ ORDER BY` 看似没事，
   测试 `ReconTicketDetailIntegrationTest` 加 2 例（支付单反查 + 本地无单为 null、退款单经支付单取渠道）；
   前端详情页「本地单号」行按 `kind` 跳 `payment-detail` / `refund-detail`，spec +3 例。
   设计取舍见 `docs/adr/0076-recon-ticket-local-order.md`
+- M57-2 重跑对比的历史留痕：新增只增不改的 `recon_rerun_log`（Flyway `V27`），字段
+  `previous_batch_id` / `new_batch_id` / `biz_date` / `provider` / `previous_diff_count` / `diff_count` /
+  `closed_count` / `opened_count` / `changed_count` / `unchanged_count` / `truncated` / `operator` /
+  `created_at`。**两个批次号都不加外键**：旧批次在本次重跑里被删、新批次下次重跑也会被删，加 FK 要么挡住
+  删除、要么级联把日志清掉；它们可能指向已不存在的批次，这是设计前提。**只存计数不存明细**（明细快照会变成
+  可能与当前批次不一致的历史，ADR 0079 已论证）。写入点在 `ReconciliationServiceImpl.rerunBatch` 内，与删除/
+  复算同一事务：成功必有一条、失败一条都没有。`ReconciliationService` 加 `rerunBatch(String, String operator)`
+  与 `rerunLogs(LocalDate, int)`，原 `rerunBatch(String)` 变 default 方法委托 `api`（开放 API 无用户身份，
+  控制台传 `authentication.getName()`）。查询按业务日而非批次：`GET /api/console/reconciliation/rerun-logs`
+  （`bizDate` 必填、`limit` 默认 20 夹到 1..200），`JdbcReconciliationRepository.findRerunLogs` 按
+  `created_at DESC, id DESC` 排序；`ConsoleSecurityConfig` 把 `rerun-logs` 与 `statements` 并列为
+  `PLATFORM_ADMIN`（漏了就会落到 `/api/console/**` 的 `authenticated()`，商户能看全平台重跑历史）。
+  `openapi.yaml` 的 `paths` 从 83 变 84，新增 `ReconRerunLog` schema。前端 `ReconciliationDetailView` 在工单区
+  之后加「重跑记录」小节（仅 `auth.isAdmin`），`load()` 末尾 `await loadRerunLogs()`，读失败静默退化为空表
+  （辅助信息不该让批次本体报错）。测试：`ReconRerunLogIntegrationTest` 4 例（计数与对比一致 + 操作人、
+  同日两次倒序且旧批次确实已删、开放 API 记 `api` 且其它业务日为空、`limit` 夹取与 `bizDate` 空拒绝）、
+  `ConsoleIntegrationTest` 3 处（管理员查得到 `previousBatchId`/`newBatchId`/`operator=admin`、商户 403、
+  未登录 401；`seed()` 加 `DELETE FROM recon_rerun_log`）；前端 `ReconciliationDetailView.spec.ts` 从 2 例
+  增至 4 例。设计取舍见 `docs/adr/0080-recon-rerun-log.md`
 - M57-1 对账批次重跑前的差异对比：`rerunBatch` 在删旧批次**之前**把 `recon_item` 读成内存快照
   （`findItems(batchId, null)`，含 `MATCHED`），复算后再读新批次，按 `kind|bizNo` 对齐切出四组：
   `closed`（旧差异 → `MATCHED`，或该项已不存在给 `toDiffType=null`）、`opened`（`fromDiffType` 为 `null`

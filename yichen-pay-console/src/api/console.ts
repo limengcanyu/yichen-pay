@@ -17,6 +17,7 @@ import type {
   DailyStatsView,
   ReconciliationDailyView,
   RerunBatchResult,
+  ReconRerunLog,
   CreateApiKeyResult,
   Invoice,
   InvoiceDetail,
@@ -297,6 +298,14 @@ export async function rerunBatch(batchId: string): Promise<RerunBatchResult> {
   const { data } = await http.post<RerunBatchResult>(
     `/reconciliation/batches/${encodeURIComponent(batchId)}/rerun`
   )
+  return data
+}
+
+/** 按业务日查重跑历史（ADR 0080），仅平台管理员可读；倒序返回。 */
+export async function listRerunLogs(bizDate: string, limit = 20): Promise<ReconRerunLog[]> {
+  const { data } = await http.get<ReconRerunLog[]>('/reconciliation/rerun-logs', {
+    params: { bizDate, limit }
+  })
   return data
 }
 

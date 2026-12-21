@@ -7,6 +7,11 @@
 
 ### 变更
 
+- M57-2 重跑对比的历史留痕：新增只增不改的 `recon_rerun_log`（Flyway `V27`），每次重跑在同一事务里记一条
+  （两个批次号、四组计数、`truncated`、操作人、时间），两个批次号故意不加外键——旧批次已删、新批次下次重跑
+  也会删，它们可能指向不存在的批次。只存计数不存明细。新增 `GET /api/console/reconciliation/rerun-logs`
+  （`bizDate` 必填、`limit` 1..200、倒序，仅平台管理员），批次详情页底部加「重跑记录」小节；开放 API 触发的
+  重跑操作人记 `api`，开放 API 契约不变（ADR 0080）
 - M57-1 对账批次重跑前的差异对比：控制台 `POST /api/console/reconciliation/batches/{batchId}/rerun` 返回
   `{batch, comparison}`，`comparison` 给出 `closed` / `opened` / `changed` / `unchangedCount`，两条恒等式
   （`closed + changed + unchanged = previousDiffCount`、`opened + changed + unchanged = diffCount`）保证数字

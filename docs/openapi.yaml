@@ -2110,6 +2110,38 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/reconciliation/rerun-logs:
+    get:
+      tags: [控制台]
+      summary: 按业务日查重跑历史
+      description: >
+        仅平台管理员可调用。按业务日倒序返回每次重跑的计数与操作人（ADR 0080）；只存计数不存明细，
+        两个批次号是历史值，可能已被后续重跑删除。
+      operationId: listReconRerunLogs
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: bizDate
+          in: query
+          required: true
+          schema: {type: string, format: date, example: '2026-12-04'}
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 200, default: 20}
+      responses:
+        '200':
+          description: 重跑记录，按创建时间倒序
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReconRerunLog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/reconciliation/batches/{batchId}/rerun:
     post:
       tags: [控制台]
@@ -3309,6 +3341,28 @@ components:
           type: string
           format: date-time
           nullable: true
+    ReconRerunLog:
+      description: >
+        一次重跑的留痕（ADR 0080）。两个批次号是纯历史值，可能已被后续重跑删除，故无外键。
+      type: object
+      required:
+        [id, previousBatchId, newBatchId, bizDate, provider, previousDiffCount, diffCount, closedCount,
+         openedCount, changedCount, unchangedCount, truncated, operator, createdAt]
+      properties:
+        id: {type: integer, format: int64, example: 12}
+        previousBatchId: {type: string, example: RB-0123456789abcdef}
+        newBatchId: {type: string, example: RB-fedcba9876543210}
+        bizDate: {type: string, format: date, example: '2026-12-04'}
+        provider: {type: string, example: fake}
+        previousDiffCount: {type: integer, example: 12}
+        diffCount: {type: integer, example: 3}
+        closedCount: {type: integer, example: 10}
+        openedCount: {type: integer, example: 1}
+        changedCount: {type: integer, example: 1}
+        unchangedCount: {type: integer, example: 1}
+        truncated: {type: boolean, example: false}
+        operator: {type: string, description: 控制台登录用户名；开放 API 触发记为 api, example: admin}
+        createdAt: {type: string, format: date-time}
     RerunResult:
       type: object
       required: [batch, comparison]

@@ -158,6 +158,24 @@ export interface RerunBatchResult {
   comparison: RerunComparison
 }
 
+/** 一次重跑的留痕（ADR 0080）：只存计数，两个批次号可能已被后续重跑删除。 */
+export interface ReconRerunLog {
+  id: number
+  previousBatchId: string
+  newBatchId: string
+  bizDate: string
+  provider: string
+  previousDiffCount: number
+  diffCount: number
+  closedCount: number
+  openedCount: number
+  changedCount: number
+  unchangedCount: number
+  truncated: boolean
+  operator: string
+  createdAt: string
+}
+
 export interface ReconItem {
   id: number
   kind: 'PAYMENT' | 'REFUND'

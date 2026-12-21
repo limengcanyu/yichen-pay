@@ -94,6 +94,7 @@ class ConsoleIntegrationTest {
     void seed() {
         jdbc.sql("DELETE FROM channel_statement").update();
         jdbc.sql("DELETE FROM audit_log").update();
+        jdbc.sql("DELETE FROM recon_rerun_log").update();
         jdbc.sql("DELETE FROM merchant_api_key").update();
         seedMerchant(MERCHANT_A, "a", "商户A");
         seedMerchant(MERCHANT_B, "b", "商户B");
@@ -304,6 +305,11 @@ class ConsoleIntegrationTest {
         ResponseEntity<String> resolve =
                 postJson("/api/console/reconciliation/tickets/RT-CONSOLE-B/resolve", "{\"remark\":\"越权处理\"}", userA);
         assertEquals(403, resolve.getStatusCode().value());
+
+        // 重跑历史同为平台管理员视角（ADR 0080）
+        ResponseEntity<String> logs =
+                get("/api/console/reconciliation/rerun-logs?bizDate=2026-12-01", userA.cookieHeader());
+        assertEquals(403, logs.getStatusCode().value());
     }
 
     @Test
@@ -329,6 +335,24 @@ class ConsoleIntegrationTest {
         assertEquals(
                 200,
                 get("/api/console/reconciliation/batches/" + newBatchId, admin.cookieHeader())
+                        .getStatusCode()
+                        .value());
+
+        // 重跑留痕按业务日可查，操作人取登录用户名，两个批次号一旧一新（ADR 0080）
+        ResponseEntity<String> logs =
+                get("/api/console/reconciliation/rerun-logs?bizDate=2026-12-01", admin.cookieHeader());
+        assertEquals(200, logs.getStatusCode().value());
+        assertTrue(logs.getBody().contains("\"previousBatchId\":\"" + BATCH_ID + "\""));
+        assertTrue(logs.getBody().contains("\"newBatchId\":\"" + newBatchId + "\""));
+        assertTrue(logs.getBody().contains("\"operator\":\"admin\""));
+    }
+
+    @Test
+    @DisplayName("未登录查重跑历史返回 401")
+    void anonymousCannotReadRerunLogs() {
+        assertEquals(
+                401,
+                get("/api/console/reconciliation/rerun-logs?bizDate=2026-12-01", null)
                         .getStatusCode()
                         .value());
     }

@@ -193,7 +193,7 @@ public class ConsoleReconciliationController {
     @PostMapping("/reconciliation/batches/{batchId}/rerun")
     public ReconciliationService.RerunResult rerunReconciliationBatch(
             @PathVariable String batchId, Authentication authentication) {
-        ReconciliationService.RerunResult result = reconciliationService.rerunBatch(batchId);
+        ReconciliationService.RerunResult result = reconciliationService.rerunBatch(batchId, authentication.getName());
         ReconciliationService.RerunComparison comparison = result.comparison();
         auditRecorder.record(
                 authentication,
@@ -207,6 +207,18 @@ public class ConsoleReconciliationController {
                         + ",changed=" + comparison.changed().size()
                         + ",unchanged=" + comparison.unchangedCount());
         return result;
+    }
+
+    /**
+     * 重跑历史（ADR 0080）：按业务日列出每次重跑的计数与操作人，倒序。
+     *
+     * <p>只存计数不存明细；批次号是历史值，可能已被后续重跑删除。
+     */
+    @GetMapping("/reconciliation/rerun-logs")
+    public List<ReconciliationService.RerunLog> listRerunLogs(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate bizDate,
+            @RequestParam(defaultValue = "20") int limit) {
+        return reconciliationService.rerunLogs(bizDate, limit);
     }
 
     /** 平台管理员处理差错工单；已处理的工单重复提交不会再次变更。 */
