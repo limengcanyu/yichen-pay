@@ -110,6 +110,8 @@ public class ConsoleSecurityConfig {
                                 "/api/console/billing/subscriptions/*/plan",
                                 "/api/console/billing/invoices/*/void")
                         .authenticated()
+                        // 账本一致性巡检刻意只给平台管理员（ADR 0063）：账本异常属平台运维职责，
+                        // 修复必然要平台介入，因此不要把它补进上面的商户只读组
                         .requestMatchers("/api/console/billing/**")
                         .hasRole("PLATFORM_ADMIN")
                         .requestMatchers("/api/console/**")

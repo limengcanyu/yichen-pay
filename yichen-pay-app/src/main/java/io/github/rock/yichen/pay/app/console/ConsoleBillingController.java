@@ -78,6 +78,17 @@ public class ConsoleBillingController {
         return queryRepository.summarizeChargeStalls(ConsoleSupport.tenantScope(user));
     }
 
+    /**
+     * 账本一致性巡检（ADR 0063）：最近 N 条成功支付与退款，凭证缺失、借贷不平或金额不符的清单。
+     *
+     * <p>只读、不写审计、不提供补账动作；{@code limit} 分别作用于两条链，默认 200、上限 1000。
+     * 巡检含全平台金额，安全配置刻意只给平台管理员，不进 {@code authenticated()} 组。
+     */
+    @GetMapping("/billing/ledger-integrity")
+    public ConsoleViews.LedgerIntegrityView ledgerIntegrity(@RequestParam(defaultValue = "200") int limit) {
+        return queryRepository.ledgerIntegrity(null, Math.max(1, Math.min(limit, 1000)));
+    }
+
     /** 订阅分页列表：商户用户只看本商户，管理员可传 merchantId 收窄。 */
     @GetMapping("/billing/subscriptions")
     public ConsoleViews.PageResponse<ConsoleViews.SubscriptionRow> listSubscriptions(

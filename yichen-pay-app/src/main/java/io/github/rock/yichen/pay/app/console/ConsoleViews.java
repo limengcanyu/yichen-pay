@@ -195,6 +195,35 @@ public final class ConsoleViews {
     public record ChargeStallSummaryView(
             long stalledInvoices, long stalledAmountMinor, List<ChargeStallBucket> buckets) {}
 
+    /** 账本一致性差异：一张成功的支付或退款单据与它应有的凭证对不上（ADR 0063）。 */
+    public record LedgerIntegrityFinding(
+            /** 单据类型：{@code PAYMENT} 或 {@code REFUND}。 */
+            String orderType,
+            String orderId,
+            String merchantId,
+            /** 单据本应记入的金额（最小货币单位）。 */
+            long expectedAmountMinor,
+            /** 凭证借方合计；凭证缺失时为 0。 */
+            long actualAmountMinor,
+            String currency,
+            /** 差异类型，见 {@link LedgerIntegrityIssue}。 */
+            String issue,
+            Instant occurredAt) {}
+
+    /** 账本一致性巡检的一个分桶：差异类型 + 命中条数，三者固定全量返回（0 也在）。 */
+    public record LedgerIntegrityBucket(String issue, long count) {}
+
+    /**
+     * 账本一致性巡检（ADR 0063）：最近 N 条成功单据里，凭证缺失、借贷不平或金额不符的清单。
+     * 只读、只报错，不提供补账动作；金额是最小货币单位的原始值。
+     */
+    public record LedgerIntegrityView(
+            int checkedPayments,
+            int checkedRefunds,
+            long totalFindings,
+            List<LedgerIntegrityBucket> byIssue,
+            List<LedgerIntegrityFinding> findings) {}
+
     /** 套餐行：控制台只读投影，与开放 API 的 PlanDetail 字段一致，便于前端复用类型。 */
     public record PlanRow(
             String id,

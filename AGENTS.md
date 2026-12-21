@@ -84,6 +84,7 @@
 | M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1、M46-2） |
 | M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
 | M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
+| M49 | 账本一致性 | 🚧 进行中（M49-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -615,6 +616,23 @@ M8-M19 摘要：
   + `ChargeAttemptView.spec.ts` +1；分桶断言踩坑：SQL 拼接时 `:merchantId` 后直接跟 `GROUP BY` 会变成参数名
   `merchantIdGROUP`，聚合子句前必须留空格（text block 拼接尤其容易漏）；
   设计取舍见 `docs/adr/0062-charge-stall-summary.md`
+- M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
+  支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
+  `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**
+  （`PaymentPosting` 是唯一生成点，改规则必须同步巡检）；差异枚举 `LedgerIntegrityIssue`
+  （`MISSING_ENTRY` / `UNBALANCED_ENTRY` / `AMOUNT_MISMATCH`）顺序即判定顺序：缺失 0 金额若不先判缺失，
+  会全部误报成金额不符、把处置从「补账」导向「改数」；**支付链必须查
+  `status IN ('SUCCEEDED','PARTIALLY_REFUNDED','REFUNDED')` 三个状态**——只查 `SUCCEEDED` 漏掉全部退过款的单，
+  只查 `SUCCEEDED + REFUNDED` 漏掉部分退款的单（首版踩过，集成测试当场抓到 `checkedPayments=0`）；
+  `checkedPayments` / `checkedRefunds` 是**扫描条数**不是差异数（无差异时也必须非 0，否则看不出巡检跑没跑），
+  内部用私有 `record LedgerScan(findings, checked)` 分开；`byIssue` 三类固定全量返回（0 也在）；
+  只读、不写审计、不提供补账动作；**安全配置刻意不补精确路径**，让它落到 `/api/console/billing/**` 的
+  `PLATFORM_ADMIN`（与 ADR 0045/0062 相反：那里是漏补导致商户 403，这里是刻意不给商户），
+  `ConsoleSecurityConfig` 已留注释防后人误加；`Math.clamp` 别误用 `ConsoleSupport.pageSize`（那是 1..100）；
+  测试 `LedgerIntegrityIntegrationTest` 8 例（凭证齐全无差异、删凭证报缺失而非金额不符、双分录同改报金额不符、
+  单分录改报不平、退款链缺凭证、部分+全额退款都在范围、商户 403、未登录 401）；
+  `@BeforeEach` 清残留要把 `PARTIALLY_REFUNDED` 一起置 `CLOSED`，否则上一轮的部分退款单会污染下一轮的
+  `checkedPayments`；设计取舍见 `docs/adr/0063-ledger-integrity-check.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

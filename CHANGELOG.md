@@ -23,6 +23,11 @@
 
 ### 新增
 
+- M49-1 账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条成功的支付单与退款单，
+  按凭证号规则（`JE-PAY-<单号>` / `JE-REFUND-<单号>`）左连账本，判定 `MISSING_ENTRY`（凭证缺失）→
+  `UNBALANCED_ENTRY`（借贷不平）→ `AMOUNT_MISMATCH`（借方合计 ≠ 单据金额）；支付链覆盖 `SUCCEEDED` /
+  `PARTIALLY_REFUNDED` / `REFUNDED` 三个状态，部分退款不再漏检；`checkedPayments` / `checkedRefunds` 报扫描
+  条数而非差异数；三类分桶固定全量返回；只读、不写审计、不提供补账动作，刻意只给平台管理员（ADR 0063）
 - M48-2 扣款停滞概览：`GET /api/console/billing/charge-attempts/summary` 只统计待支付且有扣款尝试的账单，
   一张账单只落一个桶（同一账单多条失败单不把「耗尽」放大），按停滞原因返回账单数与金额合计；五个原因固定
   全量返回、顺序固定。控制台扣款尝试页顶部展示「全部停滞 + 五个原因」六块数字，据此决定先催绑卡还是先恢复

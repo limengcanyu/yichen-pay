@@ -1593,6 +1593,37 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/billing/ledger-integrity:
+    get:
+      tags: [控制台]
+      summary: 账本一致性巡检
+      description: 取最近 N 条成功支付的单据与退款的单据，按凭证号规则（JE-PAY-/JE-REFUND-）比对凭证：
+        凭证缺失、借贷不平、借方金额与单据金额不符三类差异。只读、只报错，不提供补账动作。
+        支付链覆盖 SUCCEEDED、PARTIALLY_REFUNDED、REFUNDED 三个状态。仅平台管理员可读（ADR 0063）。
+      operationId: consoleLedgerIntegrity
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 支付链与退款链各自扫描的单据条数，默认 200，最大 1000
+          schema:
+            type: integer
+            default: 200
+            minimum: 1
+            maximum: 1000
+      responses:
+        '200':
+          description: 巡检结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerIntegrityView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/billing/charge-attempts/summary:
     get:
       tags: [控制台]
@@ -3786,6 +3817,76 @@ components:
         amountMinor:
           type: integer
           format: int64
+    LedgerIntegrityFinding:
+      type: object
+      required:
+        [orderType, orderId, expectedAmountMinor, actualAmountMinor, currency, issue, occurredAt]
+      properties:
+        orderType:
+          type: string
+          enum: [PAYMENT, REFUND]
+          description: 单据类型
+        orderId:
+          type: string
+          description: 支付单号或退款单号
+        merchantId:
+          type: string
+          description: 归属商户；退款单沿支付单继承
+        expectedAmountMinor:
+          type: integer
+          format: int64
+          description: 单据本应记入的金额，最小货币单位
+        actualAmountMinor:
+          type: integer
+          format: int64
+          description: 凭证借方合计；凭证缺失时为 0
+        currency:
+          type: string
+          description: 币种
+        issue:
+          type: string
+          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH]
+          description: 差异类型，判定顺序为缺失 → 借贷不平 → 金额不符
+        occurredAt:
+          type: string
+          format: date-time
+          description: 单据创建时间
+    LedgerIntegrityBucket:
+      type: object
+      required: [issue, count]
+      properties:
+        issue:
+          type: string
+          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH]
+          description: 差异类型
+        count:
+          type: integer
+          format: int64
+          description: 该类型的命中条数
+    LedgerIntegrityView:
+      type: object
+      required: [checkedPayments, checkedRefunds, totalFindings, byIssue, findings]
+      properties:
+        checkedPayments:
+          type: integer
+          description: 扫描的支付单条数（不是差异数，无差异时仍非 0）
+        checkedRefunds:
+          type: integer
+          description: 扫描的退款单条数（不是差异数，无差异时仍非 0）
+        totalFindings:
+          type: integer
+          format: int64
+          description: 差异总条数
+        byIssue:
+          type: array
+          description: 固定按 MISSING_ENTRY、UNBALANCED_ENTRY、AMOUNT_MISMATCH 顺序返回三项，0 也在
+          items:
+            $ref: '#/components/schemas/LedgerIntegrityBucket'
+        findings:
+          type: array
+          description: 差异明细，按单据时间倒序，支付链与退款链合并后返回
+          items:
+            $ref: '#/components/schemas/LedgerIntegrityFinding'
     ChargeStallSummaryView:
       type: object
       required: [stalledInvoices, stalledAmountMinor, buckets]

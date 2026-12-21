@@ -7,9 +7,11 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -371,6 +373,157 @@ public class ConsoleQueryRepository {
         List<ConsoleViews.ChargeStallBucket> buckets = new ArrayList<>();
         byReason.forEach((reason, slot) -> buckets.add(new ConsoleViews.ChargeStallBucket(reason, slot[0], slot[1])));
         return new ConsoleViews.ChargeStallSummaryView(stalledInvoices, stalledAmount, buckets);
+    }
+
+    /**
+     * 账本一致性巡检（ADR 0063）：最近 {@code limit} 条成功单据，与按凭证号规则推导出的凭证比对。
+     *
+     * <p>凭证号规则来自 {@code PaymentPosting}：支付 {@code JE-PAY-<单号>}、退款 {@code JE-REFUND-<单号>}，
+     * 规则若升级必须同步这里。两条链分开查、各自限流，避免一次全表扫描。
+     */
+    public ConsoleViews.LedgerIntegrityView ledgerIntegrity(String merchantId, int limit) {
+        LedgerScan payments = paymentLedgerFindings(merchantId, limit);
+        LedgerScan refunds = refundLedgerFindings(merchantId, limit);
+
+        List<ConsoleViews.LedgerIntegrityFinding> findings = new ArrayList<>(payments.findings());
+        findings.addAll(refunds.findings());
+        findings.sort(Comparator.comparing(ConsoleViews.LedgerIntegrityFinding::occurredAt)
+                .reversed());
+
+        // 三类差异固定全量返回，0 也在，前端布局因此稳定
+        Map<String, long[]> byIssue = new LinkedHashMap<>();
+        for (LedgerIntegrityIssue issue : LedgerIntegrityIssue.values()) {
+            byIssue.put(issue.name(), new long[2]);
+        }
+        for (ConsoleViews.LedgerIntegrityFinding finding : findings) {
+            accumulate(byIssue, finding.issue(), 1, 0);
+        }
+        List<ConsoleViews.LedgerIntegrityBucket> buckets = new ArrayList<>();
+        byIssue.forEach((issue, slot) -> buckets.add(new ConsoleViews.LedgerIntegrityBucket(issue, slot[0])));
+
+        // checked* 是扫到的单据数，不是差异数：无差异时也必须如实反映巡检覆盖面
+        return new ConsoleViews.LedgerIntegrityView(
+                payments.checked(), refunds.checked(), findings.size(), buckets, findings);
+    }
+
+    /** 一条链的巡检结果：扫了多少单、其中多少单有差异。 */
+    private record LedgerScan(List<ConsoleViews.LedgerIntegrityFinding> findings, int checked) {}
+
+    /**
+     * 支付链：退款不会抹掉支付凭证，因此三个「钱已收到」的状态都要查（ADR 0063）：
+     * {@code SUCCEEDED}、部分退款后的 {@code PARTIALLY_REFUNDED}、全额退款后的 {@code REFUNDED}。
+     * 只查前两种或只查 {@code SUCCEEDED} 都会漏掉退过款的单据，而退过款的单据恰恰最容易被人工动过。
+     */
+    private LedgerScan paymentLedgerFindings(String merchantId, int limit) {
+        StringBuilder where = new StringBuilder(" WHERE po.status IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND po.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        params.put("limit", limit);
+        List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
+                        """
+                        SELECT po.id AS order_id, po.merchant_id, po.amount_minor, po.currency, po.created_at,
+                               je.entry_no,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                        FROM payment_order po
+                        LEFT JOIN journal_entry je ON je.entry_no = 'JE-PAY-' || po.id
+                        LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                        """
+                                + where
+                                + """
+                                GROUP BY po.id, po.merchant_id, po.amount_minor, po.currency, po.created_at, je.entry_no
+                                ORDER BY po.created_at DESC LIMIT :limit""")
+                .params(params)
+                .query((rs, rowNum) -> {
+                    long expected = rs.getLong("amount_minor");
+                    long debit = rs.getLong("debit_total");
+                    long credit = rs.getLong("credit_total");
+                    String issue = ledgerIssue(rs.getString("entry_no") != null, debit, credit, expected);
+                    return issue == null
+                            ? null
+                            : new ConsoleViews.LedgerIntegrityFinding(
+                                    "PAYMENT",
+                                    rs.getString("order_id"),
+                                    rs.getString("merchant_id"),
+                                    expected,
+                                    debit,
+                                    rs.getString("currency"),
+                                    issue,
+                                    rs.getTimestamp("created_at").toInstant());
+                })
+                .list();
+        List<ConsoleViews.LedgerIntegrityFinding> findings =
+                scanned.stream().filter(Objects::nonNull).toList();
+        return new LedgerScan(findings, scanned.size());
+    }
+
+    /** 退款链：退款单本身不存商户，沿 {@code payment_order_id} 继承，与账单商户口径一致（ADR 0037）。 */
+    private LedgerScan refundLedgerFindings(String merchantId, int limit) {
+        StringBuilder where = new StringBuilder(" WHERE ro.status = 'SUCCEEDED'");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND po.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        params.put("limit", limit);
+        List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
+                        """
+                        SELECT ro.id AS order_id, po.merchant_id, ro.amount_minor, ro.currency, ro.created_at,
+                               je.entry_no,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                        FROM refund_order ro
+                        JOIN payment_order po ON po.id = ro.payment_order_id
+                        LEFT JOIN journal_entry je ON je.entry_no = 'JE-REFUND-' || ro.id
+                        LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                        """
+                                + where
+                                + """
+                                GROUP BY ro.id, ro.amount_minor, ro.currency, ro.created_at,
+                                         po.merchant_id, je.entry_no
+                                ORDER BY ro.created_at DESC LIMIT :limit""")
+                .params(params)
+                .query((rs, rowNum) -> {
+                    long expected = rs.getLong("amount_minor");
+                    long debit = rs.getLong("debit_total");
+                    long credit = rs.getLong("credit_total");
+                    String issue = ledgerIssue(rs.getString("entry_no") != null, debit, credit, expected);
+                    return issue == null
+                            ? null
+                            : new ConsoleViews.LedgerIntegrityFinding(
+                                    "REFUND",
+                                    rs.getString("order_id"),
+                                    rs.getString("merchant_id"),
+                                    expected,
+                                    debit,
+                                    rs.getString("currency"),
+                                    issue,
+                                    rs.getTimestamp("created_at").toInstant());
+                })
+                .list();
+        List<ConsoleViews.LedgerIntegrityFinding> findings =
+                scanned.stream().filter(Objects::nonNull).toList();
+        return new LedgerScan(findings, scanned.size());
+    }
+
+    /**
+     * 三类差异的判定顺序（ADR 0063）：缺失 → 不平 → 金额不符；借方合计对齐「渠道应收 1101」，
+     * 支付与退款两个方向都以借方金额等于单据金额为准。
+     */
+    private static String ledgerIssue(boolean entryPresent, long debit, long credit, long expected) {
+        if (!entryPresent) {
+            return LedgerIntegrityIssue.MISSING_ENTRY.name();
+        }
+        if (debit != credit) {
+            return LedgerIntegrityIssue.UNBALANCED_ENTRY.name();
+        }
+        if (debit != expected) {
+            return LedgerIntegrityIssue.AMOUNT_MISMATCH.name();
+        }
+        return null;
     }
 
     /**
