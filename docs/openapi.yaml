@@ -1774,7 +1774,8 @@ paths:
         缺一块分不清「没有」和「没查」（ADR 0074）。只统计 `OPEN`；账龄基准用服务端时钟。
         金额口径为「本地侧优先，本地为空取渠道侧」的求和，**两侧不相加**（金额不一致仍是同一笔钱）。
         `oldestOpenSeconds` 无待处理工单时为 `null` 而不是 0。商户用户只看本商户明细的工单，
-        渠道独有且匹配不上本地单的无主工单只对平台可见。只读，不写审计。
+        渠道独有且匹配不上本地单的无主工单只对平台可见。`localOrder` 按渠道单号反查本地支付单/退款单
+        （ADR 0076），本地没有时为 `null`。只读，不写审计。
       operationId: consoleReconciliationTicketAging
       security:
         - ConsoleSession: []
@@ -4637,7 +4638,8 @@ components:
           type: integer
     ReconTicketDetail:
       type: object
-      description: 工单详情（ADR 0075）：工单本体 + 原始批次摘要 + 正序审计时间线。
+      description: |
+        工单详情（ADR 0075）：工单本体 + 原始批次摘要 + 正序审计时间线 + 本地单据回指（ADR 0076）。
       required: [ticket, batch, timeline]
       properties:
         ticket:
@@ -4649,6 +4651,30 @@ components:
           description: 处置时间线，按时间正序；没有处理记录时为 []
           items:
             $ref: '#/components/schemas/ReconTicketTimelineEntry'
+        localOrder:
+          allOf:
+            - $ref: '#/components/schemas/ReconLocalOrder'
+          nullable: true
+          description: |
+            按渠道单号反查到的本地支付单/退款单；本地没有这张单（渠道独有）时为 `null`，不是错误。
+            反查同时带渠道与商户切片，命中多条取最新一条。
+    ReconLocalOrder:
+      type: object
+      description: 工单对应的本地单据最小投影（ADR 0076）：只够跳转与确认身份，不复刻单据详情。
+      required: [kind, orderNo, status, createdAt]
+      properties:
+        kind:
+          type: string
+          enum: [PAYMENT, REFUND]
+        orderNo:
+          type: string
+          example: PO-0123456789abcdef
+        status:
+          type: string
+          example: SUCCEEDED
+        createdAt:
+          type: string
+          format: date-time
     ReconTicketTimelineEntry:
       type: object
       description: 一条工单处置留痕，直接来自 audit_log；批量处理的 detail 带 `batch:` 前缀。

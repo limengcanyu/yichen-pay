@@ -124,6 +124,59 @@ describe('ReconciliationTicketDetailView', () => {
     expect(text).not.toContain('batch:')
   })
 
+  it('命中本地支付单时给链接，点了进支付详情', async () => {
+    detailMock.mockResolvedValue({
+      ...detail(),
+      localOrder: {
+        kind: 'PAYMENT',
+        orderNo: 'PO-1',
+        status: 'SUCCEEDED',
+        createdAt: '2026-12-17T01:30:00Z'
+      }
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const link = wrapper.findAll('.el-link').find((item) => item.text() === 'PO-1')
+    expect(link).toBeTruthy()
+    await link?.trigger('click')
+
+    expect(pushMock).toHaveBeenCalledWith({ name: 'payment-detail', params: { id: 'PO-1' } })
+  })
+
+  it('本地没有单据时明确说「渠道独有」，不给链接', async () => {
+    detailMock.mockResolvedValue({ ...detail(), localOrder: null })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('无本地单（渠道独有）')
+    expect(wrapper.findAll('.el-link').some((item) => item.text() === 'PO-1')).toBe(false)
+  })
+
+  it('退款工单的本地单跳退款详情', async () => {
+    detailMock.mockResolvedValue({
+      ...detail(),
+      localOrder: {
+        kind: 'REFUND',
+        orderNo: 'RE-1',
+        status: 'SUCCEEDED',
+        createdAt: '2026-12-17T01:30:00Z'
+      }
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('.el-link')
+      .find((item) => item.text() === 'RE-1')
+      ?.trigger('click')
+
+    expect(pushMock).toHaveBeenCalledWith({ name: 'refund-detail', params: { id: 'RE-1' } })
+  })
+
   it('点批次号进批次详情', async () => {
     detailMock.mockResolvedValue(detail())
 

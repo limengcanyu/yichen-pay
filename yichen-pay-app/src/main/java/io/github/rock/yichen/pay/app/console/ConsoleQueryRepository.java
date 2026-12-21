@@ -807,7 +807,50 @@ public class ConsoleQueryRepository {
                         rs.getTimestamp("created_at").toInstant()))
                 .list();
 
-        return Optional.of(new ConsoleViews.ReconTicketDetail(ticket.get(), batch.get(), timeline));
+        ConsoleViews.ReconLocalOrder localOrder =
+                findLocalOrder(ticket.get(), batch.get().provider(), merchantId).orElse(null);
+
+        return Optional.of(new ConsoleViews.ReconTicketDetail(ticket.get(), batch.get(), timeline, localOrder));
+    }
+
+    /**
+     * 按渠道单号反查本地支付单/退款单（ADR 0076）：{@code channel_trade_no} / {@code channel_refund_no}
+     * 有索引但无唯一约束，所以同时带 {@code provider} 与商户切片，命中多条取最新一条。
+     * 本地没有这张单（`CHANNEL_ONLY`）返回 {@link Optional#empty()}，不是错误。
+     */
+    private Optional<ConsoleViews.ReconLocalOrder> findLocalOrder(
+            ConsoleViews.ReconTicketRow ticket, String provider, String merchantId) {
+        String merchantFilter = merchantId == null ? "" : " AND po.merchant_id = :merchantId";
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("bizNo", ticket.bizNo());
+        params.put("provider", provider);
+        if (merchantId != null) {
+            params.put("merchantId", merchantId);
+        }
+
+        String sql;
+        if ("REFUND".equals(ticket.kind())) {
+            // 退款单没有 provider / merchant_id，都从所属支付单 join，不冗余
+            sql = "SELECT ro.id, ro.status, ro.created_at FROM refund_order ro"
+                    + " JOIN payment_order po ON po.id = ro.payment_order_id"
+                    + " WHERE ro.channel_refund_no = :bizNo AND po.provider = :provider"
+                    + merchantFilter
+                    + " ORDER BY ro.created_at DESC LIMIT 1";
+        } else {
+            sql = "SELECT po.id, po.status, po.created_at FROM payment_order po"
+                    + " WHERE po.channel_trade_no = :bizNo AND po.provider = :provider"
+                    + merchantFilter
+                    + " ORDER BY po.created_at DESC LIMIT 1";
+        }
+
+        return jdbc.sql(sql)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ReconLocalOrder(
+                        ticket.kind(),
+                        rs.getString("id"),
+                        rs.getString("status"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .optional();
     }
 
     /** Webhook 投递记录直接来自 Outbox；商户用户只能看到本商户事件。 */

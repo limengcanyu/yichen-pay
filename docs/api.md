@@ -64,7 +64,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
 | `POST` | `/api/console/reconciliation/tickets/resolve` | 批量处理差异工单（三段结果，备注必填，仅平台管理员） |
 | `GET` | `/api/console/reconciliation/tickets/aging` | 工单账龄四档积压（四档固定全量返回，商户切片） |
-| `GET` | `/api/console/reconciliation/tickets/{ticketId}` | 工单详情：工单本体 + 批次摘要 + 处置时间线 |
+| `GET` | `/api/console/reconciliation/tickets/{ticketId}` | 工单详情：工单本体 + 批次摘要 + 处置时间线 + 本地单据回指 |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -187,6 +187,13 @@ Swagger Editor、Postman 或 Apifox 调试。
   钱的两条记录，相加会算两遍。只统计 `OPEN`（已处理工单的账龄没有运营含义），商户切片沿用
   `recon_item.merchant_id`，无主工单只对平台可见。控制台工单页顶部一行五块（待处理 + 四档），
   账龄不受列表筛选影响——它是全部待处理的快照，按状态筛出来的是子集
+- 工单回指本地单据（ADR 0076）：详情多一个 `localOrder`（`kind` / `orderNo` / `status` / `createdAt`），
+  把「发现差异 → 看本地单 → 定位根因」连起来。`recon_item.biz_no` 就是本地单的渠道号字段
+  （`payment_order.channel_trade_no` / `refund_order.channel_refund_no`），所以反查是精确的；但这两个列
+  有索引**无唯一约束**，反查必须同时带 `provider`（取批次）与商户切片，命中多条取最新一条——只按单号查
+  会给出别的商户/别的渠道的单。`localOrder` 为 `null` 表示本地没有这张单（`CHANNEL_ONLY` 天生如此），
+  不是错误，详情页显示「无本地单（渠道独有）」而不给一个点了 404 的链接。退款单没有 `provider` /
+  `merchant_id`，都从所属支付单 join，不冗余。只回最小字段，不复刻单据详情
 - 工单详情与处置时间线（ADR 0075）：`GET /api/console/reconciliation/tickets/{ticketId}` 一次返回
   `ticket`（与列表同一投影）、`batch`（**原始批次行**，不按商户重算）与 `timeline`。时间线直接读
   `audit_log`（`target_type='RECON_TICKET'`、`target_id=<工单号>`），**不新建工单流水表**——审计已经是状态

@@ -53,6 +53,27 @@
               <div class="cell-sub">{{ detail.ticket.channelStatus || '-' }}</div>
             </div>
             <div class="detail-item">
+              <div class="label">本地单号</div>
+              <div v-if="detail.localOrder" class="value">
+                <div class="id-cell">
+                  <el-link type="primary" class="mono" @click="openLocalOrder()">{{
+                    detail.localOrder.orderNo
+                  }}</el-link>
+                  <button
+                    class="copy-btn"
+                    title="复制单号"
+                    @click="copyText(detail.localOrder.orderNo)"
+                  >
+                    <el-icon><CopyDocument /></el-icon>
+                  </button>
+                </div>
+                <div class="cell-sub">{{ statusLabel(detail.localOrder.status) }}</div>
+              </div>
+              <div v-else class="value">
+                <span class="muted">无本地单（渠道独有）</span>
+              </div>
+            </div>
+            <div class="detail-item">
               <div class="label">商户</div>
               <div class="value">
                 <span v-if="detail.ticket.merchantId" class="merchant-chip">{{
@@ -169,6 +190,16 @@ async function load(): Promise<void> {
 
 function goBack(): void {
   router.push({ name: 'reconciliation-tickets' })
+}
+
+/** 本地单按类型跳到支付/退款详情（ADR 0076）；没有本地单时按钮不出现。 */
+function openLocalOrder(): void {
+  const local = detail.value?.localOrder
+  if (!local) {
+    return
+  }
+  const name = local.kind === 'REFUND' ? 'refund-detail' : 'payment-detail'
+  router.push({ name, params: { id: local.orderNo } })
 }
 
 function openBatch(): void {

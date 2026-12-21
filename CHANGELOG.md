@@ -7,6 +7,11 @@
 
 ### 变更
 
+- M55-2 工单回指本地单据：`GET /api/console/reconciliation/tickets/{ticketId}` 的响应新增 `localOrder`
+  （`kind` / `orderNo` / `status` / `createdAt`），按渠道单号反查本地支付单/退款单，把「发现差异 → 看本地单
+  → 定位根因」连起来。反查同时带 `provider` 与商户切片（渠道号列有索引无唯一约束，只按单号会串单），
+  命中多条取最新；本地没有这张单（`CHANNEL_ONLY`）返回 `null`，前端显示「无本地单（渠道独有）」并跳
+  `payment-detail` / `refund-detail`。退款单的渠道与商户从所属支付单 join，不冗余（ADR 0076）
 - M55-1 工单详情与处置时间线：`GET /api/console/reconciliation/tickets/{ticketId}` 一次返回 `ticket`
   （与列表同一投影）、`batch`（原始批次行，不按商户重算）与 `timeline`（来自 `audit_log`，按时间正序，
   没有处理记录为 `[]`）。**不新建工单流水表**：审计已是状态变更的唯一留痕点；也**不给审计页加 target

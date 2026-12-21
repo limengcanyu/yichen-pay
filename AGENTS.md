@@ -90,7 +90,7 @@
 | M52 | 对账差异趋势 | ✅ 已完成（M52-1、M52-2） |
 | M53 | 差异工单 | ✅ 已完成（M53-1、M53-2） |
 | M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
-| M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1） |
+| M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -845,6 +845,17 @@ ORDER BY` 看似没事，
   `/reconciliation/tickets/:ticketId`（路由必须声明在 `reconciliation/tickets` 之后、`reconciliation/:batchId`
   之前），详情页只读：工单信息、来源批次（链到批次详情）、处理时间线，**不放处理按钮**（处理仍在批次详情与
   列表）。设计取舍见 `docs/adr/0075-recon-ticket-detail.md`
+- M55-2 工单回指本地单据：详情加 `localOrder`（`kind` / `orderNo` / `status` / `createdAt`，ADR 0076）。
+  `recon_item.biz_no` 就是本地单的渠道号字段（`payment_order.channel_trade_no` /
+  `refund_order.channel_refund_no`，`JdbcReconciliationRepository` 造本地侧流水用的也是这两个），所以反查
+  精确；但两列有索引**无唯一约束**，`findLocalOrder` 必须同时带 `provider`（从批次取）与商户切片
+  （`po.merchant_id`），命中多条 `ORDER BY created_at DESC LIMIT 1`——只按单号查会返回别的商户/渠道的单。
+  退款单表没有 `provider` / `merchant_id`，从所属支付单 `JOIN payment_order` 取，不冗余。本地没有这张单
+  （`CHANNEL_ONLY`）返回 `null` 而不是空对象/报错，前端显示「无本地单（渠道独有）」且不给链接。方法返回
+  `Optional<ReconLocalOrder>`、调用处 `orElse(null)`——写成裸类型再 `.optional()` 编译不过。
+  测试 `ReconTicketDetailIntegrationTest` 加 2 例（支付单反查 + 本地无单为 null、退款单经支付单取渠道）；
+  前端详情页「本地单号」行按 `kind` 跳 `payment-detail` / `refund-detail`，spec +3 例。
+  设计取舍见 `docs/adr/0076-recon-ticket-local-order.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

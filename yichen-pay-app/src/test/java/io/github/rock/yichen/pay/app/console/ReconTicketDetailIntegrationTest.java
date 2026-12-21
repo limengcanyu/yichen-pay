@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
@@ -134,6 +135,52 @@ class ReconTicketDetailIntegrationTest {
         assertEquals("second:补录后确认", timeline.get(1).get("detail"));
         assertEquals("RECON_TICKET_RESOLVE", timeline.get(0).get("action"));
         assertNotNull(timeline.get(0).get("createdAt"));
+    }
+
+    @Test
+    @DisplayName("支付工单按渠道号与渠道反查本地支付单；本地没有时 localOrder 为 null")
+    @SuppressWarnings("unchecked")
+    void resolvesLocalPaymentOrder() {
+        String batch = insertBatch(2, 0);
+        String channelNo = "ch-" + UUID.randomUUID();
+        insertPayment("PO-LOCAL", MERCHANT_ID, "fake", channelNo);
+        String ticketId = insertTicketWithBizNo(batch, MERCHANT_ID, "PAYMENT", channelNo, 1000L, null, "OPEN");
+        // 同一渠道号但别的渠道：不能被当成本地单（反查必须带 provider）
+        String otherTicket =
+                insertTicketWithBizNo(batch, MERCHANT_ID, "PAYMENT", "ch-" + UUID.randomUUID(), 1000L, null, "OPEN");
+
+        Map<String, Object> body = getJson(
+                "/api/console/reconciliation/tickets/" + ticketId,
+                login("admin", "admin-pass").cookieHeader());
+        Map<String, Object> localOrder = (Map<String, Object>) body.get("localOrder");
+        assertEquals("PO-LOCAL", localOrder.get("orderNo"), "渠道号就是 payment_order.channel_trade_no");
+        assertEquals("SUCCEEDED", localOrder.get("status"));
+        assertEquals("PAYMENT", localOrder.get("kind"));
+
+        Map<String, Object> orphan = getJson(
+                "/api/console/reconciliation/tickets/" + otherTicket,
+                login("admin", "admin-pass").cookieHeader());
+        assertNull(orphan.get("localOrder"), "本地没有这张单时给 null，不是空对象");
+    }
+
+    @Test
+    @DisplayName("退款工单反查退款单，渠道与商户从所属支付单取")
+    @SuppressWarnings("unchecked")
+    void resolvesLocalRefundOrder() {
+        String batch = insertBatch(1, 0);
+        insertPayment("PO-PARENT", MERCHANT_ID, "fake", "ch-" + UUID.randomUUID());
+        String refundChannelNo = "re-" + UUID.randomUUID();
+        insertRefund("RE-LOCAL", "PO-PARENT", refundChannelNo);
+        String ticketId = insertTicketWithBizNo(batch, MERCHANT_ID, "REFUND", refundChannelNo, 500L, 500L, "OPEN");
+
+        Map<String, Object> body = getJson(
+                "/api/console/reconciliation/tickets/" + ticketId,
+                login("admin", "admin-pass").cookieHeader());
+
+        Map<String, Object> localOrder = (Map<String, Object>) body.get("localOrder");
+        assertEquals("RE-LOCAL", localOrder.get("orderNo"), "渠道退款号就是 refund_order.channel_refund_no");
+        assertEquals("REFUND", localOrder.get("kind"));
+        assertEquals("SUCCEEDED", localOrder.get("status"));
     }
 
     @Test
@@ -276,6 +323,80 @@ class ReconTicketDetailIntegrationTest {
                 .param("diffType", diffType)
                 .param("status", status)
                 .param("createdAt", Timestamp.from(Instant.now().minus(ageDays, ChronoUnit.DAYS)))
+                .update();
+        return ticketId;
+    }
+
+    private void insertPayment(String id, String merchantId, String provider, String channelTradeNo) {
+        jdbc.sql(
+                        """
+                        INSERT INTO payment_order (id, merchant_id, merchant_order_no, idempotency_key,
+                                                   amount_minor, currency, status, provider, channel_trade_no,
+                                                   refunded_minor, created_at, updated_at)
+                        VALUES (:id, :merchantId, :orderNo, :idem, 1000, 'CNY', 'SUCCEEDED', :provider,
+                                :channelTradeNo, 0, now(), now())
+                        """)
+                .param("id", id)
+                .param("merchantId", merchantId)
+                .param("orderNo", id + "-MO")
+                .param("idem", id + "-IDEM")
+                .param("provider", provider)
+                .param("channelTradeNo", channelTradeNo)
+                .update();
+    }
+
+    private void insertRefund(String id, String paymentOrderId, String channelRefundNo) {
+        jdbc.sql(
+                        """
+                        INSERT INTO refund_order (id, payment_order_id, idempotency_key, amount_minor, currency,
+                                                  status, channel_refund_no, created_at, updated_at)
+                        VALUES (:id, :paymentOrderId, :idem, 500, 'CNY', 'SUCCEEDED', :channelRefundNo,
+                                now(), now())
+                        """)
+                .param("id", id)
+                .param("paymentOrderId", paymentOrderId)
+                .param("idem", id + "-IDEM")
+                .param("channelRefundNo", channelRefundNo)
+                .update();
+    }
+
+    /** 指定 kind 与渠道单号的工单，用于验证按渠道号反查本地单。 */
+    private String insertTicketWithBizNo(
+            String batchId,
+            String merchantId,
+            String kind,
+            String bizNo,
+            Long localMinor,
+            Long channelMinor,
+            String status) {
+        long itemId = jdbc.sql(
+                        """
+                        INSERT INTO recon_item (batch_id, kind, biz_no, local_amount_minor,
+                                                channel_amount_minor, local_status, channel_status, currency,
+                                                diff_type, created_at, merchant_id)
+                        VALUES (:batchId, :kind, :bizNo, :localMinor, :channelMinor, 'SUCCEEDED', 'SUCCEEDED',
+                                'CNY', 'AMOUNT_MISMATCH', now(), :merchantId)
+                        RETURNING id
+                        """)
+                .param("batchId", batchId)
+                .param("kind", kind)
+                .param("bizNo", bizNo)
+                .param("localMinor", localMinor)
+                .param("channelMinor", channelMinor)
+                .param("merchantId", merchantId)
+                .query(Long.class)
+                .single();
+        String ticketId = "RT-" + UUID.randomUUID();
+        jdbc.sql(
+                        """
+                        INSERT INTO recon_diff_ticket (id, batch_id, recon_item_id, diff_type, status, remark,
+                                                       created_at, updated_at)
+                        VALUES (:id, :batchId, :itemId, 'AMOUNT_MISMATCH', :status, NULL, now(), now())
+                        """)
+                .param("id", ticketId)
+                .param("batchId", batchId)
+                .param("itemId", itemId)
+                .param("status", status)
                 .update();
         return ticketId;
     }

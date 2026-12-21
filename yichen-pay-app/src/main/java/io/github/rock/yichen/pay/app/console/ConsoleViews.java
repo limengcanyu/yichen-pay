@@ -274,11 +274,21 @@ public final class ConsoleViews {
     public record ReconTicketTimelineEntry(String action, String actor, String detail, Instant createdAt) {}
 
     /**
+     * 工单对应的本地单据（ADR 0076）：只给跳转与确认身份所需的最小字段，不复刻单据详情。
+     * {@code null} 表示本地没有这张单（`CHANNEL_ONLY` 天生如此），不是错误。
+     */
+    public record ReconLocalOrder(String kind, String orderNo, String status, Instant createdAt) {}
+
+    /**
      * 工单详情（ADR 0075）：{@code ticket} 复用列表投影，{@code batch} 是**原始批次行**——不按商户重算
-     * （批次汇总是全批次的，商户视角下的切片在批次列表接口里），{@code timeline} 按时间正序。
+     * （批次汇总是全批次的，商户视角下的切片在批次列表接口里），{@code timeline} 按时间正序，
+     * {@code localOrder} 是反查出的本地支付单/退款单（ADR 0076）。
      */
     public record ReconTicketDetail(
-            ReconTicketRow ticket, ReconBatchRow batch, List<ReconTicketTimelineEntry> timeline) {}
+            ReconTicketRow ticket,
+            ReconBatchRow batch,
+            List<ReconTicketTimelineEntry> timeline,
+            ReconLocalOrder localOrder) {}
 
     /**
      * 工单账龄分档（ADR 0074）：`bucket` 取 `LT_1D` / `D1_3` / `D3_7` / `GT_7`，四档固定全量返回，
