@@ -63,6 +63,16 @@ class ReconciliationSchedulerTest {
             }
 
             @Override
+            public ReconTicket resolveTicket(String ticketId, String remark, String operator) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public BatchResolveResult resolveTickets(List<String> ticketIds, String remark, String operator) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public RerunResult rerunBatch(String batchId, String operator) {
                 throw new UnsupportedOperationException();
             }
@@ -103,6 +113,16 @@ class ReconciliationSchedulerTest {
 
             @Override
             public BatchResolveResult resolveTickets(List<String> ticketIds, String remark) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public ReconTicket resolveTicket(String ticketId, String remark, String operator) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public BatchResolveResult resolveTickets(List<String> ticketIds, String remark, String operator) {
                 throw new UnsupportedOperationException();
             }
 

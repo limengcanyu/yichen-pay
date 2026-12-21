@@ -220,6 +220,10 @@ export interface ReconTicketRow {
   remark?: string | null
   createdAt: string
   updatedAt: string
+  /** 处理人；历史工单回填不到时为 null（ADR 0081）。 */
+  resolvedBy?: string | null
+  /** 处置时间：与 `updatedAt` 解耦，重复处理不会改写。 */
+  resolvedAt?: string | null
 }
 
 /** 工单处置时间线的一条（ADR 0075）：直接来自审计日志，按时间正序。 */

@@ -84,6 +84,7 @@
 | [0078](0078-overview-drilldown.md) | 运营总览的下钻：每块只带能对齐数字的一个维度、今日用具体日期、目标页只读一次 query 不回写 URL、Webhook 按 PENDING 优先、不跨页比对数字（M56-2） | 已采纳 |
 | [0079](0079-recon-rerun-comparison.md) | 对账批次重跑前的差异对比：内存快照四组、两条恒等式、闭合与不在范围分开、明细截断但计数真实、开放 API 契约不变（M57-1） | 已采纳 |
 | [0080](0080-recon-rerun-log.md) | 重跑对比的历史留痕：只增不改的 `recon_rerun_log`、两个批次号不加外键、只存计数不存明细、写入与重跑同事务、按业务日查（M57-2） | 已采纳 |
+| [0081](0081-recon-ticket-resolution-trail.md) | 差异工单的处置留痕：`resolved_by` / `resolved_at` 与 `updated_at` 解耦、迁移从 `audit_log` 回填历史处理人、只在 OPEN→RESOLVED 那一次写入、操作人由调用方传入、列表按处理人精确筛选（M57-3） | 已采纳 |
 
 ## 约定
 

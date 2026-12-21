@@ -1771,6 +1771,12 @@ paths:
           schema:
             type: string
             enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
+        - name: resolvedBy
+          in: query
+          description: |
+            按处理人**精确等值**筛选（ADR 0081），不做模糊匹配——`zhang` 不该命中 `zhangwei`。
+            只对已处理工单有意义，与 `status=OPEN` 组合会得到空集。
+          schema: {type: string}
         - name: page
           in: query
           schema: {type: integer, minimum: 0, default: 0}
@@ -4982,6 +4988,16 @@ components:
         updatedAt:
           type: string
           format: date-time
+        resolvedBy:
+          type: string
+          nullable: true
+          description: |
+            处理人与处置时间（ADR 0081）：与 `updatedAt` 解耦——补写备注也会推后 `updatedAt`，
+            所以不能拿它当处置时间。历史工单从审计日志回填，回填不到时为 `null`（前端显示「历史工单」）。
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
     ReconTicketRowPage:
       type: object
       required: [items, total, page, size]

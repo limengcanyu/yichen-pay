@@ -95,8 +95,8 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         for (ReconItem item : items) {
             long itemId = repository.insertItem(batch.id(), item, now);
             if (!MATCHED.equals(item.diffType())) {
-                repository.insertTicket(
-                        new ReconTicket(newId("RT"), batch.id(), itemId, item.diffType(), OPEN, null, now, now));
+                repository.insertTicket(new ReconTicket(
+                        newId("RT"), batch.id(), itemId, item.diffType(), OPEN, null, now, now, null, null));
             }
         }
         return batch;
@@ -139,13 +139,13 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     @Override
     @Transactional
-    public ReconTicket resolveTicket(String ticketId, String remark) {
+    public ReconTicket resolveTicket(String ticketId, String remark, String operator) {
         ReconTicket ticket =
                 repository.findTicket(ticketId).orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
         if (RESOLVED.equals(ticket.status())) {
             return ticket;
         }
-        repository.resolveTicket(ticketId, remark, clock.instant());
+        repository.resolveTicket(ticketId, remark, operator, clock.instant());
         return repository.findTicket(ticketId).orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
     }
 
@@ -154,7 +154,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
      * 否则运营看到「处理 20 条、失败 1 条」却等于一条都没处理，只能重来。
      */
     @Override
-    public BatchResolveResult resolveTickets(List<String> ticketIds, String remark) {
+    public BatchResolveResult resolveTickets(List<String> ticketIds, String remark, String operator) {
         // 同一次请求里重复勾选不应算两条；LinkedHashSet 保留入参顺序，返回结果与用户看到的一致
         List<String> ids = List.copyOf(new LinkedHashSet<>(ticketIds));
         Map<String, ReconTicket> found = new HashMap<>();
@@ -172,7 +172,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
             } else if (RESOLVED.equals(ticket.status())) {
                 skipped.add(id);
             } else {
-                repository.resolveTicket(id, remark, now);
+                repository.resolveTicket(id, remark, operator, now);
                 resolved.add(id);
             }
         }

@@ -92,7 +92,7 @@
 | M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
 | M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
-| M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2） |
+| M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -858,6 +858,26 @@ ORDER BY` 看似没事，
   测试 `ReconTicketDetailIntegrationTest` 加 2 例（支付单反查 + 本地无单为 null、退款单经支付单取渠道）；
   前端详情页「本地单号」行按 `kind` 跳 `payment-detail` / `refund-detail`，spec +3 例。
   设计取舍见 `docs/adr/0076-recon-ticket-local-order.md`
+- M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
+  `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
+  处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：
+  `target_type='RECON_TICKET' AND action='RECON_TICKET_RESOLVE'` 按 `ORDER BY a.id LIMIT 1` 取最早一条
+  （首次处理的才是「谁处理的」），`resolved_at` 用 `updated_at` 近似；审计可能已被保留期任务清掉
+  （ADR 0026），回填不到保持 `NULL`，前端显示「历史工单」而不是造假时间。写入只发生在 `resolveTicket` 的
+  `OPEN → RESOLVED` 那一次（SQL 带 `WHERE status='OPEN'`，重复处理幂等不改写留痕）。操作人由调用方传入：
+  `ReconciliationService` 加 `resolveTicket(String, String, String operator)` /
+  `resolveTickets(List<String>, String, String operator)`，原签名变 default 委托 `api`；控制台传
+  `authentication.getName()`，空值存 `NULL` 而非字符串 `unknown`。列表加 `resolvedBy` **精确等值**筛选
+  （不做 LIKE，`zhang` 不该命中 `zhangwei`），`ConsoleQueryRepository.listReconTickets` 加参数与
+  `AND t.resolved_by = :resolvedBy`；**列表与详情两处 SELECT 与 rowMapper 都要加两列**（首版只改了带
+  `"""` 结尾的列表 SQL，详情接口 500、`ReconTicketDetailIntegrationTest` 5 例失败）。
+  `openapi.yaml` 的 `paths` 仍 84，`ReconTicketRow` 加两字段 + 列表加 `resolvedBy` 参数。
+  测试：`ReconTicketResolutionTrailIntegrationTest` 4 例（控制台写处理人与时间 + 列表按处理人筛、重复处理
+  幂等不改写、批量同一操作人、开放 API 记 `api`）、`ConsoleIntegrationTest.adminResolvesTicketIdempotently`
+  补 `resolvedBy=admin` 与两种筛选断言；`ReconciliationSchedulerTest` 两个匿名桩补新抽象方法（不加编译不过）。
+  前端：工单列表加「处置」列（处理人 + 时间两行）与按处理人筛选输入框，详情页「工单概览」加处理人/处置时间；
+  spec +4 例（列表渲染处置列、筛选把 `resolvedBy` 传给接口、详情展示处理人、历史工单标注）。
+  设计取舍见 `docs/adr/0081-recon-ticket-resolution-trail.md`
 - M57-2 重跑对比的历史留痕：新增只增不改的 `recon_rerun_log`（Flyway `V27`），字段
   `previous_batch_id` / `new_batch_id` / `biz_date` / `provider` / `previous_diff_count` / `diff_count` /
   `closed_count` / `opened_count` / `changed_count` / `unchanged_count` / `truncated` / `operator` /

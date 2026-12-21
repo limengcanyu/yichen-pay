@@ -263,6 +263,8 @@ export interface TicketQuery {
   /** OPEN / RESOLVED，省略为全部；后端把 OPEN 排在前面。 */
   status?: string
   diffType?: string
+  /** 按处理人精确筛选（ADR 0081），不做模糊匹配。 */
+  resolvedBy?: string
 }
 
 export async function listTickets(query: TicketQuery): Promise<PageResult<ReconTicketRow>> {

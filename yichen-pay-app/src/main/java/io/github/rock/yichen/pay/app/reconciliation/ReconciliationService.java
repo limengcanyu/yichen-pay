@@ -22,7 +22,12 @@ public interface ReconciliationService {
     BatchDetail queryBatch(String batchId, String merchantId);
 
     /** 处理差错工单，幂等：已处理的不再变更。 */
-    ReconTicket resolveTicket(String ticketId, String remark);
+    ReconTicket resolveTicket(String ticketId, String remark, String operator);
+
+    /** 开放 API 没有用户身份，统一记为 {@code api}（ADR 0081）。 */
+    default ReconTicket resolveTicket(String ticketId, String remark) {
+        return resolveTicket(ticketId, remark, "api");
+    }
 
     /**
      * 批量处理差错工单（ADR 0073）：逐条独立、部分成功，不做整体事务。
@@ -30,7 +35,11 @@ public interface ReconciliationService {
      * <p>已处理计入 {@code skipped}（幂等，不是失败），不存在的 id 计入 {@code missing}；
      * 返回 id 列表而不是计数，调用方要按结果勾掉成功的。
      */
-    BatchResolveResult resolveTickets(List<String> ticketIds, String remark);
+    BatchResolveResult resolveTickets(List<String> ticketIds, String remark, String operator);
+
+    default BatchResolveResult resolveTickets(List<String> ticketIds, String remark) {
+        return resolveTickets(ticketIds, remark, "api");
+    }
 
     /** 批量处理结果：本次真正处理的、幂等跳过的、找不到的，各自给出 id。 */
     record BatchResolveResult(List<String> resolved, List<String> skipped, List<String> missing) {}
@@ -128,7 +137,9 @@ public interface ReconciliationService {
             String status,
             String remark,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            String resolvedBy,
+            Instant resolvedAt) {}
 
     record BatchDetail(BatchSummary batch, List<ReconItem> items, List<ReconTicket> tickets) {}
 }

@@ -91,6 +91,20 @@
               <div class="value">{{ formatTime(detail.ticket.updatedAt) }}</div>
             </div>
             <div class="detail-item">
+              <div class="label">处理人</div>
+              <div class="value">
+                <span v-if="detail.ticket.resolvedBy">{{ detail.ticket.resolvedBy }}</span>
+                <span v-else-if="detail.ticket.status === 'RESOLVED'" class="muted">历史工单</span>
+                <span v-else class="muted">-</span>
+              </div>
+            </div>
+            <div class="detail-item">
+              <div class="label">处置时间</div>
+              <div class="value">
+                {{ detail.ticket.resolvedAt ? formatTime(detail.ticket.resolvedAt) : '-' }}
+              </div>
+            </div>
+            <div class="detail-item">
               <div class="label">处理说明</div>
               <div class="value">{{ detail.ticket.remark || '-' }}</div>
             </div>

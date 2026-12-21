@@ -189,4 +189,32 @@ describe('ReconciliationTicketDetailView', () => {
       params: { batchId: 'RB-1' }
     })
   })
+
+  it('已处置工单展示处理人与处置时间', async () => {
+    detailMock.mockResolvedValue({
+      ...detail(),
+      ticket: {
+        ...detail().ticket,
+        resolvedBy: 'ops-zhang',
+        resolvedAt: '2026-12-17T03:00:00Z'
+      }
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('处理人')
+    expect(text).toContain('ops-zhang')
+    expect(text).toContain('处置时间')
+  })
+
+  it('回填不到处理人的历史工单标注「历史工单」', async () => {
+    detailMock.mockResolvedValue(detail())
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('历史工单')
+  })
 })

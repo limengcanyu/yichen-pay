@@ -152,9 +152,11 @@ public class JdbcReconciliationRepository {
         jdbc.sql(
                         """
                         INSERT INTO recon_diff_ticket (
-                            id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at)
+                            id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at,
+                            resolved_by, resolved_at)
                         VALUES (
-                            :id, :batchId, :reconItemId, :diffType, :status, :remark, :createdAt, :updatedAt)
+                            :id, :batchId, :reconItemId, :diffType, :status, :remark, :createdAt, :updatedAt,
+                            :resolvedBy, :resolvedAt)
                         """)
                 .param("id", ticket.id())
                 .param("batchId", ticket.batchId())
@@ -164,6 +166,8 @@ public class JdbcReconciliationRepository {
                 .param("remark", ticket.remark())
                 .param("createdAt", Timestamp.from(ticket.createdAt()))
                 .param("updatedAt", Timestamp.from(ticket.updatedAt()))
+                .param("resolvedBy", ticket.resolvedBy())
+                .param("resolvedAt", ticket.resolvedAt() == null ? null : Timestamp.from(ticket.resolvedAt()))
                 .update();
     }
 
@@ -261,7 +265,7 @@ public class JdbcReconciliationRepository {
         String sql =
                 """
                 SELECT t.id, t.batch_id, t.recon_item_id, t.diff_type, t.status, t.remark,
-                       t.created_at, t.updated_at
+                       t.created_at, t.updated_at, t.resolved_by, t.resolved_at
                 FROM recon_diff_ticket t
                 JOIN recon_item i ON i.id = t.recon_item_id
                 WHERE t.batch_id = :batchId"""
@@ -284,7 +288,8 @@ public class JdbcReconciliationRepository {
         }
         return jdbc.sql(
                         """
-                        SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at
+                        SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at,
+                               resolved_by, resolved_at
                         FROM recon_diff_ticket
                         WHERE id IN (:ticketIds)
                         """)
@@ -296,7 +301,8 @@ public class JdbcReconciliationRepository {
     public Optional<ReconciliationService.ReconTicket> findTicket(String ticketId) {
         return jdbc.sql(
                         """
-                        SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at
+                        SELECT id, batch_id, recon_item_id, diff_type, status, remark, created_at, updated_at,
+                               resolved_by, resolved_at
                         FROM recon_diff_ticket
                         WHERE id = :id
                         """)
@@ -305,15 +311,19 @@ public class JdbcReconciliationRepository {
                 .optional();
     }
 
-    public void resolveTicket(String ticketId, String remark, Instant now) {
+    /** 处置留痕（ADR 0081）：只在这一条 OPEN → RESOLVED 上写，重复处理不会改写人和时间。 */
+    public void resolveTicket(String ticketId, String remark, String operator, Instant now) {
         jdbc.sql(
                         """
                         UPDATE recon_diff_ticket
-                        SET status = 'RESOLVED', remark = :remark, updated_at = :updatedAt
+                        SET status = 'RESOLVED', remark = :remark, updated_at = :updatedAt,
+                            resolved_by = :resolvedBy, resolved_at = :resolvedAt
                         WHERE id = :id AND status = 'OPEN'
                         """)
                 .param("id", ticketId)
                 .param("remark", remark)
+                .param("resolvedBy", operator == null || operator.isBlank() ? null : operator)
+                .param("resolvedAt", Timestamp.from(now))
                 .param("updatedAt", Timestamp.from(now))
                 .update();
     }
@@ -361,7 +371,11 @@ public class JdbcReconciliationRepository {
                 rs.getString("status"),
                 rs.getString("remark"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getString("resolved_by"),
+                rs.getTimestamp("resolved_at") == null
+                        ? null
+                        : rs.getTimestamp("resolved_at").toInstant());
     }
 
     /** 指定状态的差错工单数量，供积压指标使用。 */

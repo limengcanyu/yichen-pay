@@ -54,6 +54,13 @@
             :value="item"
           />
         </el-select>
+        <el-input
+          v-model="resolvedBy"
+          placeholder="按处理人筛选"
+          clearable
+          style="width: 160px"
+          @change="reload"
+        />
         <span class="hint">待处理的排在最前 · 只有待处理的能勾选 · 点工单号 / 批次号进详情</span>
       </div>
 
@@ -130,6 +137,15 @@
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
+        <el-table-column label="处置" min-width="170">
+          <template #default="{ row }">
+            <template v-if="row.resolvedBy || row.resolvedAt">
+              <div>{{ row.resolvedBy || '未知处理人' }}</div>
+              <div class="cell-sub">{{ formatTime(row.resolvedAt) }}</div>
+            </template>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="创建时间" min-width="160">
           <template #default="{ row }">
             <span class="time">{{ formatTime(row.createdAt) }}</span>
@@ -194,6 +210,7 @@ const router = useRouter()
 /** 状态初值来自 URL（ADR 0078）：运营总览的「对账积压」带 `status=OPEN` 进来。 */
 const status = ref(typeof route.query.status === 'string' ? route.query.status : '')
 const diffType = ref('')
+const resolvedBy = ref('')
 const page = ref(0)
 const size = ref(20)
 const total = ref(0)
@@ -240,7 +257,8 @@ async function load(): Promise<void> {
         page: page.value,
         size: size.value,
         status: status.value || undefined,
-        diffType: diffType.value || undefined
+        diffType: diffType.value || undefined,
+        resolvedBy: resolvedBy.value.trim() || undefined
       }),
       getTicketAging()
     ])

@@ -7,6 +7,12 @@
 
 ### 变更
 
+- M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），与
+  `updated_at` 解耦——补写备注也会推后 `updated_at`，不能当处置时间；迁移从 `audit_log` 取最早一条
+  `RECON_TICKET_RESOLVE` 回填历史处理人，回填不到保持 `NULL`（前端显示「历史工单」）。写入只在
+  `OPEN → RESOLVED` 那一次，重复处理不改写；操作人由调用方传入（控制台取登录用户、开放 API 记 `api`）。
+  `GET /api/console/reconciliation/tickets` 新增 `resolvedBy` 精确筛选，工单列表加「处置」列与处理人筛选、
+  详情页显示处理人与处置时间；开放 API 契约语义不变（ADR 0081）
 - M57-2 重跑对比的历史留痕：新增只增不改的 `recon_rerun_log`（Flyway `V27`），每次重跑在同一事务里记一条
   （两个批次号、四组计数、`truncated`、操作人、时间），两个批次号故意不加外键——旧批次已删、新批次下次重跑
   也会删，它们可能指向不存在的批次。只存计数不存明细。新增 `GET /api/console/reconciliation/rerun-logs`

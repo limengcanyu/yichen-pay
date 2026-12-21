@@ -642,7 +642,7 @@ public class ConsoleQueryRepository {
     }
 
     public ConsoleViews.PageResponse<ConsoleViews.ReconTicketRow> listReconTickets(
-            String merchantId, String status, String diffType, int page, int size) {
+            String merchantId, String status, String diffType, String resolvedBy, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
@@ -656,6 +656,10 @@ public class ConsoleQueryRepository {
         if (diffType != null) {
             where.append(" AND t.diff_type = :diffType");
             params.put("diffType", diffType);
+        }
+        if (resolvedBy != null) {
+            where.append(" AND t.resolved_by = :resolvedBy");
+            params.put("resolvedBy", resolvedBy);
         }
 
         // 前导与尾随换行都显式补上：text block 会吃掉首个换行，`SELECT COUNT(*)` 与 `where` 直接贴上去
@@ -680,7 +684,8 @@ public class ConsoleQueryRepository {
                         SELECT t.id, t.batch_id, b.biz_date, b.provider, t.recon_item_id,
                                i.kind, i.biz_no, i.merchant_id, i.local_amount_minor, i.channel_amount_minor,
                                i.currency, i.local_status, i.channel_status,
-                               t.diff_type, t.status, t.remark, t.created_at, t.updated_at
+                               t.diff_type, t.status, t.remark, t.created_at, t.updated_at,
+                               t.resolved_by, t.resolved_at
                         """
                                 + from
                                 + where
@@ -709,7 +714,11 @@ public class ConsoleQueryRepository {
                         rs.getString("status"),
                         rs.getString("remark"),
                         rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("updated_at").toInstant()))
+                        rs.getTimestamp("updated_at").toInstant(),
+                        rs.getString("resolved_by"),
+                        rs.getTimestamp("resolved_at") == null
+                                ? null
+                                : rs.getTimestamp("resolved_at").toInstant()))
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
@@ -734,7 +743,8 @@ public class ConsoleQueryRepository {
                         SELECT t.id, t.batch_id, b.biz_date, b.provider, t.recon_item_id,
                                i.kind, i.biz_no, i.merchant_id, i.local_amount_minor, i.channel_amount_minor,
                                i.currency, i.local_status, i.channel_status,
-                               t.diff_type, t.status, t.remark, t.created_at, t.updated_at
+                               t.diff_type, t.status, t.remark, t.created_at, t.updated_at,
+                               t.resolved_by, t.resolved_at
                         FROM recon_diff_ticket t
                         JOIN recon_item i ON i.id = t.recon_item_id
                         JOIN recon_batch b ON b.id = t.batch_id
@@ -759,7 +769,11 @@ public class ConsoleQueryRepository {
                         rs.getString("status"),
                         rs.getString("remark"),
                         rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("updated_at").toInstant()))
+                        rs.getTimestamp("updated_at").toInstant(),
+                        rs.getString("resolved_by"),
+                        rs.getTimestamp("resolved_at") == null
+                                ? null
+                                : rs.getTimestamp("resolved_at").toInstant()))
                 .optional();
         if (ticket.isEmpty()) {
             return Optional.empty();

@@ -123,12 +123,14 @@ public class ConsoleReconciliationController {
             @AuthenticationPrincipal ConsoleUser user,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String diffType,
+            @RequestParam(required = false) String resolvedBy,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return queryRepository.listReconTickets(
                 ConsoleSupport.tenantScope(user),
                 ConsoleSupport.blankToNull(status),
                 ConsoleSupport.blankToNull(diffType),
+                ConsoleSupport.blankToNull(resolvedBy),
                 ConsoleSupport.page(page),
                 ConsoleSupport.pageSize(size));
     }
@@ -227,7 +229,8 @@ public class ConsoleReconciliationController {
             @PathVariable String ticketId,
             @RequestBody ConsoleViews.ResolveTicketRequest request,
             Authentication authentication) {
-        ReconciliationService.ReconTicket ticket = reconciliationService.resolveTicket(ticketId, request.remark());
+        ReconciliationService.ReconTicket ticket =
+                reconciliationService.resolveTicket(ticketId, request.remark(), authentication.getName());
         auditRecorder.record(
                 authentication,
                 "RECON_TICKET_RESOLVE",
@@ -291,7 +294,8 @@ public class ConsoleReconciliationController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "处理说明必填，且不超过 " + MAX_TICKET_REMARK + " 字");
         }
 
-        ReconciliationService.BatchResolveResult result = reconciliationService.resolveTickets(ids, remark);
+        ReconciliationService.BatchResolveResult result =
+                reconciliationService.resolveTickets(ids, remark, authentication.getName());
         // 按工单逐条留痕：拿工单号能查到谁在什么时候关的；skipped / missing 没有状态变更，不写审计
         for (String ticketId : result.resolved()) {
             auditRecorder.record(

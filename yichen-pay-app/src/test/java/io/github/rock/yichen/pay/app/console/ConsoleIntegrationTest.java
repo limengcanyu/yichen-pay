@@ -372,6 +372,20 @@ class ConsoleIntegrationTest {
         assertEquals(200, again.getStatusCode().value());
         assertTrue(again.getBody().contains("已核对渠道账单"));
         assertFalse(again.getBody().contains("重复处理"));
+
+        // 处置留痕（ADR 0081）：处理人与时间落在工单本体上，重复处理不会改写
+        assertTrue(first.getBody().contains("\"resolvedBy\":\"admin\""));
+        assertTrue(again.getBody().contains("\"resolvedBy\":\"admin\""));
+
+        ResponseEntity<String> mine = get("/api/console/reconciliation/tickets?resolvedBy=admin", admin.cookieHeader());
+        assertEquals(200, mine.getStatusCode().value());
+        assertTrue(mine.getBody().contains("RT-CONSOLE-B"));
+        assertTrue(mine.getBody().contains("\"resolvedBy\":\"admin\""));
+
+        ResponseEntity<String> others =
+                get("/api/console/reconciliation/tickets?resolvedBy=nobody", admin.cookieHeader());
+        assertEquals(200, others.getStatusCode().value());
+        assertFalse(others.getBody().contains("RT-CONSOLE-B"));
     }
 
     @Test

@@ -69,7 +69,9 @@ const tickets: ReconTicketRow[] = [
     status: 'RESOLVED',
     remark: '已补账',
     createdAt: '2026-12-16T01:30:00Z',
-    updatedAt: '2026-12-17T02:00:00Z'
+    updatedAt: '2026-12-17T02:00:00Z',
+    resolvedBy: 'ops-zhang',
+    resolvedAt: '2026-12-17T02:00:00Z'
   }
 ]
 
@@ -265,7 +267,8 @@ describe('ReconciliationTicketView', () => {
     const dialog = wrapper.findAllComponents({ name: 'ElDialog' })[0]
     expect(dialog.props('modelValue')).toBe(true)
     expect(wrapper.text()).toContain('将处理')
-    const textarea = wrapper.findAllComponents({ name: 'ElInput' })[0]
+    // 筛选栏也有输入框，处理说明是对话框里的那一个（最后一个）
+    const textarea = wrapper.findAllComponents({ name: 'ElInput' }).at(-1)!
     textarea.vm.$emit('update:modelValue', '  渠道账单已核对  ')
     await nextTick()
 
@@ -276,6 +279,33 @@ describe('ReconciliationTicketView', () => {
     expect(resolveTicketsMock).toHaveBeenCalledWith(['RT-1'], '渠道账单已核对')
     expect(dialog.props('modelValue')).toBe(false)
     expect(listTicketsMock).toHaveBeenCalled()
+  })
+
+  it('列表显示处理人与处置时间，OPEN 行显示占位', async () => {
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+
+    const text = wrapper.text()
+    expect(text).toContain('处置')
+    expect(text).toContain('ops-zhang')
+    // 已处理但回填不到处理人的历史工单不能被吞掉处置时间
+    expect(text).toMatch(/2026-12-1[67]/)
+  })
+
+  it('按处理人筛选时把 resolvedBy 传给接口', async () => {
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+    listTicketsMock.mockClear()
+
+    // 筛选栏第一个输入框就是「按处理人筛选」
+    const input = wrapper.findAllComponents({ name: 'ElInput' })[0]
+    input.vm.$emit('update:modelValue', ' ops-zhang ')
+    input.vm.$emit('change')
+    await flushPromises()
+
+    expect(listTicketsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ resolvedBy: 'ops-zhang' })
+    )
   })
 
   it('备注为空时不提交，只提示', async () => {

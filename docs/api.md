@@ -228,6 +228,15 @@ Swagger Editor、Postman 或 Apifox 调试。
   上限 200）倒序返回，运营复盘看的是「这天重跑了几次、每次收敛多少」。操作人由调用方传入：控制台取登录
   用户名，开放 API 触发的重跑统一记 `api`（`rerunBatch(String)` 变成 default 方法委托）。端点归平台管理员，
   批次详情页底部「重跑记录」小节只对管理员显示，读失败静默退化为空表
+- 工单处置留痕（ADR 0081）：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`，与 `updated_at` **解耦**——
+  `updated_at` 是「这行最后被改」（补写备注也会推后它，ADR 0039 在订阅上踩过一次），拿它当处置时间会把
+  「补了一句话」读成「刚处理完」。写入只发生在 `resolveTicket` 的 `OPEN → RESOLVED` 那一次
+  （SQL 带 `WHERE status = 'OPEN'`，重复处理不改写留痕），操作人由调用方传入：控制台取登录用户名、开放 API
+  记 `api`，取不到存 `NULL` 而不是字符串 `unknown`（`NULL` 能表达「不知道」，`unknown` 会变成一个假用户）。
+  迁移从 `audit_log`（`target_type='RECON_TICKET' AND action='RECON_TICKET_RESOLVE'`，取最早一条）回填历史
+  处理人，`resolved_at` 用 `updated_at` 近似——审计可能已被保留期任务清掉（ADR 0026），回填不到就保持 `NULL`，
+  前端显示「历史工单」。列表新增 `resolvedBy` **精确等值**筛选（不做 LIKE：`zhang` 不该命中 `zhangwei`），
+  不提供处理人下拉候选接口（候选要从审计里猜，不如让运营直接填）；状态机、时间线、单条备注语义都不动
 - 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
   业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
   `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block

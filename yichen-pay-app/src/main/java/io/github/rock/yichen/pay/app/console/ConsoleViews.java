@@ -236,7 +236,11 @@ public final class ConsoleViews {
             String status,
             String remark,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            /** 处理人；历史工单回填不到时为 null（ADR 0081）。 */
+            String resolvedBy,
+            /** 处置时间：与 `updatedAt` 解耦，重复处理不会改写。 */
+            Instant resolvedAt) {}
 
     /** 渠道流水行；provider 为空表示平台视角不区分渠道。 */
     public record ChannelStatementRow(
