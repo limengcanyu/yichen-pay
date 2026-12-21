@@ -104,13 +104,66 @@ describe('OverviewView', () => {
     expect(labels).toEqual(['刷新'])
   })
 
-  it('点击区块跳转到对应列表页', async () => {
+  it('点击区块跳转时带上让数字对得上的筛选（ADR 0078）', async () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const link = wrapper.findAll('.el-link').find((item) => item.text() === '差异工单')
-    await link!.trigger('click')
-    expect(pushMock).toHaveBeenCalledWith({ name: 'reconciliation-tickets' })
+    const click = async (text: string) => {
+      const link = wrapper.findAll('.el-link').find((item) => item.text() === text)
+      await link!.trigger('click')
+      return pushMock.mock.calls.at(-1)![0]
+    }
+
+    expect(await click('支付单')).toEqual({
+      name: 'payments',
+      query: { from: '2026-12-21', to: '2026-12-21' }
+    })
+    expect(await click('退款单')).toEqual({
+      name: 'refunds',
+      query: { from: '2026-12-21', to: '2026-12-21' }
+    })
+    expect(await click('差异工单')).toEqual({
+      name: 'reconciliation-tickets',
+      query: { status: 'OPEN' }
+    })
+    expect(await click('扣款尝试')).toEqual({
+      name: 'charge-attempts',
+      query: { status: 'FAILED' }
+    })
+  })
+
+  it('Webhook 积压先跳还有救的待投递，只有死信时才跳死信', async () => {
+    getOverviewMock.mockResolvedValue(overview({ webhook: { pending: 3, dead: 2 } }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('.el-link')
+      .find((item) => item.text() === '投递记录')!
+      .trigger('click')
+    expect(pushMock).toHaveBeenLastCalledWith({ name: 'webhooks', query: { status: 'PENDING' } })
+  })
+
+  it('只有死信时跳死信，两种都为 0 时不带状态', async () => {
+    getOverviewMock.mockResolvedValue(overview({ webhook: { pending: 0, dead: 2 } }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('.el-link')
+      .find((item) => item.text() === '投递记录')!
+      .trigger('click')
+    expect(pushMock).toHaveBeenLastCalledWith({ name: 'webhooks', query: { status: 'DEAD' } })
+
+    pushMock.mockClear()
+    getOverviewMock.mockResolvedValue(overview({ webhook: { pending: 0, dead: 0 } }))
+    const clean = mountView()
+    await flushPromises()
+    await clean
+      .findAll('.el-link')
+      .find((item) => item.text() === '投递记录')!
+      .trigger('click')
+    expect(pushMock).toHaveBeenLastCalledWith({ name: 'webhooks', query: {} })
   })
 
   it('商户用户看不到账本巡检入口（该页仅管理员）', async () => {

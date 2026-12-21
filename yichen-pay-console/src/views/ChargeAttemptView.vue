@@ -166,7 +166,7 @@
 // 扣款尝试按登录商户切片，商户用户只读；手动重扣仅平台管理员可见，订阅暂停或缺支付方式时不给入口
 // （ADR 0038 / 0059 / 0060）。
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
@@ -201,10 +201,15 @@ const STATUS_OPTIONS = [
   { value: 'FAILED', label: '已失败' }
 ]
 
+const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.isAdmin)
-const filters = reactive({ status: '', invoiceId: '' })
+/** 状态初值来自 URL（ADR 0078）：运营总览的「扣款停滞」带 `status=FAILED` 进来。 */
+const filters = reactive({
+  status: typeof route.query.status === 'string' ? route.query.status : '',
+  invoiceId: ''
+})
 const page = ref(0)
 const size = ref(20)
 const total = ref(0)

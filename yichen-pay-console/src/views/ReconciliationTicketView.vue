@@ -175,7 +175,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Check, CopyDocument, Refresh } from '@element-plus/icons-vue'
 
@@ -189,8 +189,10 @@ import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/form
 /** 差异类型：MATCHED 不会生成工单，所以不在筛选里。 */
 const diffTypes = ['LOCAL_ONLY', 'CHANNEL_ONLY', 'AMOUNT_MISMATCH', 'STATUS_MISMATCH']
 
+const route = useRoute()
 const router = useRouter()
-const status = ref('')
+/** 状态初值来自 URL（ADR 0078）：运营总览的「对账积压」带 `status=OPEN` 进来。 */
+const status = ref(typeof route.query.status === 'string' ? route.query.status : '')
 const diffType = ref('')
 const page = ref(0)
 const size = ref(20)

@@ -6,16 +6,19 @@ import { nextTick } from 'vue'
 import ReconciliationTicketView from '@/views/ReconciliationTicketView.vue'
 import type { ReconTicketRow } from '@/api/types'
 
-const { listTicketsMock, resolveTicketsMock, ticketAgingMock, pushMock } = vi.hoisted(() => ({
-  listTicketsMock: vi.fn(),
-  resolveTicketsMock: vi.fn(),
-  ticketAgingMock: vi.fn(),
-  pushMock: vi.fn()
-}))
+const { listTicketsMock, resolveTicketsMock, ticketAgingMock, pushMock, routeState } = vi.hoisted(
+  () => ({
+    listTicketsMock: vi.fn(),
+    resolveTicketsMock: vi.fn(),
+    ticketAgingMock: vi.fn(),
+    pushMock: vi.fn(),
+    routeState: { query: {} as Record<string, string> }
+  })
+)
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
-  useRoute: () => ({ query: {} })
+  useRoute: () => routeState
 }))
 
 vi.mock('@/api/console', () => ({
@@ -98,6 +101,22 @@ describe('ReconciliationTicketView', () => {
       ]
     })
     pushMock.mockReset()
+    routeState.query = {}
+  })
+
+  it('URL 带 status=OPEN 时首屏只拉待处理工单（ADR 0078）', async () => {
+    routeState.query = { status: 'OPEN' }
+    const { wrapper } = mountView()
+    await vi.dynamicImportSettled()
+    await nextTick()
+
+    expect(listTicketsMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      status: 'OPEN',
+      diffType: undefined
+    })
+    expect(wrapper.text()).toContain('PO-1')
   })
 
   it('首屏按默认条件拉取工单，展示单号、两侧金额与备注', async () => {

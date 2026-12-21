@@ -148,6 +148,8 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Refresh } from '@element-plus/icons-vue'
 
+import { useRoute } from 'vue-router'
+
 import PageHeader from '@/components/PageHeader.vue'
 import {
   getWebhookDeliverySummary,
@@ -166,7 +168,11 @@ const STATUS_OPTIONS = [
   { value: 'DEAD', label: '投递失败' }
 ]
 
-const filters = reactive({ status: '' })
+const route = useRoute()
+/** 状态初值来自 URL（ADR 0078）：运营总览的「Webhook 积压」带 PENDING 或 DEAD 进来。 */
+const filters = reactive({
+  status: typeof route.query.status === 'string' ? route.query.status : ''
+})
 const page = ref(0)
 const size = ref(20)
 const total = ref(0)

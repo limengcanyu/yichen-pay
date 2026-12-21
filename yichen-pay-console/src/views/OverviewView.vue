@@ -11,7 +11,7 @@
       <section class="panel section stat-card">
         <div class="section-head">
           <h3 class="section-title">今日支付</h3>
-          <el-link type="primary" @click="go('payments')">支付单</el-link>
+          <el-link type="primary" @click="go('payments', todayRange)">支付单</el-link>
         </div>
         <div class="stat-value">{{ formatAmount(data?.payments.succeededAmountMinor) }}</div>
         <div class="stat-line">
@@ -23,7 +23,7 @@
       <section class="panel section stat-card">
         <div class="section-head">
           <h3 class="section-title">今日退款</h3>
-          <el-link type="primary" @click="go('refunds')">退款单</el-link>
+          <el-link type="primary" @click="go('refunds', todayRange)">退款单</el-link>
         </div>
         <div class="stat-value">{{ formatAmount(data?.refunds.succeededAmountMinor) }}</div>
         <div class="stat-line">
@@ -35,7 +35,9 @@
       <section class="panel section stat-card">
         <div class="section-head">
           <h3 class="section-title">对账积压</h3>
-          <el-link type="primary" @click="go('reconciliation-tickets')">差异工单</el-link>
+          <el-link type="primary" @click="go('reconciliation-tickets', { status: 'OPEN' })">
+            差异工单
+          </el-link>
         </div>
         <div class="stat-value" :class="reconTone">{{ data?.recon.openTickets ?? 0 }} 张待处理</div>
         <div class="stat-line">{{ reconOldestText }}</div>
@@ -55,7 +57,7 @@
       <section class="panel section stat-card">
         <div class="section-head">
           <h3 class="section-title">Webhook 积压</h3>
-          <el-link type="primary" @click="go('webhooks')">投递记录</el-link>
+          <el-link type="primary" @click="go('webhooks', webhookDrilldown)">投递记录</el-link>
         </div>
         <div class="stat-value" :class="data?.webhook.dead ? 'text-danger' : ''">
           {{ data?.webhook.pending ?? 0 }} 待投递
@@ -72,7 +74,9 @@
       <section class="panel section stat-card">
         <div class="section-head">
           <h3 class="section-title">扣款停滞</h3>
-          <el-link type="primary" @click="go('charge-attempts')">扣款尝试</el-link>
+          <el-link type="primary" @click="go('charge-attempts', { status: 'FAILED' })">
+            扣款尝试
+          </el-link>
         </div>
         <div class="stat-value">{{ data?.charge.stalledInvoices ?? 0 }} 张账单</div>
         <div class="stat-line">
@@ -148,8 +152,35 @@ const ledgerScanText = computed(() => {
   return `已巡检支付 ${ledger.checkedPayments} 条、退款 ${ledger.checkedRefunds} 条`
 })
 
-function go(name: string): void {
-  router.push({ name })
+const NO_QUERY: Record<string, string> = {}
+
+/** 今日区间：带上具体日期而不是 `today=1`，链接才可复现（ADR 0078）。 */
+const todayRange = computed<Record<string, string>>(() => {
+  const bizDate = data.value?.bizDate
+  if (!bizDate) {
+    return NO_QUERY
+  }
+  return { from: bizDate, to: bizDate }
+})
+
+/** 两种积压有优先级：先看还有救的待投递，再没有时才直接跳死信（ADR 0078）。 */
+const webhookDrilldown = computed<Record<string, string>>(() => {
+  const webhook = data.value?.webhook
+  if (!webhook) {
+    return NO_QUERY
+  }
+  if (webhook.pending > 0) {
+    return { status: 'PENDING' }
+  }
+  if (webhook.dead > 0) {
+    return { status: 'DEAD' }
+  }
+  return NO_QUERY
+})
+
+/** 下钻只带初始筛选，目标页改筛选不回写 URL（ADR 0078）。 */
+function go(name: string, query: Record<string, string> = {}): void {
+  router.push({ name, query })
 }
 
 async function load(): Promise<void> {

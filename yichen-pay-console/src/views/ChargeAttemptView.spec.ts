@@ -8,18 +8,20 @@ const {
   retryChargeAttemptMock,
   resumeSubscriptionMock,
   getChargeAttemptSummaryMock,
-  pushMock
+  pushMock,
+  routeState
 } = vi.hoisted(() => ({
   listChargeAttemptsMock: vi.fn(),
   retryChargeAttemptMock: vi.fn(),
   resumeSubscriptionMock: vi.fn(),
   getChargeAttemptSummaryMock: vi.fn(),
-  pushMock: vi.fn()
+  pushMock: vi.fn(),
+  routeState: { query: {} as Record<string, string> }
 }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
-  useRoute: () => ({ query: {} })
+  useRoute: () => routeState
 }))
 
 vi.mock('@/api/console', () => ({
@@ -97,6 +99,21 @@ describe('ChargeAttemptView', () => {
       buckets: []
     })
     pushMock.mockReset()
+    routeState.query = {}
+  })
+
+  it('URL 带 status=FAILED 时首屏按失败筛选（ADR 0078）', async () => {
+    routeState.query = { status: 'FAILED' }
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listChargeAttemptsMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      status: 'FAILED',
+      invoiceId: undefined
+    })
+    expect(wrapper.text()).toContain('失败')
   })
 
   it('顶部按账单展示停滞概览，五个原因固定占位', async () => {

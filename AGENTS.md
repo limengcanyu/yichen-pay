@@ -91,7 +91,7 @@
 | M53 | 差异工单 | ✅ 已完成（M53-1、M53-2） |
 | M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
 | M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
-| M56 | 控制台运营总览 | ✅ 已完成（M56-1） |
+| M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -857,6 +857,17 @@ ORDER BY` 看似没事，
   测试 `ReconTicketDetailIntegrationTest` 加 2 例（支付单反查 + 本地无单为 null、退款单经支付单取渠道）；
   前端详情页「本地单号」行按 `kind` 跳 `payment-detail` / `refund-detail`，spec +3 例。
   设计取舍见 `docs/adr/0076-recon-ticket-local-order.md`
+- M56-2 运营总览的下钻：纯前端，**后端与契约零改动**（不新增端点、不加参、`paths` 仍 83）。六张卡片点进
+  列表时各带「让数字对得上」的那一个维度：今日支付/退款带 `from=<bizDate>&to=<bizDate>`（用具体日期而非
+  `today=1`，链接可复现，且直接复用 M51-2 的区间参数与锁定标签）、对账积压带 `status=OPEN`、Webhook 积压按
+  pending 优先再 dead（`PENDING` 还有救，`DEAD` 已放弃）、扣款停滞带 `status=FAILED`、账本巡检无参；
+  概览是聚合视图故不传单号，也**不传 `merchantId`**（切片由登录身份决定，URL 带商户号等于让人能看到别人数据）。
+  目标页（`ChargeAttemptView` / `WebhookDeliveryView` / `ReconciliationTicketView`）只在初始化读一次
+  `route.query`，之后用户改筛选不回写 URL；概览的 `from/to` 与 `webhookDrilldown` 用 `computed<Record<string,
+  string>>` 显式标注，`return {}` 一律走 `NO_QUERY` 常量——写成三元或裸 `{}` 会推断出 `{status?: undefined}`
+  而不满足索引签名（vue-tsc 直接报 TS2769）。spec：`OverviewView` 6→8 例（四块跳转带参、PENDING/DEAD/空
+  三态），`ChargeAttemptView` 12→13、`ReconciliationTicketView` 11→12，`WebhookDeliveryView` 新建 2 例
+  （此前无 spec）；前端合计 20 文件 / 153 例。设计取舍见 `docs/adr/0078-overview-drilldown.md`
 - M56-1 控制台运营总览：`GET /api/console/overview` 一次返回六个区块（今日支付/退款、对账积压、账本巡检、
   Webhook 积压、扣款停滞），全部**复用既有只读投影**（`webhookDeliverySummary` / `summarizeChargeStalls` /
   `ledgerIntegrity` + 两条自己写的计数 SQL），不新增表、不改领域、不写审计。核心决策是「概览不定义第二套
