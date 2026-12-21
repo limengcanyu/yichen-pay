@@ -1756,6 +1756,12 @@ paths:
           in: query
           description: 退款状态过滤
           schema: {type: string}
+        - name: paymentId
+          in: query
+          description: |
+            收窄到某一笔支付的退款（ADR 0067），与 `status` 可组合；
+            其他商户的支付单命中返回空列表（`items` 为空、`total = 0`），不返回 404。
+          schema: {type: string}
       responses:
         '200':
           description: 分页结果

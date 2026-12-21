@@ -7,6 +7,9 @@
 
 ### 变更
 
+- M50-3 退款列表按支付单过滤：`GET /api/console/refunds` 新增可选 `paymentId`（与 `status` 可组合），
+  越权命中返回空列表而非 404；控制台支付详情加「在退款列表中查看」，列表页以标签锁定「仅看支付单」，
+  关闭标签清参数并去掉 URL query（ADR 0067）
 - M50-2 支付详情的退款记录：`GET /api/console/payments/{id}` 在原有支付本体字段之外追加 `refunds`
   （向后兼容，契约 `ConsolePaymentDetail` = `ConsolePayment` + `refunds`），只含本支付单的退款、倒序、最多 200 条；
   退款行投影与退款列表共用，控制台支付详情页新增「退款记录」表，退款单号直跳退款详情（ADR 0066）

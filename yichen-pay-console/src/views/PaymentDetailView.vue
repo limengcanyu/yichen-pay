@@ -128,6 +128,7 @@
           </el-table>
           <p class="muted">
             按创建时间倒序，最多 {{ REFUND_LIMIT }} 条；点退款单号可看该笔退款的凭证。
+            <el-link type="primary" @click="openRefundList">在退款列表中查看</el-link>
           </p>
         </div>
       </div>
@@ -192,6 +193,11 @@ function goBack(): void {
 
 function openRefund(id: string): void {
   router.push({ name: 'refund-detail', params: { id } })
+}
+
+/** 回程入口（ADR 0067）：退款列表按 paymentId 收窄到这一笔，超过上限被截断时也能看全。 */
+function openRefundList(): void {
+  router.push({ name: 'refunds', query: { paymentId: payment.value?.id } })
 }
 
 onMounted(load)

@@ -139,6 +139,10 @@ Swagger Editor、Postman 或 Apifox 调试。
   只返回本支付单的退款，按创建时间倒序，最多 200 条；无退款时是空数组而不是 `null`。
   退款行与退款列表共用同一份 SQL 投影，加字段不会只改一处。空态分两种：累计退款为 0 是「还没退过款」，
   累计退款大于 0 却没有行只可能是被上限截断，页面提示去退款列表——把截断读成没退过会把资金状态看反
+- 退款列表按支付单收窄（ADR 0067）：`GET /api/console/refunds?paymentId=PO-…`，`paymentId` 与 `status`
+  是可组合的等值条件；其他商户的支付单命中返回空列表而不是 404（列表语义下「没有」与「不是你的」
+  同一件事，结果不泄露存在性）。控制台据此把支付详情的「在退款列表中查看」做成稳定回程：
+  列表页以标签形式锁定「仅看支付单」，关闭标签时清参数并 `replace` 掉 URL 上的 `paymentId`
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

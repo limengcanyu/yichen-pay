@@ -85,7 +85,7 @@
 | M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
 | M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
 | M49 | 账本一致性 | ✅ 已完成（M49-1、M49-2） |
-| M50 | 退款可观测性 | 🚧 进行中（M50-1、M50-2 已完成） |
+| M50 | 退款可观测性 | 🚧 进行中（M50-1、M50-2、M50-3 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -683,6 +683,21 @@ M8-M19 摘要：
   失败原因、时间），`api/types.ts` 加 `PaymentDetail extends ConsolePayment`，`getPayment` 返回类型换成它；
   这个页面此前**没有任何前端测试**，本轮一并补上 `PaymentDetailView.spec.ts` 6 例；设计取舍见
   `docs/adr/0066-payment-detail-refunds.md`
+- M50-3 退款列表按支付单过滤：`GET /api/console/refunds` 加可选 `paymentId`，与 `status` 是**可组合的
+  等值条件**（`r.payment_order_id = :paymentId`），`ConsoleQueryRepository.listRefunds` 签名变为
+  `(merchantId, status, paymentId, page, size)`。**越权命中的支付单返回空列表，不返回 404**——列表语义下
+  「没有退款」与「不是你的支付单」是同一件事，返回 404 会逼前端为两种空写分支，且 `payment_order_id`
+  是随机 ID，空结果不泄露存在性。不开 `/payments/{id}/refunds` 子资源：状态过滤、分页、商户切片都在
+  列表用例里，新端点等于复制第三份同语义 SQL（支付详情已自带 200 条，ADR 0066）。
+  前端把 `paymentId` 当**锁定上下文**而不是普通筛选项：初值取 `route.query.paymentId`，筛选栏用
+  `el-tag closable` 显示「仅看支付单 PO-…」（运营不会手输单号，所以不做输入框），关闭时清参数并
+  `router.replace({ query: {} })`（不清 URL 的话刷新会又粘回来）；空态文案随之改成「这笔支付还没有退款」。
+  支付详情页脚常驻「在退款列表中查看」（跳 `refunds` 带 `paymentId`），**不做条件渲染**——只在截断时
+  出现会让「为什么有时没链接」变成新问题。spec 里 `el-tag` 的 `close` 事件签名带 `MouseEvent`，
+  `$emit('close')` 无参会触发 Vue 事件校验告警，要 `$emit('close', new MouseEvent('click'))`。
+  `RefundListView` 此前无前端测试，本轮补 `RefundListView.spec.ts` 5 例（首屏分页、锁定收窄与标签、
+  关闭标签清 query、锁定空态文案、状态筛选重查）＋ `PaymentDetailView.spec.ts` 回程 +1；
+  设计取舍见 `docs/adr/0067-refund-list-by-payment.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

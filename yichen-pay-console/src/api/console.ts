@@ -82,6 +82,8 @@ export interface RefundQuery {
   page: number
   size: number
   status?: string
+  /** 收窄到某一笔支付的退款（ADR 0067），与 status 可组合。 */
+  paymentId?: string
 }
 
 export async function listRefunds(query: RefundQuery): Promise<PageResult<ConsoleRefund>> {

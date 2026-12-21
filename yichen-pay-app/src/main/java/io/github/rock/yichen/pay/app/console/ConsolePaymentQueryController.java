@@ -43,15 +43,18 @@ public class ConsolePaymentQueryController {
                 .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
     }
 
+    /** 退款列表；`paymentId` 收窄到某一笔支付的退款（ADR 0067），越权命中也只是空结果。 */
     @GetMapping("/refunds")
     public ConsoleViews.PageResponse<ConsoleViews.RefundRow> listRefunds(
             @AuthenticationPrincipal ConsoleUser user,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String paymentId) {
         return queryRepository.listRefunds(
                 ConsoleSupport.tenantScope(user),
                 ConsoleSupport.blankToNull(status),
+                ConsoleSupport.blankToNull(paymentId),
                 ConsoleSupport.page(page),
                 ConsoleSupport.pageSize(size));
     }

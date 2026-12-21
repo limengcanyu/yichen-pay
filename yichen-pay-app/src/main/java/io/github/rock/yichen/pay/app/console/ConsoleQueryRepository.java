@@ -170,7 +170,7 @@ public class ConsoleQueryRepository {
     }
 
     public ConsoleViews.PageResponse<ConsoleViews.RefundRow> listRefunds(
-            String merchantId, String status, int page, int size) {
+            String merchantId, String status, String paymentId, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
@@ -180,6 +180,11 @@ public class ConsoleQueryRepository {
         if (status != null) {
             where.append(" AND r.status = :status");
             params.put("status", status);
+        }
+        if (paymentId != null) {
+            // 与 status 并列的等值条件（ADR 0067）：收窄到某一笔支付的退款，越权即空结果
+            where.append(" AND r.payment_order_id = :paymentId");
+            params.put("paymentId", paymentId);
         }
 
         long total = jdbc.sql("SELECT COUNT(*)" + REFUND_FROM + where)

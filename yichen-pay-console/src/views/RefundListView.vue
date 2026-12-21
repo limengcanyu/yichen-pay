@@ -8,6 +8,9 @@
 
     <div class="panel">
       <div class="filter-bar">
+        <el-tag v-if="paymentId" closable type="primary" :title="paymentId" @close="clearPayment">
+          仅看支付单 {{ shortId(paymentId) }}
+        </el-tag>
         <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 150px">
           <el-option
             v-for="item in STATUS_OPTIONS"
@@ -20,7 +23,7 @@
         <el-button @click="reset">重置</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="rows" empty-text="暂无退款数据">
+      <el-table v-loading="loading" :data="rows" :empty-text="emptyText">
         <el-table-column label="退款单号" min-width="210">
           <template #default="{ row }">
             <div class="id-cell">
@@ -96,8 +99,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { CopyDocument, Refresh } from '@element-plus/icons-vue'
 
@@ -114,8 +117,14 @@ const STATUS_OPTIONS = [
   { value: 'FAILED', label: '失败' }
 ]
 
+const route = useRoute()
 const router = useRouter()
 const filters = reactive({ status: '' })
+/**
+ * 「只看这一笔支付」的锁定上下文（ADR 0067），初值来自 URL query——
+ * 它是上游跳转带过来的收窄条件，不是运营手输的筛选项，所以用 tag 而不是输入框。
+ */
+const paymentId = ref(typeof route.query.paymentId === 'string' ? route.query.paymentId : '')
 const page = ref(0)
 const size = ref(20)
 const total = ref(0)
@@ -128,7 +137,8 @@ async function load(): Promise<void> {
     const data = await listRefunds({
       page: page.value,
       size: size.value,
-      status: filters.status || undefined
+      status: filters.status || undefined,
+      paymentId: paymentId.value || undefined
     })
     rows.value = data.items
     total.value = data.total
@@ -150,6 +160,14 @@ function reset(): void {
   load()
 }
 
+/** 解除锁定：清参数、回到全量，并把 query 从地址栏去掉，刷新不会又粘回来。 */
+function clearPayment(): void {
+  paymentId.value = ''
+  page.value = 0
+  router.replace({ query: {} })
+  load()
+}
+
 function onPageChange(current: number): void {
   page.value = current - 1
   load()
@@ -168,6 +186,8 @@ function openRefund(id: string): void {
 function openPayment(paymentOrderId: string): void {
   router.push({ name: 'payment-detail', params: { id: paymentOrderId } })
 }
+
+const emptyText = computed(() => (paymentId.value ? '这笔支付还没有退款' : '暂无退款数据'))
 
 onMounted(load)
 </script>

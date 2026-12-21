@@ -136,6 +136,16 @@ describe('PaymentDetailView', () => {
     expect(text).not.toContain('这笔支付还没有退款')
   })
 
+  it('点「在退款列表中查看」带上 paymentId 跳转，便于看全被截断的记录', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const link = wrapper.findAll('a, span').find((node) => node.text() === '在退款列表中查看')
+    expect(link).toBeDefined()
+    await link!.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith({ name: 'refunds', query: { paymentId: 'PO-1' } })
+  })
+
   it('返回回到支付单列表', async () => {
     const wrapper = mountView()
     await flushPromises()
