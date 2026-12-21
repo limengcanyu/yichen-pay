@@ -66,7 +66,9 @@ describe('RefundListView', () => {
       page: 0,
       size: 20,
       status: undefined,
-      paymentId: undefined
+      paymentId: undefined,
+      from: undefined,
+      to: undefined
     })
     const text = wrapper.text()
     expect(text).toContain('RF-1'.slice(0, 8))
@@ -82,7 +84,9 @@ describe('RefundListView', () => {
       page: 0,
       size: 20,
       status: undefined,
-      paymentId: 'PO-1'
+      paymentId: 'PO-1',
+      from: undefined,
+      to: undefined
     })
     expect(wrapper.text()).toContain('仅看支付单')
   })
@@ -101,7 +105,9 @@ describe('RefundListView', () => {
       page: 0,
       size: 20,
       status: undefined,
-      paymentId: undefined
+      paymentId: undefined,
+      from: undefined,
+      to: undefined
     })
     expect(wrapper.text()).not.toContain('仅看支付单')
   })
@@ -113,6 +119,51 @@ describe('RefundListView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('这笔支付还没有退款')
+  })
+
+  it('URL 带日期区间时请求收窄并显示区间标签（单日只显示一天）', async () => {
+    routeState.query = { from: '2026-12-15', to: '2026-12-21' }
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listRefundsMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      paymentId: undefined,
+      from: '2026-12-15',
+      to: '2026-12-21'
+    })
+    expect(wrapper.text()).toContain('仅看 2026-12-15 ~ 2026-12-21')
+
+    routeState.query = { from: '2026-12-20', to: '2026-12-20' }
+    const single = mountView()
+    await flushPromises()
+    expect(single.text()).toContain('仅看 2026-12-20')
+    expect(single.text()).not.toContain('2026-12-20 ~ 2026-12-20')
+  })
+
+  it('关闭区间标签只清日期，支付单锁定保持不变', async () => {
+    routeState.query = { paymentId: 'PO-1', from: '2026-12-20', to: '2026-12-20' }
+    const wrapper = mountView()
+    await flushPromises()
+
+    const tags = wrapper.findAllComponents(ElTag)
+    expect(tags).toHaveLength(2)
+    tags[1].vm.$emit('close', new MouseEvent('click'))
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith({ query: { paymentId: 'PO-1' } })
+    expect(listRefundsMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      paymentId: 'PO-1',
+      from: undefined,
+      to: undefined
+    })
+    expect(wrapper.text()).toContain('仅看支付单')
+    expect(wrapper.text()).not.toContain('仅看 2026-12-20')
   })
 
   it('筛选状态后从第一页重新查询', async () => {
@@ -129,7 +180,9 @@ describe('RefundListView', () => {
       page: 0,
       size: 20,
       status: 'FAILED',
-      paymentId: undefined
+      paymentId: undefined,
+      from: undefined,
+      to: undefined
     })
   })
 })

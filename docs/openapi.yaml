@@ -396,6 +396,20 @@ paths:
           description: 商户订单号精确匹配
           schema:
             type: string
+        - name: from
+          in: query
+          description: |
+            起始业务日（含端点，ADR 0069）。日界用 `yichen.reconciliation.zone`，
+            与按日趋势、日终对账同一口径；与其余条件可组合，只给一端时另一端不设边界。
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: 结束业务日（含端点）；与 `from` 都给出时 `from > to` 返回 400。
+          schema:
+            type: string
+            format: date
       responses:
         '200':
           description: 分页结果
@@ -1805,6 +1819,16 @@ paths:
             收窄到某一笔支付的退款（ADR 0067），与 `status` 可组合；
             其他商户的支付单命中返回空列表（`items` 为空、`total = 0`），不返回 404。
           schema: {type: string}
+        - name: from
+          in: query
+          description: |
+            起始业务日（含端点，ADR 0069），按**退款自身的创建日**归日，不跟着支付日；
+            日界与按日趋势同一时区，与 `paymentId`、`status` 可组合。
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          description: 结束业务日（含端点）；与 `from` 都给出时 `from > to` 返回 400。
+          schema: {type: string, format: date}
       responses:
         '200':
           description: 分页结果

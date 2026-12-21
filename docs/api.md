@@ -57,6 +57,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/billing/charge-attempts/summary` | 扣款停滞概览（按待收账单去重，按原因分桶，五个原因固定返回） |
 | `GET` | `/api/console/billing/ledger-integrity?limit=` | 账本一致性巡检（凭证缺失/不平/金额不符，仅平台管理员） |
 | `GET` | `/api/console/stats/daily?from=&to=&merchantId=` | 支付与退款按日趋势（空日补 0，日界同对账时区） |
+| `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
+| `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -154,6 +156,14 @@ Swagger Editor、Postman 或 Apifox 调试。
   上限 92 天，`from` 晚于 `to` 或超上限返回 400。只给原始计数、不预先算比率（成功率的分母口径留在展示层），
   多币种按最小单位直接相加不折算。商户切片沿用 `tenantScope`：商户用户强制本商户、传别人的 `merchantId`
   无效，管理员默认全平台可收窄
+- 列表日期区间与趋势下钻（ADR 0069）：`GET /api/console/payments` 与 `/refunds` 新增可选的 `from` / `to`
+  （`YYYY-MM-DD`，**都含端点**），与 `status`、`merchantOrderNo`、`paymentId` 是可组合条件而不是互斥模式。
+  条件写成 `created_at >= :fromTs AND created_at < :toTs`，边界由 `yichen.reconciliation.zone` 换算，
+  **与按日趋势同一口径**——图上数出「那天 3 笔实收」，点进来必须正好 3 条；两端都给且 `from > to` 返回 400，
+  校验收敛到 `ConsoleSupport.requireOrderedDays`，趋势端点也改用它。允许只给一端（只限下限或只限上限）；
+  列表**不设跨度上限**（分页已限返回量，限制跨度反而挡住按月翻查）。退款按退款自身的创建日归日，
+  不跟着支付日。控制台把区间读成锁定标签（单日只显示一天），关闭时只清日期这一项并保留 `paymentId` 等
+  其它锁定；趋势柱本身是入口：点实收柱进当天支付列表、点退款柱进当天退款列表，没有数据的那天不可点
 - 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），

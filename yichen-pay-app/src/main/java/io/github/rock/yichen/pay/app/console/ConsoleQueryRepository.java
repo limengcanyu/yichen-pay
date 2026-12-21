@@ -76,8 +76,20 @@ public class ConsoleQueryRepository {
         this.stallReasonResolver = stallReasonResolver;
     }
 
+    /**
+     * 支付列表；{@code fromTs}/{@code toTs} 是已按对账时区换好的区间边界（ADR 0069）。
+     *
+     * <p>区间与趋势图同一口径：{@code created_at >= fromTs AND created_at < toTs}，左闭右开，
+     * 保证「图上那天几笔」点进来正好是几笔。
+     */
     public ConsoleViews.PageResponse<ConsoleViews.PaymentRow> listPayments(
-            String merchantId, String status, String merchantOrderNo, int page, int size) {
+            String merchantId,
+            String status,
+            String merchantOrderNo,
+            Instant fromTs,
+            Instant toTs,
+            int page,
+            int size) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
@@ -91,6 +103,14 @@ public class ConsoleQueryRepository {
         if (merchantOrderNo != null) {
             where.append(" AND merchant_order_no = :merchantOrderNo");
             params.put("merchantOrderNo", merchantOrderNo);
+        }
+        if (fromTs != null) {
+            where.append(" AND created_at >= :fromTs");
+            params.put("fromTs", Timestamp.from(fromTs));
+        }
+        if (toTs != null) {
+            where.append(" AND created_at < :toTs");
+            params.put("toTs", Timestamp.from(toTs));
         }
 
         long total = jdbc.sql("SELECT COUNT(*) FROM payment_order" + where)
@@ -242,8 +262,9 @@ public class ConsoleQueryRepository {
                 .list();
     }
 
+    /** 退款列表；{@code fromTs}/{@code toTs} 按退款自身的 {@code created_at} 收窄（ADR 0069）。 */
     public ConsoleViews.PageResponse<ConsoleViews.RefundRow> listRefunds(
-            String merchantId, String status, String paymentId, int page, int size) {
+            String merchantId, String status, String paymentId, Instant fromTs, Instant toTs, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
@@ -258,6 +279,14 @@ public class ConsoleQueryRepository {
             // 与 status 并列的等值条件（ADR 0067）：收窄到某一笔支付的退款，越权即空结果
             where.append(" AND r.payment_order_id = :paymentId");
             params.put("paymentId", paymentId);
+        }
+        if (fromTs != null) {
+            where.append(" AND r.created_at >= :fromTs");
+            params.put("fromTs", Timestamp.from(fromTs));
+        }
+        if (toTs != null) {
+            where.append(" AND r.created_at < :toTs");
+            params.put("toTs", Timestamp.from(toTs));
         }
 
         long total = jdbc.sql("SELECT COUNT(*)" + REFUND_FROM + where)

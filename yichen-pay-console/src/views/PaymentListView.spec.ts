@@ -1,16 +1,21 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElRadioGroup } from 'element-plus'
+import ElementPlus, { ElRadioGroup, ElTag } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listPaymentsMock, getDailyStatsMock, pushMock } = vi.hoisted(() => ({
-  listPaymentsMock: vi.fn(),
-  getDailyStatsMock: vi.fn(),
-  pushMock: vi.fn()
-}))
+const { listPaymentsMock, getDailyStatsMock, pushMock, replaceMock, routeState } = vi.hoisted(
+  () => ({
+    listPaymentsMock: vi.fn(),
+    getDailyStatsMock: vi.fn(),
+    pushMock: vi.fn(),
+    replaceMock: vi.fn(),
+    routeState: { query: {} as Record<string, string> }
+  })
+)
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: pushMock })
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
+  useRoute: () => routeState
 }))
 
 vi.mock('@/api/console', () => ({
@@ -49,14 +54,14 @@ function isoDaysAgo(days: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-function statDays(count: number, amounts: number[] = []) {
+function statDays(count: number, amounts: number[] = [], refunds: number[] = []) {
   return Array.from({ length: count }, (_, i) => ({
     date: isoDaysAgo(count - 1 - i),
     paidCount: amounts[i] ? 1 : 0,
     paidMinor: amounts[i] ?? 0,
     failedCount: 0,
-    refundedCount: 0,
-    refundedMinor: 0
+    refundedCount: refunds[i] ? 1 : 0,
+    refundedMinor: refunds[i] ?? 0
   }))
 }
 
@@ -77,6 +82,8 @@ describe('PaymentListView', () => {
     listPaymentsMock.mockReset().mockResolvedValue(page())
     getDailyStatsMock.mockReset().mockResolvedValue(dailyView(statDays(7)))
     pushMock.mockReset()
+    replaceMock.mockReset()
+    routeState.query = {}
   })
 
   it('首屏同时拉支付列表与近 7 天趋势', async () => {
@@ -87,7 +94,9 @@ describe('PaymentListView', () => {
       page: 0,
       size: 20,
       status: undefined,
-      merchantOrderNo: undefined
+      merchantOrderNo: undefined,
+      from: undefined,
+      to: undefined
     })
     expect(getDailyStatsMock).toHaveBeenCalledWith({
       from: isoDaysAgo(6),
@@ -162,6 +171,86 @@ describe('PaymentListView', () => {
     expect(tip).toContain('退款 30.00 元（1 笔）')
 
     expect(wrapper.findAll('.trend-fail')).toHaveLength(1)
+  })
+
+  it('点实收柱锁定当天：重查带区间、写回地址栏并显示标签', async () => {
+    // statDays(3) 的第 2 项（索引 1）是昨天
+    const day = isoDaysAgo(1)
+    getDailyStatsMock.mockResolvedValue(dailyView(statDays(3, [0, 10000, 0])))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll('.trend-col')[1].find('.trend-bar.is-paid').trigger('click')
+    await flushPromises()
+
+    expect(listPaymentsMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      merchantOrderNo: undefined,
+      from: day,
+      to: day
+    })
+    expect(replaceMock).toHaveBeenCalledWith({ query: { from: day, to: day } })
+    expect(wrapper.findComponent(ElTag).text()).toContain(`仅看 ${day}`)
+  })
+
+  it('点退款柱跳退款列表，带同一区间', async () => {
+    // statDays(2) 的第 2 项（索引 1）是今天
+    const day = isoDaysAgo(0)
+    getDailyStatsMock.mockResolvedValue(dailyView(statDays(2, [5000, 0], [0, 3000])))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll('.trend-col')[1].find('.trend-bar.is-refunded').trigger('click')
+    await flushPromises()
+
+    expect(pushMock).toHaveBeenCalledWith({ name: 'refunds', query: { from: day, to: day } })
+  })
+
+  it('没有数据的那天点柱子不动，避免空结果误导', async () => {
+    getDailyStatsMock.mockResolvedValue(dailyView(statDays(3, [10000, 0, 0], [0, 0, 0])))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll('.trend-col')[1].find('.trend-bar.is-paid').trigger('click')
+    await flushPromises()
+
+    expect(pushMock).not.toHaveBeenCalled()
+    expect(replaceMock).not.toHaveBeenCalled()
+    expect(listPaymentsMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('从 URL 锁定区间进入，关闭标签回到全量并清掉 query', async () => {
+    const from = isoDaysAgo(3)
+    const to = isoDaysAgo(1)
+    routeState.query = { from, to }
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listPaymentsMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      merchantOrderNo: undefined,
+      from,
+      to
+    })
+    const tag = wrapper.findComponent(ElTag)
+    expect(tag.text()).toContain(`仅看 ${from} ~ ${to}`)
+
+    tag.vm.$emit('close', new MouseEvent('click'))
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith({ query: {} })
+    expect(listPaymentsMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      merchantOrderNo: undefined,
+      from: undefined,
+      to: undefined
+    })
   })
 
   it('趋势接口失败只清空趋势区，列表照常展示', async () => {

@@ -40,10 +40,19 @@
       <div v-loading="statsLoading" class="trend-chart">
         <div v-for="day in statsDays" :key="day.date" class="trend-col" :title="trendTip(day)">
           <div class="trend-bars">
-            <span class="trend-bar is-paid" :style="{ height: barHeight(day.paidMinor) }"></span>
+            <span
+              class="trend-bar is-paid"
+              :class="{ 'is-clickable': day.paidCount > 0 }"
+              :style="{ height: barHeight(day.paidMinor) }"
+              title="点实收柱看当天支付单"
+              @click="drillPayments(day)"
+            ></span>
             <span
               class="trend-bar is-refunded"
+              :class="{ 'is-clickable': day.refundedCount > 0 }"
               :style="{ height: barHeight(day.refundedMinor) }"
+              title="点退款柱看当天退款单"
+              @click="drillRefunds(day)"
             ></span>
           </div>
           <span class="trend-day">{{ dayLabel(day.date) }}</span>
@@ -59,12 +68,17 @@
         <span class="trend-legend"><i class="trend-dot is-paid"></i>实收</span>
         <span class="trend-legend"><i class="trend-dot is-refunded"></i>退款</span>
         <span class="trend-legend"><i class="trend-dot is-failed"></i>当天有支付失败</span>
-        <span class="trend-note">日界与日终对账同一时区；多币种按分直接相加，不折算</span>
+        <span class="trend-note"
+          >点柱子看当天单据 · 日界与日终对账同一时区；多币种按分直接相加，不折算</span
+        >
       </div>
     </div>
 
     <div class="panel">
       <div class="filter-bar">
+        <el-tag v-if="range.from || range.to" closable type="warning" @close="clearRange">
+          {{ rangeLabel }}
+        </el-tag>
         <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 150px">
           <el-option
             v-for="item in STATUS_OPTIONS"
@@ -155,7 +169,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { CopyDocument, Refresh, Search } from '@element-plus/icons-vue'
 
@@ -177,8 +191,17 @@ const STATUS_OPTIONS = [
   { value: 'REFUNDED', label: '已退款' }
 ]
 
+const route = useRoute()
 const router = useRouter()
 const filters = reactive({ status: '', merchantOrderNo: '' })
+/**
+ * 日期区间的锁定上下文（ADR 0069），初值来自 URL：趋势柱下钻带过来的一天。
+ * 它是上游给的收窄条件而非手工筛选项，所以用标签呈现、关闭即回到全量。
+ */
+const range = reactive({
+  from: typeof route.query.from === 'string' ? route.query.from : '',
+  to: typeof route.query.to === 'string' ? route.query.to : ''
+})
 const rangeDays = ref(7)
 const statsDays = ref<DailyStatRow[]>([])
 const statsLoading = ref(false)
@@ -195,7 +218,9 @@ async function load(): Promise<void> {
       page: page.value,
       size: size.value,
       status: filters.status || undefined,
-      merchantOrderNo: filters.merchantOrderNo.trim() || undefined
+      merchantOrderNo: filters.merchantOrderNo.trim() || undefined,
+      from: range.from || undefined,
+      to: range.to || undefined
     })
     rows.value = data.items
     total.value = data.total
@@ -214,7 +239,10 @@ function search(): void {
 function reset(): void {
   filters.status = ''
   filters.merchantOrderNo = ''
+  range.from = ''
+  range.to = ''
   page.value = 0
+  syncQuery()
   load()
 }
 
@@ -232,6 +260,54 @@ function onSizeChange(value: number): void {
 function openDetail(id: string): void {
   router.push({ name: 'payment-detail', params: { id } })
 }
+
+/** 把当前的锁定条件写回地址栏，刷新与分享都还能复现同一视角。 */
+function syncQuery(): void {
+  const query: Record<string, string> = {}
+  if (range.from) {
+    query.from = range.from
+  }
+  if (range.to) {
+    query.to = range.to
+  }
+  router.replace({ query })
+}
+
+/** 锁定到某一天并重查：本页就是支付列表，换 query 不必重挂组件。 */
+function drillPayments(day: DailyStatRow): void {
+  if (day.paidCount === 0) {
+    return
+  }
+  range.from = day.date
+  range.to = day.date
+  page.value = 0
+  syncQuery()
+  load()
+}
+
+/** 退款柱进退款列表：跨页面才用 push，参数与后端同一口径。 */
+function drillRefunds(day: DailyStatRow): void {
+  if (day.refundedCount === 0) {
+    return
+  }
+  router.push({ name: 'refunds', query: { from: day.date, to: day.date } })
+}
+
+function clearRange(): void {
+  range.from = ''
+  range.to = ''
+  page.value = 0
+  syncQuery()
+  load()
+}
+
+/** 单日只显示一天，避免「2026-12-20 ~ 2026-12-20」这种啰嗦写法。 */
+const rangeLabel = computed(() => {
+  if (range.from && range.to) {
+    return range.from === range.to ? `仅看 ${range.from}` : `仅看 ${range.from} ~ ${range.to}`
+  }
+  return range.from ? `仅看 ${range.from} 起` : `仅看截至 ${range.to}`
+})
 
 const statsTotal = computed(() =>
   statsDays.value.reduce(
@@ -376,6 +452,14 @@ onMounted(() => {
   width: 45%;
   max-width: 14px;
   border-radius: 3px 3px 0 0;
+}
+
+.trend-bar.is-clickable {
+  cursor: pointer;
+}
+
+.trend-bar.is-clickable:hover {
+  filter: brightness(0.92);
 }
 
 .trend-bar.is-paid {

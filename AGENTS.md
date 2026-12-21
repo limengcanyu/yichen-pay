@@ -86,7 +86,7 @@
 | M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
 | M49 | 账本一致性 | ✅ 已完成（M49-1、M49-2） |
 | M50 | 退款可观测性 | ✅ 已完成（M50-1、M50-2、M50-3） |
-| M51 | 支付与退款按日趋势 | 🚧 进行中（M51-1） |
+| M51 | 支付与退款按日趋势 | 🚧 进行中（M51-1、M51-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -718,6 +718,25 @@ M8-M19 摘要：
   每天两根柱（实收绿、退款黄，高度按区间内单日最大值归一，0 值不画柱），有支付失败的天在柱下加红点，
   `title` 给当天五个数字；7/30 天用 `el-radio-group` 只换区间参数，**不引入图表库、不做点击下钻**；
   该页此前无前端测试，本轮补 `PaymentListView.spec.ts` 6 例；设计取舍见 `docs/adr/0068-daily-stats.md`
+- M51-2 列表日期区间与趋势下钻：`GET /api/console/payments` 与 `/refunds` 各加可选 `from` / `to`
+  （`LocalDate` + `@DateTimeFormat(ISO.DATE)`，**都含端点**），与 `status`、`merchantOrderNo`、`paymentId`
+  是**可组合条件**而非互斥模式（运营会问「这三天里失败的支付」）。SQL 写成
+  `created_at >= :fromTs AND created_at < :toTs`，边界由 `yichen.reconciliation.zone` 换算成
+  `Timestamp`，**与按日趋势同一口径**——口径不一致会让「图上 3 笔」点进去对不上，这种差异极难自查；
+  `null` 保持不设边界（允许只给一端）。两端都给且 `from > to` 返回 400，校验收敛到
+  `ConsoleSupport.requireOrderedDays`，`ConsoleStatsController` 也改用它（原先自己判）。**列表不设跨度
+  上限**（分页已限返回量；92 天上限只对趋势有意义）。退款按 `r.created_at` 归日，不跟支付日。
+  `ConsolePaymentQueryController` 构造注入 `@Value("${yichen.reconciliation.zone:Asia/Shanghai}")`，
+  与 `ConsoleStatsController` 同一范式；安全配置零改动。前端：趋势柱按语义各自下钻——点实收柱在本页
+  锁定那天（`router.replace` 带 query + 重查，不重挂组件），点退款柱 `push` 到 `refunds` 带同一区间；
+  `paidCount === 0` / `refundedCount === 0` 的柱**不可点**（空结果会误导成「页面坏了」）。两个列表把
+  区间读成锁定标签（单日只显示一天，不写「A ~ A」），关闭只清日期并保留 `paymentId`（`syncQuery()`
+  统一把锁定条件写回地址栏）；支付页的「重置」会连区间一起清（重置语义就是回全量）。
+  测试 `ListDateRangeIntegrationTest` 6 例（单日左闭右开、上海 00:30 归今天、区间与状态可组合且单端开放、
+  退款按退款日且与 paymentId 可组合、from>to 两列表都 400、商户切片与未登录 401）+
+  `PaymentListView.spec.ts` 10 例（+4：点实收柱锁定、点退款柱跳转、空柱不可点、URL 锁定与关闭）+
+  `RefundListView.spec.ts` 7 例（+2：区间标签单日写法、关闭区间保留 paymentId）；
+  设计取舍见 `docs/adr/0069-list-date-range.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

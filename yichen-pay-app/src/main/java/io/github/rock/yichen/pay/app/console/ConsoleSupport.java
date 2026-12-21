@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.console;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -33,6 +34,17 @@ final class ConsoleSupport {
             throw new IllegalArgumentException("过期时间必须晚于当前时间");
         }
         return expiresAt;
+    }
+
+    /**
+     * 两端都给时必须 {@code from <= to}；只给一端允许（只限下限或只限上限）。
+     *
+     * <p>日期区间的语义统一在这里把关，趋势端点与列表端点共用，避免两处文案与行为分叉（ADR 0069）。
+     */
+    static void requireOrderedDays(LocalDate from, LocalDate to) {
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from 不能晚于 to");
+        }
     }
 
     static String blankToNull(String value) {

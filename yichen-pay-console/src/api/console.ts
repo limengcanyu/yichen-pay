@@ -67,6 +67,10 @@ export interface PaymentQuery {
   size: number
   status?: string
   merchantOrderNo?: string
+  /** 起始业务日 YYYY-MM-DD（含端点），与其余条件可组合（ADR 0069）。 */
+  from?: string
+  /** 结束业务日 YYYY-MM-DD（含端点）。 */
+  to?: string
 }
 
 export async function listPayments(query: PaymentQuery): Promise<PageResult<ConsolePayment>> {
@@ -85,6 +89,9 @@ export interface RefundQuery {
   status?: string
   /** 收窄到某一笔支付的退款（ADR 0067），与 status 可组合。 */
   paymentId?: string
+  /** 按退款自身的创建日收窄（ADR 0069），含两端。 */
+  from?: string
+  to?: string
 }
 
 export async function listRefunds(query: RefundQuery): Promise<PageResult<ConsoleRefund>> {

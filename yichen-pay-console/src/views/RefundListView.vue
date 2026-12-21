@@ -11,6 +11,9 @@
         <el-tag v-if="paymentId" closable type="primary" :title="paymentId" @close="clearPayment">
           仅看支付单 {{ shortId(paymentId) }}
         </el-tag>
+        <el-tag v-if="range.from || range.to" closable type="warning" @close="clearRange">
+          {{ rangeLabel }}
+        </el-tag>
         <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 150px">
           <el-option
             v-for="item in STATUS_OPTIONS"
@@ -125,6 +128,14 @@ const filters = reactive({ status: '' })
  * 它是上游跳转带过来的收窄条件，不是运营手输的筛选项，所以用 tag 而不是输入框。
  */
 const paymentId = ref(typeof route.query.paymentId === 'string' ? route.query.paymentId : '')
+/**
+ * 日期区间的锁定上下文（ADR 0069），初值同样来自 URL：趋势柱下钻带过来的一天。
+ * 与 paymentId 各自独立可关，两者可以同时存在（「这笔支付在这天的退款」）。
+ */
+const range = reactive({
+  from: typeof route.query.from === 'string' ? route.query.from : '',
+  to: typeof route.query.to === 'string' ? route.query.to : ''
+})
 const page = ref(0)
 const size = ref(20)
 const total = ref(0)
@@ -138,7 +149,9 @@ async function load(): Promise<void> {
       page: page.value,
       size: size.value,
       status: filters.status || undefined,
-      paymentId: paymentId.value || undefined
+      paymentId: paymentId.value || undefined,
+      from: range.from || undefined,
+      to: range.to || undefined
     })
     rows.value = data.items
     total.value = data.total
@@ -160,11 +173,35 @@ function reset(): void {
   load()
 }
 
-/** 解除锁定：清参数、回到全量，并把 query 从地址栏去掉，刷新不会又粘回来。 */
+/** 把当前的锁定条件写回地址栏，刷新与分享都还能复现同一视角。 */
+function syncQuery(): void {
+  const query: Record<string, string> = {}
+  if (paymentId.value) {
+    query.paymentId = paymentId.value
+  }
+  if (range.from) {
+    query.from = range.from
+  }
+  if (range.to) {
+    query.to = range.to
+  }
+  router.replace({ query })
+}
+
+/** 解除支付单锁定：只清这一个条件，日期区间仍然保留。 */
 function clearPayment(): void {
   paymentId.value = ''
   page.value = 0
-  router.replace({ query: {} })
+  syncQuery()
+  load()
+}
+
+/** 解除日期区间：同上，支付单锁定不受影响。 */
+function clearRange(): void {
+  range.from = ''
+  range.to = ''
+  page.value = 0
+  syncQuery()
   load()
 }
 
@@ -187,7 +224,20 @@ function openPayment(paymentOrderId: string): void {
   router.push({ name: 'payment-detail', params: { id: paymentOrderId } })
 }
 
-const emptyText = computed(() => (paymentId.value ? '这笔支付还没有退款' : '暂无退款数据'))
+/** 单日只显示一天，避免「2026-12-20 ~ 2026-12-20」这种啰嗦写法。 */
+const rangeLabel = computed(() => {
+  if (range.from && range.to) {
+    return range.from === range.to ? `仅看 ${range.from}` : `仅看 ${range.from} ~ ${range.to}`
+  }
+  return range.from ? `仅看 ${range.from} 起` : `仅看截至 ${range.to}`
+})
+
+const emptyText = computed(() => {
+  if (paymentId.value) {
+    return '这笔支付还没有退款'
+  }
+  return range.from || range.to ? '这个区间没有退款' : '暂无退款数据'
+})
 
 onMounted(load)
 </script>

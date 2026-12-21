@@ -57,9 +57,7 @@ public class ConsoleStatsController {
             @RequestParam(required = false) String merchantId) {
         LocalDate end = to != null ? to : LocalDate.now(statsZone);
         LocalDate start = from != null ? from : end.minusDays(DEFAULT_DAYS - 1L);
-        if (start.isAfter(end)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from 不能晚于 to");
-        }
+        ConsoleSupport.requireOrderedDays(start, end);
         if (ChronoUnit.DAYS.between(start, end) + 1 > MAX_DAYS) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "区间最多 " + MAX_DAYS + " 天");
         }

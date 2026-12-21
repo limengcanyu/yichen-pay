@@ -7,6 +7,11 @@
 
 ### 变更
 
+- M51-2 列表日期区间与趋势下钻：`GET /api/console/payments` 与 `/refunds` 新增可选 `from` / `to`
+  （含端点，ADR 0069），边界按 `yichen.reconciliation.zone` 换算、与按日趋势同一口径，与 `status`、
+  `merchantOrderNo`、`paymentId` 可组合；两端都给且 `from > to` 返回 400，校验收敛到
+  `ConsoleSupport.requireOrderedDays`。控制台趋势柱变成入口：点实收柱进当天支付列表、点退款柱进当天
+  退款列表；两个列表把区间显示为可关闭的锁定标签，关闭只清日期、保留其他锁定（ADR 0069）
 - M51-1 支付与退款按日趋势：新增 `GET /api/console/stats/daily`，按业务日返回支付成功（含部分退款、
   已退款）笔数与金额、支付失败笔数、退款成功笔数与金额；日界复用 `yichen.reconciliation.zone` 与日终对账
   同口径，支付与退款在一条 SQL 里 `FULL OUTER JOIN`，空日补 0、区间连续，默认 7 天、上限 92 天；
