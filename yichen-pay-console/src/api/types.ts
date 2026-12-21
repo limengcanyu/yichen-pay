@@ -582,3 +582,33 @@ export interface InvoiceOverview {
   subscription: SubscriptionBrief
   chargeAttempts: ChargeAttempt[]
 }
+
+/** 账本一致性差异类型（ADR 0063）：判定顺序即缺失 → 借贷不平 → 金额不符。 */
+export type LedgerIntegrityIssue = 'MISSING_ENTRY' | 'UNBALANCED_ENTRY' | 'AMOUNT_MISMATCH'
+
+/** 一条账本一致性差异：成功的支付或退款单据与它应有的凭证对不上（ADR 0063）。 */
+export interface LedgerIntegrityFinding {
+  orderType: 'PAYMENT' | 'REFUND'
+  orderId: string
+  merchantId?: string | null
+  expectedAmountMinor: number
+  actualAmountMinor: number
+  currency: string
+  issue: LedgerIntegrityIssue
+  occurredAt: string
+}
+
+/** 巡检的一个分桶：差异类型 + 命中条数，三类固定全量返回（0 也在）。 */
+export interface LedgerIntegrityBucket {
+  issue: LedgerIntegrityIssue
+  count: number
+}
+
+/** 账本一致性巡检结果：checked* 是扫描条数而非差异数（ADR 0063）。 */
+export interface LedgerIntegrityView {
+  checkedPayments: number
+  checkedRefunds: number
+  totalFindings: number
+  byIssue: LedgerIntegrityBucket[]
+  findings: LedgerIntegrityFinding[]
+}

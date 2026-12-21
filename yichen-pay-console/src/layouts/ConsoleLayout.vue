@@ -140,6 +140,7 @@ const tradeNav = [
 const accessNav = [{ path: '/api-keys', label: '我的 API Key', icon: Key }]
 
 const adminNav = [
+  { path: '/billing/ledger-integrity', label: '账本巡检', icon: DataLine },
   { path: '/reconciliation/statements', label: '渠道流水', icon: Tickets },
   { path: '/merchants', label: '商户管理', icon: Shop },
   { path: '/users', label: '账号管理', icon: User },
@@ -159,6 +160,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/billing/subscriptions')) return '订阅'
   if (path.startsWith('/billing/invoices')) return '账单'
   if (path.startsWith('/billing/charge-attempts')) return '扣款尝试'
+  if (path.startsWith('/billing/ledger-integrity')) return '账本巡检'
   if (path.startsWith('/audit-logs')) return '审计日志'
   if (path.startsWith('/reconciliation/statements')) return '渠道流水'
   if (path.startsWith('/reconciliation/')) return '对账明细'

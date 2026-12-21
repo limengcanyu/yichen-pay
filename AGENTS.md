@@ -84,7 +84,7 @@
 | M46 | 订阅暂停与恢复 | ✅ 已完成（M46-1、M46-2） |
 | M47 | 暂停运营可见性 | ✅ 已完成（M47-1、M47-2） |
 | M48 | 停滞原因动作闭环 | ✅ 已完成（M48-1、M48-2） |
-| M49 | 账本一致性 | 🚧 进行中（M49-1 已完成） |
+| M49 | 账本一致性 | ✅ 已完成（M49-1、M49-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -633,6 +633,19 @@ M8-M19 摘要：
   单分录改报不平、退款链缺凭证、部分+全额退款都在范围、商户 403、未登录 401）；
   `@BeforeEach` 清残留要把 `PARTIALLY_REFUNDED` 一起置 `CLOSED`，否则上一轮的部分退款单会污染下一轮的
   `checkedPayments`；设计取舍见 `docs/adr/0063-ledger-integrity-check.md`
+- M49-2 账本巡检控制台页面：纯前端，**后端与契约零改动**。新增 `/billing/ledger-integrity` 路由
+  （`meta.admin`，侧边进「平台管理」组，图标 `DataLine`）与 `LedgerIntegrityView.vue`：顶部先给
+  「已巡检支付单 / 已巡检退款单 / 差异总数 / 三类差异」六块数字（覆盖面在前，问题量在后，
+  `checked*` 为 0 时不能相信「差异 0」），下面明细表给单据类型、单号、商户、应记金额、凭证借方合计、
+  差异标签与时间。差异文案与配色在展示层 `ISSUE_META`（`MISSING_ENTRY`/`UNBALANCED_ENTRY` 危险、
+  `AMOUNT_MISMATCH` 警示），后端只给枚举，同 `STALL_REASONS` 的做法；`limit` 选择器 100/200/500/1000
+  就是它的「翻页」（接口是最近 N 条，不是分页游标）；**页面没有任何写操作**，不提供补账/忽略/标记已处理；
+  `PAYMENT` 行跳 `payment-detail`，`REFUND` 行没有详情页——先 `ElMessage.info` 报出单号再跳 `/refunds`，
+  不要假装列表能自动筛好（`RefundListView` 不读 query）；`api/types.ts` 加
+  `LedgerIntegrityIssue` / `LedgerIntegrityFinding` / `LedgerIntegrityBucket` / `LedgerIntegrityView`，
+  `api/console.ts` 加 `getLedgerIntegrity(limit)`；测试 `LedgerIntegrityView.spec.ts` 6 例（默认 limit、
+  六块数字与三桶占位、差异明细、空态、切换窗口重拉、两类单号跳转）；设计取舍见
+  `docs/adr/0064-ledger-integrity-view.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

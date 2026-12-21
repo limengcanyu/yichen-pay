@@ -69,6 +69,12 @@ const router = createRouter({
           component: () => import('@/views/ChargeAttemptView.vue')
         },
         {
+          path: 'billing/ledger-integrity',
+          name: 'ledger-integrity',
+          component: () => import('@/views/LedgerIntegrityView.vue'),
+          meta: { admin: true }
+        },
+        {
           path: 'audit-logs',
           name: 'audit-logs',
           component: () => import('@/views/AuditLogView.vue'),

@@ -17,6 +17,7 @@ import type {
   InvoiceQuery,
   InvoiceSummary,
   InvoiceSummaryQuery,
+  LedgerIntegrityView,
   Merchant,
   MerchantApiKey,
   MerchantWebhookConfig,
@@ -336,6 +337,14 @@ export async function listChargeAttempts(
 /** 扣款停滞概览：按待收账单去重后按原因分桶，商户用户只看本商户（ADR 0062）。 */
 export async function getChargeAttemptSummary(): Promise<ChargeStallSummary> {
   const { data } = await http.get<ChargeStallSummary>('/billing/charge-attempts/summary')
+  return data
+}
+
+/** 账本一致性巡检：最近 N 条成功单据与凭证的比对结果，仅平台管理员可读（ADR 0063）。 */
+export async function getLedgerIntegrity(limit = 200): Promise<LedgerIntegrityView> {
+  const { data } = await http.get<LedgerIntegrityView>('/billing/ledger-integrity', {
+    params: { limit }
+  })
   return data
 }
 
