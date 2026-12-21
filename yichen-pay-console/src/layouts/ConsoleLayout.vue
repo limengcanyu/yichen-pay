@@ -117,7 +117,8 @@ import {
   Shop,
   Tickets,
   User,
-  Wallet
+  Wallet,
+  Warning
 } from '@element-plus/icons-vue'
 
 import { useAuthStore } from '@/stores/auth'
@@ -134,7 +135,8 @@ const tradeNav = [
   { path: '/billing/subscriptions', label: '订阅', icon: Tickets },
   { path: '/billing/invoices', label: '账单', icon: Document },
   { path: '/billing/charge-attempts', label: '扣款尝试', icon: CreditCard },
-  { path: '/reconciliation', label: '对账批次', icon: DataLine }
+  { path: '/reconciliation', label: '对账批次', icon: DataLine },
+  { path: '/reconciliation/tickets', label: '差异工单', icon: Warning }
 ]
 
 const accessNav = [{ path: '/api-keys', label: '我的 API Key', icon: Key }]
@@ -164,6 +166,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/billing/ledger-integrity')) return '账本巡检'
   if (path.startsWith('/audit-logs')) return '审计日志'
   if (path.startsWith('/reconciliation/statements')) return '渠道流水'
+  if (path.startsWith('/reconciliation/tickets')) return '差异工单'
   if (path.startsWith('/reconciliation/')) return '对账明细'
   if (path.startsWith('/reconciliation')) return '对账批次'
   return '控制台'
@@ -172,7 +175,11 @@ const pageTitle = computed(() => {
 const avatarText = computed(() => (auth.user?.username ?? 'U').slice(0, 1).toUpperCase())
 
 function isActive(path: string): boolean {
-  if (path === '/reconciliation' && route.path.startsWith('/reconciliation/statements')) {
+  if (
+    path === '/reconciliation' &&
+    (route.path.startsWith('/reconciliation/statements') ||
+      route.path.startsWith('/reconciliation/tickets'))
+  ) {
     return false
   }
   return route.path === path || route.path.startsWith(`${path}/`)

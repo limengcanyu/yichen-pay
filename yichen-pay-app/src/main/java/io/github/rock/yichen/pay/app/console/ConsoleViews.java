@@ -214,6 +214,30 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant completedAt) {}
 
+    /**
+     * 差异工单行（ADR 0072）：跨批次列出，一次 join 带出业务日、渠道与两侧金额/状态，
+     * 前端不需要再取明细就能判断这条差异是什么。
+     */
+    public record ReconTicketRow(
+            String id,
+            String batchId,
+            LocalDate bizDate,
+            String provider,
+            long reconItemId,
+            String kind,
+            String bizNo,
+            String merchantId,
+            Long localAmountMinor,
+            Long channelAmountMinor,
+            String currency,
+            String localStatus,
+            String channelStatus,
+            String diffType,
+            String status,
+            String remark,
+            Instant createdAt,
+            Instant updatedAt) {}
+
     /** 渠道流水行；provider 为空表示平台视角不区分渠道。 */
     public record ChannelStatementRow(
             long id,

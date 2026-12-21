@@ -109,6 +109,13 @@ const router = createRouter({
           meta: { admin: true }
         },
         {
+          // 必须排在 reconciliation/:batchId 之前：Vue Router 按声明顺序匹配，
+          // 否则 tickets 会被当成批次号（ADR 0072 第 5 条）
+          path: 'reconciliation/tickets',
+          name: 'reconciliation-tickets',
+          component: () => import('@/views/ReconciliationTicketView.vue')
+        },
+        {
           path: 'reconciliation/:batchId',
           name: 'reconciliation-detail',
           component: () => import('@/views/ReconciliationDetailView.vue')

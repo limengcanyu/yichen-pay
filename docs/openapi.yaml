@@ -1728,6 +1728,43 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/console/reconciliation/tickets:
+    get:
+      tags: [控制台]
+      summary: 分页查询对账差异工单
+      description: |
+        跨批次列出差异工单（ADR 0072）：`OPEN` 排在前面，再按创建时间倒序——这个列表的用途是
+        「还没结的差异」，不是按时间浏览历史。商户用户只看本商户明细的工单；渠道独有且匹配不上本地单的
+        无主流水（merchantId 为空）只对平台可见。只读，不写审计。
+      operationId: consoleListReconciliationTickets
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: status
+          in: query
+          description: 工单状态；省略为全部
+          schema: {type: string, enum: [OPEN, RESOLVED]}
+        - name: diffType
+          in: query
+          description: 差异类型；省略为全部
+          schema:
+            type: string
+            enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: 分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconTicketRowPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/console/billing/charge-attempts/summary:
     get:
       tags: [控制台]
@@ -4439,6 +4476,81 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BatchSummary'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
+    ReconTicketRow:
+      type: object
+      description: |
+        差异工单列表行（ADR 0072）：一次 join 带出批次、明细与两侧金额/状态，前端不必再取明细。
+        `localAmountMinor` 为空表示本地侧没有这笔流水（渠道独有），不能当 0。
+      required:
+        [id, batchId, bizDate, provider, reconItemId, kind, bizNo, diffType, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        batchId:
+          type: string
+        bizDate:
+          type: string
+          format: date
+        provider:
+          type: string
+        reconItemId:
+          type: integer
+          format: int64
+        kind:
+          type: string
+          enum: [PAYMENT, REFUND]
+        bizNo:
+          type: string
+        merchantId:
+          type: string
+          nullable: true
+        localAmountMinor:
+          type: integer
+          format: int64
+          nullable: true
+        channelAmountMinor:
+          type: integer
+          format: int64
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        localStatus:
+          type: string
+          nullable: true
+        channelStatus:
+          type: string
+          nullable: true
+        diffType:
+          type: string
+          enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
+        status:
+          type: string
+          enum: [OPEN, RESOLVED]
+        remark:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ReconTicketRowPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReconTicketRow'
         total:
           type: integer
           format: int64

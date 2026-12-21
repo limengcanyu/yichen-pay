@@ -61,6 +61,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
 | `GET` | `/api/console/reconciliation/batches?bizDate=` | 批次按单个业务日收窄（趋势柱下钻用） |
+| `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
 
 ## 订阅与账单
@@ -158,6 +159,13 @@ Swagger Editor、Postman 或 Apifox 调试。
   上限 92 天，`from` 晚于 `to` 或超上限返回 400。只给原始计数、不预先算比率（成功率的分母口径留在展示层），
   多币种按最小单位直接相加不折算。商户切片沿用 `tenantScope`：商户用户强制本商户、传别人的 `merchantId`
   无效，管理员默认全平台可收窄
+- 差异工单独立列表（ADR 0072）：`GET /api/console/reconciliation/tickets` 跨批次列工单，`OPEN` 优先排序再按
+  创建时间倒序——列表的用途是「还没结的差异」，不是按时间浏览；`status` 与 `diffType` 是等值过滤，
+  `total` 跟着过滤走，未知取值返回 0 条而不是报错或回退全量。行内一次 join 带出业务日、渠道、单号与
+  两侧金额/状态，本地侧为空表示渠道独有（不能当 0）。商户视角按 `recon_item.merchant_id` 切片，
+  渠道独有且匹配不上本地单的无主流水只对平台可见。**这条推翻了 ADR 0071 的「不做工单独立页」**：
+  趋势把差异条数摆到首屏后，运营的下一步就是「这条谁在处理」，而按批次组织等于用「哪天跑的」
+  去找「哪条没结」。控制台页面是 `/reconciliation/tickets`，处理动作仍在批次详情里
 - 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
   业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
   `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block

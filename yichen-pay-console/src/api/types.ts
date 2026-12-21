@@ -151,6 +151,28 @@ export interface ReconTicket {
   updatedAt: string
 }
 
+/** 差异工单列表行（ADR 0072）：跨批次带出业务日、渠道与两侧金额/状态，前端不必再取明细。 */
+export interface ReconTicketRow {
+  id: string
+  batchId: string
+  bizDate: string
+  provider: string
+  reconItemId: number
+  kind: 'PAYMENT' | 'REFUND'
+  bizNo: string
+  merchantId?: string | null
+  localAmountMinor?: number | null
+  channelAmountMinor?: number | null
+  currency?: string | null
+  localStatus?: string | null
+  channelStatus?: string | null
+  diffType: string
+  status: string
+  remark?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface BatchDetail {
   batch: ReconBatch
   items: ReconItem[]

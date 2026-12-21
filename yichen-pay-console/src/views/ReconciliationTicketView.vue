@@ -1,0 +1,190 @@
+<template>
+  <div>
+    <PageHeader title="差异工单" description="跨批次看待处理的对账差异，处理动作仍在批次详情里">
+      <template #actions>
+        <el-button :icon="Refresh" @click="load">刷新</el-button>
+      </template>
+    </PageHeader>
+
+    <div class="panel">
+      <div class="filter-bar">
+        <el-select
+          v-model="status"
+          placeholder="全部状态"
+          clearable
+          style="width: 150px"
+          @change="reload"
+        >
+          <el-option label="待处理" value="OPEN" />
+          <el-option label="已处理" value="RESOLVED" />
+        </el-select>
+        <el-select
+          v-model="diffType"
+          placeholder="全部差异类型"
+          clearable
+          style="width: 180px"
+          @change="reload"
+        >
+          <el-option
+            v-for="item in diffTypes"
+            :key="item"
+            :label="statusLabel(item)"
+            :value="item"
+          />
+        </el-select>
+        <span class="hint">待处理的排在最前 · 点批次号进详情处理</span>
+      </div>
+
+      <el-table v-loading="loading" :data="rows" empty-text="暂无差异工单">
+        <el-table-column prop="bizDate" label="业务日" width="120" />
+        <el-table-column label="批次号" min-width="220">
+          <template #default="{ row }">
+            <el-link type="primary" class="mono" @click="openBatch(row.batchId)">{{
+              row.batchId
+            }}</el-link>
+          </template>
+        </el-table-column>
+        <el-table-column label="渠道" width="100">
+          <template #default="{ row }">
+            <span class="merchant-chip">{{ row.provider }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="类型" width="80">
+          <template #default="{ row }">{{ kindLabel(row.kind) }}</template>
+        </el-table-column>
+        <el-table-column label="单号" min-width="220">
+          <template #default="{ row }">
+            <div class="id-cell">
+              <span class="mono">{{ row.bizNo }}</span>
+              <button class="copy-btn" title="复制单号" @click="copyText(row.bizNo)">
+                <el-icon><CopyDocument /></el-icon>
+              </button>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="差异类型" width="130">
+          <template #default="{ row }">
+            <span class="status-pill" :class="statusClass(row.diffType)">
+              {{ statusLabel(row.diffType) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="本地 / 渠道金额" min-width="180">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.localAmountMinor, row.currency) }}</span>
+            <span class="muted"> / </span>
+            <span class="mono">{{ formatAmount(row.channelAmountMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="工单状态" width="110">
+          <template #default="{ row }">
+            <span class="status-pill" :class="statusClass(row.status)">
+              {{ statusLabel(row.status) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="备注" min-width="140">
+          <template #default="{ row }">
+            <span v-if="row.remark">{{ row.remark }}</span>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="创建时间" min-width="160">
+          <template #default="{ row }">
+            <span class="time">{{ formatTime(row.createdAt) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="table-footer">
+        <span class="hint">共 {{ total }} 张工单 · 第 {{ page + 1 }} 页 · 每页 {{ size }} 条</span>
+        <el-pagination
+          background
+          layout="sizes, prev, pager, next"
+          :total="total"
+          :current-page="page + 1"
+          :page-size="size"
+          :page-sizes="[10, 20, 50, 100]"
+          @current-change="onPageChange"
+          @size-change="onSizeChange"
+        />
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { CopyDocument, Refresh } from '@element-plus/icons-vue'
+
+import PageHeader from '@/components/PageHeader.vue'
+import { listTickets } from '@/api/console'
+import { errorMessage } from '@/api/http'
+import type { ReconTicketRow } from '@/api/types'
+import { copyText } from '@/utils/clipboard'
+import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/format'
+
+/** 差异类型：MATCHED 不会生成工单，所以不在筛选里。 */
+const diffTypes = ['LOCAL_ONLY', 'CHANNEL_ONLY', 'AMOUNT_MISMATCH', 'STATUS_MISMATCH']
+
+const router = useRouter()
+const status = ref('')
+const diffType = ref('')
+const page = ref(0)
+const size = ref(20)
+const total = ref(0)
+const rows = ref<ReconTicketRow[]>([])
+const loading = ref(false)
+
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    const data = await listTickets({
+      page: page.value,
+      size: size.value,
+      status: status.value || undefined,
+      diffType: diffType.value || undefined
+    })
+    rows.value = data.items
+    total.value = data.total
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    loading.value = false
+  }
+}
+
+function reload(): void {
+  page.value = 0
+  load()
+}
+
+function onPageChange(current: number): void {
+  page.value = current - 1
+  load()
+}
+
+function onSizeChange(value: number): void {
+  size.value = value
+  page.value = 0
+  load()
+}
+
+function openBatch(batchId: string): void {
+  router.push({ name: 'reconciliation-detail', params: { batchId } })
+}
+
+function kindLabel(kind: string): string {
+  if (kind === 'PAYMENT') {
+    return '支付'
+  }
+  if (kind === 'REFUND') {
+    return '退款'
+  }
+  return kind
+}
+
+onMounted(load)
+</script>

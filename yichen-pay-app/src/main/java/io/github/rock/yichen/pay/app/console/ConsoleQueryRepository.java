@@ -550,6 +550,91 @@ public class ConsoleQueryRepository {
         return new ConsoleViews.PageResponse<>(items, total, page, size);
     }
 
+    /**
+     * 差异工单跨批次分页（ADR 0072）。
+     *
+     * <p>排序把 {@code OPEN} 放前面再按创建时间倒序：这个列表的用途是「还没结的差异」，
+     * 不是按时间浏览历史。商户视角走 {@code recon_item.merchant_id}——工单表没有商户列，
+     * 与 {@code reconciliationDaily} 同一口径；{@code CHANNEL_ONLY} 的无主流水（merchant_id 为 null）
+     * 只对平台可见。
+     *
+     * <p>条件是等值过滤，用 {@code WHERE 1 = 1} 累加而不是在 text block 后面拼字符串：
+     * 后者少一个空格就会变成 {@code FROM xWHERE}（ADR 0071 踩过）。
+     */
+    public ConsoleViews.PageResponse<ConsoleViews.ReconTicketRow> listReconTickets(
+            String merchantId, String status, String diffType, int page, int size) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND i.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (status != null) {
+            where.append(" AND t.status = :status");
+            params.put("status", status);
+        }
+        if (diffType != null) {
+            where.append(" AND t.diff_type = :diffType");
+            params.put("diffType", diffType);
+        }
+
+        // 前导与尾随换行都显式补上：text block 会吃掉首个换行，`SELECT COUNT(*)` 与 `where` 直接贴上去
+        // 会拼成 `1 = 1ORDER BY`（PG：trailing junk after numeric literal at or near "1ORDER"）
+        String from = "\n"
+                + """
+                        FROM recon_diff_ticket t
+                        JOIN recon_item i ON i.id = t.recon_item_id
+                        JOIN recon_batch b ON b.id = t.batch_id
+                        """
+                + "\n";
+
+        long total = jdbc.sql("SELECT COUNT(*)" + from + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.ReconTicketRow> items = jdbc.sql(
+                        """
+                        SELECT t.id, t.batch_id, b.biz_date, b.provider, t.recon_item_id,
+                               i.kind, i.biz_no, i.merchant_id, i.local_amount_minor, i.channel_amount_minor,
+                               i.currency, i.local_status, i.channel_status,
+                               t.diff_type, t.status, t.remark, t.created_at, t.updated_at
+                        """
+                                + from
+                                + where
+                                + "\n"
+                                + """
+                                ORDER BY CASE WHEN t.status = 'OPEN' THEN 0 ELSE 1 END,
+                                         t.created_at DESC, t.id DESC
+                                LIMIT :limit OFFSET :offset
+                                """)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ReconTicketRow(
+                        rs.getString("id"),
+                        rs.getString("batch_id"),
+                        rs.getDate("biz_date").toLocalDate(),
+                        rs.getString("provider"),
+                        rs.getLong("recon_item_id"),
+                        rs.getString("kind"),
+                        rs.getString("biz_no"),
+                        rs.getString("merchant_id"),
+                        rs.getObject("local_amount_minor", Long.class),
+                        rs.getObject("channel_amount_minor", Long.class),
+                        rs.getString("currency"),
+                        rs.getString("local_status"),
+                        rs.getString("channel_status"),
+                        rs.getString("diff_type"),
+                        rs.getString("status"),
+                        rs.getString("remark"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()))
+                .list();
+
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
     /** Webhook 投递记录直接来自 Outbox；商户用户只能看到本商户事件。 */
     public ConsoleViews.PageResponse<ConsoleViews.WebhookDeliveryRow> listWebhookDeliveries(
             String merchantId, String status, int page, int size) {

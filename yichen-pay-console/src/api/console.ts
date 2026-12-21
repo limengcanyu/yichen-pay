@@ -38,6 +38,7 @@ import type {
   PlanChangeQuote,
   CreatePlanInput,
   ReconBatch,
+  ReconTicketRow,
   ReconTicket,
   StatementImportInput,
   StatementImportResult,
@@ -245,6 +246,21 @@ export interface BatchQuery {
 
 export async function listBatches(query: BatchQuery): Promise<PageResult<ReconBatch>> {
   const { data } = await http.get<PageResult<ReconBatch>>('/reconciliation/batches', {
+    params: query
+  })
+  return data
+}
+
+export interface TicketQuery {
+  page: number
+  size: number
+  /** OPEN / RESOLVED，省略为全部；后端把 OPEN 排在前面。 */
+  status?: string
+  diffType?: string
+}
+
+export async function listTickets(query: TicketQuery): Promise<PageResult<ReconTicketRow>> {
+  const { data } = await http.get<PageResult<ReconTicketRow>>('/reconciliation/tickets', {
     params: query
   })
   return data

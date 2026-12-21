@@ -88,6 +88,7 @@
 | M50 | 退款可观测性 | ✅ 已完成（M50-1、M50-2、M50-3） |
 | M51 | 支付与退款按日趋势 | ✅ 已完成（M51-1、M51-2） |
 | M52 | 对账差异趋势 | ✅ 已完成（M52-1、M52-2） |
+| M53 | 差异工单 | 🚧 进行中（M53-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -773,6 +774,23 @@ ORDER BY` 看似没事，
   非法日期 400 与未登录 401）+ `ReconciliationListView.spec.ts` 9 例（+4：趋势合计与堆叠柱、点柱锁定、
   空柱不可点、URL 锁定与关闭；既有 5 例的 `listBatches` 断言补 `bizDate: undefined`）；
   设计取舍见 `docs/adr/0071-reconciliation-drilldown.md`
+- M53-1 差异工单独立列表：`GET /api/console/reconciliation/tickets`（`status` / `diffType` / `page` / `size`），
+  **`OPEN` 优先排序**再按 `created_at DESC, id DESC`——列表用途是「还没结的差异」，不是按时间浏览历史；
+  `recon_diff_ticket` 没有 `merchant_id`，商户切片走 `recon_item.merchant_id`（与 ADR 0070 同口径），
+  `CHANNEL_ONLY` 且匹配不上本地单的无主流水只对平台可见。**部分推翻 ADR 0071 的「不做工单独立页」**：
+  趋势把差异条数放到首屏后，「哪条没结」不能靠翻批次找。**坑（本段踩了两个）**：①`String from =
+  """FROM …"""` + `where` + `"""ORDER BY …"""` 拼成 `WHERE 1 = 1ORDER BY`，PG 报
+  `trailing junk after numeric literal at or near "1ORDER"`——**text block 会吃掉首个换行**，拼接处必须
+  显式补 `"\n"`（ADR 0071 是同一个坑的另一种形态，结论不变：能不用字符串拼 SQL 就别拼，要拼就把分隔符
+  写成常量而不是指望 text block 的缩进）；②openapi 里 `ReconTicket` 已被批次详情占用，列表行 schema 必须
+  叫 `ReconTicketRow` / `ReconTicketRowPage`，重名会被 `OpenApiContractTest` 的校验告警拦下。
+  前端新增 `/reconciliation/tickets` 页面与「差异工单」菜单（`Warning` 图标），**路由必须声明在
+  `reconciliation/:batchId` 之前**——Vue Router 按声明顺序匹配，否则 `tickets` 会被当成批次号；`pageTitle`
+  的 `startsWith('/reconciliation/tickets')` 也要排在统配之前，`isActive` 要把 tickets 从「对账批次」里排除。
+  列表页只读（处理动作仍在批次详情），`localAmountMinor` 为 null 表示渠道独有、不能当 0；测试
+  `ReconTicketListIntegrationTest` 4 例（OPEN 优先与投影字段、状态与类型过滤各自与叠加、商户切片含无主流水、
+  未登录 401）+ `ReconciliationTicketView.spec.ts` 5 例（首屏与金额备注、状态筛选、类型筛选、批次跳转、空态）；
+  设计取舍见 `docs/adr/0072-recon-ticket-list.md`
 - 验收命令坑（M48-1 发现，务必遵守）：`-Dtest='A+B'` 在 surefire 3.5.6 + `-Dsurefire.failIfNoSpecifiedTests=false`
   下会**静默不跑任何测试**仍报 `BUILD SUCCESS`。单次跑多个测试类必须用逗号 `-Dtest='A,B'`，
   且跑完要确认输出里有 `Tests run:` 行

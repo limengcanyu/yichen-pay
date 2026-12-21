@@ -101,6 +101,27 @@ public class ConsoleReconciliationController {
         return new ConsoleViews.ReconciliationDailyView(start, end, new ArrayList<>(byDate.values()));
     }
 
+    /**
+     * 差异工单跨批次分页（ADR 0072）：{@code OPEN} 优先排序，商户视角只看本商户明细的工单。
+     *
+     * <p>路由是静态段，必须能被单独匹配；同前缀的动态路由 {@code /reconciliation/batches/{id}} 不冲突，
+     * 但前端 `reconciliation/:batchId` 那条要排在 `reconciliation/tickets` 之后（见 ADR 0072 第 5 条）。
+     */
+    @GetMapping("/reconciliation/tickets")
+    public ConsoleViews.PageResponse<ConsoleViews.ReconTicketRow> listReconciliationTickets(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String diffType,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return queryRepository.listReconTickets(
+                ConsoleSupport.tenantScope(user),
+                ConsoleSupport.blankToNull(status),
+                ConsoleSupport.blankToNull(diffType),
+                ConsoleSupport.page(page),
+                ConsoleSupport.pageSize(size));
+    }
+
     @GetMapping("/reconciliation/batches/{batchId}")
     public ReconciliationService.BatchDetail getReconciliationBatch(
             @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {

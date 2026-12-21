@@ -7,6 +7,10 @@
 
 ### 变更
 
+- M53-1 差异工单独立列表：`GET /api/console/reconciliation/tickets` 跨批次分页，`OPEN` 优先排序再按创建
+  时间倒序，`status` / `diffType` 等值过滤，商户视角按 `recon_item.merchant_id` 切片（ADR 0072，部分推翻
+  ADR 0071 的「不做工单独立页」）。控制台新增 `/reconciliation/tickets` 页面与「差异工单」菜单项，
+  路由必须声明在 `reconciliation/:batchId` 之前，否则 `tickets` 会被当成批次号
 - M52-2 对账趋势下钻：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，精确到单个业务日
   而不是区间（ADR 0071）；条件写成 `(CAST(:bizDate AS date) IS NULL OR biz_date = ...)` 而非拼接
   `WHERE`，避开 text block 拼接缺空格只在空条件时暴露的坑。控制台对账页顶部加趋势区（四类差异堆叠柱 +
