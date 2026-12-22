@@ -1722,6 +1722,39 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/billing/merchant-balances:
+    get:
+      tags: [控制台]
+      summary: 商户待结算净额
+      description: 账本没有商户维度，商户由凭证号反查业务单（JE-PAY- → 支付单，JE-REFUND- → 退款单
+        → 原支付单）。一行给累计收款、累计退款、待结算净额与凭证数，按净额绝对值倒序。
+        业务单被删的孤儿凭证归不了商户、不计入任何一行，因此各行净额之和可能小于全表 2201 净额，
+        差额正好是孤儿凭证（由账本巡检的 ORPHAN_ENTRY 报出）。累计口径，不按区间切；跨币种不折算。
+        只读、只报错。仅平台管理员可读（ADR 0091）。
+      operationId: consoleMerchantBalances
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 返回的商户行数上限（不影响 checkedMerchants），默认 200，最大 1000
+          schema:
+            type: integer
+            default: 200
+            minimum: 1
+            maximum: 1000
+      responses:
+        '200':
+          description: 商户待结算净额
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantBalanceView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/billing/ledger-trial-balance:
     get:
       tags: [控制台]
@@ -4653,6 +4686,45 @@ components:
         netMinor:
           type: integer
           format: int64
+    MerchantBalanceRow:
+      type: object
+      description: 一个商户一个币种的待结算净额；merchantName 可空，前端回落显示编码。
+      required: [merchantId, currency, paidMinor, refundedMinor, payableMinor, entryCount]
+      properties:
+        merchantId:
+          type: string
+        merchantName:
+          type: string
+          nullable: true
+        currency:
+          type: string
+        paidMinor:
+          type: integer
+          format: int64
+          description: 累计收款
+        refundedMinor:
+          type: integer
+          format: int64
+          description: 累计退款
+        payableMinor:
+          type: integer
+          format: int64
+          description: 待结算净额 = 收款 - 退款
+        entryCount:
+          type: integer
+          description: 这行数字背后的凭证条数
+    MerchantBalanceView:
+      type: object
+      description: 商户待结算净额；各行之和可能小于全表 2201 净额，差额是归不了商户的孤儿凭证（ADR 0091）。
+      required: [checkedMerchants, rows]
+      properties:
+        checkedMerchants:
+          type: integer
+          description: 至少有一张可归属凭证的商户数，不受 limit 影响
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantBalanceRow'
     LedgerTrialBalanceView:
       type: object
       description: 全账试算平衡结果；limit 只限制 imbalances 条数，聚合结果与之无关（ADR 0090）。

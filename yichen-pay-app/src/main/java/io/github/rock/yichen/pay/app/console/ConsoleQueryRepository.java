@@ -1163,6 +1163,85 @@ public class ConsoleQueryRepository {
                 size.entries(), size.lines(), totals, imbalanced, imbalances, accounts);
     }
 
+    /**
+     * 商户待结算净额（ADR 0091）：账本没有商户维度，商户由凭证号反查业务单获得。
+     *
+     * <p>只取 {@code 2201} 一条分录链（每张凭证在该科目恰好一行，不会重复计数），按「是支付凭证
+     * 还是退款凭证」区分收款与退款，而不是看借贷方向——方向是记账细节，单据种类才是业务语义。
+     * 退款链走 {@code refund_order → payment_order}：退款单没有 {@code merchant_id}，也不该有。
+     *
+     * <p>业务单不存在的孤儿凭证 {@code merchant_id} 为 null，直接排除：它归不了商户，由
+     * {@code ORPHAN_ENTRY}（ADR 0089）报出。所以各行净额之和可能小于全表 {@code 2201} 净额。
+     *
+     * <p>一次扫描后在内存里计数并截断 {@code limit}：商户 × 币种的行数很小，比再跑一遍同样的
+     * 全表聚合去数商户更省。
+     */
+    public ConsoleViews.MerchantBalanceView merchantBalances(int limit) {
+        int payOffset = PaymentPosting.PAYMENT_ENTRY_PREFIX.length() + 1;
+        int refundOffset = PaymentPosting.REFUND_ENTRY_PREFIX.length() + 1;
+        List<ConsoleViews.MerchantBalanceRow> all = jdbc.sql(
+                        """
+                        WITH tagged AS (
+                            SELECT je.entry_no,
+                                   jl.currency,
+                                   jl.amount_minor,
+                                   je.entry_no LIKE '%1$s%%' AS is_payment,
+                                   CASE WHEN je.entry_no LIKE '%1$s%%'
+                                        THEN substring(je.entry_no FROM %3$d)
+                                        ELSE substring(je.entry_no FROM %4$d) END AS order_id
+                            FROM journal_entry je
+                            JOIN journal_line jl ON jl.entry_no = je.entry_no
+                            WHERE jl.account_code = '%5$s'
+                              AND (je.entry_no LIKE '%1$s%%' OR je.entry_no LIKE '%2$s%%')
+                        ),
+                        attributed AS (
+                            SELECT t.entry_no, t.currency, t.amount_minor, t.is_payment,
+                                   COALESCE(po.merchant_id, rp.merchant_id) AS merchant_id
+                            FROM tagged t
+                            LEFT JOIN payment_order po ON t.is_payment AND po.id = t.order_id
+                            LEFT JOIN refund_order ro ON NOT t.is_payment AND ro.id = t.order_id
+                            LEFT JOIN payment_order rp ON rp.id = ro.payment_order_id
+                        )
+                        SELECT a.merchant_id, m.name AS merchant_name, a.currency,
+                               COALESCE(SUM(a.amount_minor) FILTER (WHERE a.is_payment), 0) AS paid_total,
+                               COALESCE(SUM(a.amount_minor) FILTER (WHERE NOT a.is_payment), 0) AS refunded_total,
+                               COUNT(DISTINCT a.entry_no) AS entry_count
+                        FROM attributed a
+                        LEFT JOIN merchant m ON m.id = a.merchant_id
+                        WHERE a.merchant_id IS NOT NULL
+                        GROUP BY a.merchant_id, m.name, a.currency
+                        ORDER BY abs(COALESCE(SUM(a.amount_minor) FILTER (WHERE a.is_payment), 0)
+                                     - COALESCE(SUM(a.amount_minor) FILTER (WHERE NOT a.is_payment), 0)) DESC,
+                                 a.merchant_id,
+                                 a.currency"""
+                                .formatted(
+                                        PaymentPosting.PAYMENT_ENTRY_PREFIX,
+                                        PaymentPosting.REFUND_ENTRY_PREFIX,
+                                        payOffset,
+                                        refundOffset,
+                                        ChartOfAccounts.MERCHANT_PAYABLE.code()))
+                .query((rs, rowNum) -> {
+                    long paid = rs.getLong("paid_total");
+                    long refunded = rs.getLong("refunded_total");
+                    return new ConsoleViews.MerchantBalanceRow(
+                            rs.getString("merchant_id"),
+                            rs.getString("merchant_name"),
+                            rs.getString("currency"),
+                            paid,
+                            refunded,
+                            paid - refunded,
+                            rs.getInt("entry_count"));
+                })
+                .list();
+
+        int checkedMerchants = (int) all.stream()
+                .map(ConsoleViews.MerchantBalanceRow::merchantId)
+                .distinct()
+                .count();
+        List<ConsoleViews.MerchantBalanceRow> rows = all.size() > limit ? all.subList(0, limit) : all;
+        return new ConsoleViews.MerchantBalanceView(checkedMerchants, List.copyOf(rows));
+    }
+
     /** 科目中文名从 {@link ChartOfAccounts} 取；未知编码返回 null，前端显示编码本身。 */
     private static String accountName(String accountCode) {
         if (ChartOfAccounts.CHANNEL_RECEIVABLE.code().equals(accountCode)) {

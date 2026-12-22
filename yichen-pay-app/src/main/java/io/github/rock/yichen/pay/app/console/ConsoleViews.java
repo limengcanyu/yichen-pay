@@ -439,6 +439,34 @@ public final class ConsoleViews {
             String entryNo, String currency, long debitMinor, long creditMinor, Instant occurredAt) {}
 
     /**
+     * 商户待结算净额视图（ADR 0091）：账本没有商户维度，商户由凭证号反查业务单得到。
+     *
+     * <p>孤儿凭证归不了商户，所以各行净额之和可能小于全表 {@code 2201} 净额，差额即孤儿——
+     * 这不是 bug，页面必须给出这句话。
+     */
+    public record MerchantBalanceView(int checkedMerchants, List<MerchantBalanceRow> rows) {}
+
+    /**
+     * 一个商户一个币种一行：收款、退款、净额、凭证数。
+     *
+     * <p>只给净额会丢掉「大进大出」与「几乎没量」的区别（净额都可能是 0），所以三个数一起给；
+     * 不拆 1101 / 2201 两个科目——按记账规则两者同额对冲，拆开只是同一数字抄两遍。
+     */
+    public record MerchantBalanceRow(
+            String merchantId,
+            /** 商户名；商户被删除时为 null，前端回落显示编码。 */
+            String merchantName,
+            String currency,
+            /** 累计收款（支付成功的凭证金额）。 */
+            long paidMinor,
+            /** 累计退款（退款成功的凭证金额，从收款里扣）。 */
+            long refundedMinor,
+            /** 待结算净额 = 收款 - 退款。 */
+            long payableMinor,
+            /** 这行数字背后的凭证条数，衡量证据密度。 */
+            int entryCount) {}
+
+    /**
      * 一个科目的借贷合计与净额；{@code netMinor} 按科目方向理解（资产类借减贷、负债类贷减借），
      * 这里直接给 {@code debitMinor - creditMinor}，方向由 {@code accountName} 与常识判断。
      */

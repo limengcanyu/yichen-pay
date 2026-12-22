@@ -291,7 +291,7 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M60-1 构建与测试栈：`vite` 8、`@vitejs/plugin-vue` 6、`vitest` 5、`jsdom` 31；CI Node 升到 22
   - [x] M60-2 Vue 运行时与类型检查：`vue` 3.5.48、`vue-router` 5、`pinia` 4、`vue-tsc` 3（零业务代码改动）
   - [x] M60-3 lint 与 TypeScript minor：`eslint` 10、`eslint-plugin-vue` 10、`vue-eslint-parser` 10、`typescript` 5.9.3
-- [x] M61 账本巡检：定时化、告警、孤儿凭证、全账试算平衡（ADR 0088、ADR 0089、ADR 0090）
+- [x] M61 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额（ADR 0088、0089、0090、0091）
   - [x] M61-1 `LedgerIntegrityMonitor` 每天 04:40 跑 M49 巡检（复用同一 SQL），产出
         `findings` / `scanned` / `alerting` / `enabled` 四个快照与三条计数器，差异达阈值时状态切换告警；
         只发现不处置；`alerts.yml` 补 `YichenLedgerIntegrityFindings` 与 `YichenLedgerIntegrityBlind`
@@ -299,6 +299,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
         视图加 `checkedEntries`，孤儿不参与商户切片、前端只给文本单号
   - [x] M61-3 全账试算平衡：逐币种校验全表借贷相等 + 全表不平凭证 + 科目净额（首个余额视图），
         `limit` 只限制明细条数；并入巡检页，不新增路由
+  - [x] M61-4 商户待结算净额：凭证号反查商户，一行给收款/退款/净额/凭证数；孤儿归不了商户，
+        差异行就地显示该商户净额
 - [x] M45 账单查询与运营视角
   - [x] M45-1 账单按类型过滤：开放 API 与控制台列表支持 `kind`，控制台账单页加类型列与筛选
   - [x] M45-2 账单金额概览：服务端一次聚合按状态与类型分桶，控制台账单页顶部展示全部/待支付/已支付/补差

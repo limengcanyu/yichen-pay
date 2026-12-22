@@ -96,7 +96,7 @@
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1 … M59-5） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
-| M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡 | ✅ 已完成（M61-1、M61-2、M61-3） |
+| M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额 | ✅ 已完成（M61-1 … M61-4） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1048,6 +1048,27 @@ ORDER BY` 看似没事，
   （空账零值、支付退款后借贷相等且科目净额互为相反数、删贷方分录后全表不平衡、**窗口外的坏凭证巡检看不到
   而试算平衡能看到**、未知科目名为 null、未登录 401）、`LedgerIntegrityView.spec.ts` 10 例（新增试算平衡
   数字与科目净额、不平衡标红与明细、未知科目回落）；后端 395 → 401 例、前端 174 → 177 例。
+- M61-4 商户待结算净额（ADR 0091）：试算平衡给的是全平台净额，但账本没有商户维度
+  （`journal_line` / `journal_entry` 都没有 `merchant_id`），回答不了「这 12 万欠的是谁」。商户信息其实
+  已经存在，只是没连起来：凭证号 → 单号 → `payment_order.merchant_id`。`GET /api/console/billing/merchant-balances?limit=`
+  （`PLATFORM_ADMIN`，同巡检/试算平衡），`ConsoleQueryRepository.merchantBalances` 一条 SQL：
+  `WITH tagged` 按前缀拆出 `(is_payment, order_id)`、`WITH attributed` 把支付链直连 `payment_order`、
+  退款链走 `refund_order → payment_order`（**`refund_order` 没有 `merchant_id`，也不该加**：退款必然依附
+  支付单，冗余一份商户一旦支付单归属变了就自相矛盾），再按 `(merchant_id, currency)` 聚合。
+  **只取 `2201` 一条分录链**——每张凭证在该科目恰好一行，取两个科目会翻倍；收/退款按 `is_payment`
+  区分而不是看借贷方向（方向是记账细节，单据种类才是业务语义）。一行给收款、退款、净额、凭证数：
+  只给净额会丢掉「大进大出」与「几乎没量」的区别。**孤儿凭证归不了商户**（`LEFT JOIN` 出 `NULL` 直接排除），
+  所以各行净额之和可能小于全表 `2201` 净额，差额正好是孤儿——页面必须写这句话，否则两个页签对不上会被当 bug。
+  **不拆 1101 / 2201**：按记账规则同额对冲，两者必然相等，不等就是单边凭证，已由 `UNBALANCED_ENTRY` 与
+  全表不平衡报出，再报一次是噪声。`ORDER BY abs(net) DESC` 是为排优先级；`limit` 截断用内存 `subList`
+  （商户 × 币种行数很小，比再跑一遍全表聚合去数商户更省），`checkedMerchants` 不受 `limit` 影响。
+  前端并入 `/billing/ledger-integrity` 页第三块（不新增路由），`Promise.all` 改三路并发；
+  **差异表的商户列就地显示该商户净额**，用 `Map`（`merchantId|currency`）在客户端 join，查不到显示
+  「待结算未知」而不是 0——0 与「不知道」在运营语境里是两件事。测试：`MerchantBalanceIntegrationTest` 6 例
+  （空账、收款减退款与凭证数、孤儿不计入、「按净值倒序 + limit 只截行不影响商户计数」、退款沿原支付单
+  归属不落到默认商户、未登录 401）、`LedgerIntegrityView.spec.ts` 12 例；后端 401 → 407 例、前端 177 → 179 例。
+  **踩坑**：`fk_payment_merchant` 让「商户被删除」造不出来，原本想测的「名称为空」用例改成了
+  「退款归属原商户」——`merchantName` 仍按可空建模（只读投影不该依赖另一张表的约束保证自己非空）。
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：

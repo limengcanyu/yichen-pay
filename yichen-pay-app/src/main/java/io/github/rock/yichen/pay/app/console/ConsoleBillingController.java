@@ -100,6 +100,17 @@ public class ConsoleBillingController {
         return queryRepository.ledgerTrialBalance(Math.max(1, Math.min(limit, 1000)));
     }
 
+    /**
+     * 商户待结算净额（ADR 0091）：账本没有商户维度，商户由凭证号反查业务单。
+     *
+     * <p>只读、不写审计；{@code limit} 限制返回的商户行数（按净额绝对值倒序），默认 200、上限 1000。
+     * 跨商户金额，同巡检与试算平衡一样只给平台管理员。
+     */
+    @GetMapping("/billing/merchant-balances")
+    public ConsoleViews.MerchantBalanceView merchantBalances(@RequestParam(defaultValue = "200") int limit) {
+        return queryRepository.merchantBalances(Math.max(1, Math.min(limit, 1000)));
+    }
+
     /** 订阅分页列表：商户用户只看本商户，管理员可传 merchantId 收窄。 */
     @GetMapping("/billing/subscriptions")
     public ConsoleViews.PageResponse<ConsoleViews.SubscriptionRow> listSubscriptions(

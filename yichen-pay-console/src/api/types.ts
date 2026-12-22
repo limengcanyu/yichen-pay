@@ -817,6 +817,23 @@ export interface TrialBalanceAccount {
   netMinor: number
 }
 
+/** 一个商户一个币种的待结算净额；merchantName 为空时前端回落显示编码（ADR 0091）。 */
+export interface MerchantBalanceRow {
+  merchantId: string
+  merchantName?: string | null
+  currency: string
+  paidMinor: number
+  refundedMinor: number
+  payableMinor: number
+  entryCount: number
+}
+
+/** 商户待结算净额：各行之和可能小于全表 2201 净额，差额是归不了商户的孤儿凭证。 */
+export interface MerchantBalanceView {
+  checkedMerchants: number
+  rows: MerchantBalanceRow[]
+}
+
 /** 全账试算平衡结果：limit 只限制 imbalances 条数，聚合结果与之无关（ADR 0090）。 */
 export interface LedgerTrialBalanceView {
   checkedEntries: number

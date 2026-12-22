@@ -2,7 +2,7 @@
   <div>
     <PageHeader
       title="账本巡检"
-      description="窗口内按凭证号逐笔比对单据与凭证，窗口外靠全账试算平衡兜底；只报差异、不自动补账"
+      description="窗口内按凭证号逐笔比对单据与凭证，窗口外靠全账试算平衡兜底，并按商户给出待结算净额；只报差异、不自动补账"
     >
       <template #actions>
         <el-select v-model="limit" style="width: 130px" @change="load">
@@ -84,9 +84,12 @@
             <div class="cell-sub mono">{{ row.orderId }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="商户" min-width="150">
+        <el-table-column label="商户" min-width="180">
           <template #default="{ row }">
             <span class="mono muted">{{ row.merchantId || '-' }}</span>
+            <div v-if="row.merchantId" class="cell-sub">
+              {{ merchantBalanceLabel(row.merchantId, row.currency) }}
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="应记金额" width="140" align="right">
@@ -243,6 +246,62 @@
         </span>
       </div>
     </div>
+    <div class="panel">
+      <div class="section">
+        <div class="section-head">
+          <span class="section-title">商户待结算净额</span>
+          <span class="cell-sub">账本没有商户维度，商户由凭证号反查业务单</span>
+        </div>
+        <div class="detail-grid">
+          <div class="detail-item">
+            <div class="label">有账的商户</div>
+            <div class="value strong">{{ merchantView?.checkedMerchants ?? 0 }}</div>
+            <div class="cell-sub">至少有一张凭证的商户数</div>
+          </div>
+        </div>
+      </div>
+
+      <el-table :data="merchantRows" empty-text="账本还没有可以归属到商户的凭证" max-height="360">
+        <el-table-column label="商户" min-width="200">
+          <template #default="{ row }">
+            <span class="mono">{{ row.merchantId }}</span>
+            <div class="cell-sub">{{ row.merchantName ?? '未知商户' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="币种" width="90">
+          <template #default="{ row }">
+            <span class="mono muted">{{ row.currency }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="累计收款" width="150" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.paidMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="累计退款" width="150" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.refundedMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="待结算净额" width="160" align="right">
+          <template #default="{ row }">
+            <span class="mono strong">{{ formatAmount(row.payableMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="凭证数" width="100" align="right">
+          <template #default="{ row }">
+            <span class="mono muted">{{ row.entryCount }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="table-footer">
+        <span class="hint">
+          各行净额之和可能小于全表 2201 净额：业务单被删的孤儿凭证归不了商户，单独由「孤儿凭证」报出
+          · 按净额绝对值倒序，只为排优先级；累计口径，不按区间切
+        </span>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -255,13 +314,14 @@ import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { getLedgerIntegrity, getLedgerTrialBalance } from '@/api/console'
+import { getLedgerIntegrity, getLedgerTrialBalance, getMerchantBalances } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type {
   LedgerIntegrityBucket,
   LedgerIntegrityIssue,
   LedgerIntegrityView,
-  LedgerTrialBalanceView
+  LedgerTrialBalanceView,
+  MerchantBalanceView
 } from '@/api/types'
 import { formatAmount, formatTime, shortId } from '@/utils/format'
 
@@ -325,6 +385,28 @@ const imbalancedTone = computed(() =>
   (balance.value?.imbalancedEntries ?? 0) > 0 ? 'text-danger' : 'muted'
 )
 
+const merchantView = ref<MerchantBalanceView | null>(null)
+
+const merchantRows = computed(() => merchantView.value?.rows ?? [])
+
+/** 商户编码 + 币种 → 净额，供差异行就地显示（ADR 0091 决策 6）。 */
+const merchantBalanceIndex = computed(() => {
+  const index = new Map<string, number>()
+  for (const row of merchantView.value?.rows ?? []) {
+    index.set(`${row.merchantId}|${row.currency}`, row.payableMinor)
+  }
+  return index
+})
+
+/** 查不到就显示「-」：0 与「不知道」在运营语境里是两件事，不编造。 */
+function merchantBalanceLabel(merchantId: string, currency: string): string {
+  const payable = merchantBalanceIndex.value.get(`${merchantId}|${currency}`)
+  if (payable === undefined) {
+    return '待结算未知'
+  }
+  return `待结算 ${formatAmount(payable, currency)}`
+}
+
 /** 后端固定全量返回三类，这里再兜一次缺失，避免字段漂移时页面空白。 */
 const issueBuckets = computed<LedgerIntegrityBucket[]>(() =>
   ISSUES.map(
@@ -366,13 +448,15 @@ function openRefund(orderId: string): void {
 async function load(): Promise<void> {
   loading.value = true
   try {
-    // 试算平衡是全表聚合，与窗口无关，所以同样按 limit 取不平明细就够了
-    const [integrity, trial] = await Promise.all([
+    // 试算平衡与商户净额都是全表聚合，与窗口无关，所以同样按 limit 取明细就够了
+    const [integrity, trial, merchants] = await Promise.all([
       getLedgerIntegrity(limit.value),
-      getLedgerTrialBalance(limit.value)
+      getLedgerTrialBalance(limit.value),
+      getMerchantBalances(limit.value)
     ])
     view.value = integrity
     balance.value = trial
+    merchantView.value = merchants
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {

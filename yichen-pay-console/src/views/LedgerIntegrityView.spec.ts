@@ -3,11 +3,13 @@ import ElementPlus from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getLedgerIntegrityMock, getLedgerTrialBalanceMock, pushMock } = vi.hoisted(() => ({
-  getLedgerIntegrityMock: vi.fn(),
-  getLedgerTrialBalanceMock: vi.fn(),
-  pushMock: vi.fn()
-}))
+const { getLedgerIntegrityMock, getLedgerTrialBalanceMock, getMerchantBalancesMock, pushMock } =
+  vi.hoisted(() => ({
+    getLedgerIntegrityMock: vi.fn(),
+    getLedgerTrialBalanceMock: vi.fn(),
+    getMerchantBalancesMock: vi.fn(),
+    pushMock: vi.fn()
+  }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -17,6 +19,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/console', () => ({
   getLedgerIntegrity: getLedgerIntegrityMock,
   getLedgerTrialBalance: getLedgerTrialBalanceMock,
+  getMerchantBalances: getMerchantBalancesMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -77,6 +80,25 @@ function trial(body: Partial<Record<string, unknown>> = {}) {
   }
 }
 
+/** 商户待结算净额（ADR 0091）：默认一个商户，净额与上面的收款减退款对得上。 */
+function merchants(body: Partial<Record<string, unknown>> = {}) {
+  return {
+    checkedMerchants: 1,
+    rows: [
+      {
+        merchantId: 'MRC-A',
+        merchantName: '甲商户',
+        currency: 'CNY',
+        paidMinor: 20000,
+        refundedMinor: 8000,
+        payableMinor: 12000,
+        entryCount: 3
+      }
+    ],
+    ...body
+  }
+}
+
 function mountView() {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -89,6 +111,7 @@ describe('LedgerIntegrityView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     getLedgerTrialBalanceMock.mockResolvedValue(trial())
+    getMerchantBalancesMock.mockResolvedValue(merchants())
   })
 
   it('首屏按默认 limit 同时拉取巡检与试算平衡', async () => {
@@ -98,6 +121,7 @@ describe('LedgerIntegrityView', () => {
 
     expect(getLedgerIntegrityMock).toHaveBeenCalledWith(200)
     expect(getLedgerTrialBalanceMock).toHaveBeenCalledWith(200)
+    expect(getMerchantBalancesMock).toHaveBeenCalledWith(200)
   })
 
   it('展示扫描覆盖面与差异总数，四类差异固定占位', async () => {
@@ -194,6 +218,7 @@ describe('LedgerIntegrityView', () => {
 
     expect(getLedgerIntegrityMock).toHaveBeenLastCalledWith(500)
     expect(getLedgerTrialBalanceMock).toHaveBeenLastCalledWith(500)
+    expect(getMerchantBalancesMock).toHaveBeenLastCalledWith(500)
   })
 
   it('支付单跳支付详情，退款单跳退款详情', async () => {
@@ -272,6 +297,58 @@ describe('LedgerIntegrityView', () => {
     const orphanLinks = rowLinks.filter((link) => link.text().includes('PO-ORPHAN'))
     expect(orphanLinks).toHaveLength(0)
     expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('商户净额表展示收款、退款、净额与凭证数', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(view())
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('商户待结算净额')
+    expect(text).toContain('有账的商户')
+    expect(text).toContain('甲商户')
+    expect(text).toContain('200.00 CNY')
+    expect(text).toContain('80.00 CNY')
+    expect(text).toContain('120.00 CNY')
+    // 孤儿凭证让各行之和可能小于全表净额，这句话必须在页面上
+    expect(text).toContain('孤儿凭证归不了商户')
+  })
+
+  it('差异行带出该商户的待结算净额，查不到时给未知而不编造 0', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 2,
+        findings: [
+          {
+            orderType: 'PAYMENT',
+            orderId: 'PO-KNOWN',
+            merchantId: 'MRC-A',
+            expectedAmountMinor: 100,
+            actualAmountMinor: 0,
+            currency: 'CNY',
+            issue: 'MISSING_ENTRY',
+            occurredAt: '2026-12-20T10:00:00Z'
+          },
+          {
+            orderType: 'PAYMENT',
+            orderId: 'PO-UNKNOWN',
+            merchantId: 'MRC-Z',
+            expectedAmountMinor: 100,
+            actualAmountMinor: 0,
+            currency: 'CNY',
+            issue: 'MISSING_ENTRY',
+            occurredAt: '2026-12-20T09:00:00Z'
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('待结算 120.00 CNY')
+    expect(text).toContain('待结算未知')
   })
 
   it('试算平衡展示全表条数、逐币种借贷与科目净额', async () => {
