@@ -117,9 +117,14 @@ public class ConsoleSecurityConfig {
                         // 关单是撤回未支付的单、不动钱，商户自助；越权由用例层按 404 拒绝（ADR 0083）
                         .requestMatchers(HttpMethod.POST, "/api/console/payments/*/close")
                         .authenticated()
-                        // 结算批次的生成与作废是运营动作；列表、详情与确认对商户开放
+                        // 结算批次的生成、出账与作废是运营动作；列表、详情与确认对商户开放
                         // （确认只是「这批数我认了」，不扣钱、不动账本，越权由用例层按 404 拒绝，ADR 0092）
-                        .requestMatchers(HttpMethod.POST, "/api/console/settlements", "/api/console/settlements/*/void")
+                        // 出账会真实改动账本余额，必须比确认严一档（ADR 0093）
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/console/settlements",
+                                "/api/console/settlements/*/void",
+                                "/api/console/settlements/*/settle")
                         .hasRole("PLATFORM_ADMIN")
                         // 账本一致性巡检刻意只给平台管理员（ADR 0063）：账本异常属平台运维职责，
                         // 修复必然要平台介入，因此不要把它补进上面的商户只读组

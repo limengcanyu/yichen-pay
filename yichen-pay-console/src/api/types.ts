@@ -824,6 +824,9 @@ export interface MerchantBalanceRow {
   currency: string
   paidMinor: number
   refundedMinor: number
+  /** 已出账（结算凭证合计）；不扣会导致同一笔钱被结算两次。 */
+  settledMinor: number
+  /** 待结算净额 = 收款 - 退款 - 已出账。 */
   payableMinor: number
   entryCount: number
 }
@@ -931,8 +934,13 @@ export interface Settlement {
   refundedMinor: number
   netMinor: number
   itemCount: number
-  status: 'DRAFT' | 'CONFIRMED' | 'VOID'
+  /** SETTLED 是终态：钱已出账，改数走冲红而不是作废。 */
+  status: 'DRAFT' | 'CONFIRMED' | 'SETTLED' | 'VOID'
   voidReason: string | null
+  /** 出账时间；未出账为 null。 */
+  settledAt: string | null
+  /** 结算凭证号 JE-SETTLE-<批次号>；净额为 0 的出账没有凭证，为 null。 */
+  journalEntryNo: string | null
   createdAt: string
   updatedAt: string
 }

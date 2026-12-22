@@ -283,6 +283,11 @@
             <span class="mono">{{ formatAmount(row.refundedMinor, row.currency) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="已出账" width="150" align="right">
+          <template #default="{ row }">
+            <span class="mono muted">{{ formatAmount(row.settledMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="待结算净额" width="160" align="right">
           <template #default="{ row }">
             <span class="mono strong">{{ formatAmount(row.payableMinor, row.currency) }}</span>
@@ -297,8 +302,9 @@
 
       <div class="table-footer">
         <span class="hint">
-          各行净额之和可能小于全表 2201 净额：业务单被删的孤儿凭证归不了商户，单独由「孤儿凭证」报出
-          · 按净额绝对值倒序，只为排优先级；累计口径，不按区间切
+          净额 = 收款 − 退款 − 已出账；各行净额之和可能小于全表 2201
+          净额：业务单被删的孤儿凭证归不了商户，单独由「孤儿凭证」报出 ·
+          按净额绝对值倒序，只为排优先级；累计口径，不按区间切
         </span>
       </div>
     </div>

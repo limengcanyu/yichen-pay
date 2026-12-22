@@ -42,6 +42,10 @@ public final class SettlementBatch {
     private Instant updatedAt;
     /** 作废原因；{@code status} 为 {@code VOID} 时必有值。 */
     private String voidReason;
+    /** 出账时间；{@code status} 为 {@code SETTLED} 时必有值。 */
+    private Instant settledAt;
+    /** 结算凭证号；净额为 0 的批次没有资金可动，为 null。 */
+    private String journalEntryNo;
 
     private SettlementBatch(
             String id,
@@ -54,6 +58,8 @@ public final class SettlementBatch {
             int itemCount,
             SettlementStatus status,
             String voidReason,
+            Instant settledAt,
+            String journalEntryNo,
             Instant createdAt,
             Instant updatedAt,
             long version) {
@@ -79,6 +85,8 @@ public final class SettlementBatch {
         this.itemCount = itemCount;
         this.status = Objects.requireNonNull(status, "批次状态不能为空");
         this.voidReason = voidReason;
+        this.settledAt = settledAt;
+        this.journalEntryNo = journalEntryNo;
         this.createdAt = Objects.requireNonNull(createdAt, "创建时间不能为空");
         this.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
         this.version = version;
@@ -106,6 +114,8 @@ public final class SettlementBatch {
                 itemCount,
                 SettlementStatus.DRAFT,
                 null,
+                null,
+                null,
                 now,
                 now,
                 0L);
@@ -123,6 +133,8 @@ public final class SettlementBatch {
             int itemCount,
             SettlementStatus status,
             String voidReason,
+            Instant settledAt,
+            String journalEntryNo,
             Instant createdAt,
             Instant updatedAt,
             long version) {
@@ -137,6 +149,8 @@ public final class SettlementBatch {
                 itemCount,
                 status,
                 voidReason,
+                settledAt,
+                journalEntryNo,
                 createdAt,
                 updatedAt,
                 version);
@@ -159,6 +173,27 @@ public final class SettlementBatch {
         }
         transitionTo(SettlementStatus.VOID, now);
         this.voidReason = trimmed;
+    }
+
+    /**
+     * 出账：{@code CONFIRMED → SETTLED}，登记本金流出的凭证号与时间。
+     *
+     * <p>净额为 0 时没有资金可动，{@code journalEntryNo} 传 null（凭证里不允许零金额分录）；
+     * 净额为负说明商户倒欠平台，本步骤不支持把它划出去，由用例层在调用前拒绝。</p>
+     */
+    public void settle(Instant now, String journalEntryNo) {
+        if (netMinor() < 0) {
+            throw new IllegalStateException("负净额批次不能出账: " + id);
+        }
+        if (netMinor() > 0 && (journalEntryNo == null || journalEntryNo.isBlank())) {
+            throw new IllegalArgumentException("净额大于 0 的出账必须给出结算凭证号");
+        }
+        if (netMinor() == 0 && journalEntryNo != null) {
+            throw new IllegalArgumentException("净额为 0 的出账不应产生凭证");
+        }
+        transitionTo(SettlementStatus.SETTLED, now);
+        this.settledAt = now;
+        this.journalEntryNo = journalEntryNo;
     }
 
     private void transitionTo(SettlementStatus next, Instant now) {
@@ -229,6 +264,14 @@ public final class SettlementBatch {
 
     public String voidReason() {
         return voidReason;
+    }
+
+    public Instant settledAt() {
+        return settledAt;
+    }
+
+    public String journalEntryNo() {
+        return journalEntryNo;
     }
 
     /** 明细行：一条账本凭证（只读投影，不是实体）。 */

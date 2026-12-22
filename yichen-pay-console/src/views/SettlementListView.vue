@@ -2,7 +2,7 @@
   <div>
     <PageHeader
       title="结算"
-      description="把商户待结算净额单据化：按业务日区间从账本取凭证生成批次，逐笔可查；确认后才进入出账流程，本步骤不动钱"
+      description="把商户待结算净额单据化：按业务日区间从账本取凭证生成批次，逐笔可查；确认后登记出账（写 JE-SETTLE 凭证，钱由运营线下划出）"
     >
       <template #actions>
         <el-button :icon="Refresh" @click="load">刷新</el-button>
@@ -93,7 +93,16 @@
               确认
             </el-button>
             <el-button
-              v-if="isAdmin && row.status !== 'VOID'"
+              v-if="isAdmin && row.status === 'CONFIRMED'"
+              link
+              type="success"
+              :loading="actingId === row.id"
+              @click="settleRow(row)"
+            >
+              出账
+            </el-button>
+            <el-button
+              v-if="isAdmin && (row.status === 'DRAFT' || row.status === 'CONFIRMED')"
               link
               type="danger"
               :loading="actingId === row.id"
@@ -141,13 +150,29 @@
             <div class="label">作废原因</div>
             <div class="value">{{ detail.batch.voidReason }}</div>
           </div>
+          <div v-if="detail.batch.settledAt" class="detail-item">
+            <div class="label">出账时间</div>
+            <div class="value time">{{ formatTime(detail.batch.settledAt) }}</div>
+          </div>
+          <div v-if="detail.batch.settledAt" class="detail-item">
+            <div class="label">结算凭证</div>
+            <div class="value mono">{{ detail.batch.journalEntryNo || '无（净额为零）' }}</div>
+          </div>
         </div>
 
         <el-alert
+          v-if="detail.batch.status === 'SETTLED'"
+          type="success"
+          :closable="false"
+          show-icon
+          title="已出账：借 2201 商户待结算、贷 1101 渠道应收，待结算余额已扣减；改数走冲红，不能作废"
+        />
+        <el-alert
+          v-else
           type="info"
           :closable="false"
           show-icon
-          title="本批次只把金额单据化，未产生出账凭证，也不会改动商户待结算余额"
+          title="未出账：本批次只把金额单据化，不产生凭证，也不改动商户待结算余额"
         />
 
         <el-table :data="detail.items" empty-text="没有明细">
@@ -213,8 +238,8 @@
 </template>
 
 <script setup lang="ts">
-// 结算批次（ADR 0092）：列表、生成、确认、作废与逐凭证明细。
-// 生成与作废是运营动作（平台管理员）；确认不扣钱，商户可自助确认本商户批次。
+// 结算批次（ADR 0092 / 0093）：列表、生成、确认、出账、作废与逐凭证明细。
+// 生成、出账与作废是运营动作（平台管理员）；确认不扣钱，商户可自助确认本商户批次。
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
@@ -225,6 +250,7 @@ import {
   generateSettlement,
   getSettlement,
   listSettlements,
+  settleSettlement,
   voidSettlement
 } from '@/api/console'
 import { errorMessage } from '@/api/http'
@@ -235,6 +261,7 @@ import { useAuthStore } from '@/stores/auth'
 const STATUS_OPTIONS = [
   { value: 'DRAFT', label: '草稿' },
   { value: 'CONFIRMED', label: '已确认' },
+  { value: 'SETTLED', label: '已出账' },
   { value: 'VOID', label: '已作废' }
 ]
 
@@ -242,6 +269,7 @@ const STATUS_OPTIONS = [
 const STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿',
   CONFIRMED: '已确认',
+  SETTLED: '已出账',
   VOID: '已作废'
 }
 
@@ -321,6 +349,33 @@ async function confirmRow(row: Settlement): Promise<void> {
   try {
     await confirmSettlement(row.id)
     ElMessage.success('已确认')
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    actingId.value = ''
+  }
+}
+
+/** 出账：登记资金流出，写 JE-SETTLE-<批次号> 凭证。钱由运营线下划出，这里不改金额。 */
+async function settleRow(row: Settlement): Promise<void> {
+  const amount = formatAmount(row.netMinor, row.currency)
+  try {
+    await ElMessageBox.confirm(
+      `确认 ${row.id} 已线下划出 ${amount}？确认后写 JE-SETTLE 凭证（借 2201 / 贷 1101），批次进入已出账且不能作废。` +
+        (row.netMinor === 0 ? '本批次净额为 0，不会产生凭证。' : ''),
+      '结算出账',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  actingId.value = row.id
+  try {
+    const settled = await settleSettlement(row.id)
+    ElMessage.success(
+      settled.journalEntryNo ? `已出账，凭证 ${settled.journalEntryNo}` : '已出账（净额为零）'
+    )
     await load()
   } catch (error) {
     ElMessage.error(errorMessage(error))

@@ -447,7 +447,7 @@ public final class ConsoleViews {
     public record MerchantBalanceView(int checkedMerchants, List<MerchantBalanceRow> rows) {}
 
     /**
-     * 一个商户一个币种一行：收款、退款、净额、凭证数。
+     * 一个商户一个币种一行：收款、退款、已出账、净额、凭证数。
      *
      * <p>只给净额会丢掉「大进大出」与「几乎没量」的区别（净额都可能是 0），所以三个数一起给；
      * 不拆 1101 / 2201 两个科目——按记账规则两者同额对冲，拆开只是同一数字抄两遍。
@@ -461,7 +461,9 @@ public final class ConsoleViews {
             long paidMinor,
             /** 累计退款（退款成功的凭证金额，从收款里扣）。 */
             long refundedMinor,
-            /** 待结算净额 = 收款 - 退款。 */
+            /** 已出账（结算凭证金额，从待结算里扣）；不扣会导致同一笔钱被结算两次。 */
+            long settledMinor,
+            /** 待结算净额 = 收款 - 退款 - 已出账；可为负（退款多于收款时为商户垫钱）。 */
             long payableMinor,
             /** 这行数字背后的凭证条数，衡量证据密度。 */
             int entryCount) {}
@@ -711,6 +713,10 @@ public final class ConsoleViews {
             int itemCount,
             String status,
             String voidReason,
+            /** 出账时间；未出账为 null。 */
+            Instant settledAt,
+            /** 结算凭证号 {@code JE-SETTLE-<批次号>}；净额为 0 的出账没有凭证，为 null。 */
+            String journalEntryNo,
             Instant createdAt,
             Instant updatedAt) {}
 

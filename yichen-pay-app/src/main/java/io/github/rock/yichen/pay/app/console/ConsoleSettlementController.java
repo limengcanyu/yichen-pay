@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 控制台结算批次（ADR 0092）。
  *
  * <p>列表与详情按 {@code tenantScope} 切片，商户只看自己的；确认是商户自助（不扣钱），
- * 生成与作废是运营动作，只允许平台管理员。路径刻意不挂在 {@code /billing/**} 下，
+ * 生成、出账与作废是运营动作，只允许平台管理员。路径刻意不挂在 {@code /billing/**} 下，
  * 免得落进那组 {@code PLATFORM_ADMIN} 规则里再打补丁（ADR 0045/0062 的坑）。</p>
  */
 @RestController
@@ -110,6 +110,27 @@ public class ConsoleSettlementController {
         return toView(batch);
     }
 
+    /**
+     * 出账：{@code CONFIRMED → SETTLED}，写 {@code JE-SETTLE-<批次号>} 凭证。只允许平台管理员。
+     *
+     * <p>钱由运营线下划给对方，本端点只登记资金流出；请求体为空——金额取批次净额，
+     * 不允许运营在这里改数（要改就作废重生成）。</p>
+     */
+    @PostMapping("/settlements/{batchId}/settle")
+    public ConsoleViews.SettlementView settle(
+            @AuthenticationPrincipal ConsoleUser user, Authentication authentication, @PathVariable String batchId) {
+        SettlementBatch batch = settlements.settle(batchId, ConsoleSupport.tenantScope(user));
+        auditRecorder.record(
+                authentication,
+                "SETTLEMENT_SETTLE",
+                "SETTLEMENT",
+                batch.id(),
+                batch.merchantId(),
+                "结算出账，净额 " + batch.netMinor() + " " + batch.currency() + "，凭证 "
+                        + (batch.journalEntryNo() == null ? "无（净额为零）" : batch.journalEntryNo()));
+        return toView(batch);
+    }
+
     /** 作废并释放占用的凭证。原因必填：作废不删明细，没有原因事后无法解释。 */
     @PostMapping("/settlements/{batchId}/void")
     public ConsoleViews.SettlementView voidBatch(
@@ -156,6 +177,8 @@ public class ConsoleSettlementController {
                 batch.itemCount(),
                 batch.status().name(),
                 batch.voidReason(),
+                batch.settledAt(),
+                batch.journalEntryNo(),
                 batch.createdAt(),
                 batch.updatedAt());
     }

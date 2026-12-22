@@ -4,13 +4,16 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listMock, detailMock, generateMock, confirmMock, voidMock } = vi.hoisted(() => ({
-  listMock: vi.fn(),
-  detailMock: vi.fn(),
-  generateMock: vi.fn(),
-  confirmMock: vi.fn(),
-  voidMock: vi.fn()
-}))
+const { listMock, detailMock, generateMock, confirmMock, settleMock, voidMock } = vi.hoisted(
+  () => ({
+    listMock: vi.fn(),
+    detailMock: vi.fn(),
+    generateMock: vi.fn(),
+    confirmMock: vi.fn(),
+    settleMock: vi.fn(),
+    voidMock: vi.fn()
+  })
+)
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -22,6 +25,7 @@ vi.mock('@/api/console', () => ({
   getSettlement: detailMock,
   generateSettlement: generateMock,
   confirmSettlement: confirmMock,
+  settleSettlement: settleMock,
   voidSettlement: voidMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -43,6 +47,8 @@ const draft = {
   itemCount: 3,
   status: 'DRAFT',
   voidReason: null,
+  settledAt: null,
+  journalEntryNo: null,
   createdAt: '2026-12-08T02:00:00Z',
   updatedAt: '2026-12-08T02:00:00Z'
 }
@@ -80,6 +86,7 @@ describe('SettlementListView', () => {
     detailMock.mockReset()
     generateMock.mockReset()
     confirmMock.mockReset()
+    settleMock.mockReset()
     voidMock.mockReset()
   })
 
@@ -142,7 +149,7 @@ describe('SettlementListView', () => {
     const itemsTable = wrapper.findAllComponents({ name: 'ElTable' })[1]
     const rows = itemsTable.props('data') as Array<{ entryNo: string; kind: string }>
     expect(rows.map((item) => item.entryNo)).toEqual(['JE-PAY-1', 'JE-REFUND-9'])
-    expect(wrapper.text()).toContain('未产生出账凭证')
+    expect(wrapper.text()).toContain('未出账：本批次只把金额单据化')
   })
 
   it('确认批次后调用接口并刷新列表', async () => {
@@ -181,6 +188,65 @@ describe('SettlementListView', () => {
     expect(voidMock).toHaveBeenCalledWith('STL-1', '区间选错')
     expect(listMock).toHaveBeenCalledTimes(2)
     prompt.mockRestore()
+  })
+
+  it('已确认批次才能出账：确认对话框后写凭证并刷新', async () => {
+    const confirmed = { ...draft, status: 'CONFIRMED' }
+    listMock.mockResolvedValue([confirmed])
+    const confirmBox = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    settleMock.mockResolvedValue({
+      ...confirmed,
+      status: 'SETTLED',
+      settledAt: '2026-12-09T02:00:00Z',
+      journalEntryNo: 'JE-SETTLE-STL-1'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('button').filter((item) => item.text() === '出账')).toHaveLength(1)
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '出账')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(confirmBox).toHaveBeenCalled()
+    expect(settleMock).toHaveBeenCalledWith('STL-1')
+    expect(listMock).toHaveBeenCalledTimes(2)
+    confirmBox.mockRestore()
+  })
+
+  it('草稿批次没有出账按钮：动钱必须先确认', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('button').filter((item) => item.text() === '出账')).toHaveLength(0)
+  })
+
+  it('已出账批次不能再出账或作废，抽屉展示结算凭证', async () => {
+    const settled = {
+      ...draft,
+      status: 'SETTLED',
+      settledAt: '2026-12-09T02:00:00Z',
+      journalEntryNo: 'JE-SETTLE-STL-1'
+    }
+    listMock.mockResolvedValue([settled])
+    detailMock.mockResolvedValue({ batch: settled, items: [] })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已出账')
+    expect(wrapper.findAll('button').filter((item) => item.text() === '出账')).toHaveLength(0)
+    expect(wrapper.findAll('button').filter((item) => item.text() === '作废')).toHaveLength(0)
+
+    await wrapper
+      .findAll('.mono')
+      .find((item) => item.text() === 'STL-1')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('JE-SETTLE-STL-1')
+    expect(wrapper.text()).toContain('借 2201 商户待结算')
   })
 
   it('生成批次按元数据提交并刷新列表', async () => {

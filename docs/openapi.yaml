@@ -2501,6 +2501,7 @@ paths:
               - WEBHOOK_CONFIG_UPDATE
               - SETTLEMENT_GENERATE
               - SETTLEMENT_CONFIRM
+              - SETTLEMENT_SETTLE
               - SETTLEMENT_VOID
         - name: merchantId
           in: query
@@ -3231,6 +3232,39 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/settlements/{batchId}/settle:
+    post:
+      tags: [控制台]
+      summary: 结算出账
+      description: '`CONFIRMED → SETTLED`。写一张 `JE-SETTLE-<批次号>` 凭证（借 2201 商户待结算、贷 1101 渠道应收），
+        登记出账时间，把批次净额从待结算里扣掉。**本接口不调用渠道打款**——钱由运营线下划出，这里只把资金流出记到账上；
+        金额固定取批次净额，请求体为空（要改数就作废重生成）。净额为 0 直接置为已结算、不产生凭证；
+        净额为负（商户倒欠平台）拒绝（409）。仅平台管理员可调用，写 SETTLEMENT_SETTLE 审计（ADR 0093）。'
+      operationId: consoleSettleSettlement
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 出账后的批次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/console/settlements/{batchId}/void:
     post:
       tags: [控制台]
@@ -4854,7 +4888,7 @@ components:
     MerchantBalanceRow:
       type: object
       description: 一个商户一个币种的待结算净额；merchantName 可空，前端回落显示编码。
-      required: [merchantId, currency, paidMinor, refundedMinor, payableMinor, entryCount]
+      required: [merchantId, currency, paidMinor, refundedMinor, settledMinor, payableMinor, entryCount]
       properties:
         merchantId:
           type: string
@@ -4871,10 +4905,14 @@ components:
           type: integer
           format: int64
           description: 累计退款
+        settledMinor:
+          type: integer
+          format: int64
+          description: 已出账（结算凭证合计）；不扣会导致同一笔钱被结算两次
         payableMinor:
           type: integer
           format: int64
-          description: 待结算净额 = 收款 - 退款
+          description: 待结算净额 = 收款 - 退款 - 已出账
         entryCount:
           type: integer
           description: 这行数字背后的凭证条数
@@ -4972,10 +5010,20 @@ components:
           description: 明细凭证条数
         status:
           type: string
-          enum: [DRAFT, CONFIRMED, VOID]
+          enum: [DRAFT, CONFIRMED, SETTLED, VOID]
+          description: SETTLED 是终态——钱已出账，改数走冲红而不是作废
         voidReason:
           type: string
           nullable: true
+        settledAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 出账时间；未出账为 null
+        journalEntryNo:
+          type: string
+          nullable: true
+          description: 结算凭证号 JE-SETTLE-<批次号>；净额为 0 的出账没有凭证，为 null
         createdAt:
           type: string
           format: date-time

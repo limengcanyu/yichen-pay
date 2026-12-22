@@ -714,6 +714,12 @@ export async function confirmSettlement(batchId: string): Promise<Settlement> {
 }
 
 /** 作废并释放占用的凭证；原因必填（作废不删明细）。 */
+/** 出账：CONFIRMED → SETTLED，写 JE-SETTLE-<批次号> 凭证；不调用渠道打款（ADR 0093）。 */
+export async function settleSettlement(batchId: string): Promise<Settlement> {
+  const { data } = await http.post<Settlement>(`/settlements/${encodeURIComponent(batchId)}/settle`)
+  return data
+}
+
 export async function voidSettlement(batchId: string, reason: string): Promise<Settlement> {
   const { data } = await http.post<Settlement>(`/settlements/${encodeURIComponent(batchId)}/void`, {
     reason

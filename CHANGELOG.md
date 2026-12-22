@@ -13,6 +13,12 @@
 
 ### 变更
 
+- M62-2 结算出账（ADR 0093）：新增 `POST /api/console/settlements/{batchId}/settle`，把 `CONFIRMED` 批次置为
+  `SETTLED` 并写 `JE-SETTLE-<批次号>` 凭证（借 2201 商户待结算 / 贷 1101 渠道应收），登记出账时间。**不调用渠道
+  打款**——钱由运营线下划出，端点只登记资金流出，请求体为空、金额固定取批次净额。负净额拒绝（409，留待冲抵），
+  净额为零置为已结算但不产生凭证；`SETTLED` 是终态，不能作废。`GET /api/console/billing/merchant-balances`
+  的行多出 `settledMinor`，`payableMinor` 改为「收款 - 退款 - 已出账」，否则同一笔钱会被结算两次。控制台结算页
+  加「出账」按钮与出账信息展示
 - M62-1 结算批次（ADR 0092）：新增 `GET|POST /api/console/settlements`、`GET /api/console/settlements/{batchId}`、
   `POST /api/console/settlements/{batchId}/confirm`、`POST /api/console/settlements/{batchId}/void`，把
   「商户待结算净额」单据化——按商户 + 币种 + 业务日半开区间从账本（`2201`）取凭证，逐笔落明细，

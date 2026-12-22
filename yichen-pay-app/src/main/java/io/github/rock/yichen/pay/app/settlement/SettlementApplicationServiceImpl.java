@@ -1,12 +1,16 @@
 package io.github.rock.yichen.pay.app.settlement;
 
+import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.SettlementRepository;
 import io.github.rock.yichen.pay.core.settlement.SettlementBatch;
 import io.github.rock.yichen.pay.core.settlement.SettlementStatus;
+import io.github.rock.yichen.pay.ledger.SettlementPosting;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
@@ -39,14 +43,17 @@ public class SettlementApplicationServiceImpl implements SettlementApplicationSe
     static final int MAX_LIST_LIMIT = 200;
 
     private final SettlementRepository repository;
+    private final LedgerPort ledger;
     private final Clock clock;
     private final ZoneId zone;
 
     public SettlementApplicationServiceImpl(
             SettlementRepository repository,
+            LedgerPort ledger,
             Clock clock,
             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone) {
         this.repository = repository;
+        this.ledger = ledger;
         this.clock = clock;
         this.zone = ZoneId.of(zone);
     }
@@ -110,6 +117,33 @@ public class SettlementApplicationServiceImpl implements SettlementApplicationSe
             throw new SettlementRejectedException("该商户该币种该期间已存在结算批次，或凭证刚被其他批次占用，请刷新后重试");
         }
         return new SettlementBatch.Created(batch, items);
+    }
+
+    @Override
+    @Transactional
+    public SettlementBatch settle(String batchId, String scopeMerchantId) {
+        SettlementBatch batch = requireBatch(batchId, scopeMerchantId);
+        if (batch.status() != SettlementStatus.CONFIRMED) {
+            // 只有「运营认过」的批次才动钱；DRAFT 直接出账等于跳过确认
+            throw new SettlementRejectedException("只有已确认的结算批次才能出账，当前状态: " + batch.status() + " (" + batch.id() + ")");
+        }
+        long net = batch.netMinor();
+        if (net < 0) {
+            // 负数意味着商户倒欠平台，划出去是反向收款，本步骤不支持；留给人工冲抵
+            throw new SettlementRejectedException(
+                    "负净额批次不能出账，留待后续批次冲抵: " + batch.id() + " 净额 " + net + " " + batch.currency());
+        }
+
+        Instant now = clock.instant();
+        String entryNo = null;
+        if (net > 0) {
+            entryNo = SettlementPosting.entryNo(batch.id());
+            ledger.post(SettlementPosting.settled(
+                    batch.id(), Money.ofMinor(net, Currency.getInstance(batch.currency())), now));
+        }
+        batch.settle(now, entryNo);
+        repository.update(batch);
+        return batch;
     }
 
     @Override

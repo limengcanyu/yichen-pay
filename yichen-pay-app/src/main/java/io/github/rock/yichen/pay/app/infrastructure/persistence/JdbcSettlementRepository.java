@@ -130,10 +130,13 @@ public class JdbcSettlementRepository implements SettlementRepository {
         int rows = jdbc.sql(
                         """
                         UPDATE settlement_batch
-                        SET status = :status, void_reason = :voidReason, updated_at = :updatedAt, version = version + 1
+                        SET status = :status, void_reason = :voidReason, settled_at = :settledAt,
+                            journal_entry_no = :journalEntryNo, updated_at = :updatedAt, version = version + 1
                         WHERE id = :id AND version = :version""")
                 .param("status", batch.status().name())
                 .param("voidReason", batch.voidReason())
+                .param("settledAt", batch.settledAt() == null ? null : Timestamp.from(batch.settledAt()))
+                .param("journalEntryNo", batch.journalEntryNo())
                 .param("updatedAt", Timestamp.from(batch.updatedAt()))
                 .param("id", batch.id())
                 .param("version", batch.version())
@@ -274,6 +277,10 @@ public class JdbcSettlementRepository implements SettlementRepository {
                 rs.getInt("item_count"),
                 SettlementStatus.valueOf(rs.getString("status")),
                 rs.getString("void_reason"),
+                rs.getTimestamp("settled_at") == null
+                        ? null
+                        : rs.getTimestamp("settled_at").toInstant(),
+                rs.getString("journal_entry_no"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
                 rs.getLong("version"));

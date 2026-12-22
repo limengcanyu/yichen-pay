@@ -4,6 +4,7 @@ import io.github.rock.yichen.pay.app.billing.ChargeStallReason;
 import io.github.rock.yichen.pay.app.billing.ChargeStallReasonResolver;
 import io.github.rock.yichen.pay.ledger.ChartOfAccounts;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
+import io.github.rock.yichen.pay.ledger.SettlementPosting;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -1193,57 +1194,68 @@ public class ConsoleQueryRepository {
     public ConsoleViews.MerchantBalanceView merchantBalances(int limit) {
         int payOffset = PaymentPosting.PAYMENT_ENTRY_PREFIX.length() + 1;
         int refundOffset = PaymentPosting.REFUND_ENTRY_PREFIX.length() + 1;
+        int settleOffset = SettlementPosting.PAYOUT_ENTRY_PREFIX.length() + 1;
         List<ConsoleViews.MerchantBalanceRow> all = jdbc.sql(
                         """
                         WITH tagged AS (
                             SELECT je.entry_no,
                                    jl.currency,
                                    jl.amount_minor,
-                                   je.entry_no LIKE '%1$s%%' AS is_payment,
-                                   CASE WHEN je.entry_no LIKE '%1$s%%'
-                                        THEN substring(je.entry_no FROM %3$d)
-                                        ELSE substring(je.entry_no FROM %4$d) END AS order_id
+                                   CASE WHEN je.entry_no LIKE '%1$s%%' THEN 'PAYMENT'
+                                        WHEN je.entry_no LIKE '%2$s%%' THEN 'REFUND'
+                                        ELSE 'SETTLE' END AS kind,
+                                   CASE WHEN je.entry_no LIKE '%1$s%%' THEN substring(je.entry_no FROM %4$d)
+                                        WHEN je.entry_no LIKE '%2$s%%' THEN substring(je.entry_no FROM %5$d)
+                                        ELSE substring(je.entry_no FROM %6$d) END AS ref_id
                             FROM journal_entry je
                             JOIN journal_line jl ON jl.entry_no = je.entry_no
-                            WHERE jl.account_code = '%5$s'
-                              AND (je.entry_no LIKE '%1$s%%' OR je.entry_no LIKE '%2$s%%')
+                            WHERE jl.account_code = '%7$s'
+                              AND (je.entry_no LIKE '%1$s%%' OR je.entry_no LIKE '%2$s%%'
+                                   OR je.entry_no LIKE '%3$s%%')
                         ),
                         attributed AS (
-                            SELECT t.entry_no, t.currency, t.amount_minor, t.is_payment,
-                                   COALESCE(po.merchant_id, rp.merchant_id) AS merchant_id
+                            SELECT t.entry_no, t.currency, t.amount_minor, t.kind,
+                                   COALESCE(po.merchant_id, rp.merchant_id, sb.merchant_id) AS merchant_id
                             FROM tagged t
-                            LEFT JOIN payment_order po ON t.is_payment AND po.id = t.order_id
-                            LEFT JOIN refund_order ro ON NOT t.is_payment AND ro.id = t.order_id
+                            LEFT JOIN payment_order po ON t.kind = 'PAYMENT' AND po.id = t.ref_id
+                            LEFT JOIN refund_order ro ON t.kind = 'REFUND' AND ro.id = t.ref_id
                             LEFT JOIN payment_order rp ON rp.id = ro.payment_order_id
+                            LEFT JOIN settlement_batch sb ON t.kind = 'SETTLE' AND sb.id = t.ref_id
                         )
                         SELECT a.merchant_id, m.name AS merchant_name, a.currency,
-                               COALESCE(SUM(a.amount_minor) FILTER (WHERE a.is_payment), 0) AS paid_total,
-                               COALESCE(SUM(a.amount_minor) FILTER (WHERE NOT a.is_payment), 0) AS refunded_total,
+                               COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'PAYMENT'), 0) AS paid_total,
+                               COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'REFUND'), 0) AS refunded_total,
+                               COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'SETTLE'), 0) AS settled_total,
                                COUNT(DISTINCT a.entry_no) AS entry_count
                         FROM attributed a
                         LEFT JOIN merchant m ON m.id = a.merchant_id
                         WHERE a.merchant_id IS NOT NULL
                         GROUP BY a.merchant_id, m.name, a.currency
-                        ORDER BY abs(COALESCE(SUM(a.amount_minor) FILTER (WHERE a.is_payment), 0)
-                                     - COALESCE(SUM(a.amount_minor) FILTER (WHERE NOT a.is_payment), 0)) DESC,
+                        ORDER BY abs(COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'PAYMENT'), 0)
+                                     - COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'REFUND'), 0)
+                                     - COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'SETTLE'), 0)) DESC,
                                  a.merchant_id,
                                  a.currency"""
                                 .formatted(
                                         PaymentPosting.PAYMENT_ENTRY_PREFIX,
                                         PaymentPosting.REFUND_ENTRY_PREFIX,
+                                        SettlementPosting.PAYOUT_ENTRY_PREFIX,
                                         payOffset,
                                         refundOffset,
+                                        settleOffset,
                                         ChartOfAccounts.MERCHANT_PAYABLE.code()))
                 .query((rs, rowNum) -> {
                     long paid = rs.getLong("paid_total");
                     long refunded = rs.getLong("refunded_total");
+                    long settled = rs.getLong("settled_total");
                     return new ConsoleViews.MerchantBalanceRow(
                             rs.getString("merchant_id"),
                             rs.getString("merchant_name"),
                             rs.getString("currency"),
                             paid,
                             refunded,
-                            paid - refunded,
+                            settled,
+                            paid - refunded - settled,
                             rs.getInt("entry_count"));
                 })
                 .list();

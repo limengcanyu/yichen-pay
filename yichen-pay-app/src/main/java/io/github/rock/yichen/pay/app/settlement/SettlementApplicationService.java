@@ -7,7 +7,8 @@ import java.util.List;
 /**
  * 结算批次用例（ADR 0092）。
  *
- * <p>本步骤只单据化：生成、确认、作废、查询。出账与打款在 M62-2，届时只允许从 {@code CONFIRMED} 发起。</p>
+ * <p>生成与确认只单据化、不动钱；出账（{@code settle}）是本模块唯一真实改动账本余额的动作，
+ * 只允许从 {@code CONFIRMED} 发起，且不调用渠道打款。</p>
  */
 public interface SettlementApplicationService {
 
@@ -21,6 +22,15 @@ public interface SettlementApplicationService {
 
     /** 运营确认这批数：{@code DRAFT → CONFIRMED}。 */
     SettlementBatch confirm(String batchId, String scopeMerchantId);
+
+    /**
+     * 出账：{@code CONFIRMED → SETTLED}。
+     *
+     * <p>写一张 {@code JE-SETTLE-<批次号>} 凭证（借 {@code 2201} / 贷 {@code 1101}）并登记结算时间。
+     * <b>本用例不调用渠道打款</b>：钱由运营线下划出，这里只是把资金流出记到账上（ADR 0093）。
+     * 净额为负（商户倒欠平台）拒绝出账，净额为 0 直接置为已结算、不产生凭证。</p>
+     */
+    SettlementBatch settle(String batchId, String scopeMerchantId);
 
     /** 作废批次并释放占用的凭证：{@code DRAFT|CONFIRMED → VOID}。 */
     SettlementBatch voidBatch(String batchId, String reason, String scopeMerchantId);
