@@ -57,7 +57,7 @@ jobs:
           shasum -a 256 "yichen-pay-sdk-${{ steps.version.outputs.version }}.jar" > SHA256SUMS
 
       - name: 登录 GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
