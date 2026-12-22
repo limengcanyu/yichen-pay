@@ -143,8 +143,11 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="" width="80" align="right" fixed="right">
+        <el-table-column label="" width="140" align="right" fixed="right">
           <template #default="{ row }">
+            <el-button v-if="canClose(row)" link type="warning" @click="confirmClose(row)"
+              >关单</el-button
+            >
             <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
           </template>
         </el-table-column>
@@ -170,11 +173,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Refresh, Search } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { getDailyStats, listPayments } from '@/api/console'
+import { closePayment, getDailyStats, listPayments } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { ConsolePayment, DailyStatRow } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
@@ -259,6 +262,34 @@ function onSizeChange(value: number): void {
 
 function openDetail(id: string): void {
   router.push({ name: 'payment-detail', params: { id } })
+}
+
+/** 只有未支付的单可关（ADR 0083）：已支付、退款中与终态都不给按钮，避免点了才报 409。 */
+function canClose(row: ConsolePayment): boolean {
+  return row.status === 'CREATED' || row.status === 'PAYING'
+}
+
+/**
+ * 关单先撤销渠道侧未支付的意图，再落本地 `CLOSED`；不可撤销时后端返回 409。
+ * 失败也刷新一次：409 往往意味着单子已被回调推到成功，列表该显示真实状态。
+ */
+async function confirmClose(row: ConsolePayment): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `支付单 ${shortId(row.id)} 将先撤销渠道侧未支付的意图，再关闭本地单，之后不能继续支付。确认关闭？`,
+      '关闭支付单',
+      { type: 'warning', confirmButtonText: '关单', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await closePayment(row.id)
+    ElMessage.success('支付单已关闭')
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+  load()
 }
 
 /** 把当前的锁定条件写回地址栏，刷新与分享都还能复现同一视角。 */

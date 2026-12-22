@@ -59,6 +59,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/billing/ledger-integrity?limit=` | 账本一致性巡检（凭证缺失/不平/金额不符，仅平台管理员） |
 | `GET` | `/api/console/overview` | 运营总览（今日支付/退款、对账积压、账本巡检、Webhook 积压、扣款停滞，六区块一次返回） |
 | `GET` | `/api/console/stats/daily?from=&to=&merchantId=` | 支付与退款按日趋势（空日补 0，日界同对账时区） |
+| `POST` | `/api/console/payments/{id}/close` | 控制台关单（商户自助，写审计 `PAYMENT_CLOSE`） |
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
@@ -412,3 +413,5 @@ Swagger Editor、Postman 或 Apifox 调试。
 - `CREATED` 且无渠道交易号时直接本地关闭，不调渠道
 - 关单成功后迟到的成功通知**不会让单据复活**，只记 WARN 与 `yichen_payments_late_callbacks_total`；
   资金差异由对账 `CHANNEL_ONLY` 暴露，走工单处置
+- 控制台入口 `POST /api/console/payments/{id}/close`（ADR 0084）走同一用例，商户可关本商户的单，
+  每次动作写审计 `PAYMENT_CLOSE`；支付列表只在 `CREATED` / `PAYING` 行显示「关单」

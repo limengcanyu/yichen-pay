@@ -471,6 +471,38 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/payments/{id}/close:
+    post:
+      tags: [控制台]
+      summary: 关闭未支付的支付单
+      description: |
+        与开放 API `POST /api/payments/{id}/close` 同一用例（ADR 0083）：先在渠道侧取消，成功后才落本地
+        `CLOSED`；`FAILED` / `CLOSED` 幂等返回，已支付与退款中返回 409。关单不动钱，商户用户可关本商户的单，
+        越权与不存在统一 404。每次动作写审计 `PAYMENT_CLOSE`。
+      operationId: consoleClosePayment
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: 关单结果（当前支付单详情）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 单已支付/退款中，或渠道拒绝取消
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          $ref: '#/components/responses/ChannelError'
   /api/console/merchants:
     get:
       tags: [控制台]

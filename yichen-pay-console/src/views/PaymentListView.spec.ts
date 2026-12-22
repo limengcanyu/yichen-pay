@@ -1,17 +1,17 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElRadioGroup, ElTag } from 'element-plus'
+import ElementPlus, { ElMessageBox, ElRadioGroup, ElTag } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listPaymentsMock, getDailyStatsMock, pushMock, replaceMock, routeState } = vi.hoisted(
-  () => ({
+const { listPaymentsMock, getDailyStatsMock, closePaymentMock, pushMock, replaceMock, routeState } =
+  vi.hoisted(() => ({
     listPaymentsMock: vi.fn(),
     getDailyStatsMock: vi.fn(),
+    closePaymentMock: vi.fn(),
     pushMock: vi.fn(),
     replaceMock: vi.fn(),
     routeState: { query: {} as Record<string, string> }
-  })
-)
+  }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
@@ -21,6 +21,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/console', () => ({
   listPayments: listPaymentsMock,
   getDailyStats: getDailyStatsMock,
+  closePayment: closePaymentMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -81,6 +82,7 @@ describe('PaymentListView', () => {
   beforeEach(() => {
     listPaymentsMock.mockReset().mockResolvedValue(page())
     getDailyStatsMock.mockReset().mockResolvedValue(dailyView(statDays(7)))
+    closePaymentMock.mockReset().mockResolvedValue({ ...payment, status: 'CLOSED' })
     pushMock.mockReset()
     replaceMock.mockReset()
     routeState.query = {}
@@ -260,6 +262,48 @@ describe('PaymentListView', () => {
 
     expect(wrapper.findAll('.trend-col')).toHaveLength(0)
     expect(wrapper.text()).toContain('M-1001')
+  })
+
+  it('PAYING 单给「关单」：确认后调用并刷新列表', async () => {
+    listPaymentsMock.mockResolvedValue(page([{ ...payment, status: 'PAYING' }]))
+    const confirm = vi
+      .spyOn(ElMessageBox, 'confirm')
+      .mockResolvedValue({ action: 'confirm', value: '' } as never)
+    const wrapper = mountView()
+    await flushPromises()
+
+    const closeButtons = wrapper.findAll('button').filter((btn) => btn.text() === '关单')
+    expect(closeButtons).toHaveLength(1)
+    await closeButtons[0].trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(closePaymentMock).toHaveBeenCalledWith('PO-1')
+    // 关单后重查，状态与按钮一起刷新
+    expect(listPaymentsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('已支付单不给「关单」按钮，避免点了才报 409', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('button').filter((btn) => btn.text() === '关单')).toHaveLength(0)
+  })
+
+  it('取消确认不发关单请求', async () => {
+    listPaymentsMock.mockResolvedValue(page([{ ...payment, status: 'CREATED' }]))
+    vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('cancel')
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .filter((btn) => btn.text() === '关单')[0]
+      .trigger('click')
+    await flushPromises()
+
+    expect(closePaymentMock).not.toHaveBeenCalled()
+    expect(listPaymentsMock).toHaveBeenCalledTimes(1)
   })
 
   it('点单号进支付详情', async () => {

@@ -93,7 +93,7 @@
 | M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
-| M58 | 支付单关单 | 🔄 进行中（M58-1 已完成） |
+| M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -891,6 +891,19 @@ ORDER BY` 看似没事，
   （渠道与本地双关 + 指标、幂等、迟到回调保持 CLOSED 且不记账、已支付 409、渠道拒绝后仍 PAYING、
   `CREATED` 无交易号直接关、商户越权 404）+ `StripeCloseTest` 4 例（2xx、已 canceled 幂等、已 succeeded
   不可重试、5xx 可重试）。设计取舍见 `docs/adr/0083-payment-order-close.md`
+- M58-2 控制台关单入口：`POST /api/console/payments/{id}/close` 挂在 `ConsolePaymentQueryController`
+  （类注释改成「查询 + 关单」），直接调同一个 `closePayment(merchantId, orderNo)`，控制台只多做商户切片与审计，
+  **不实现第二套「管理端强制关」**——强制关会绕过渠道撤销，正是 ADR 0083 要避免的窗口。权限 `authenticated()`
+  （商户自助，关单不动钱；与「重扣仅 `PLATFORM_ADMIN`」的不对称是刻意的），并在 `ConsoleSecurityConfig` 里
+  **显式声明** `POST /api/console/payments/*/close`：不声明也会落到 `/api/console/**` 的同一条规则，写出来是防止
+  日后把 `/api/console/payments/**` 收成管理员时把商户的止损手段一起收走。审计 `PAYMENT_CLOSE`（`target_type
+  = PAYMENT_ORDER`），**幂等重复关单也各记一条**（审计记动作不记状态变化，同 M36-1 重复出账），`merchantId`
+  取 `tenantScope`（管理员为 NULL）。前端 `PaymentListView` 操作列只对 `CREATED` / `PAYING` 显示「关单」
+  （`ElMessageBox.confirm` 写明会先撤销渠道意图），**失败也 `load()`**——409 说明单子刚被回调推到成功，
+  列表该显示真实状态。测试 `ConsolePaymentCloseIntegrationTest` 4 例（管理员关单 + 审计一条、商户关本商户成功
+  而越权 404 且状态不变、已支付 409、未登录 401——**未登录用例必须把 csrf 响应的 cookie 与 token 成对带上**，
+  只给 header 会被 CSRF 拦成 403，测的就不是「未登录」）+ `PaymentListView.spec.ts` 3 例（确认后调用并刷新、
+  已支付无按钮、取消不发请求）。设计取舍见 `docs/adr/0084-console-payment-close.md`
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：

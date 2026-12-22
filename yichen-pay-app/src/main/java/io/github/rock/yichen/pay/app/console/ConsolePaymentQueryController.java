@@ -1,31 +1,40 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.NoSuchElementException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 控制台支付与退款查询，按登录用户所属商户切片。 */
+/** 控制台支付与退款查询，以及未支付支付单的关单；都按登录用户所属商户切片。 */
 @RestController
 @RequestMapping("/api/console")
 public class ConsolePaymentQueryController {
 
     private final ConsoleQueryRepository queryRepository;
+    private final PaymentApplicationService payments;
+    private final ConsoleAuditRecorder auditRecorder;
     /** 列表日期区间的日界，与按日趋势、日终对账同一时区（ADR 0069）。 */
     private final ZoneId statsZone;
 
     public ConsolePaymentQueryController(
             ConsoleQueryRepository queryRepository,
+            PaymentApplicationService payments,
+            ConsoleAuditRecorder auditRecorder,
             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone) {
         this.queryRepository = queryRepository;
+        this.payments = payments;
+        this.auditRecorder = auditRecorder;
         this.statsZone = ZoneId.of(reconciliationZone);
     }
 
@@ -59,6 +68,26 @@ public class ConsolePaymentQueryController {
         return queryRepository
                 .findPaymentDetail(id, ConsoleSupport.tenantScope(user))
                 .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
+    }
+
+    /**
+     * 关闭未支付的支付单（ADR 0083 / M58-2）。关单不动钱，因此对商户开放；越权与不存在统一 404，
+     * 已支付与退款中由用例层抛 {@code PaymentCloseRejectedException} → 409。
+     * 幂等重复关单也会各记一条审计：审计记的是「动作发生」，不是「状态变化」。
+     */
+    @PostMapping("/payments/{id}/close")
+    public PaymentApplicationService.PaymentDetail closePayment(
+            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        PaymentApplicationService.PaymentDetail detail = payments.closePayment(scope, id);
+        auditRecorder.record(
+                authentication,
+                "PAYMENT_CLOSE",
+                "PAYMENT_ORDER",
+                id,
+                scope,
+                "控制台关单，结果状态=" + detail.status() + "，渠道=" + detail.provider());
+        return detail;
     }
 
     /**
