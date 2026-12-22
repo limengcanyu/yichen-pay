@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
@@ -87,11 +88,60 @@ class LedgerIntegrityIntegrationTest extends AbstractPostgresIntegrationTest {
         assertTrue(((List<Object>) view.get("findings")).isEmpty());
 
         List<Map<String, Object>> buckets = (List<Map<String, Object>>) view.get("byIssue");
-        assertEquals(3, buckets.size(), "三类差异固定全量返回，0 也在");
+        assertEquals(4, buckets.size(), "四类差异固定全量返回，0 也在");
         assertEquals("MISSING_ENTRY", buckets.get(0).get("issue"));
         assertEquals("UNBALANCED_ENTRY", buckets.get(1).get("issue"));
         assertEquals("AMOUNT_MISMATCH", buckets.get(2).get("issue"));
+        assertEquals("ORPHAN_ENTRY", buckets.get(3).get("issue"), "孤儿凭证排第四，前三项位置不变");
         buckets.forEach(bucket -> assertEquals(0, ((Number) bucket.get("count")).intValue()));
+    }
+
+    @Test
+    @DisplayName("支付单被删而凭证还在时报孤儿凭证，方向与凭证缺失相反")
+    @SuppressWarnings("unchecked")
+    void reportsOrphanEntryWhenPaymentOrderIsGone() {
+        String paymentId = paidPayment(10_000);
+        jdbc.sql("DELETE FROM payment_order WHERE id = :id")
+                .param("id", paymentId)
+                .update();
+        Session admin = login("admin", "admin-pass");
+
+        Map<String, Object> view = getJson(ENDPOINT + "?limit=50", admin.cookieHeader());
+
+        assertEquals(1, ((Number) view.get("totalFindings")).intValue());
+        Map<String, Object> finding = ((List<Map<String, Object>>) view.get("findings")).get(0);
+        assertEquals("PAYMENT", finding.get("orderType"), "凭证属于支付链");
+        assertEquals(paymentId, finding.get("orderId"), "单号从凭证号剥出来");
+        assertEquals("ORPHAN_ENTRY", finding.get("issue"));
+        assertEquals(0, ((Number) finding.get("expectedAmountMinor")).longValue(), "单据不存在，应记金额为 0");
+        assertEquals(10_000, ((Number) finding.get("actualAmountMinor")).longValue(), "账上还留着这笔钱");
+        assertEquals("CNY", finding.get("currency"));
+        assertNull(finding.get("merchantId"), "凭证没有商户，孤儿无法归属");
+        assertTrue(((Number) view.get("checkedEntries")).intValue() >= 1, "孤儿扫描要报出看了多少条凭证");
+        assertEquals(1, bucketCount(view, "ORPHAN_ENTRY"));
+    }
+
+    @Test
+    @DisplayName("退款单被删而退款凭证还在时报孤儿凭证")
+    @SuppressWarnings("unchecked")
+    void reportsOrphanEntryWhenRefundOrderIsGone() {
+        String paymentId = paidPayment(10_000);
+        String refundId = refund(paymentId, 4_000);
+        jdbc.sql("DELETE FROM refund_order WHERE id = :id")
+                .param("id", refundId)
+                .update();
+        Session admin = login("admin", "admin-pass");
+
+        Map<String, Object> view = getJson(ENDPOINT + "?limit=50", admin.cookieHeader());
+
+        List<Map<String, Object>> findings = (List<Map<String, Object>>) view.get("findings");
+        assertEquals(1, findings.size(), "支付链凭证齐全，只有退款链是孤儿");
+        Map<String, Object> finding = findings.get(0);
+        assertEquals("REFUND", finding.get("orderType"));
+        assertEquals(refundId, finding.get("orderId"));
+        assertEquals("ORPHAN_ENTRY", finding.get("issue"));
+        assertEquals(4_000, ((Number) finding.get("actualAmountMinor")).longValue());
+        assertEquals(0, bucketCount(view, "MISSING_ENTRY"), "孤儿不能被同时算成缺失");
     }
 
     @Test

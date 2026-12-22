@@ -35,6 +35,11 @@
             <div class="cell-sub">仅退款成功的单</div>
           </div>
           <div class="detail-item">
+            <div class="label">已巡检凭证</div>
+            <div class="value strong">{{ view?.checkedEntries ?? 0 }}</div>
+            <div class="cell-sub">孤儿扫描看过的凭证条数</div>
+          </div>
+          <div class="detail-item">
             <div class="label">差异总数</div>
             <div class="value strong" :class="totalTone">{{ view?.totalFindings ?? 0 }}</div>
             <div class="cell-sub">
@@ -51,13 +56,21 @@
         </div>
       </div>
 
-      <el-table v-loading="loading" :data="rows" empty-text="最近这批单据的账本都记对了">
+      <el-table v-loading="loading" :data="rows" empty-text="最近这批单据与凭证都对得上">
         <el-table-column label="单据" min-width="240">
           <template #default="{ row }">
             <div class="id-cell">
               <span class="type-tag">{{ orderTypeLabel(row.orderType) }}</span>
+              <!-- 孤儿凭证指向的单据已经不存在，跳详情必然 404，只给文本（ADR 0089 决策 7） -->
+              <span
+                v-if="row.issue === 'ORPHAN_ENTRY'"
+                class="mono muted"
+                title="业务单不存在，无法跳转"
+              >
+                {{ shortId(row.orderId) }}
+              </span>
               <el-link
-                v-if="row.orderType === 'PAYMENT'"
+                v-else-if="row.orderType === 'PAYMENT'"
                 type="primary"
                 class="mono"
                 @click="openPayment(row.orderId)"
@@ -98,7 +111,7 @@
             }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="单据创建时间" min-width="170">
+        <el-table-column label="创建时间" min-width="170">
           <template #default="{ row }">
             <span class="time">{{ formatTime(row.occurredAt) }}</span>
           </template>
@@ -107,8 +120,8 @@
 
       <div class="table-footer">
         <span class="hint">
-          共 {{ rows.length }} 条差异 · 扫描窗口为每个链最近 {{ limit }} 条 ·
-          补账与改数需人工判断，页面不提供写操作
+          共 {{ rows.length }} 条差异 · 单据两条链各扫最近 {{ limit }} 条、孤儿凭证同样
+          {{ limit }} 条 · 补账与改数需人工判断，页面不提供写操作
         </span>
       </div>
     </div>
@@ -132,8 +145,13 @@ import { formatAmount, formatTime, shortId } from '@/utils/format'
 /** 扫描窗口：服务端 limit 上限 1000，这里只给几个够用的档位。 */
 const LIMIT_OPTIONS = [100, 200, 500, 1000]
 
-/** 三类差异固定顺序（与后端枚举一致）：缺失 → 借贷不平 → 金额不符。 */
-const ISSUES: LedgerIntegrityIssue[] = ['MISSING_ENTRY', 'UNBALANCED_ENTRY', 'AMOUNT_MISMATCH']
+/** 四类差异固定顺序（与后端枚举一致）：前三项是单据侧判定顺序，孤儿凭证是反向扫描排最后（ADR 0089）。 */
+const ISSUES: LedgerIntegrityIssue[] = [
+  'MISSING_ENTRY',
+  'UNBALANCED_ENTRY',
+  'AMOUNT_MISMATCH',
+  'ORPHAN_ENTRY'
+]
 
 const ISSUE_META: Record<
   LedgerIntegrityIssue,
@@ -156,6 +174,12 @@ const ISSUE_META: Record<
     hint: '记了但记错数',
     tone: 'text-warning',
     pill: 'is-warning'
+  },
+  ORPHAN_ENTRY: {
+    label: '孤儿凭证',
+    hint: '钱记了没单据',
+    tone: 'text-danger',
+    pill: 'is-danger'
   }
 }
 

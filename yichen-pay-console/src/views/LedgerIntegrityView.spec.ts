@@ -27,16 +27,18 @@ vi.mock('element-plus', async () => {
 
 import LedgerIntegrityView from './LedgerIntegrityView.vue'
 
-/** 账本巡检页面（ADR 0064）：只读、只报差异，三类差异固定占位。 */
+/** 账本巡检页面（ADR 0064、ADR 0089）：只读、只报差异，四类差异固定占位。 */
 function view(body: Partial<Record<string, unknown>> = {}) {
   return {
     checkedPayments: 12,
     checkedRefunds: 3,
+    checkedEntries: 15,
     totalFindings: 0,
     byIssue: [
       { issue: 'MISSING_ENTRY', count: 0 },
       { issue: 'UNBALANCED_ENTRY', count: 0 },
-      { issue: 'AMOUNT_MISMATCH', count: 0 }
+      { issue: 'AMOUNT_MISMATCH', count: 0 },
+      { issue: 'ORPHAN_ENTRY', count: 0 }
     ],
     findings: [],
     ...body
@@ -64,7 +66,7 @@ describe('LedgerIntegrityView', () => {
     expect(getLedgerIntegrityMock).toHaveBeenCalledWith(200)
   })
 
-  it('展示扫描覆盖面与差异总数，三类差异固定占位', async () => {
+  it('展示扫描覆盖面与差异总数，四类差异固定占位', async () => {
     getLedgerIntegrityMock.mockResolvedValue(view())
     const wrapper = mountView()
     await flushPromises()
@@ -74,15 +76,18 @@ describe('LedgerIntegrityView', () => {
     expect(text).toContain('12')
     expect(text).toContain('已巡检退款单')
     expect(text).toContain('3')
+    expect(text).toContain('已巡检凭证')
+    expect(text).toContain('15')
     expect(text).toContain('差异总数')
     expect(text).toContain('账本与单据一致')
-    // 三类差异即使为 0 也要占位，并给出各自的含义
-    for (const label of ['凭证缺失', '借贷不平', '金额不符']) {
+    // 四类差异即使为 0 也要占位，并给出各自的含义
+    for (const label of ['凭证缺失', '借贷不平', '金额不符', '孤儿凭证']) {
       expect(text).toContain(label)
     }
     expect(text).toContain('钱收了没记账')
     expect(text).toContain('凭证本身坏了')
     expect(text).toContain('记了但记错数')
+    expect(text).toContain('钱记了没单据')
   })
 
   it('有差异时列出单据、应记与实记金额、差异类型', async () => {
@@ -139,7 +144,7 @@ describe('LedgerIntegrityView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('最近这批单据的账本都记对了')
+    expect(wrapper.text()).toContain('最近这批单据与凭证都对得上')
     expect(wrapper.text()).toContain('共 0 条差异')
   })
 
@@ -194,5 +199,43 @@ describe('LedgerIntegrityView', () => {
 
     await links[1].trigger('click')
     expect(pushMock).toHaveBeenLastCalledWith({ name: 'refund-detail', params: { id: 'RF-1' } })
+  })
+
+  it('孤儿凭证给文本单号且不跳转，避免点进 404', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 1,
+        byIssue: [
+          { issue: 'MISSING_ENTRY', count: 0 },
+          { issue: 'UNBALANCED_ENTRY', count: 0 },
+          { issue: 'AMOUNT_MISMATCH', count: 0 },
+          { issue: 'ORPHAN_ENTRY', count: 1 }
+        ],
+        findings: [
+          {
+            orderType: 'PAYMENT',
+            orderId: 'PO-ORPHAN-1',
+            merchantId: null,
+            expectedAmountMinor: 0,
+            actualAmountMinor: 19900,
+            currency: 'CNY',
+            issue: 'ORPHAN_ENTRY',
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('孤儿凭证')
+    expect(text).toContain('PO-ORPHAN-1')
+    expect(text).toContain('199.00 CNY')
+    // 该行没有链接：业务单已不存在，点进去只会 404
+    const rowLinks = wrapper.findAll('a.el-link')
+    const orphanLinks = rowLinks.filter((link) => link.text().includes('PO-ORPHAN'))
+    expect(orphanLinks).toHaveLength(0)
+    expect(pushMock).not.toHaveBeenCalled()
   })
 })

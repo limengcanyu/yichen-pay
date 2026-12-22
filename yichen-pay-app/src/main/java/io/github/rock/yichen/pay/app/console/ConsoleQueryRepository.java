@@ -1044,13 +1044,15 @@ public class ConsoleQueryRepository {
     public ConsoleViews.LedgerIntegrityView ledgerIntegrity(String merchantId, int limit) {
         LedgerScan payments = paymentLedgerFindings(merchantId, limit);
         LedgerScan refunds = refundLedgerFindings(merchantId, limit);
+        LedgerScan orphans = orphanEntryFindings(merchantId, limit);
 
         List<ConsoleViews.LedgerIntegrityFinding> findings = new ArrayList<>(payments.findings());
         findings.addAll(refunds.findings());
+        findings.addAll(orphans.findings());
         findings.sort(Comparator.comparing(ConsoleViews.LedgerIntegrityFinding::occurredAt)
                 .reversed());
 
-        // 三类差异固定全量返回，0 也在，前端布局因此稳定
+        // 四类差异固定全量返回，0 也在，前端布局因此稳定
         Map<String, long[]> byIssue = new LinkedHashMap<>();
         for (LedgerIntegrityIssue issue : LedgerIntegrityIssue.values()) {
             byIssue.put(issue.name(), new long[2]);
@@ -1061,9 +1063,10 @@ public class ConsoleQueryRepository {
         List<ConsoleViews.LedgerIntegrityBucket> buckets = new ArrayList<>();
         byIssue.forEach((issue, slot) -> buckets.add(new ConsoleViews.LedgerIntegrityBucket(issue, slot[0])));
 
-        // checked* 是扫到的单据数，不是差异数：无差异时也必须如实反映巡检覆盖面
+        // checked* 是扫到的单据数，不是差异数：无差异时也必须如实反映巡检覆盖面；
+        // checkedEntries 是孤儿扫描看过的凭证条数，与单据数分开报（ADR 0089 决策 5）
         return new ConsoleViews.LedgerIntegrityView(
-                payments.checked(), refunds.checked(), findings.size(), buckets, findings);
+                payments.checked(), refunds.checked(), orphans.checked(), findings.size(), buckets, findings);
     }
 
     /** 一条链的巡检结果：扫了多少单、其中多少单有差异。 */
@@ -1171,6 +1174,86 @@ public class ConsoleQueryRepository {
         List<ConsoleViews.LedgerIntegrityFinding> findings =
                 scanned.stream().filter(Objects::nonNull).toList();
         return new LedgerScan(findings, scanned.size());
+    }
+
+    /**
+     * 孤儿凭证（ADR 0089）：与前两条链方向相反——从 {@code journal_entry} 出发，用凭证号前缀剥出单号，
+     * {@code LEFT JOIN} 业务单，业务单不存在即孤儿（钱记了，单没了）。
+     *
+     * <p>前缀偏移量由 {@link PaymentPosting} 的常量算出后用 {@code formatted} 填进 SQL：它是代码常量不是用户输入，
+     * 而把偏移量做成绑定参数会让 PostgreSQL 在 {@code substring} 位置推断不出参数类型。**不要用字符串
+     * {@code +} 拼接**——text block 会吃掉行尾空格，{@code FROM } 与数字粘成 {@code FROM8} 直接语法错。
+     *
+     * <p>凭证没有 {@code merchant_id}，孤儿无法归属到任何商户：传入商户时直接返回空，
+     * 绝不把全平台的孤儿塞进某个商户的视图（ADR 0089 决策 4）。
+     */
+    private LedgerScan orphanEntryFindings(String merchantId, int limit) {
+        if (merchantId != null) {
+            return new LedgerScan(List.of(), 0);
+        }
+        String payPrefix = PaymentPosting.PAYMENT_ENTRY_PREFIX;
+        String refundPrefix = PaymentPosting.REFUND_ENTRY_PREFIX;
+        int payOffset = payPrefix.length() + 1;
+        int refundOffset = refundPrefix.length() + 1;
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("payLike", payPrefix + "%");
+        params.put("refundLike", refundPrefix + "%");
+        params.put("limit", limit);
+
+        record EntryCount(int pay, int refund) {}
+        EntryCount checked = jdbc.sql(
+                        """
+                        SELECT COUNT(*) FILTER (WHERE entry_no LIKE :payLike) AS pay_count,
+                               COUNT(*) FILTER (WHERE entry_no LIKE :refundLike) AS refund_count
+                        FROM journal_entry""")
+                .params(params)
+                .query((rs, rowNum) -> new EntryCount(rs.getInt("pay_count"), rs.getInt("refund_count")))
+                .single();
+
+        List<ConsoleViews.LedgerIntegrityFinding> findings = jdbc.sql(
+                        """
+                        SELECT orphan.order_type, orphan.order_id, orphan.debit_total, orphan.currency,
+                               orphan.created_at
+                        FROM (
+                            SELECT 'PAYMENT' AS order_type,
+                                   substring(je.entry_no FROM %1$d) AS order_id,
+                                   COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                                   MIN(jl.currency) AS currency,
+                                   je.created_at
+                            FROM journal_entry je
+                            LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                            LEFT JOIN payment_order po ON po.id = substring(je.entry_no FROM %1$d)
+                            WHERE je.entry_no LIKE :payLike AND po.id IS NULL
+                            GROUP BY je.entry_no, je.created_at
+                            UNION ALL
+                            SELECT 'REFUND' AS order_type,
+                                   substring(je.entry_no FROM %2$d) AS order_id,
+                                   COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                                   MIN(jl.currency) AS currency,
+                                   je.created_at
+                            FROM journal_entry je
+                            LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                            LEFT JOIN refund_order ro ON ro.id = substring(je.entry_no FROM %2$d)
+                            WHERE je.entry_no LIKE :refundLike AND ro.id IS NULL
+                            GROUP BY je.entry_no, je.created_at
+                        ) orphan
+                        ORDER BY orphan.created_at DESC
+                        LIMIT :limit"""
+                                .formatted(payOffset, refundOffset))
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.LedgerIntegrityFinding(
+                        rs.getString("order_type"),
+                        rs.getString("order_id"),
+                        // 凭证没有商户，孤儿无法归属；应记金额为 0 表示「单据不存在」，
+                        // 与 MISSING_ENTRY 的「应记 N / 借方 0」方向相反（ADR 0089 决策 6）
+                        null,
+                        0L,
+                        rs.getLong("debit_total"),
+                        rs.getString("currency"),
+                        LedgerIntegrityIssue.ORPHAN_ENTRY.name(),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
+        return new LedgerScan(findings, checked.pay() + checked.refund());
     }
 
     /**

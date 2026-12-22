@@ -96,7 +96,7 @@
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1 … M59-5） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
-| M61 | 账本巡检定时化与告警 | ✅ 已完成（M61-1） |
+| M61 | 账本巡检：定时化、告警、孤儿凭证 | ✅ 已完成（M61-1、M61-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1010,6 +1010,26 @@ ORDER BY` 看似没事，
   开关关闭时 `scheduledCheck()` 不执行）；**`findings.detected` 跨用例共用同一 registry，只能断言增量**
   （`detectedBefore + 1`）；基类每个方法前已全量 truncate，`@BeforeEach` 不要重复 UPDATE 残留单据，
   只需复位 properties 并空跑一次 `checkOnce()` 清掉上一轮的告警状态。
+- M61-2 巡检补「孤儿凭证」方向（ADR 0089）：M49 的巡检**从业务单出发**，结构上查不到反向——
+  `payment_order` 被误删而凭证 `JE-PAY-<单号>` 还在时，单据列表、对账、运营总览、M61-1 的定时巡检
+  全部一致地「看起来正常」，账本里却多出一笔钱。新增 `LedgerIntegrityIssue.ORPHAN_ENTRY`（**排第四**：
+  前三条的顺序约束只作用于单据侧，孤儿是独立的反向扫描，放末尾不动前三个位置也就稳住了 `byIssue` 的数组顺序），
+  `ConsoleQueryRepository.orphanEntryFindings` 从 `journal_entry` 出发、`substring(entry_no FROM 偏移)` 剥出单号、
+  `LEFT JOIN` 支付单/退款单，业务单 `IS NULL` 即孤儿；偏移由 `PaymentPosting` 前缀常量算出。
+  **踩坑：偏移量不能用 text block `+` 拼接**——text block 吃掉行尾空格，`FROM ` 与数字粘成 `FROM8`
+  直接 `syntax error at or near "FROM8"`（8 个既有用例一起 500）；改用 `.formatted(payOffset, refundOffset)`
+  的 `%1$d` / `%2$d`。偏移量也不要做成绑定参数：PostgreSQL 在 `substring` 位置推断不出参数类型。
+  **孤儿不参与商户切片**：凭证没有 `merchant_id`，`merchantId != null` 时直接返回空，绝不把全平台孤儿
+  塞进某个商户视图（控制台端点与运营总览的管理员视图都传 `null`，能看到）。`LedgerIntegrityView` 加
+  `checkedEntries`（匹配凭证号前缀的凭证条数）——只报孤儿数不给分母就分不清「没有孤儿」和「没扫凭证」。
+  差异行 `expectedAmountMinor = 0`（单据不存在）、`actualAmountMinor` 为凭证借方合计，方向与 `MISSING_ENTRY`
+  相反，前端一眼可辨；`merchantId` 为 `null`。前端 `LedgerIntegrityView.vue`：`ISSUES` / `ISSUE_META` 同步加
+  第四项（查不到 key 会退化成英文枚举名 + 无配色，是静默降级，必须一起改），数字区加「已巡检凭证」，
+  **孤儿行只渲染纯文本单号不给链接**（单号指向的单据不存在，点进去必然 404），表头「单据创建时间」改「创建时间」。
+  `LedgerIntegrityMonitor` 的 `detectedByIssue` 改为遍历 `LedgerIntegrityIssue.values()` 而不是写死三类，
+  否则新枚举不会进指标。测试：`LedgerIntegrityIntegrationTest` 10 例（新增支付单被删 → 孤儿且方向相反、
+  退款单被删 → 孤儿且不能被同时算成缺失；原第一例 buckets 断言 3 → 4）、`LedgerIntegrityView.spec.ts` 7 例
+  （新增孤儿行无链接无跳转）；前端 174 例全绿。
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：

@@ -757,8 +757,10 @@ export interface InvoiceOverview {
   chargeAttempts: ChargeAttempt[]
 }
 
-/** 账本一致性差异类型（ADR 0063）：判定顺序即缺失 → 借贷不平 → 金额不符。 */
-export type LedgerIntegrityIssue = 'MISSING_ENTRY' | 'UNBALANCED_ENTRY' | 'AMOUNT_MISMATCH'
+/** 账本一致性差异类型（ADR 0063、ADR 0089）：单据侧判定顺序即缺失 → 借贷不平 → 金额不符，
+ * ORPHAN_ENTRY 是反向扫描（凭证 → 单据），排在最后。 */
+export type LedgerIntegrityIssue =
+  'MISSING_ENTRY' | 'UNBALANCED_ENTRY' | 'AMOUNT_MISMATCH' | 'ORPHAN_ENTRY'
 
 /** 一条账本一致性差异：成功的支付或退款单据与它应有的凭证对不上（ADR 0063）。 */
 export interface LedgerIntegrityFinding {
@@ -772,16 +774,17 @@ export interface LedgerIntegrityFinding {
   occurredAt: string
 }
 
-/** 巡检的一个分桶：差异类型 + 命中条数，三类固定全量返回（0 也在）。 */
+/** 巡检的一个分桶：差异类型 + 命中条数，四类固定全量返回（0 也在）。 */
 export interface LedgerIntegrityBucket {
   issue: LedgerIntegrityIssue
   count: number
 }
 
-/** 账本一致性巡检结果：checked* 是扫描条数而非差异数（ADR 0063）。 */
+/** 账本一致性巡检结果：checked* 是扫描条数而非差异数；checkedEntries 是孤儿扫描看过的凭证条数（ADR 0089）。 */
 export interface LedgerIntegrityView {
   checkedPayments: number
   checkedRefunds: number
+  checkedEntries: number
   totalFindings: number
   byIssue: LedgerIntegrityBucket[]
   findings: LedgerIntegrityFinding[]

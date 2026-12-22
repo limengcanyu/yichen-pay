@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.ledger;
 
 import io.github.rock.yichen.pay.app.console.ConsoleQueryRepository;
 import io.github.rock.yichen.pay.app.console.ConsoleViews;
+import io.github.rock.yichen.pay.app.console.LedgerIntegrityIssue;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -75,12 +76,13 @@ public class LedgerIntegrityMonitor {
         this.alerts = Counter.builder("yichen.ledger.integrity.alerts")
                 .description("进入账本一致性告警的次数")
                 .register(registry);
-        for (String issue : new String[] {"MISSING_ENTRY", "UNBALANCED_ENTRY", "AMOUNT_MISMATCH"}) {
+        // 直接遍历枚举而不是写死四类：以后再加差异类型（如 ADR 0089 的 ORPHAN_ENTRY）不会漏掉指标
+        for (LedgerIntegrityIssue issue : LedgerIntegrityIssue.values()) {
             detectedByIssue.put(
-                    issue,
+                    issue.name(),
                     Counter.builder("yichen.ledger.integrity.findings.detected")
                             .description("累计发现的账本差异数，按差异类型区分")
-                            .tag("issue", issue)
+                            .tag("issue", issue.name())
                             .register(registry));
         }
     }

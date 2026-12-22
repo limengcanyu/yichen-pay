@@ -13,6 +13,11 @@
 
 ### 变更
 
+- M61-2 巡检补「孤儿凭证」方向（ADR 0089）：新增 `ORPHAN_ENTRY` 差异类型，从 `journal_entry` 出发按凭证号
+  剥出单号 `LEFT JOIN` 支付单 / 退款单，业务单不存在即报孤儿——此前「单被误删、凭证还在」在所有视图里
+  都看不出来。`LedgerIntegrityView` 增加 `checkedEntries`（看过的凭证条数）；孤儿不参与商户切片（凭证没有
+  商户），前端差异行只给纯文本单号不提供跳转。`LedgerIntegrityMonitor` 的 `findings.detected` 改为按枚举
+  生成 tag，新类型自动进指标
 - M61-1 账本一致性巡检定时化（ADR 0088）：新增 `LedgerIntegrityMonitor`，按 cron（默认每天 04:40，
   `yichen.ledger.integrity.enabled` 默认关闭）跑 M49 的逐笔巡检——直接复用 `ConsoleQueryRepository`
   的扫描实现，不复制 SQL。产出 `yichen.ledger.integrity.{findings,scanned,alerting,enabled}` 四个快照与

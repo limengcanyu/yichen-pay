@@ -83,10 +83,12 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_ledger_integrity_findings` | Gauge | 最近一次巡检的差异总数 |
 | `yichen_ledger_integrity_alerting` | Gauge | 1 表示差异数达到阈值 |
 | `yichen_ledger_integrity_runs_total` | Counter | 巡检执行次数 |
-| `yichen_ledger_integrity_findings_detected_total{issue}` | Counter | 累计发现的差异数，按 `MISSING_ENTRY` / `UNBALANCED_ENTRY` / `AMOUNT_MISMATCH` 区分 |
+| `yichen_ledger_integrity_findings_detected_total{issue}` | Counter | 累计发现的差异数，按 `MISSING_ENTRY` / `UNBALANCED_ENTRY` / `AMOUNT_MISMATCH` / `ORPHAN_ENTRY` 区分 |
 | `yichen_ledger_integrity_alerts_total` | Counter | 进入告警的次数 |
 
 **`findings` 必须与 `scanned` 一起看**：`scanned=0` 时 `findings=0` 不代表账本干净，只代表没扫到东西。
+巡检是双向的：前三条差异从单据查凭证（钱收了有没有记账），`ORPHAN_ENTRY` 反过来从凭证查单据
+（钱记了有没有单据）——业务单被误删时只有这一类会报出来（ADR 0089）。
 巡检默认关闭（`yichen.ledger.integrity.enabled=false`），cron 每天 04:40，单次只扫最近
 `scan-limit`（默认 200、上限 1000）条成功单据——更老的差异属于历史数据核查，不在每日任务范围内。
 巡检只发现不处置：不补账、不开工单、不改单据状态，处置走控制台 `/billing/ledger-integrity`（ADR 0063、0088）。

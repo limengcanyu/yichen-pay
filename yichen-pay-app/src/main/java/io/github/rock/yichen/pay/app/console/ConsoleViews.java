@@ -414,12 +414,16 @@ public final class ConsoleViews {
     public record LedgerIntegrityBucket(String issue, long count) {}
 
     /**
-     * 账本一致性巡检（ADR 0063）：最近 N 条成功单据里，凭证缺失、借贷不平或金额不符的清单。
+     * 账本一致性巡检（ADR 0063、ADR 0089）：最近 N 条成功单据里，凭证缺失、借贷不平或金额不符的清单。
      * 只读、只报错，不提供补账动作；金额是最小货币单位的原始值。
+     *
+     * <p>{@code checkedEntries} 是匹配凭证号前缀的凭证条数（孤儿扫描的覆盖面），与 {@code checkedPayments}
+     * / {@code checkedRefunds} 的单据数不是一回事：只看差异数分不清「没有孤儿」与「压根没扫凭证」。
      */
     public record LedgerIntegrityView(
             int checkedPayments,
             int checkedRefunds,
+            int checkedEntries,
             long totalFindings,
             List<LedgerIntegrityBucket> byIssue,
             List<LedgerIntegrityFinding> findings) {}
