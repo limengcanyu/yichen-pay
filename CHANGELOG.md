@@ -13,6 +13,12 @@
 
 ### 变更
 
+- M59-1 依赖与漏洞巡检常态化：新增 `.github/dependabot.yml`（maven / npm / github-actions / docker 四个生态，
+  每周一跑，Spring、Testcontainers、Jackson、Vue、前端工具链按升级链分组，不开 auto-merge）与
+  `.github/workflows/vulnerability-scan.yml`（每天 UTC 19:00、手动、以及 `pom.xml` / 锁文件 / `Dockerfile`
+  变更时触发，出 SARIF 传 Code scanning，报告进 job summary 与 artifact，`exit-code: 0` 从不阻断）。
+  与 CI `docker` 任务的分工是「发现」对「门禁」；扫描对象是构建出的镜像，与门禁同口径；SARIF 上传
+  `continue-on-error`，Security 未开启不会让巡检变红（ADR 0085）
 - M58-2 控制台关单入口：新增 `POST /api/console/payments/{id}/close`，复用开放 API 同一用例（先渠道后本地、
   幂等、已支付 409），控制台只补商户切片与审计。商户自助（关单不动钱），越权与不存在统一 404；每次动作写审计
   `PAYMENT_CLOSE`，重复关单也各记一条。支付列表只在 `CREATED` / `PAYING` 行显示「关单」，

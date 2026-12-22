@@ -86,11 +86,12 @@
 | [0080](0080-recon-rerun-log.md) | 重跑对比的历史留痕：只增不改的 `recon_rerun_log`、两个批次号不加外键、只存计数不存明细、写入与重跑同事务、按业务日查（M57-2） | 已采纳 |
 | [0081](0081-recon-ticket-resolution-trail.md) | 差异工单的处置留痕：`resolved_by` / `resolved_at` 与 `updated_at` 解耦、迁移从 `audit_log` 回填历史处理人、只在 OPEN→RESOLVED 那一次写入、操作人由调用方传入、列表按处理人精确筛选（M57-3） | 已采纳 |
 | [0082](0082-console-recon-batch-provider-filter.md) | 批次按渠道筛选：`provider` 等值可选、与 `bizDate` 相乘定位单批、未知渠道返回 0 条而非 400、条件不拼 `WHERE`、不加索引、前端用输入框并把筛选写进地址栏（M57-4） | 已采纳 |
+| [0083](0083-payment-order-close.md) | 未支付支付单的关单：先渠道后本地、`CREATED`/`PAYING` 之外拒绝、幂等、关单后迟到回调只观测不复活（M58-1） | 已采纳 |
+| [0084](0084-console-payment-close.md) | 控制台关单入口：同一用例不复制逻辑、商户自助 `authenticated()`、每次动作一条 `PAYMENT_CLOSE` 审计、只在未支付行给按钮（M58-2） | 已采纳 |
+| [0085](0085-dependency-vulnerability-surveillance.md) | 依赖与漏洞巡检常态化：Dependabot 四生态分链分组不开 auto-merge、定时 Trivy 出 SARIF、巡检只发现不阻断、SARIF 上传允许失败（M59-1） | 已采纳 |
 
 ## 约定
 
-- [0083 未支付支付单的关单](0083-payment-order-close.md)：先渠道后本地、幂等、关单后迟到回调只观测
-- [0084 控制台关单入口与审计](0084-console-payment-close.md)：同一用例、商户自助、每次动作一条审计
 - 只记录「需要解释为什么」的决策，日常实现细节写进代码注释或 README
 - 决策被推翻时保留原文档，新增 ADR 说明替代关系
 - 状态取值：提议 / 已采纳 / 已废弃 / 被替代

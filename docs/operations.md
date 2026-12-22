@@ -180,6 +180,36 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 
 阈值是默认起点，不是契约。业务量变化后直接改 `alerts.yml`，不要为了「不告警」把阈值调到失效。
 
+## 依赖与漏洞巡检
+
+漏洞有两条发现通道，职责不同（ADR 0085）：
+
+| 通道 | 触发 | 做什么 | 会不会红 |
+|---|---|---|---|
+| CI `docker` 任务 | 每次 push / PR | 构建镜像后扫 HIGH / CRITICAL，阻断合并 | 有可修复漏洞就红 |
+| `vulnerability-scan` workflow | 每天 UTC 19:00、`workflow_dispatch`、`pom.xml` / 锁文件 / `Dockerfile` 变更 | 出 SARIF 到 Security 的 Code scanning，报告进 job summary 与 artifact | 从不红，只发现 |
+
+依赖升级由 `.github/dependabot.yml` 每周一推 PR（maven / npm / github-actions / docker 四个生态），
+Spring 全家桶、Testcontainers、Jackson、Vue、前端工具链按升级链分组，不开 auto-merge——
+每个 PR 都要过 CI 的四个任务，包括 Trivy 门禁。
+
+处置顺序：
+
+1. 看 Security → Code scanning 里的 `container-image` 类别，按包名定位；
+2. 有修复版本（`fixed` 列非空）就升依赖。**注意**：Spring Boot BOM 是 `import` 引入的，
+   它内部的版本属性（如 `${tomcat.version}`）无法被本仓库覆盖，必须在 `dependencyManagement`
+   里显式声明具体 artifact，否则 `dependency:tree` 仍是旧版本，详见 `AGENTS.md` 的 M6-3 段；
+3. 上游没有修复版本时不要降级或换组件硬顶，记进 `docs/security-audit.md` 的「接受风险」并在
+   `alerts` 之外单独跟踪；Trivy 的 `ignore-unfixed: true` 保证这类问题不会每天红一次。
+
+本地复现：
+
+```bash
+docker build -t yichen-pay:scan .
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  aquasec/trivy:latest image yichen-pay:scan --severity HIGH,CRITICAL --ignore-unfixed
+```
+
 ## 排障捷径
 
 - **指标返回 401**：`YICHEN_ACTUATOR_API_KEY` 与 Prometheus `basic_auth.password` 不一致

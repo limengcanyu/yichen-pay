@@ -94,6 +94,7 @@
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
+| M59 | 依赖与漏洞巡检常态化 | ✅ 已完成（M59-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -908,6 +909,19 @@ ORDER BY` 看似没事，
   而越权 404 且状态不变、已支付 409、未登录 401——**未登录用例必须把 csrf 响应的 cookie 与 token 成对带上**，
   只给 header 会被 CSRF 拦成 403，测的就不是「未登录」）+ `PaymentListView.spec.ts` 3 例（确认后调用并刷新、
   已支付无按钮、取消不发请求）。设计取舍见 `docs/adr/0084-console-payment-close.md`
+- M59-1 依赖与漏洞巡检常态化（纯 CI/配置，无 Java 改动，ADR 0085）：新增 `.github/dependabot.yml`
+  （maven `/`、npm `/yichen-pay-console`、github-actions、docker 四生态，每周一错峰跑，`open-pull-requests-limit`
+  5 / docker 3，**不开 auto-merge**）与 `.github/workflows/vulnerability-scan.yml`。分工：CI 的 `docker`
+  任务是**合并门禁**（有可修复 HIGH/CRITICAL 就红），巡检任务只**发现**——每天 UTC 19:00（北京 03:00）+
+  `workflow_dispatch` + `push` 命中 `**/pom.xml`、`package-lock.json`、`Dockerfile` 时触发，`exit-code: 0`
+  从不红，出 SARIF 传 Code scanning（`continue-on-error: true`，Security 未开启不能让巡检变红），
+  报告同时写 job summary 与 `trivy-report` artifact。扫描对象是**构建出的镜像**而非 `pom.xml`：漏洞实际在
+  fat jar 的 `BOOT-INF/lib` 与基础镜像的 OS 包里，必须与 CI 同一口径。Dependabot 分组按「升级链」聚
+  （`spring` / `testcontainers` / `jackson`、`vue` / `tooling`），其余保持独立 PR——Spring 与 Vue 全家桶
+  拆开升只会互相冲突。本机没有 actionlint，验收用容器跑：
+  `docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest -color`，无输出即通过；
+  真实触发靠 `push` 的 paths 条目，推送后看首轮 run。文档：`docs/operations.md` 加「依赖与漏洞巡检」
+  小节（两条通道对照表 + 处置顺序 + 本地复现命令）、`docs/adr/0085-...md`、adr 索引补齐 0083–0085
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：

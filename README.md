@@ -279,6 +279,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [x] M58 支付单关单
   - [x] M58-1 关单后端：`POST /api/payments/{id}/close`，先渠道后本地、幂等，迟到回调不复活单据
   - [x] M58-2 控制台关单入口：商户自助、越权 404、每次动作写审计 `PAYMENT_CLOSE`，列表仅对未支付行给按钮
+- [x] M59 依赖与漏洞巡检常态化
+  - [x] M59-1 Dependabot 四生态（maven / npm / github-actions / docker）分链分组，定时 Trivy 出 SARIF 到 Code scanning，巡检只发现不阻断
 - [x] M45 账单查询与运营视角
   - [x] M45-1 账单按类型过滤：开放 API 与控制台列表支持 `kind`，控制台账单页加类型列与筛选
   - [x] M45-2 账单金额概览：服务端一次聚合按状态与类型分桶，控制台账单页顶部展示全部/待支付/已支付/补差
