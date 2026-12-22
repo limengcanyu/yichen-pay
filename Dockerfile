@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 # 运行阶段：仅保留 JRE 与 jar，并以非 root 用户运行
 # digest 不含 pebble（Go 二进制，会带出 Go stdlib 漏洞）；升级时同步更新 digest
-FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 ARG APP_VERSION=0.1.0-SNAPSHOT
 
 # 基础镜像的 Ubuntu 包落后于安全更新，安装 curl 时一并升级（修复 glibc 等 CVE）；
