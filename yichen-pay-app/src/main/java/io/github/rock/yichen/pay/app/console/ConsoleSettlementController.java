@@ -1,0 +1,166 @@
+package io.github.rock.yichen.pay.app.console;
+
+import io.github.rock.yichen.pay.app.settlement.SettlementApplicationService;
+import io.github.rock.yichen.pay.app.settlement.SettlementApplicationService.GenerateSettlementCommand;
+import io.github.rock.yichen.pay.core.settlement.SettlementBatch;
+import java.util.List;
+import java.util.NoSuchElementException;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 控制台结算批次（ADR 0092）。
+ *
+ * <p>列表与详情按 {@code tenantScope} 切片，商户只看自己的；确认是商户自助（不扣钱），
+ * 生成与作废是运营动作，只允许平台管理员。路径刻意不挂在 {@code /billing/**} 下，
+ * 免得落进那组 {@code PLATFORM_ADMIN} 规则里再打补丁（ADR 0045/0062 的坑）。</p>
+ */
+@RestController
+@RequestMapping("/api/console")
+public class ConsoleSettlementController {
+
+    private final SettlementApplicationService settlements;
+    private final ConsoleQueryRepository queryRepository;
+    private final ConsoleAdminRepository adminRepository;
+    private final ConsoleAuditRecorder auditRecorder;
+
+    public ConsoleSettlementController(
+            SettlementApplicationService settlements,
+            ConsoleQueryRepository queryRepository,
+            ConsoleAdminRepository adminRepository,
+            ConsoleAuditRecorder auditRecorder) {
+        this.settlements = settlements;
+        this.queryRepository = queryRepository;
+        this.adminRepository = adminRepository;
+        this.auditRecorder = auditRecorder;
+    }
+
+    /** 批次列表，创建时间倒序。商户用户忽略 {@code merchantId} 参数，只看本商户。 */
+    @GetMapping("/settlements")
+    public List<ConsoleViews.SettlementView> list(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam(required = false) String merchantId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String currency,
+            @RequestParam(defaultValue = "50") int limit) {
+        String scope = ConsoleSupport.tenantScope(user);
+        String effectiveMerchant = scope != null ? scope : blankToNull(merchantId);
+        return settlements.list(effectiveMerchant, status, currency, limit).stream()
+                .map(this::toView)
+                .toList();
+    }
+
+    /** 批次详情：批次头 + 逐凭证明细。 */
+    @GetMapping("/settlements/{batchId}")
+    public ConsoleViews.SettlementDetailView detail(
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {
+        return toDetail(settlements.detail(batchId, ConsoleSupport.tenantScope(user)));
+    }
+
+    /** 生成批次：按商户 + 币种 + 业务日半开区间从账本取可结算凭证。 */
+    @PostMapping("/settlements")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConsoleViews.SettlementDetailView generate(
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication,
+            @RequestBody ConsoleViews.GenerateSettlementRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        if (!adminRepository.merchantExists(request.merchantId())) {
+            throw new NoSuchElementException("商户不存在: " + request.merchantId());
+        }
+        SettlementBatch.Created created = settlements.generate(
+                new GenerateSettlementCommand(
+                        request.merchantId(), request.currency(), request.periodStart(), request.periodEnd()),
+                ConsoleSupport.tenantScope(user));
+        auditRecorder.record(
+                authentication,
+                "SETTLEMENT_GENERATE",
+                "SETTLEMENT",
+                created.batch().id(),
+                created.batch().merchantId(),
+                "生成结算批次 " + created.batch().currency() + " " + created.batch().periodStart() + "~"
+                        + created.batch().periodEnd() + "，凭证 " + created.batch().itemCount() + " 条，净额 "
+                        + created.batch().netMinor());
+        return toDetail(created);
+    }
+
+    /** 确认这批数：{@code DRAFT → CONFIRMED}。确认后该批次才允许进入出账（M62-2）。 */
+    @PostMapping("/settlements/{batchId}/confirm")
+    public ConsoleViews.SettlementView confirm(
+            @AuthenticationPrincipal ConsoleUser user, Authentication authentication, @PathVariable String batchId) {
+        SettlementBatch batch = settlements.confirm(batchId, ConsoleSupport.tenantScope(user));
+        auditRecorder.record(
+                authentication,
+                "SETTLEMENT_CONFIRM",
+                "SETTLEMENT",
+                batch.id(),
+                batch.merchantId(),
+                "确认结算批次，净额 " + batch.netMinor() + " " + batch.currency());
+        return toView(batch);
+    }
+
+    /** 作废并释放占用的凭证。原因必填：作废不删明细，没有原因事后无法解释。 */
+    @PostMapping("/settlements/{batchId}/void")
+    public ConsoleViews.SettlementView voidBatch(
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication,
+            @PathVariable String batchId,
+            @RequestBody ConsoleViews.VoidSettlementRequest request) {
+        SettlementBatch batch = settlements.voidBatch(
+                batchId, request == null ? null : request.reason(), ConsoleSupport.tenantScope(user));
+        auditRecorder.record(
+                authentication,
+                "SETTLEMENT_VOID",
+                "SETTLEMENT",
+                batch.id(),
+                batch.merchantId(),
+                "作废结算批次，原因=" + batch.voidReason());
+        return toView(batch);
+    }
+
+    private ConsoleViews.SettlementDetailView toDetail(SettlementBatch.Created created) {
+        return new ConsoleViews.SettlementDetailView(
+                toView(created.batch()),
+                created.items().stream()
+                        .map(item -> new ConsoleViews.SettlementItemRow(
+                                item.entryNo(),
+                                item.kind().name(),
+                                item.amountMinor(),
+                                item.currency(),
+                                item.occurredAt()))
+                        .toList());
+    }
+
+    private ConsoleViews.SettlementView toView(SettlementBatch batch) {
+        return new ConsoleViews.SettlementView(
+                batch.id(),
+                batch.merchantId(),
+                queryRepository.merchantName(batch.merchantId()).orElse(null),
+                batch.currency(),
+                batch.periodStart(),
+                batch.periodEnd(),
+                batch.paidMinor(),
+                batch.refundedMinor(),
+                batch.netMinor(),
+                batch.itemCount(),
+                batch.status().name(),
+                batch.voidReason(),
+                batch.createdAt(),
+                batch.updatedAt());
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}

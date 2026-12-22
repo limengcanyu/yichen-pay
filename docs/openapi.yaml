@@ -2499,6 +2499,9 @@ paths:
               - API_KEY_ISSUE
               - API_KEY_REVOKE
               - WEBHOOK_CONFIG_UPDATE
+              - SETTLEMENT_GENERATE
+              - SETTLEMENT_CONFIRM
+              - SETTLEMENT_VOID
         - name: merchantId
           in: query
           required: false
@@ -3099,6 +3102,168 @@ paths:
                 $ref: '#/components/schemas/InvoiceDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/settlements:
+    get:
+      tags: [控制台]
+      summary: 结算批次列表
+      description: 按创建时间倒序。商户用户只看本商户的批次（忽略 merchantId 参数），平台管理员可传
+        merchantId 收窄。净额 netMinor 由服务端按 paidMinor - refundedMinor 算好返回（ADR 0092）。
+      operationId: consoleListSettlements
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: query
+          required: false
+          description: 商户号；商户用户传入会被本商户覆盖
+          schema: {type: string}
+        - name: status
+          in: query
+          required: false
+          description: 批次状态
+          schema:
+            type: string
+            enum: [DRAFT, CONFIRMED, VOID]
+        - name: currency
+          in: query
+          required: false
+          schema: {type: string, example: CNY}
+        - name: limit
+          in: query
+          required: false
+          description: 返回行数上限，默认 50，最大 200
+          schema: {type: integer, default: 50, minimum: 1, maximum: 200}
+      responses:
+        '200':
+          description: 结算批次列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettlementView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [控制台]
+      summary: 生成结算批次
+      description: 按「商户 + 币种 + 业务日半开区间 [periodStart, periodEnd)」从账本取可结算凭证
+        （2201 商户待结算，商户由凭证号反查业务单），逐笔落明细分录并汇总成 DRAFT 批次。
+        区间内有凭证已被其他生效批次占用时拒绝（409，列出占用凭证号）；区间内没有凭证（409）、
+        凭证超过 2000 条（409）、期间超过 366 天（400）。只单据化，不写凭证、不改余额（ADR 0092）。
+        仅平台管理员可调用，写 SETTLEMENT_GENERATE 审计。
+      operationId: consoleGenerateSettlement
+      security:
+        - ConsoleSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateSettlementRequest'
+      responses:
+        '201':
+          description: 生成的批次与全部明细
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementDetailView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 区间内凭证已被占用，或区间内无可结算凭证
+  /api/console/settlements/{batchId}:
+    get:
+      tags: [控制台]
+      summary: 结算批次详情
+      description: 批次头 + 逐凭证明细。商户用户越权与不存在统一 404（ADR 0092）。
+      operationId: consoleGetSettlement
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 结算批次详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementDetailView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/settlements/{batchId}/confirm:
+    post:
+      tags: [控制台]
+      summary: 确认结算批次
+      description: '`DRAFT → CONFIRMED`。确认只是「这批数运营认了」，不扣钱、不动账本；确认后才允许进入出账
+        （M62-2）。商户可自助确认本商户批次，越权 404；重复确认是非法迁移（400）。写 SETTLEMENT_CONFIRM 审计。'
+      operationId: consoleConfirmSettlement
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 更新后的批次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/settlements/{batchId}/void:
+    post:
+      tags: [控制台]
+      summary: 作废结算批次
+      description: '`DRAFT|CONFIRMED → VOID`，原因必填（1–200 字）。作废不删明细——原因要能回查当时的数字；
+        但会释放它占用的凭证，同一区间可以重新生成。仅平台管理员可调用，写 SETTLEMENT_VOID 审计（ADR 0092）。'
+      operationId: consoleVoidSettlement
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoidSettlementRequest'
+      responses:
+        '200':
+          description: 作废后的批次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 components:
@@ -4753,6 +4918,126 @@ components:
           items:
             $ref: '#/components/schemas/TrialBalanceAccount'
 
+    SettlementView:
+      type: object
+      description: 结算批次头（ADR 0092）。净额是派生值，由 paidMinor - refundedMinor 得到，可为负。
+      required:
+        - id
+        - merchantId
+        - currency
+        - periodStart
+        - periodEnd
+        - paidMinor
+        - refundedMinor
+        - netMinor
+        - itemCount
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          example: STL-1A2B3C4D
+        merchantId:
+          type: string
+        merchantName:
+          type: string
+          nullable: true
+          description: 商户名；商户行不存在时为 null（只读投影不依赖外键保证）
+        currency:
+          type: string
+          example: CNY
+        periodStart:
+          type: string
+          format: date
+          description: 期间起始业务日（含）
+        periodEnd:
+          type: string
+          format: date
+          description: 期间结束业务日（不含）
+        paidMinor:
+          type: integer
+          format: int64
+          description: 期间内收款凭证合计（最小货币单位）
+        refundedMinor:
+          type: integer
+          format: int64
+          description: 期间内退款凭证合计（正数）
+        netMinor:
+          type: integer
+          format: int64
+          description: 净额；可为负，退款归期导致
+        itemCount:
+          type: integer
+          description: 明细凭证条数
+        status:
+          type: string
+          enum: [DRAFT, CONFIRMED, VOID]
+        voidReason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SettlementItemRow:
+      type: object
+      description: 结算明细：一条账本凭证。
+      required: [entryNo, kind, amountMinor, currency, occurredAt]
+      properties:
+        entryNo:
+          type: string
+          example: JE-PAY-1f0c…
+        kind:
+          type: string
+          enum: [PAYMENT, REFUND]
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    SettlementDetailView:
+      type: object
+      description: 结算批次头 + 逐凭证明细。
+      required: [batch, items]
+      properties:
+        batch:
+          $ref: '#/components/schemas/SettlementView'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementItemRow'
+    GenerateSettlementRequest:
+      type: object
+      required: [merchantId, currency, periodStart, periodEnd]
+      properties:
+        merchantId:
+          type: string
+        currency:
+          type: string
+          description: 3 位 ISO 代码，大小写不敏感
+        periodStart:
+          type: string
+          format: date
+          description: 起始业务日（含）
+        periodEnd:
+          type: string
+          format: date
+          description: 结束业务日（不含），必须晚于 periodStart
+    VoidSettlementRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 作废原因；作废不删明细，原因用于事后解释
     ConsoleOverviewView:
       type: object
       required: [asOf, bizDate, payments, refunds, recon, ledger, webhook, charge]

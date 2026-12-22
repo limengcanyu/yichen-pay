@@ -13,6 +13,12 @@
 
 ### 变更
 
+- M62-1 结算批次（ADR 0092）：新增 `GET|POST /api/console/settlements`、`GET /api/console/settlements/{batchId}`、
+  `POST /api/console/settlements/{batchId}/confirm`、`POST /api/console/settlements/{batchId}/void`，把
+  「商户待结算净额」单据化——按商户 + 币种 + 业务日半开区间从账本（`2201`）取凭证，逐笔落明细，
+  汇总成 `DRAFT` 批次，确认后进入 `CONFIRMED`。**本步骤只单据化、不动钱**：不写凭证、不改余额、不打款。
+  `settlement_item.entry_no` 的部分唯一索引保证同一张凭证不能被两份生效批次占用（作废会释放），
+  生成时冲突直接 409 并列出占用凭证号；净额可为负（退款按凭证发生时间归期）。控制台新增「结算」页
 - M61-4 商户待结算净额（ADR 0091）：新增 `GET /api/console/billing/merchant-balances`，把账本按商户归集
   ——商户由凭证号反查业务单得到（退款走 `refund_order → payment_order`，退款单不存商户），一行给累计收款、
   累计退款、待结算净额与凭证数，按净额绝对值倒序。孤儿凭证归不了商户，因此各行净额之和可能小于全表

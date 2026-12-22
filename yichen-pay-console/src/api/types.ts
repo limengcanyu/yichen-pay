@@ -916,3 +916,51 @@ export interface ReconciliationDailyView {
   to: string
   days: ReconciliationDailyRow[]
 }
+
+/** 结算批次（ADR 0092）：把商户待结算净额单据化。净额由服务端算好，可为负。 */
+export interface Settlement {
+  id: string
+  merchantId: string
+  merchantName: string | null
+  currency: string
+  /** 期间起始业务日（含），YYYY-MM-DD。 */
+  periodStart: string
+  /** 期间结束业务日（不含）。 */
+  periodEnd: string
+  paidMinor: number
+  refundedMinor: number
+  netMinor: number
+  itemCount: number
+  status: 'DRAFT' | 'CONFIRMED' | 'VOID'
+  voidReason: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** 结算明细：一条账本凭证。 */
+export interface SettlementItem {
+  entryNo: string
+  kind: 'PAYMENT' | 'REFUND'
+  amountMinor: number
+  currency: string
+  occurredAt: string
+}
+
+export interface SettlementDetailView {
+  batch: Settlement
+  items: SettlementItem[]
+}
+
+export interface SettlementQuery {
+  merchantId?: string
+  status?: string
+  currency?: string
+  limit?: number
+}
+
+export interface GenerateSettlementInput {
+  merchantId: string
+  currency: string
+  periodStart: string
+  periodEnd: string
+}

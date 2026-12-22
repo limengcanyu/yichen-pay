@@ -11,6 +11,7 @@ import io.github.rock.yichen.pay.app.billing.PlanRepriceRejectedException;
 import io.github.rock.yichen.pay.app.payment.PaymentCloseRejectedException;
 import io.github.rock.yichen.pay.app.security.LoginAttemptsExceededException;
 import io.github.rock.yichen.pay.app.security.RequestBodyLimitFilter;
+import io.github.rock.yichen.pay.app.settlement.SettlementRejectedException;
 import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.port.ChannelException;
@@ -58,6 +59,11 @@ public class ApiExceptionHandler {
         PlanChangeRejectedException.class
     })
     public ResponseEntity<Map<String, String>> planConflict(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(SettlementRejectedException.class)
+    public ResponseEntity<Map<String, String>> settlementRejected(SettlementRejectedException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
     }
 

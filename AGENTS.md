@@ -97,6 +97,7 @@
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1 … M59-5） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 | M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额 | ✅ 已完成（M61-1 … M61-4） |
+| M62 | 结算单：批次建模、生成、确认、作废（只单据化，不动钱） | 🔄 进行中（M62-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1069,6 +1070,31 @@ ORDER BY` 看似没事，
   归属不落到默认商户、未登录 401）、`LedgerIntegrityView.spec.ts` 12 例；后端 401 → 407 例、前端 177 → 179 例。
   **踩坑**：`fk_payment_merchant` 让「商户被删除」造不出来，原本想测的「名称为空」用例改成了
   「退款归属原商户」——`merchantName` 仍按可空建模（只读投影不该依赖另一张表的约束保证自己非空）。
+- M62-1 结算批次（ADR 0092）：M61-4 让运营看见了「欠多少」，但那是一次查询，不是单据——没有固定下来、
+  可追溯的凭证集合，就不敢往外付钱。M62 是账本第一次「往外走」，所以**本步骤刻意只单据化，不动钱**：
+  不写凭证、不改 `2201` 余额、不打款。`settlement_batch`（头）+ `settlement_item`（逐凭证，`entry_no` 指向
+  `journal_entry`）两张表（Flyway `V29`）；`core.settlement.SettlementBatch` 的净额是 `paid - refunded`
+  **派生值不落库**（三个数分别存就有三种互相不一致的可能），`SettlementStatus` 只到 `DRAFT → CONFIRMED`、
+  `DRAFT|CONFIRMED → VOID`（`CONFIRMED` 是「这批数运营认了」，是运营确认与资金动作之间的分界线，M62-2 的出账
+  只允许从它发起）。**`settlement_item.entry_no` 的部分唯一索引（`WHERE released_at IS NULL`）是「同一笔钱
+  不能付两遍」的物理保证**——唯一性放在 `entry_no` 而不是 `(batch_id, entry_no)`；生成时冲突一律 409 并列出
+  占用凭证号，**不静默跳过**（跳过让批次金额小于商户预期，而响应是成功的）。作废是状态不删明细（原因必填、
+  记审计），但把该批明细打上 `released_at` 释放凭证，同区间可重新生成；`uk_settlement_period` 也是部分唯一
+  索引（`WHERE status <> 'VOID'`），否则区间选错就再也修不回来。**期间用业务日半开区间** `[periodStart, periodEnd)`
+  按 `yichen.reconciliation.zone` 换算，与日终对账同口径（瞬时会让同一句话在两个人手里算出不同结果）；
+  **净额可为负**（退款按凭证发生时间归期），禁止负额会逼运营造「凑单」。候选凭证沿用 M61-4 的归属链路
+  （凭证号前缀 → 单号 → `payment_order.merchant_id`，退款经 `refund_order → payment_order`），
+  仓储只管瞬时区间、业务日换算留在应用层。端点挂在 `/api/console/settlements`（**刻意不挂 `/billing/**`**，
+  躲开那组 `PLATFORM_ADMIN` 规则，ADR 0045/0062 的坑）：列表/详情/确认对商户开放并按 `tenantScope` 切片
+  （确认不扣钱，越权 404），生成与作废仅 `PLATFORM_ADMIN`，三个动作分别写 `SETTLEMENT_GENERATE` /
+  `SETTLEMENT_CONFIRM` / `SETTLEMENT_VOID` 审计。前端新增 `/settlements` 页与「结算」菜单：列表给收款/退款/
+  净额（负值标红）/凭证数/状态，点批次号开抽屉看逐凭证明细并明确提示「未产生出账凭证」，生成对话框按业务日
+  填区间。测试：`SettlementBatchIntegrationTest` 7 例（汇总与明细、空区间 409 与重复生成 409、负净额、
+  重复确认 400、作废释放后重新生成且旧批次明细仍在、商户切片与越权 404 且商户不能生成、未登录 401）、
+  `SettlementListView.spec.ts` 6 例；后端 407 → 414 例、前端 179 → 185 例。
+  **踩坑**：①可空过滤参数写成 `:p IS NULL` 会让 PostgreSQL 无法推断类型（`could not determine data type`），
+  未传条件时直接 500，必须 `CAST(:p AS VARCHAR)`；②`uk_settlement_period` 一开始没加 `WHERE status <> 'VOID'`，
+  作废后重生成撞唯一索引——「作废要能重新生成」必须在索引层面表达。
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：

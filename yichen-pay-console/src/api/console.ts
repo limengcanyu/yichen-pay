@@ -50,6 +50,10 @@ import type {
   ReconTicket,
   StatementImportInput,
   StatementImportResult,
+  Settlement,
+  SettlementDetailView,
+  SettlementQuery,
+  GenerateSettlementInput,
   Subscription,
   SubscriptionDetail,
   SubscriptionOverview,
@@ -678,5 +682,41 @@ export async function getReconciliationDaily(
 /** 运营总览（ADR 0077）：一次请求拿六个区块，「今日」由服务端按对账时区算。 */
 export async function getOverview(): Promise<ConsoleOverview> {
   const { data } = await http.get<ConsoleOverview>('/overview')
+  return data
+}
+
+/** 结算批次列表（ADR 0092）；商户用户只看本商户，平台管理员可传 merchantId 收窄。 */
+export async function listSettlements(query: SettlementQuery = {}): Promise<Settlement[]> {
+  const { data } = await http.get<Settlement[]>('/settlements', { params: query })
+  return data
+}
+
+export async function getSettlement(batchId: string): Promise<SettlementDetailView> {
+  const { data } = await http.get<SettlementDetailView>(
+    `/settlements/${encodeURIComponent(batchId)}`
+  )
+  return data
+}
+
+/** 生成批次：区间是业务日半开区间 [periodStart, periodEnd)，只单据化不动钱。 */
+export async function generateSettlement(
+  input: GenerateSettlementInput
+): Promise<SettlementDetailView> {
+  const { data } = await http.post<SettlementDetailView>('/settlements', input)
+  return data
+}
+
+export async function confirmSettlement(batchId: string): Promise<Settlement> {
+  const { data } = await http.post<Settlement>(
+    `/settlements/${encodeURIComponent(batchId)}/confirm`
+  )
+  return data
+}
+
+/** 作废并释放占用的凭证；原因必填（作废不删明细）。 */
+export async function voidSettlement(batchId: string, reason: string): Promise<Settlement> {
+  const { data } = await http.post<Settlement>(`/settlements/${encodeURIComponent(batchId)}/void`, {
+    reason
+  })
   return data
 }

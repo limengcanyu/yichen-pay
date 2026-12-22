@@ -1176,6 +1176,20 @@ public class ConsoleQueryRepository {
      * <p>一次扫描后在内存里计数并截断 {@code limit}：商户 × 币种的行数很小，比再跑一遍同样的
      * 全表聚合去数商户更省。
      */
+    /**
+     * 商户名；不存在返回空。结算批次列表要显示「欠的是谁」，但商户名不是批次的属性，
+     * 因此不落库也不由结算仓储返回（ADR 0092）。
+     */
+    public java.util.Optional<String> merchantName(String merchantId) {
+        if (merchantId == null || merchantId.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return jdbc.sql("SELECT name FROM merchant WHERE id = :id")
+                .param("id", merchantId)
+                .query(String.class)
+                .optional();
+    }
+
     public ConsoleViews.MerchantBalanceView merchantBalances(int limit) {
         int payOffset = PaymentPosting.PAYMENT_ENTRY_PREFIX.length() + 1;
         int refundOffset = PaymentPosting.REFUND_ENTRY_PREFIX.length() + 1;

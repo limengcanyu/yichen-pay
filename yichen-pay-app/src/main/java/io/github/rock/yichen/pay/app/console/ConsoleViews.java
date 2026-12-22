@@ -695,4 +695,36 @@ public final class ConsoleViews {
             Instant currentPeriodStart,
             Instant currentPeriodEnd,
             boolean cancelAtPeriodEnd) {}
+
+    /** 结算批次列表行（ADR 0092）。净额是派生值，服务端算好再给，避免前端各算一遍。 */
+    public record SettlementView(
+            String id,
+            String merchantId,
+            /** 商户名；商户行被删的可能不存在（只读投影不依赖外键保证），此时为 null。 */
+            String merchantName,
+            String currency,
+            LocalDate periodStart,
+            LocalDate periodEnd,
+            long paidMinor,
+            long refundedMinor,
+            long netMinor,
+            int itemCount,
+            String status,
+            String voidReason,
+            Instant createdAt,
+            Instant updatedAt) {}
+
+    /** 结算明细行：一条账本凭证。 */
+    public record SettlementItemRow(
+            String entryNo, String kind, long amountMinor, String currency, Instant occurredAt) {}
+
+    /** 结算批次详情：批次头 + 逐凭证明细。 */
+    public record SettlementDetailView(SettlementView batch, List<SettlementItemRow> items) {}
+
+    /** 生成结算批次：期间是业务日半开区间 {@code [periodStart, periodEnd)}。 */
+    public record GenerateSettlementRequest(
+            String merchantId, String currency, LocalDate periodStart, LocalDate periodEnd) {}
+
+    /** 作废结算批次：原因必填，作废是状态不删明细。 */
+    public record VoidSettlementRequest(String reason) {}
 }

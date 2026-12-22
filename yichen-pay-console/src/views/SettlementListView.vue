@@ -1,0 +1,393 @@
+<template>
+  <div>
+    <PageHeader
+      title="结算"
+      description="把商户待结算净额单据化：按业务日区间从账本取凭证生成批次，逐笔可查；确认后才进入出账流程，本步骤不动钱"
+    >
+      <template #actions>
+        <el-button :icon="Refresh" @click="load">刷新</el-button>
+        <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="openGenerate">
+          生成批次
+        </el-button>
+      </template>
+    </PageHeader>
+
+    <div class="panel">
+      <div class="filter-bar">
+        <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 140px">
+          <el-option
+            v-for="item in STATUS_OPTIONS"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
+        <el-input
+          v-model="filters.currency"
+          placeholder="币种（如 CNY）"
+          clearable
+          style="width: 160px"
+        />
+        <el-button type="primary" @click="load">查询</el-button>
+        <el-button @click="reset">重置</el-button>
+      </div>
+
+      <el-table v-loading="loading" :data="rows" empty-text="暂无结算批次">
+        <el-table-column label="批次号" min-width="200">
+          <template #default="{ row }">
+            <el-link type="primary" class="mono" @click="openDetail(row)">
+              {{ row.id }}
+            </el-link>
+          </template>
+        </el-table-column>
+        <el-table-column label="商户" min-width="180">
+          <template #default="{ row }">
+            <div>{{ row.merchantName || '-' }}</div>
+            <div class="cell-sub mono muted">{{ row.merchantId }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="币种" width="80">
+          <template #default="{ row }">{{ row.currency }}</template>
+        </el-table-column>
+        <el-table-column label="结算期间（半开区间）" min-width="200">
+          <template #default="{ row }">
+            <span class="mono">{{ row.periodStart }} ~ {{ row.periodEnd }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="收款" width="130" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.paidMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="退款" width="130" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.refundedMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="净额" width="140" align="right">
+          <template #default="{ row }">
+            <span class="mono" :class="{ negative: row.netMinor < 0 }">
+              {{ formatAmount(row.netMinor, row.currency) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="凭证" width="80" align="right">
+          <template #default="{ row }">{{ row.itemCount }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">
+            <span class="status-pill" :class="statusClass(row.status)">
+              {{ statusLabel(row.status) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="150" align="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'DRAFT'"
+              link
+              type="primary"
+              :loading="actingId === row.id"
+              @click="confirmRow(row)"
+            >
+              确认
+            </el-button>
+            <el-button
+              v-if="isAdmin && row.status !== 'VOID'"
+              link
+              type="danger"
+              :loading="actingId === row.id"
+              @click="voidRow(row)"
+            >
+              作废
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="table-footer">
+        <span class="hint">共 {{ rows.length }} 条 · 最多展示 {{ filters.limit }} 条</span>
+      </div>
+    </div>
+
+    <el-drawer v-model="detailVisible" title="结算批次明细" size="680px">
+      <template v-if="detail">
+        <div class="detail-grid">
+          <div class="detail-item">
+            <div class="label">批次号</div>
+            <div class="value mono">{{ detail.batch.id }}</div>
+          </div>
+          <div class="detail-item">
+            <div class="label">状态</div>
+            <div class="value">
+              <span class="status-pill" :class="statusClass(detail.batch.status)">
+                {{ statusLabel(detail.batch.status) }}
+              </span>
+            </div>
+          </div>
+          <div class="detail-item">
+            <div class="label">结算期间（含起不含止）</div>
+            <div class="value mono">
+              {{ detail.batch.periodStart }} ~ {{ detail.batch.periodEnd }}
+            </div>
+          </div>
+          <div class="detail-item">
+            <div class="label">净额</div>
+            <div class="value strong mono" :class="{ negative: detail.batch.netMinor < 0 }">
+              {{ formatAmount(detail.batch.netMinor, detail.batch.currency) }}
+            </div>
+          </div>
+          <div v-if="detail.batch.voidReason" class="detail-item">
+            <div class="label">作废原因</div>
+            <div class="value">{{ detail.batch.voidReason }}</div>
+          </div>
+        </div>
+
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          title="本批次只把金额单据化，未产生出账凭证，也不会改动商户待结算余额"
+        />
+
+        <el-table :data="detail.items" empty-text="没有明细">
+          <el-table-column label="凭证号" min-width="220">
+            <template #default="{ row }">
+              <span class="mono">{{ row.entryNo }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="类型" width="90">
+            <template #default="{ row }">{{ itemKindLabel(row.kind) }}</template>
+          </el-table-column>
+          <el-table-column label="金额" width="140" align="right">
+            <template #default="{ row }">
+              <span class="mono">{{ formatAmount(row.amountMinor, row.currency) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="发生时间" min-width="170">
+            <template #default="{ row }">
+              <span class="time">{{ formatTime(row.occurredAt) }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
+    </el-drawer>
+
+    <el-dialog v-model="generateVisible" title="生成结算批次" width="520px">
+      <el-form label-width="96px">
+        <el-form-item label="商户">
+          <el-input v-model="form.merchantId" placeholder="商户号，如 MRC-DEFAULT" />
+        </el-form-item>
+        <el-form-item label="币种">
+          <el-input v-model="form.currency" placeholder="CNY" />
+        </el-form-item>
+        <el-form-item label="起始日">
+          <el-date-picker
+            v-model="form.periodStart"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="含当天"
+          />
+        </el-form-item>
+        <el-form-item label="结束日">
+          <el-date-picker
+            v-model="form.periodEnd"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="不含当天"
+          />
+        </el-form-item>
+      </el-form>
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="区间是半开区间 [起始日, 结束日)；区间内已被其他生效批次占用的凭证会让生成失败，先作废占用的批次"
+      />
+      <template #footer>
+        <el-button @click="generateVisible = false">取消</el-button>
+        <el-button type="primary" :loading="generating" @click="submitGenerate">生成</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+// 结算批次（ADR 0092）：列表、生成、确认、作废与逐凭证明细。
+// 生成与作废是运营动作（平台管理员）；确认不扣钱，商户可自助确认本商户批次。
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh } from '@element-plus/icons-vue'
+
+import PageHeader from '@/components/PageHeader.vue'
+import {
+  confirmSettlement,
+  generateSettlement,
+  getSettlement,
+  listSettlements,
+  voidSettlement
+} from '@/api/console'
+import { errorMessage } from '@/api/http'
+import type { Settlement, SettlementDetailView, GenerateSettlementInput } from '@/api/types'
+import { formatAmount, formatTime, statusClass } from '@/utils/format'
+import { useAuthStore } from '@/stores/auth'
+
+const STATUS_OPTIONS = [
+  { value: 'DRAFT', label: '草稿' },
+  { value: 'CONFIRMED', label: '已确认' },
+  { value: 'VOID', label: '已作废' }
+]
+
+/** 结算语境的状态文案：DRAFT 是「草稿」，不是全局的「待处理」。 */
+const STATUS_LABELS: Record<string, string> = {
+  DRAFT: '草稿',
+  CONFIRMED: '已确认',
+  VOID: '已作废'
+}
+
+function statusLabel(status?: string | null): string {
+  if (!status) {
+    return '-'
+  }
+  return STATUS_LABELS[status] ?? status
+}
+
+function itemKindLabel(kind: string): string {
+  return kind === 'PAYMENT' ? '收款' : '退款'
+}
+
+const auth = useAuthStore()
+/** 生成与作废只给平台管理员，按钮隐藏只是省事，权限由后端拒绝。 */
+const isAdmin = computed(() => auth.isAdmin)
+
+const filters = reactive({ status: '', currency: '', limit: 50 })
+const rows = ref<Settlement[]>([])
+const loading = ref(false)
+const actingId = ref('')
+
+const detailVisible = ref(false)
+const detail = ref<SettlementDetailView | null>(null)
+
+const generateVisible = ref(false)
+const generating = ref(false)
+const form = reactive<GenerateSettlementInput>({
+  merchantId: 'MRC-DEFAULT',
+  currency: 'CNY',
+  periodStart: '',
+  periodEnd: ''
+})
+
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    rows.value = await listSettlements({
+      status: filters.status || undefined,
+      currency: filters.currency ? filters.currency.trim().toUpperCase() : undefined,
+      limit: filters.limit
+    })
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    loading.value = false
+  }
+}
+
+function reset(): void {
+  filters.status = ''
+  filters.currency = ''
+  load()
+}
+
+async function openDetail(row: Settlement): Promise<void> {
+  try {
+    detail.value = await getSettlement(row.id)
+    detailVisible.value = true
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+async function confirmRow(row: Settlement): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `确认 ${row.id} 这批数？确认后不再接受改动，也只有确认过的批次才允许出账。`,
+      '确认结算批次',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  actingId.value = row.id
+  try {
+    await confirmSettlement(row.id)
+    ElMessage.success('已确认')
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    actingId.value = ''
+  }
+}
+
+async function voidRow(row: Settlement): Promise<void> {
+  let reason = ''
+  try {
+    const result = await ElMessageBox.prompt('作废原因（会记入审计，明细保留）', '作废结算批次', {
+      inputPlaceholder: '例如：区间选错',
+      inputValidator: (value: string) => (value && value.trim() ? true : '原因必填')
+    })
+    reason = result.value.trim()
+  } catch {
+    return
+  }
+  actingId.value = row.id
+  try {
+    await voidSettlement(row.id, reason)
+    ElMessage.success('已作废，凭证已释放')
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    actingId.value = ''
+  }
+}
+
+function openGenerate(): void {
+  form.periodStart = ''
+  form.periodEnd = ''
+  generateVisible.value = true
+}
+
+async function submitGenerate(): Promise<void> {
+  if (!form.merchantId.trim() || !form.currency.trim() || !form.periodStart || !form.periodEnd) {
+    ElMessage.warning('商户、币种与起止日都必须填写')
+    return
+  }
+  generating.value = true
+  try {
+    const created = await generateSettlement({
+      merchantId: form.merchantId.trim(),
+      currency: form.currency.trim().toUpperCase(),
+      periodStart: form.periodStart,
+      periodEnd: form.periodEnd
+    })
+    ElMessage.success(
+      `已生成 ${created.batch.id}，净额 ${created.batch.netMinor} ${created.batch.currency}`
+    )
+    generateVisible.value = false
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    generating.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.negative {
+  color: var(--el-color-danger);
+}
+</style>

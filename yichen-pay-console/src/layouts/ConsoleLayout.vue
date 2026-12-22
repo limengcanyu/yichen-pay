@@ -113,6 +113,7 @@ import {
   Goods,
   Key,
   Memo,
+  Money,
   Odometer,
   RefreshLeft,
   Shop,
@@ -137,6 +138,7 @@ const tradeNav = [
   { path: '/billing/subscriptions', label: '订阅', icon: Tickets },
   { path: '/billing/invoices', label: '账单', icon: Document },
   { path: '/billing/charge-attempts', label: '扣款尝试', icon: CreditCard },
+  { path: '/settlements', label: '结算', icon: Money },
   { path: '/reconciliation', label: '对账批次', icon: DataLine },
   { path: '/reconciliation/tickets', label: '差异工单', icon: Warning }
 ]
@@ -166,6 +168,7 @@ const pageTitle = computed(() => {
   if (path.startsWith('/billing/subscriptions')) return '订阅'
   if (path.startsWith('/billing/invoices')) return '账单'
   if (path.startsWith('/billing/charge-attempts')) return '扣款尝试'
+  if (path.startsWith('/settlements')) return '结算'
   if (path.startsWith('/billing/ledger-integrity')) return '账本巡检'
   if (path.startsWith('/audit-logs')) return '审计日志'
   if (path.startsWith('/reconciliation/statements')) return '渠道流水'
