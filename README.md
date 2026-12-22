@@ -284,6 +284,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M59-2 集成测试共享一个 PostgreSQL 容器：每方法前按 `information_schema` truncate 并重放平台种子，容器启动 73 次降到 1 次
   - [x] M59-3 首批 Dependabot PR 验收：12 个 PR 合并（CI actions、Maven 插件、Spring Boot 4.2.1、Jackson 2.23.1、前端补丁），
     两个 Docker 基础镜像改为人工升级（JDK 基线 + digest 固定），前端大版本组留作里程碑
+  - [x] M59-4 第二批 Dependabot：`codeql-action/upload-sarif` 4、`archunit-junit5` 1.5.1、`prettier` 3.10.3
+    （`spotless-maven-plugin` 3.x 单独立项）
 - [x] M60 前端依赖主版本升级（分层推进，ADR 0087）
   - [x] M60-1 构建与测试栈：`vite` 8、`@vitejs/plugin-vue` 6、`vitest` 5、`jsdom` 31；CI Node 升到 22
   - [x] M60-2 Vue 运行时与类型检查：`vue` 3.5.48、`vue-router` 5、`pinia` 4、`vue-tsc` 3（零业务代码改动）

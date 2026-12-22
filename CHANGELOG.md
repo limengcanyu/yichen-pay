@@ -13,6 +13,9 @@
 
 ### 变更
 
+- M59-4 第二批依赖升级：`github/codeql-action/upload-sarif` 3 → 4、`archunit-junit5` 1.4.1 → 1.5.1、
+  前端 `prettier` 3.10.2 → 3.10.3。`spotless-maven-plugin` 2.44 → 3.12 未纳入：跨主版本会连带改变
+  `google-java-format` 版本与全仓格式基线，需单独立项评估
 - M60-3 lint 工具与 TypeScript minor 升级（ADR 0087）：`eslint` 9.39 → 10.17、`eslint-plugin-vue`
   9.33 → 10.14、新增显式 `vue-eslint-parser ^10.5.1`、`typescript` 5.6.3 → 5.9.3。`eslint-plugin-vue@10`
   把解析器声明成 peer，不同时显式安装会让 `npm ci` 直接 ERESOLVE；`eslint.config.js` 的 flat config

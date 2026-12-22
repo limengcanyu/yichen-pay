@@ -94,7 +94,7 @@
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
-| M59 | 依赖与漏洞巡检常态化、集成测试共享容器、首批依赖升级验收 | ✅ 已完成（M59-1、M59-2、M59-3） |
+| M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1、M59-2、M59-3、M59-4） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
@@ -949,6 +949,11 @@ ORDER BY` 看似没事，
   「构建与运行同为 JDK 21」与 digest 固定基线（ADR 0006），只能人工升级。剩余前端三个大版本组
   （vue/pinia 组、tooling 组含 vite 8 / vitest 5 / typescript 7、jsdom 25→31）留在里程碑推进，
   理由与迁移边界见 ADR 0085 决策 5
+- M59-4 第二批 Dependabot PR（增量）：`github/codeql-action/upload-sarif` 3→4（`vulnerability-scan.yml` 唯一一处）、
+  `archunit-junit5` 1.4.1→1.5.1、前端 `prettier` 3.10.2→3.10.3。验收：`ArchitectureTest` 6 例 +
+  `OpenApiContractTest` 2 例、前端 `format:check`、`actionlint`（容器）全通过。**`spotless-maven-plugin` 2.44→3.12
+  未合**：它跨主版本，会连带改变默认的 `google-java-format` 版本与格式基线，属于「会重排全仓 Java 代码」的变更，
+  需单独立项（先跑 `spotless:check` 看差异面再决定）
 - M60-1 前端构建与测试栈升级（ADR 0087）：`vite` 6.4→8.4、`@vitejs/plugin-vue` 5.2→6.1、`vitest` 2.1→5.1、
   `jsdom` 25→31，CI 的 `setup-node` 20→22（vite 8 engines 是 `^20.19.0 || >=22.12.0`）。**背景**：Dependabot 的
   `vue` / `tooling` 两组不能直接合并——`vue-router@5` 的 peer 是 `vite ^7.3.0 || ^8.0.0`，先合 #12 会 `npm ci`
