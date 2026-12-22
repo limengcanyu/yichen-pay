@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 修复
+
+- 内嵌 Tomcat 覆盖到 `11.0.30`，修掉 `tomcat-embed-core` 的 `CVE-2026-118028`（CRITICAL，Trivy 阻断镜像发布）。
+  Spring Boot 的 BOM 是 `import` 引入的，其内部 `${tomcat.version}` 无法被子项目覆盖，必须在
+  `dependencyManagement` 里显式声明 `tomcat-embed-core` / `-el` / `-websocket`
+
 ### 变更
 
 - M58-2 控制台关单入口：新增 `POST /api/console/payments/{id}/close`，复用开放 API 同一用例（先渠道后本地、

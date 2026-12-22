@@ -274,6 +274,10 @@ M6-3 Actuator 保护与依赖漏洞扫描已交付：
 - 新增 `ActuatorSecurityIntegrationTest` 覆盖健康检查公开、缺失/错误密钥 401、正确密钥读取指标
 - CI Docker 任务设置 `load: true`，构建后运行固定到提交 SHA 的 Trivy Action 扫描实际镜像
 - Trivy 仅阻断存在修复版本的 HIGH / CRITICAL 漏洞，未修复漏洞报告但不阻断
+- 内嵌 Tomcat 已覆盖到 `11.0.30`（根 pom `tomcat.version`），修 `CVE-2026-118028`（CRITICAL）；
+  **Spring Boot BOM 是 `import` 引入的，BOM 内部的 `${tomcat.version}` 不能被本仓库属性覆盖**，
+  必须在 `dependencyManagement` 里显式声明 `tomcat-embed-core` / `-el` / `-websocket` 三个 artifact，
+  否则 `dependency:tree` 仍是 BOM 里的旧版本，CI docker job 会在「汇总漏洞并阻断发布」红
 - 设计取舍见 `docs/adr/0006-m6-actuator-security-and-trivy.md`
 
 M6-4 发布工程已交付：

@@ -34,6 +34,12 @@
     <!-- Spring MVC 依赖方法参数名解析 @PathVariable / @RequestParam -->
     <maven.compiler.parameters>true</maven.compiler.parameters>
     <spring-boot.version>4.1.3</spring-boot.version>
+    <!--
+      内嵌 Tomcat 版本。Spring Boot BOM 里的 11.0.27 存在 CVE-2026-118028（CRITICAL），修复版本 11.0.29+。
+      注意：BOM 是以 import 方式引入的，它内部的 ${tomcat.version} 属性无法被子项目覆盖，
+      必须在 dependencyManagement 里显式声明三个 artifact（见下方 tomcat-embed-*）。
+    -->
+    <tomcat.version>11.0.30</tomcat.version>
     <testcontainers.version>1.21.4</testcontainers.version>
     <jackson.version>2.21.8</jackson.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -48,6 +54,22 @@
         <version>${spring-boot.version}</version>
         <type>pom</type>
         <scope>import</scope>
+      </dependency>
+      <!-- 覆盖 Spring Boot 管理的内嵌 Tomcat（CVE-2026-118028）：import 的 BOM 属性不可覆盖，只能逐条声明 -->
+      <dependency>
+        <groupId>org.apache.tomcat.embed</groupId>
+        <artifactId>tomcat-embed-core</artifactId>
+        <version>${tomcat.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.tomcat.embed</groupId>
+        <artifactId>tomcat-embed-el</artifactId>
+        <version>${tomcat.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.tomcat.embed</groupId>
+        <artifactId>tomcat-embed-websocket</artifactId>
+        <version>${tomcat.version}</version>
       </dependency>
       <!-- 覆盖 Spring Boot 管理的 Testcontainers：统一到同一版本，兼容 Docker 29 -->
       <dependency>
