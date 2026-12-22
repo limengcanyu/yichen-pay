@@ -2,7 +2,7 @@
   <div>
     <PageHeader
       title="账本巡检"
-      description="取最近若干条成功的支付与退款单据，按凭证号比对复式凭证，只报差异、不自动补账"
+      description="窗口内按凭证号逐笔比对单据与凭证，窗口外靠全账试算平衡兜底；只报差异、不自动补账"
     >
       <template #actions>
         <el-select v-model="limit" style="width: 130px" @change="load">
@@ -125,6 +125,124 @@
         </span>
       </div>
     </div>
+    <div class="panel">
+      <div class="section">
+        <div class="section-head">
+          <span class="section-title">全账试算平衡</span>
+          <span class="cell-sub">全表聚合，不受上面「最近 N 条」的窗口限制</span>
+        </div>
+        <div class="detail-grid">
+          <div class="detail-item">
+            <div class="label">全表凭证</div>
+            <div class="value strong">{{ balance?.checkedEntries ?? 0 }}</div>
+            <div class="cell-sub">journal_entry 总条数</div>
+          </div>
+          <div class="detail-item">
+            <div class="label">全表分录</div>
+            <div class="value strong">{{ balance?.checkedLines ?? 0 }}</div>
+            <div class="cell-sub">journal_line 总条数</div>
+          </div>
+          <div v-for="total in balanceTotals" :key="total.currency" class="detail-item">
+            <div class="label">{{ total.currency }} 借方 / 贷方</div>
+            <div class="value strong" :class="total.differenceMinor === 0 ? '' : 'text-danger'">
+              {{ formatAmount(total.debitMinor, total.currency) }} /
+              {{ formatAmount(total.creditMinor, total.currency) }}
+            </div>
+            <div class="cell-sub">
+              {{
+                total.differenceMinor === 0
+                  ? '借贷相等'
+                  : `差额 ${formatAmount(total.differenceMinor, total.currency)}`
+              }}
+            </div>
+          </div>
+          <div class="detail-item">
+            <div class="label">不平凭证</div>
+            <div class="value strong" :class="imbalancedTone">
+              {{ balance?.imbalancedEntries ?? 0 }}
+            </div>
+            <div class="cell-sub">
+              {{ imbalancedTone === 'muted' ? '每张凭证内部借贷相等' : '全表任一处借贷不等' }}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <el-table
+        :data="accountRows"
+        empty-text="账本还没有任何分录"
+        max-height="320"
+        class="trial-table"
+      >
+        <el-table-column label="科目" min-width="180">
+          <template #default="{ row }">
+            <span class="mono">{{ row.accountCode }}</span>
+            <span class="cell-sub" style="margin-left: 8px">{{
+              row.accountName ?? '未知科目'
+            }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="币种" width="90">
+          <template #default="{ row }">
+            <span class="mono muted">{{ row.currency }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="借方合计" width="150" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.debitMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="贷方合计" width="150" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.creditMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="净额（余额）" width="160" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.netMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-table
+        v-if="imbalanceRows.length > 0"
+        :data="imbalanceRows"
+        class="trial-table imbalance-table"
+      >
+        <el-table-column label="不平凭证" min-width="240">
+          <template #default="{ row }">
+            <span class="mono">{{ row.entryNo }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="币种" width="90">
+          <template #default="{ row }">
+            <span class="mono muted">{{ row.currency || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="借方合计" width="150" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.debitMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="贷方合计" width="150" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.creditMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="发生时间" min-width="170">
+          <template #default="{ row }">
+            <span class="time">{{ formatTime(row.occurredAt) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="table-footer">
+        <span class="hint">
+          科目净额就是余额：1101 借减贷为应收未结算、2201 贷减借为应付商户，两者互为相反数属正常 ·
+          跨币种不折算，逐币种各自校验
+        </span>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -137,9 +255,14 @@ import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { getLedgerIntegrity } from '@/api/console'
+import { getLedgerIntegrity, getLedgerTrialBalance } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { LedgerIntegrityBucket, LedgerIntegrityIssue, LedgerIntegrityView } from '@/api/types'
+import type {
+  LedgerIntegrityBucket,
+  LedgerIntegrityIssue,
+  LedgerIntegrityView,
+  LedgerTrialBalanceView
+} from '@/api/types'
 import { formatAmount, formatTime, shortId } from '@/utils/format'
 
 /** 扫描窗口：服务端 limit 上限 1000，这里只给几个够用的档位。 */
@@ -188,7 +311,19 @@ const limit = ref(200)
 const loading = ref(false)
 const view = ref<LedgerIntegrityView | null>(null)
 
+const balance = ref<LedgerTrialBalanceView | null>(null)
+
 const rows = computed(() => view.value?.findings ?? [])
+
+const balanceTotals = computed(() => balance.value?.totals ?? [])
+
+const accountRows = computed(() => balance.value?.accounts ?? [])
+
+const imbalanceRows = computed(() => balance.value?.imbalances ?? [])
+
+const imbalancedTone = computed(() =>
+  (balance.value?.imbalancedEntries ?? 0) > 0 ? 'text-danger' : 'muted'
+)
 
 /** 后端固定全量返回三类，这里再兜一次缺失，避免字段漂移时页面空白。 */
 const issueBuckets = computed<LedgerIntegrityBucket[]>(() =>
@@ -231,7 +366,13 @@ function openRefund(orderId: string): void {
 async function load(): Promise<void> {
   loading.value = true
   try {
-    view.value = await getLedgerIntegrity(limit.value)
+    // 试算平衡是全表聚合，与窗口无关，所以同样按 limit 取不平明细就够了
+    const [integrity, trial] = await Promise.all([
+      getLedgerIntegrity(limit.value),
+      getLedgerTrialBalance(limit.value)
+    ])
+    view.value = integrity
+    balance.value = trial
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
@@ -243,6 +384,14 @@ onMounted(load)
 </script>
 
 <style scoped>
+.trial-table {
+  margin-top: 16px;
+}
+
+.imbalance-table {
+  margin-top: 12px;
+}
+
 .type-tag {
   display: inline-block;
   padding: 1px 6px;

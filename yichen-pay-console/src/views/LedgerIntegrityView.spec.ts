@@ -3,8 +3,9 @@ import ElementPlus from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getLedgerIntegrityMock, pushMock } = vi.hoisted(() => ({
+const { getLedgerIntegrityMock, getLedgerTrialBalanceMock, pushMock } = vi.hoisted(() => ({
   getLedgerIntegrityMock: vi.fn(),
+  getLedgerTrialBalanceMock: vi.fn(),
   pushMock: vi.fn()
 }))
 
@@ -15,6 +16,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/console', () => ({
   getLedgerIntegrity: getLedgerIntegrityMock,
+  getLedgerTrialBalance: getLedgerTrialBalanceMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -45,6 +47,36 @@ function view(body: Partial<Record<string, unknown>> = {}) {
   }
 }
 
+/** 全账试算平衡（ADR 0090）：默认一笔平衡的账，科目净额互为相反数。 */
+function trial(body: Partial<Record<string, unknown>> = {}) {
+  return {
+    checkedEntries: 4,
+    checkedLines: 8,
+    totals: [{ currency: 'CNY', debitMinor: 28000, creditMinor: 28000, differenceMinor: 0 }],
+    imbalancedEntries: 0,
+    imbalances: [],
+    accounts: [
+      {
+        accountCode: '1101',
+        accountName: '渠道应收',
+        currency: 'CNY',
+        debitMinor: 20000,
+        creditMinor: 8000,
+        netMinor: 12000
+      },
+      {
+        accountCode: '2201',
+        accountName: '商户待结算',
+        currency: 'CNY',
+        debitMinor: 8000,
+        creditMinor: 20000,
+        netMinor: -12000
+      }
+    ],
+    ...body
+  }
+}
+
 function mountView() {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -56,14 +88,16 @@ function mountView() {
 describe('LedgerIntegrityView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    getLedgerTrialBalanceMock.mockResolvedValue(trial())
   })
 
-  it('首屏按默认 limit 拉取巡检结果', async () => {
+  it('首屏按默认 limit 同时拉取巡检与试算平衡', async () => {
     getLedgerIntegrityMock.mockResolvedValue(view())
     mountView()
     await flushPromises()
 
     expect(getLedgerIntegrityMock).toHaveBeenCalledWith(200)
+    expect(getLedgerTrialBalanceMock).toHaveBeenCalledWith(200)
   })
 
   it('展示扫描覆盖面与差异总数，四类差异固定占位', async () => {
@@ -159,6 +193,7 @@ describe('LedgerIntegrityView', () => {
     await flushPromises()
 
     expect(getLedgerIntegrityMock).toHaveBeenLastCalledWith(500)
+    expect(getLedgerTrialBalanceMock).toHaveBeenLastCalledWith(500)
   })
 
   it('支付单跳支付详情，退款单跳退款详情', async () => {
@@ -237,5 +272,75 @@ describe('LedgerIntegrityView', () => {
     const orphanLinks = rowLinks.filter((link) => link.text().includes('PO-ORPHAN'))
     expect(orphanLinks).toHaveLength(0)
     expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('试算平衡展示全表条数、逐币种借贷与科目净额', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(view())
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('全账试算平衡')
+    expect(text).toContain('全表凭证')
+    expect(text).toContain('全表分录')
+    expect(text).toContain('借贷相等')
+    expect(text).toContain('渠道应收')
+    expect(text).toContain('商户待结算')
+    // 余额是净额而不是差异：资产类正、负债类负
+    expect(text).toContain('120.00 CNY')
+    expect(text).toContain('-120.00 CNY')
+    expect(text).toContain('每张凭证内部借贷相等')
+  })
+
+  it('全表不平衡时标红差额并列出不平凭证', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(view())
+    getLedgerTrialBalanceMock.mockResolvedValue(
+      trial({
+        totals: [
+          { currency: 'CNY', debitMinor: 28000, creditMinor: 18000, differenceMinor: 10000 }
+        ],
+        imbalancedEntries: 1,
+        imbalances: [
+          {
+            entryNo: 'JE-PAY-PO-BAD-1',
+            currency: 'CNY',
+            debitMinor: 10000,
+            creditMinor: 0,
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('差额 100.00 CNY')
+    expect(text).toContain('全表任一处借贷不等')
+    expect(text).toContain('JE-PAY-PO-BAD-1')
+    expect(text).toContain('100.00 CNY')
+  })
+
+  it('未知科目回落显示编码而不报错', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(view())
+    getLedgerTrialBalanceMock.mockResolvedValue(
+      trial({
+        accounts: [
+          {
+            accountCode: '9999',
+            accountName: null,
+            currency: 'CNY',
+            debitMinor: 500,
+            creditMinor: 0,
+            netMinor: 500
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('9999')
+    expect(wrapper.text()).toContain('未知科目')
   })
 })

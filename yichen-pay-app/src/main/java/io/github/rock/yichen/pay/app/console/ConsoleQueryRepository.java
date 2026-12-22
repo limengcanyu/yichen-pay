@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.billing.ChargeStallReason;
 import io.github.rock.yichen.pay.app.billing.ChargeStallReasonResolver;
+import io.github.rock.yichen.pay.ledger.ChartOfAccounts;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -1071,6 +1072,107 @@ public class ConsoleQueryRepository {
 
     /** 一条链的巡检结果：扫了多少单、其中多少单有差异。 */
     private record LedgerScan(List<ConsoleViews.LedgerIntegrityFinding> findings, int checked) {}
+
+    /**
+     * 全账试算平衡（ADR 0090）：全表聚合，不按窗口截取——这是它与逐笔巡检的关键区别，
+     * 窗口外被改坏的分录只有这里能发现。按币种分组，跨币种金额不可相加。
+     *
+     * <p>{@code limit} 只控制不平凭证明细的返回条数，与聚合结果无关。
+     */
+    public ConsoleViews.LedgerTrialBalanceView ledgerTrialBalance(int limit) {
+        record SizeRow(int entries, int lines) {}
+        SizeRow size = jdbc.sql(
+                        """
+                        SELECT (SELECT COUNT(*) FROM journal_entry) AS entries,
+                               (SELECT COUNT(*) FROM journal_line) AS lines""")
+                .query((rs, rowNum) -> new SizeRow(rs.getInt("entries"), rs.getInt("lines")))
+                .single();
+
+        List<ConsoleViews.TrialBalanceCurrency> totals = jdbc.sql(
+                        """
+                        SELECT currency,
+                               COALESCE(SUM(amount_minor) FILTER (WHERE direction = 'DEBIT'), 0) AS debit_total,
+                               COALESCE(SUM(amount_minor) FILTER (WHERE direction = 'CREDIT'), 0) AS credit_total
+                        FROM journal_line
+                        GROUP BY currency
+                        ORDER BY currency""")
+                .query((rs, rowNum) -> {
+                    long debit = rs.getLong("debit_total");
+                    long credit = rs.getLong("credit_total");
+                    return new ConsoleViews.TrialBalanceCurrency(
+                            rs.getString("currency"), debit, credit, debit - credit);
+                })
+                .list();
+
+        // 空凭证（零分录）两边都是 0，不报不平：它的问题是「单据金额对不上 0」，
+        // 由逐笔巡检的 AMOUNT_MISMATCH 与孤儿扫描负责，这里只回答算术自洽
+        List<ConsoleViews.TrialBalanceImbalance> imbalances = jdbc.sql(
+                        """
+                        SELECT je.entry_no, je.occurred_at,
+                               COALESCE(MIN(jl.currency), '') AS currency,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                        FROM journal_entry je
+                        LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                        GROUP BY je.entry_no, je.occurred_at
+                        HAVING COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0)
+                            <> COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0)
+                        ORDER BY je.occurred_at DESC
+                        LIMIT :limit""")
+                .param("limit", limit)
+                .query((rs, rowNum) -> new ConsoleViews.TrialBalanceImbalance(
+                        rs.getString("entry_no"),
+                        rs.getString("currency"),
+                        rs.getLong("debit_total"),
+                        rs.getLong("credit_total"),
+                        rs.getTimestamp("occurred_at").toInstant()))
+                .list();
+
+        long imbalanced = jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM (
+                            SELECT je.entry_no
+                            FROM journal_entry je
+                            LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                            GROUP BY je.entry_no
+                            HAVING COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0)
+                                <> COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0)
+                        ) imbalanced""")
+                .query(Long.class)
+                .single();
+
+        // 科目净额就是余额：1101 借方累计 - 贷方累计 = 应收未结算，2201 反之 = 应付商户
+        List<ConsoleViews.TrialBalanceAccount> accounts = jdbc.sql(
+                        """
+                        SELECT account_code, currency,
+                               COALESCE(SUM(amount_minor) FILTER (WHERE direction = 'DEBIT'), 0) AS debit_total,
+                               COALESCE(SUM(amount_minor) FILTER (WHERE direction = 'CREDIT'), 0) AS credit_total
+                        FROM journal_line
+                        GROUP BY account_code, currency
+                        ORDER BY account_code, currency""")
+                .query((rs, rowNum) -> {
+                    String code = rs.getString("account_code");
+                    long debit = rs.getLong("debit_total");
+                    long credit = rs.getLong("credit_total");
+                    return new ConsoleViews.TrialBalanceAccount(
+                            code, accountName(code), rs.getString("currency"), debit, credit, debit - credit);
+                })
+                .list();
+
+        return new ConsoleViews.LedgerTrialBalanceView(
+                size.entries(), size.lines(), totals, imbalanced, imbalances, accounts);
+    }
+
+    /** 科目中文名从 {@link ChartOfAccounts} 取；未知编码返回 null，前端显示编码本身。 */
+    private static String accountName(String accountCode) {
+        if (ChartOfAccounts.CHANNEL_RECEIVABLE.code().equals(accountCode)) {
+            return ChartOfAccounts.CHANNEL_RECEIVABLE.name();
+        }
+        if (ChartOfAccounts.MERCHANT_PAYABLE.code().equals(accountCode)) {
+            return ChartOfAccounts.MERCHANT_PAYABLE.name();
+        }
+        return null;
+    }
 
     /**
      * 支付链：退款不会抹掉支付凭证，因此三个「钱已收到」的状态都要查（ADR 0063）：

@@ -1722,6 +1722,38 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/console/billing/ledger-trial-balance:
+    get:
+      tags: [控制台]
+      summary: 全账试算平衡
+      description: 全表聚合校验复式账本：逐币种比对借方合计与贷方合计、列出全表借贷不等的凭证、
+        给出按科目的借贷合计与净额（净额即余额）。与账本巡检不同，不受「最近 N 条」窗口限制，
+        覆盖全部历史。跨币种不折算，每个币种各自平衡；空凭证（零分录）不算不平。
+        只读、只报错，不提供补账动作。仅平台管理员可读（ADR 0090）。
+      operationId: consoleLedgerTrialBalance
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 不平凭证明细的返回条数（不影响聚合结果），默认 200，最大 1000
+          schema:
+            type: integer
+            default: 200
+            minimum: 1
+            maximum: 1000
+      responses:
+        '200':
+          description: 试算平衡结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerTrialBalanceView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/console/stats/daily:
     get:
       tags: [控制台]
@@ -4540,7 +4572,8 @@ components:
           description: 该类型的命中条数
     LedgerIntegrityView:
       type: object
-      required: [checkedPayments, checkedRefunds, totalFindings, byIssue, findings]
+
+      required: [checkedPayments, checkedRefunds, checkedEntries, totalFindings, byIssue, findings]
       properties:
         checkedPayments:
           type: integer
@@ -4548,6 +4581,9 @@ components:
         checkedRefunds:
           type: integer
           description: 扫描的退款单条数（不是差异数，无差异时仍非 0）
+        checkedEntries:
+          type: integer
+          description: 匹配凭证号前缀的凭证条数（孤儿扫描的覆盖面，ADR 0089）
         totalFindings:
           type: integer
           format: int64
@@ -4562,6 +4598,89 @@ components:
           description: 差异明细，按单据时间倒序，支付链与退款链合并后返回
           items:
             $ref: '#/components/schemas/LedgerIntegrityFinding'
+    TrialBalanceCurrency:
+      type: object
+      description: 一个币种的借贷合计；differenceMinor 非 0 即全表不平衡。
+      required: [currency, debitMinor, creditMinor, differenceMinor]
+      properties:
+        currency:
+          type: string
+        debitMinor:
+          type: integer
+          format: int64
+        creditMinor:
+          type: integer
+          format: int64
+        differenceMinor:
+          type: integer
+          format: int64
+    TrialBalanceImbalance:
+      type: object
+      description: 一张借贷不等的凭证，全表扫描所得。
+      required: [entryNo, currency, debitMinor, creditMinor, occurredAt]
+      properties:
+        entryNo:
+          type: string
+        currency:
+          type: string
+        debitMinor:
+          type: integer
+          format: int64
+        creditMinor:
+          type: integer
+          format: int64
+        occurredAt:
+          type: string
+          format: date-time
+    TrialBalanceAccount:
+      type: object
+      description: 一个科目的借贷合计与净额；accountName 对未知科目为 null。
+      required: [accountCode, currency, debitMinor, creditMinor, netMinor]
+      properties:
+        accountCode:
+          type: string
+        accountName:
+          type: string
+          nullable: true
+        currency:
+          type: string
+        debitMinor:
+          type: integer
+          format: int64
+        creditMinor:
+          type: integer
+          format: int64
+        netMinor:
+          type: integer
+          format: int64
+    LedgerTrialBalanceView:
+      type: object
+      description: 全账试算平衡结果；limit 只限制 imbalances 条数，聚合结果与之无关（ADR 0090）。
+      required: [checkedEntries, checkedLines, totals, imbalancedEntries, imbalances, accounts]
+      properties:
+        checkedEntries:
+          type: integer
+          description: 全表凭证数
+        checkedLines:
+          type: integer
+          description: 全表分录数
+        totals:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrialBalanceCurrency'
+        imbalancedEntries:
+          type: integer
+          format: int64
+          description: 全表借贷不等的凭证数
+        imbalances:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrialBalanceImbalance'
+        accounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrialBalanceAccount'
+
     ConsoleOverviewView:
       type: object
       required: [asOf, bizDate, payments, refunds, recon, ledger, webhook, charge]

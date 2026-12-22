@@ -414,6 +414,43 @@ public final class ConsoleViews {
     public record LedgerIntegrityBucket(String issue, long count) {}
 
     /**
+     * 全账试算平衡（ADR 0090）：一次聚合覆盖全部历史，不受逐笔巡检的窗口限制。
+     *
+     * <p>按币种分组是因为 {@code amount_minor} 跨币种不可相加；每个币种各自应当借贷相等。
+     * {@code accounts} 是科目净额（余额），不是差异——资产类天然借方大于贷方。
+     */
+    public record LedgerTrialBalanceView(
+            /** 全表凭证数（{@code journal_entry}）。 */
+            int checkedEntries,
+            /** 全表分录数（{@code journal_line}）。 */
+            int checkedLines,
+            /** 按币种的借贷合计与差额，差额非 0 即全表不平衡。 */
+            List<TrialBalanceCurrency> totals,
+            /** 全表借贷不等的凭证数；{@code imbalances} 是它的明细（受 limit 限制）。 */
+            long imbalancedEntries,
+            List<TrialBalanceImbalance> imbalances,
+            List<TrialBalanceAccount> accounts) {}
+
+    /** 一个币种的借贷合计；{@code differenceMinor = debitMinor - creditMinor}，非 0 即异常。 */
+    public record TrialBalanceCurrency(String currency, long debitMinor, long creditMinor, long differenceMinor) {}
+
+    /** 一张借贷不等的凭证：全表扫描，与逐笔巡检的窗口无关。 */
+    public record TrialBalanceImbalance(
+            String entryNo, String currency, long debitMinor, long creditMinor, Instant occurredAt) {}
+
+    /**
+     * 一个科目的借贷合计与净额；{@code netMinor} 按科目方向理解（资产类借减贷、负债类贷减借），
+     * 这里直接给 {@code debitMinor - creditMinor}，方向由 {@code accountName} 与常识判断。
+     */
+    public record TrialBalanceAccount(
+            String accountCode,
+            String accountName,
+            String currency,
+            long debitMinor,
+            long creditMinor,
+            long netMinor) {}
+
+    /**
      * 账本一致性巡检（ADR 0063、ADR 0089）：最近 N 条成功单据里，凭证缺失、借贷不平或金额不符的清单。
      * 只读、只报错，不提供补账动作；金额是最小货币单位的原始值。
      *

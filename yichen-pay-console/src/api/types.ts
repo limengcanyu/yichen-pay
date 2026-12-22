@@ -790,8 +790,44 @@ export interface LedgerIntegrityView {
   findings: LedgerIntegrityFinding[]
 }
 
-/** 退款详情里的来源支付单摘要：完整信息去支付详情看（ADR 0065）。 */
-export interface PaymentBrief {
+/** 一个币种的借贷合计；differenceMinor 非 0 即全表不平衡（ADR 0090）。 */
+export interface TrialBalanceCurrency {
+  currency: string
+  debitMinor: number
+  creditMinor: number
+  differenceMinor: number
+}
+
+/** 一张借贷不等的凭证：全表扫描，与逐笔巡检的窗口无关。 */
+export interface TrialBalanceImbalance {
+  entryNo: string
+  currency: string
+  debitMinor: number
+  creditMinor: number
+  occurredAt: string
+}
+
+/** 一个科目的净额（余额）。accountName 对未知科目为 null，前端回落显示编码。 */
+export interface TrialBalanceAccount {
+  accountCode: string
+  accountName?: string | null
+  currency: string
+  debitMinor: number
+  creditMinor: number
+  netMinor: number
+}
+
+/** 全账试算平衡结果：limit 只限制 imbalances 条数，聚合结果与之无关（ADR 0090）。 */
+export interface LedgerTrialBalanceView {
+  checkedEntries: number
+  checkedLines: number
+  totals: TrialBalanceCurrency[]
+  imbalancedEntries: number
+  imbalances: TrialBalanceImbalance[]
+  accounts: TrialBalanceAccount[]
+}
+
+/** 退款详情里的来源支付单摘要：完整信息去支付详情看（ADR 0065）。 */ export interface PaymentBrief {
   id: string
   merchantOrderNo: string
   amountMinor: number

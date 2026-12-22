@@ -13,6 +13,10 @@
 
 ### 变更
 
+- M61-3 全账试算平衡与科目净额（ADR 0090）：新增 `GET /api/console/billing/ledger-trial-balance`，逐币种
+  校验全表借方合计等于贷方合计、列出全表借贷不等的凭证（不受逐笔巡检窗口限制），并给出按科目的借贷合计与
+  净额——项目第一次有余额视图。`limit` 只限制不平凭证明细条数，聚合结果与之无关；科目中文名走
+  `ChartOfAccounts`，未知编码为 `null`。前端并入账本巡检页，不新增路由
 - M61-2 巡检补「孤儿凭证」方向（ADR 0089）：新增 `ORPHAN_ENTRY` 差异类型，从 `journal_entry` 出发按凭证号
   剥出单号 `LEFT JOIN` 支付单 / 退款单，业务单不存在即报孤儿——此前「单被误删、凭证还在」在所有视图里
   都看不出来。`LedgerIntegrityView` 增加 `checkedEntries`（看过的凭证条数）；孤儿不参与商户切片（凭证没有

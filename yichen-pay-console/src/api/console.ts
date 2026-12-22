@@ -26,6 +26,7 @@ import type {
   InvoiceSummary,
   InvoiceSummaryQuery,
   LedgerIntegrityView,
+  LedgerTrialBalanceView,
   Merchant,
   MerchantApiKey,
   RefundOverview,
@@ -430,6 +431,14 @@ export async function getChargeAttemptSummary(): Promise<ChargeStallSummary> {
 /** 账本一致性巡检：最近 N 条成功单据与凭证的比对结果，仅平台管理员可读（ADR 0063）。 */
 export async function getLedgerIntegrity(limit = 200): Promise<LedgerIntegrityView> {
   const { data } = await http.get<LedgerIntegrityView>('/billing/ledger-integrity', {
+    params: { limit }
+  })
+  return data
+}
+
+/** 全账试算平衡（ADR 0090）：全表聚合，limit 只限制不平凭证明细条数。 */
+export async function getLedgerTrialBalance(limit = 200): Promise<LedgerTrialBalanceView> {
+  const { data } = await http.get<LedgerTrialBalanceView>('/billing/ledger-trial-balance', {
     params: { limit }
   })
   return data

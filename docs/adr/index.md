@@ -93,6 +93,7 @@
 | [0087](0087-frontend-dependency-upgrade-route.md) | 前端依赖主版本升级分三层（构建与测试栈 → Vue 运行时 → lint），TypeScript 主版本暂不升并由 Dependabot 忽略：`typescript-eslint` peer 上限 `<6.1.0`、`vue-router 5` 要求 `vite >=7`（M60） | 已采纳 |
 | [0088](0088-ledger-integrity-monitor.md) | 账本一致性巡检定时化：复用 M49 扫描、Gauge/Counter 双轨指标、状态切换才告警、只发现不处置（M61-1） | 已采纳 |
 | [0089](0089-orphan-ledger-entry.md) | 巡检反向补「孤儿凭证」：从凭证号剥单号 LEFT JOIN 业务单，`ORPHAN_ENTRY` 排第四、不参与商户切片、前端不可点（M61-2） | 已采纳 |
+| [0090](0090-ledger-trial-balance.md) | 全账试算平衡：按币种校验全表借贷相等、全表不平凭证、科目净额（首个余额视图），独立端点并入巡检页（M61-3） | 已采纳 |
 
 ## 约定
 

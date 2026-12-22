@@ -89,6 +89,17 @@ public class ConsoleBillingController {
         return queryRepository.ledgerIntegrity(null, Math.max(1, Math.min(limit, 1000)));
     }
 
+    /**
+     * 全账试算平衡（ADR 0090）：全表聚合，与逐笔巡检的窗口无关。
+     *
+     * <p>只读、不写审计；{@code limit} 只限制不平凭证明细条数（默认 200、上限 1000），
+     * 不改变聚合结果。含全平台金额，同巡检一样只给平台管理员。
+     */
+    @GetMapping("/billing/ledger-trial-balance")
+    public ConsoleViews.LedgerTrialBalanceView ledgerTrialBalance(@RequestParam(defaultValue = "200") int limit) {
+        return queryRepository.ledgerTrialBalance(Math.max(1, Math.min(limit, 1000)));
+    }
+
     /** 订阅分页列表：商户用户只看本商户，管理员可传 merchantId 收窄。 */
     @GetMapping("/billing/subscriptions")
     public ConsoleViews.PageResponse<ConsoleViews.SubscriptionRow> listSubscriptions(

@@ -96,7 +96,7 @@
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1 … M59-5） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
-| M61 | 账本巡检：定时化、告警、孤儿凭证 | ✅ 已完成（M61-1、M61-2） |
+| M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡 | ✅ 已完成（M61-1、M61-2、M61-3） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1030,6 +1030,24 @@ ORDER BY` 看似没事，
   否则新枚举不会进指标。测试：`LedgerIntegrityIntegrationTest` 10 例（新增支付单被删 → 孤儿且方向相反、
   退款单被删 → 孤儿且不能被同时算成缺失；原第一例 buckets 断言 3 → 4）、`LedgerIntegrityView.spec.ts` 7 例
   （新增孤儿行无链接无跳转）；前端 174 例全绿。
+- M61-3 全账试算平衡与科目净额（ADR 0090）：M49 与 M61-2 都只看**最近 N 条**，一张三个月前被改坏的分录
+  不在窗口里、也不让任何单据状态异常，就此成为盲区。补一条不依赖单号规则、不依赖窗口、不需要业务外键的
+  算术校验：**全表借方合计必须等于全表贷方合计**（逐币种）。`GET /api/console/billing/ledger-trial-balance?limit=`
+  （`PLATFORM_ADMIN`，与巡检同权限），`ConsoleQueryRepository.ledgerTrialBalance` 四条 SQL：全表
+  `journal_entry` / `journal_line` 条数、按 `currency` 的借贷合计、全表借贷不等的凭证（`GROUP BY je.entry_no`
+  + `HAVING`，与窗口无关）、按 `(account_code, currency)` 的借贷合计。**按币种分组不可省**：`amount_minor`
+  跨币种相加是错的，`journal_line` 没有汇率表也不做折算，每个币种各自平衡。**科目净额就是余额**——
+  1101 借减贷为应收未结算、2201 贷减借为应付商户，两者互为相反数是正常的，所以科目级只展示不断言
+  （资产类借贷相等反而说明记错）。**空凭证不算不平**：`LEFT JOIN` 后零分录凭证是 `0 = 0`，它的问题是
+  「单据金额对不上 0」，归 `AMOUNT_MISMATCH` / `ORPHAN_ENTRY`，试算平衡只回答算术自洽不重复报。
+  科目中文名走 `ChartOfAccounts` 常量映射，未知编码给 `null`、前端回落显示编码，新增科目不必改 SQL。
+  前端并入 `/billing/ledger-integrity` 页（不新增路由与菜单）：首屏 `Promise.all` 并发拉两个接口，
+  区间块给全表凭证/分录、逐币种借贷与差额（非 0 标红）、不平凭证数，下面两张表分别是科目净额与不平凭证明细。
+  **`limit` 语义不同**：巡检的 `limit` 是扫描窗口，这里的 `limit` 只限制不平凭证明细条数，聚合结果与之无关，
+  所以刻意拆成两个端点而不是给同一个 `limit` 两种含义。测试：`LedgerTrialBalanceIntegrationTest` 6 例
+  （空账零值、支付退款后借贷相等且科目净额互为相反数、删贷方分录后全表不平衡、**窗口外的坏凭证巡检看不到
+  而试算平衡能看到**、未知科目名为 null、未登录 401）、`LedgerIntegrityView.spec.ts` 10 例（新增试算平衡
+  数字与科目净额、不平衡标红与明细、未知科目回落）；后端 395 → 401 例、前端 174 → 177 例。
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：
