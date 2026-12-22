@@ -72,10 +72,15 @@ public class ConsoleReconciliationController {
     public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconciliationBatches(
             @AuthenticationPrincipal ConsoleUser user,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate bizDate,
+            @RequestParam(required = false) String provider,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return queryRepository.listReconBatches(
-                ConsoleSupport.tenantScope(user), bizDate, ConsoleSupport.page(page), ConsoleSupport.pageSize(size));
+                ConsoleSupport.tenantScope(user),
+                bizDate,
+                ConsoleSupport.blankToNull(provider),
+                ConsoleSupport.page(page),
+                ConsoleSupport.pageSize(size));
     }
 
     /**

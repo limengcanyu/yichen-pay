@@ -99,7 +99,8 @@ describe('ReconciliationListView', () => {
     expect(listBatchesMock).toHaveBeenCalledWith({
       page: 0,
       size: 20,
-      bizDate: undefined
+      bizDate: undefined,
+      provider: undefined
     })
     expect(wrapper.text()).toContain('RB-1')
     expect(wrapper.text()).toContain('2026-12-16')
@@ -199,7 +200,8 @@ describe('ReconciliationListView', () => {
     expect(listBatchesMock).toHaveBeenCalledWith({
       page: 0,
       size: 20,
-      bizDate: days[6].date
+      bizDate: days[6].date,
+      provider: undefined
     })
     expect(wrapper.text()).toContain(`仅看 ${days[6].date} 的业务日`)
   })
@@ -223,7 +225,12 @@ describe('ReconciliationListView', () => {
     const { wrapper } = mountView()
     await flushPromises()
 
-    expect(listBatchesMock).toHaveBeenCalledWith({ page: 0, size: 20, bizDate: day })
+    expect(listBatchesMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      bizDate: day,
+      provider: undefined
+    })
     expect(wrapper.text()).toContain(`仅看 ${day} 的业务日`)
 
     const tag = wrapper.findComponent(ElTag)
@@ -234,7 +241,8 @@ describe('ReconciliationListView', () => {
     expect(listBatchesMock).toHaveBeenLastCalledWith({
       page: 0,
       size: 20,
-      bizDate: undefined
+      bizDate: undefined,
+      provider: undefined
     })
   })
 
@@ -245,5 +253,73 @@ describe('ReconciliationListView', () => {
 
     expect(wrapper.text()).toContain('暂无对账批次')
     expect(wrapper.text()).toContain('共 0 个批次')
+  })
+
+  it('输入渠道后回到第 1 页、写地址栏并按渠道重查（ADR 0082）', async () => {
+    const { wrapper } = mountView()
+    await flushPromises()
+    replaceMock.mockClear()
+    listBatchesMock.mockClear()
+
+    const input = wrapper.findAllComponents({ name: 'ElInput' })[0]
+    input.vm.$emit('update:modelValue', ' stripe ')
+    input.vm.$emit('change')
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith({ query: { provider: 'stripe' } })
+    expect(listBatchesMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      bizDate: undefined,
+      provider: 'stripe'
+    })
+  })
+
+  it('从 URL 带渠道进入时首屏就按渠道查，清空回到全量', async () => {
+    routeState.query = { provider: 'fake' }
+    const { wrapper } = mountView()
+    await flushPromises()
+
+    expect(listBatchesMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      bizDate: undefined,
+      provider: 'fake'
+    })
+
+    const input = wrapper.findAllComponents({ name: 'ElInput' })[0]
+    input.vm.$emit('update:modelValue', '')
+    input.vm.$emit('clear')
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenLastCalledWith({ query: {} })
+    expect(listBatchesMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      bizDate: undefined,
+      provider: undefined
+    })
+  })
+
+  it('业务日与渠道可叠加：两个条件一起写进地址栏', async () => {
+    const day = isoDaysAgo(2)
+    routeState.query = { bizDate: day }
+    const { wrapper } = mountView()
+    await flushPromises()
+    replaceMock.mockClear()
+    listBatchesMock.mockClear()
+
+    const input = wrapper.findAllComponents({ name: 'ElInput' })[0]
+    input.vm.$emit('update:modelValue', 'stripe')
+    input.vm.$emit('change')
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith({ query: { bizDate: day, provider: 'stripe' } })
+    expect(listBatchesMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      bizDate: day,
+      provider: 'stripe'
+    })
   })
 })

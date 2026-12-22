@@ -248,6 +248,8 @@ export interface BatchQuery {
   size: number
   /** 精确单日（ADR 0071），给趋势柱下钻用；不是区间。 */
   bizDate?: string
+  /** 渠道等值筛选（ADR 0082）：与 bizDate 相乘才钉死单批，未知渠道返回 0 条。 */
+  provider?: string
 }
 
 export async function listBatches(query: BatchQuery): Promise<PageResult<ReconBatch>> {

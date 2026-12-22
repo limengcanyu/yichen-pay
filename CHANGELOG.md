@@ -7,6 +7,10 @@
 
 ### 变更
 
+- M57-4 批次按渠道筛选：`GET /api/console/reconciliation/batches` 新增 `provider` 等值可选筛选，与 `bizDate`
+  相乘定位单批（`(biz_date, provider)` 是唯一键）；未知渠道返回 0 条而不是 400——渠道是数据不是枚举。
+  商户视角的计数与明细同步加条件。控制台筛选条改为常驻并加渠道输入框，筛选写进地址栏 `?bizDate=&provider=`，
+  换渠道回到第 1 页；不新增索引（唯一约束前缀已可用）。契约只加参数（ADR 0082）
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），与
   `updated_at` 解耦——补写备注也会推后 `updated_at`，不能当处置时间；迁移从 `audit_log` 取最早一条
   `RECON_TICKET_RESOLVE` 回填历史处理人，回填不到保持 `NULL`（前端显示「历史工单」）。写入只在

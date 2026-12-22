@@ -61,7 +61,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
-| `GET` | `/api/console/reconciliation/batches?bizDate=` | 批次按单个业务日收窄（趋势柱下钻用） |
+| `GET` | `/api/console/reconciliation/batches?bizDate=&provider=` | 批次按单个业务日 / 渠道收窄（趋势柱下钻、定位单渠道批次） |
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
 | `POST` | `/api/console/reconciliation/tickets/resolve` | 批量处理差异工单（三段结果，备注必填，仅平台管理员） |
 | `GET` | `/api/console/reconciliation/tickets/aging` | 工单账龄四档积压（四档固定全量返回，商户切片） |
@@ -237,6 +237,14 @@ Swagger Editor、Postman 或 Apifox 调试。
   处理人，`resolved_at` 用 `updated_at` 近似——审计可能已被保留期任务清掉（ADR 0026），回填不到就保持 `NULL`，
   前端显示「历史工单」。列表新增 `resolvedBy` **精确等值**筛选（不做 LIKE：`zhang` 不该命中 `zhangwei`），
   不提供处理人下拉候选接口（候选要从审计里猜，不如让运营直接填）；状态机、时间线、单条备注语义都不动
+- 批次按渠道筛选（ADR 0082）：`GET /api/console/reconciliation/batches` 新增 `provider` **等值**筛选，
+  与 `bizDate` 相乘——批次的唯一键就是 `(biz_date, provider)`，两个条件一起才钉死单批，否则同一天各渠道的
+  批次在列表里混排。**未知渠道返回 0 条而不是 400**：渠道是数据不是枚举（适配器可插拔），维护白名单会让
+  刚接入的渠道「筛不出还报错」。条件写法沿用 `(CAST(:provider AS text) IS NULL OR provider = :provider)`，
+  不在 text block 后面拼 `WHERE`（ADR 0071 的坑）；商户视角 `COUNT` 与明细两条 SQL 同步加条件，否则分页会错位。
+  不新增索引：`uk_recon_batch (biz_date, provider)` 的前缀在带 `bizDate` 时已可用，`provider` 基数极低。
+  前端筛选条常驻一个渠道输入框（不做候选下拉端点，同 ADR 0081），`provider` 与 `bizDate` 一起写进地址栏，
+  换渠道重置到第 1 页
 - 对账趋势下钻（ADR 0071）：`GET /api/console/reconciliation/batches` 新增可选 `bizDate`，**精确到单个
   业务日而不是区间**——对账的钻取单位就是「这一天这批」，区间语义只留在趋势端点。条件写成
   `(CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))` 而不是拼 `WHERE`：text block

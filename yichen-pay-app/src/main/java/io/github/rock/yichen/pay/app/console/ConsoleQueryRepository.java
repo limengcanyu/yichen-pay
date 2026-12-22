@@ -474,12 +474,13 @@ public class ConsoleQueryRepository {
      * 而这类错误只在空条件时暴露（AGENTS 里 `:merchantIdGROUP` 那个坑的同类）。
      */
     public ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listReconBatches(
-            String merchantId, LocalDate bizDate, int page, int size) {
+            String merchantId, LocalDate bizDate, String provider, int page, int size) {
         if (merchantId != null) {
-            return listMerchantReconBatches(merchantId, bizDate, page, size);
+            return listMerchantReconBatches(merchantId, bizDate, provider, page, size);
         }
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("bizDate", bizDate);
+        params.put("provider", provider);
         params.put("limit", size);
         params.put("offset", (long) page * size);
 
@@ -487,8 +488,10 @@ public class ConsoleQueryRepository {
                         """
                         SELECT COUNT(*) FROM recon_batch
                         WHERE (CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))
+                          AND (CAST(:provider AS text) IS NULL OR provider = :provider)
                         """)
                 .param("bizDate", bizDate)
+                .param("provider", provider)
                 .query(Long.class)
                 .single();
 
@@ -498,6 +501,7 @@ public class ConsoleQueryRepository {
                                created_at, completed_at
                         FROM recon_batch
                         WHERE (CAST(:bizDate AS date) IS NULL OR biz_date = CAST(:bizDate AS date))
+                          AND (CAST(:provider AS text) IS NULL OR provider = :provider)
                         ORDER BY biz_date DESC, created_at DESC
                         LIMIT :limit OFFSET :offset
                         """)
@@ -510,10 +514,11 @@ public class ConsoleQueryRepository {
 
     /** 商户视角：只返回包含本商户明细的批次，汇总数按本商户明细重算。 */
     private ConsoleViews.PageResponse<ConsoleViews.ReconBatchRow> listMerchantReconBatches(
-            String merchantId, LocalDate bizDate, int page, int size) {
+            String merchantId, LocalDate bizDate, String provider, int page, int size) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("merchantId", merchantId);
         params.put("bizDate", bizDate);
+        params.put("provider", provider);
         params.put("limit", size);
         params.put("offset", (long) page * size);
 
@@ -523,9 +528,11 @@ public class ConsoleQueryRepository {
                         FROM recon_batch b
                         JOIN recon_item i ON i.batch_id = b.id AND i.merchant_id = :merchantId
                         WHERE (CAST(:bizDate AS date) IS NULL OR b.biz_date = CAST(:bizDate AS date))
+                          AND (CAST(:provider AS text) IS NULL OR b.provider = :provider)
                         """)
                 .param("merchantId", merchantId)
                 .param("bizDate", bizDate)
+                .param("provider", provider)
                 .query(Long.class)
                 .single();
 
@@ -539,6 +546,7 @@ public class ConsoleQueryRepository {
                         FROM recon_batch b
                         JOIN recon_item i ON i.batch_id = b.id AND i.merchant_id = :merchantId
                         WHERE (CAST(:bizDate AS date) IS NULL OR b.biz_date = CAST(:bizDate AS date))
+                          AND (CAST(:provider AS text) IS NULL OR b.provider = :provider)
                         GROUP BY b.id
                         ORDER BY b.biz_date DESC, b.created_at DESC
                         LIMIT :limit OFFSET :offset

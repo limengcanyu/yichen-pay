@@ -87,9 +87,19 @@
     </div>
 
     <div class="panel">
-      <div v-if="bizDate" class="filter-bar">
-        <el-tag closable type="warning" @close="clearBizDate">仅看 {{ bizDate }} 的业务日</el-tag>
-        <span class="hint">关闭标签回到全部批次</span>
+      <div class="filter-bar">
+        <el-input
+          v-model="provider"
+          placeholder="按渠道筛选，如 stripe"
+          clearable
+          style="width: 200px"
+          @change="applyProvider"
+          @clear="applyProvider"
+        />
+        <el-tag v-if="bizDate" closable type="warning" @close="clearBizDate">
+          仅看 {{ bizDate }} 的业务日
+        </el-tag>
+        <span class="hint">业务日与渠道相乘定位单批 · 清空即回到全部</span>
       </div>
       <el-table v-loading="loading" :data="rows" empty-text="暂无对账批次">
         <el-table-column label="批次号" min-width="220">
@@ -200,6 +210,8 @@ const statsDays = ref<ReconciliationDailyRow[]>([])
 const statsLoading = ref(false)
 /** 趋势柱点下来的锁定业务日；来自地址栏，刷新与分享都能复现同一视角。 */
 const bizDate = ref(typeof route.query.bizDate === 'string' ? route.query.bizDate : '')
+/** 渠道筛选（ADR 0082）：等值、可选，与 bizDate 相乘钉死单批；也来自地址栏。 */
+const provider = ref(typeof route.query.provider === 'string' ? route.query.provider : '')
 const page = ref(0)
 const size = ref(20)
 const total = ref(0)
@@ -215,7 +227,8 @@ async function load(): Promise<void> {
     const data = await listBatches({
       page: page.value,
       size: size.value,
-      bizDate: bizDate.value || undefined
+      bizDate: bizDate.value || undefined,
+      provider: provider.value.trim() || undefined
     })
     rows.value = data.items
     total.value = data.total
@@ -290,8 +303,23 @@ function clearBizDate(): void {
   load()
 }
 
+/** 换渠道必须回到第 1 页：否则会停在「上一筛选项」的页码上看到空表。 */
+function applyProvider(): void {
+  provider.value = provider.value.trim()
+  page.value = 0
+  syncQuery()
+  load()
+}
+
 function syncQuery(): void {
-  router.replace({ query: bizDate.value ? { bizDate: bizDate.value } : {} })
+  const query: Record<string, string> = {}
+  if (bizDate.value) {
+    query.bizDate = bizDate.value
+  }
+  if (provider.value.trim()) {
+    query.provider = provider.value.trim()
+  }
+  router.replace({ query })
 }
 
 const statsTotal = computed(() =>

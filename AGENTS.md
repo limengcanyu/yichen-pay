@@ -92,7 +92,7 @@
 | M54 | 对账差错处置闭环 | ✅ 已完成（M54-1） |
 | M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
-| M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3） |
+| M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -858,6 +858,21 @@ ORDER BY` 看似没事，
   测试 `ReconTicketDetailIntegrationTest` 加 2 例（支付单反查 + 本地无单为 null、退款单经支付单取渠道）；
   前端详情页「本地单号」行按 `kind` 跳 `payment-detail` / `refund-detail`，spec +3 例。
   设计取舍见 `docs/adr/0076-recon-ticket-local-order.md`
+- M57-4 批次按渠道筛选：`GET /api/console/reconciliation/batches` 加 `provider` **等值可选**筛选，
+  与 `bizDate` 相乘——`(biz_date, provider)` 是批次唯一键，两个条件一起才钉死单批；**未知渠道返回 0 条而不是
+  400**（渠道是数据不是枚举，适配器可插拔，白名单会让新渠道「筛不出还报错」）。条件写成
+  `(CAST(:provider AS text) IS NULL OR provider = :provider)`，不在 text block 后拼 `WHERE`（ADR 0071 的坑）；
+  `ConsoleQueryRepository.listReconBatches` 签名加 `provider`，**平台侧 COUNT + 明细、商户侧 COUNT + 明细
+  四条 SQL 都要加**，漏一条会让 total 与列表不一致、分页错位。**不新增索引**：`uk_recon_batch
+  (biz_date, provider)` 前缀已可用，`provider` 基数极低。前端 `ReconciliationListView` 筛选条改为常驻
+  （原本 `v-if="bizDate"` 时才出现），加渠道输入框，`syncQuery()` 改成按需拼 `bizDate` + `provider` 两个
+  query（原来是 `bizDate ? {bizDate} : {}` 三目）；换渠道要 `page = 0`，否则停在上一筛选的页码上看到空表；
+  渠道用输入框不做下拉候选端点（同 ADR 0081）。`openapi.yaml` 的 `paths` 仍 84，只加参数。
+  测试：`ReconBatchProviderFilterIntegrationTest` 4 例（管理员按渠道 + 与 bizDate 相乘 + 越界分页、
+  未知渠道 0 条 + 空白串当未传 + 大小写敏感、商户视角按渠道切、未登录 401）；前端
+  `ReconciliationListView.spec.ts` 从 8 例到 11 例（输入渠道回第 1 页并写地址栏、URL 带渠道首屏即生效且
+  清空回全量、业务日与渠道叠加），4 处既有 `toHaveBeenCalledWith` 精确断言补 `provider: undefined`。
+  设计取舍见 `docs/adr/0082-console-recon-batch-provider-filter.md`
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：
@@ -1217,13 +1232,17 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 ./mvnw -pl yichen-pay-core test                                # 单模块测试
 ./mvnw -pl yichen-pay-core -Dtest=PaymentOrderTest test        # 单个测试类
 ./mvnw package -DskipTests                                     # 打包
-./mvnw spotless:apply                                          # 格式化 Java（palantir-java-format）
-./mvnw spotless:check                                          # 校验 Java 格式（verify 阶段自动执行）
+./mvnw spotless:apply                                          # 格式化 Java（palantir-java-format，必须 JDK 21）
+./mvnw spotless:check                                          # 校验 Java 格式（verify 阶段自动执行，必须 JDK 21）
 ./mvnw -Dskip.console=true test                                # 跳过控制台构建，只跑后端（首次构建会下载 Node 并 npm ci）
 docker compose up -d                                        # 启动本地 PostgreSQL
 ./mvnw -pl yichen-pay-app spring-boot:run                      # 启动服务
 .venv-docs/bin/mkdocs build --strict                        # 构建文档站（需先 pip install -r requirements-docs.txt）
 ```
+
+**spotless 也必须在 JDK 21 下跑**：在 JDK 25 下 palantir-java-format 会抛
+`NoSuchMethodError: Log$DeferredDiagnosticHandler.getDiagnostics()`，看起来像格式问题、其实是插件与 JDK 不兼容；
+用 `| tail` 看结果时还会被尾部 WARNING 顶掉真实错误，判断成败要 `echo ${PIPESTATUS[0]}` 而不是 `$?`。
 
 前端检查在 `yichen-pay-console` 目录执行：
 

@@ -2049,6 +2049,12 @@ paths:
             「这一天这批」，区间语义留在 `/api/console/reconciliation/daily`。与其他条件并存，
             省略表示不限日期；格式非法返回 400。
           schema: {type: string, format: date}
+        - name: provider
+          in: query
+          description: |
+            按渠道**等值**筛选（ADR 0082）。批次唯一键是 `(biz_date, provider)`，与 `bizDate` 一起就能钉死
+            单批。渠道是数据不是枚举（适配器可插拔），未知取值返回 0 条而不是 400；大小写敏感。空白串按未传处理。
+          schema: {type: string}
       responses:
         '200':
           description: 分页结果
