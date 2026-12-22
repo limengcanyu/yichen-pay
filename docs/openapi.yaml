@@ -109,6 +109,34 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '502':
           $ref: '#/components/responses/ChannelError'
+  /api/payments/{id}/close:
+    post:
+      tags: [支付]
+      summary: 关闭未支付的支付单
+      description: |
+        只处理 `CREATED` / `PAYING`：先在渠道侧取消，成功后才落本地 `CLOSED`（ADR 0083）。
+        `FAILED` / `CLOSED` 幂等返回当前单；已支付或退款中返回 409，应走退款。
+        关单后迟到的成功通知不会让单据复活，资金差异由对账 `CHANNEL_ONLY` 暴露。
+      operationId: closePayment
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: 关单结果（当前支付单详情）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 单已支付/退款中，或渠道拒绝取消
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          $ref: '#/components/responses/ChannelError'
   /api/notifications/{provider}:
     post:
       tags: [通知]

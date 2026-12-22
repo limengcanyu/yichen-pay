@@ -57,6 +57,17 @@ public interface PaymentApplicationService {
     /** 查询支付单详情（不限制商户，供内部与后台使用）。 */
     PaymentDetail queryPayment(String paymentOrderId);
 
+    /**
+     * 关闭未支付的支付单（ADR 0083）。
+     * <p>
+     * 只处理 {@code CREATED} / {@code PAYING}：先在渠道侧取消，成功后才落本地 {@code CLOSED}；
+     * {@code FAILED} / {@code CLOSED} 幂等返回当前单；已支付或退款中抛
+     * {@link io.github.rock.yichen.pay.app.payment.PaymentCloseRejectedException}。
+     *
+     * @param merchantId 商户范围，为空表示不限制（平台密钥或开放模式）
+     */
+    PaymentDetail closePayment(String merchantId, String paymentOrderId);
+
     /** 按商户查询支付单详情，跨商户按不存在处理。 */
     PaymentDetail queryPayment(String merchantId, String paymentOrderId);
 

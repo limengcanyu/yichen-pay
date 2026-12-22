@@ -60,6 +60,13 @@ public class PaymentController {
         return new IdResponse(refundId);
     }
 
+    @PostMapping("/{id}/close")
+    public PaymentApplicationService.PaymentDetail close(
+            @PathVariable String id,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        return service.closePayment(merchantId, id);
+    }
+
     public record CreatePaymentRequest(
             String merchantOrderNo, long amountMinor, String currency, String subject, String idempotencyKey) {}
 

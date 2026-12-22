@@ -22,6 +22,8 @@ public class FakePaymentGateway implements PaymentGateway {
     private final Map<String, CreateRequest> requests = new ConcurrentHashMap<>();
     /** 假渠道侧退款，按退款单号索引。 */
     private final Map<String, ChannelRefund> refunds = new ConcurrentHashMap<>();
+    /** 已关闭的渠道交易号；关单幂等，重复关闭不产生新状态。 */
+    private final java.util.Set<String> closedTradeNos = ConcurrentHashMap.newKeySet();
 
     public FakePaymentGateway(FakeChannelStatementProvider statements) {
         this.statements = statements;
@@ -65,9 +67,23 @@ public class FakePaymentGateway implements PaymentGateway {
         });
     }
 
+    /**
+     * 关闭渠道订单（ADR 0083）。
+     * <p>
+     * 交易号以 {@code uncancelable-} 开头时抛不可重试异常，模拟「意图已被确认成功、渠道拒绝取消」，
+     * 供集成测试覆盖「关单失败不改本地状态」这条路径。其余情况记入已关闭集合，重复关闭幂等。
+     */
     @Override
     public void close(String channelTradeNo) {
-        // 假渠道无需关单
+        if (channelTradeNo.startsWith("uncancelable-")) {
+            throw new ChannelException("假渠道拒绝关闭（意图已成功）: " + channelTradeNo, false);
+        }
+        closedTradeNos.add(channelTradeNo);
+    }
+
+    /** 渠道侧是否已关闭某交易号，供测试断言。 */
+    public boolean isClosed(String channelTradeNo) {
+        return closedTradeNos.contains(channelTradeNo);
     }
 
     @Override

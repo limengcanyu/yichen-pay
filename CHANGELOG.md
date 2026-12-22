@@ -7,6 +7,12 @@
 
 ### 变更
 
+- M58-1 未支付支付单的关单：新增 `POST /api/payments/{id}/close`。只处理 `CREATED` / `PAYING`，
+  `FAILED` / `CLOSED` 幂等返回、已支付与退款中返回 409（应走退款）。顺序是**先渠道、后本地**（与退款相反）：
+  渠道取消成功才落本地 `CLOSED`；渠道拒绝取消返回 409 且本地不动，渠道临时故障返回 502 可重试；没有渠道交易号
+  时直接本地关闭。Stripe 关单区分「已 canceled 幂等成功」与「已 succeeded 不可重试」；fake 渠道交易号
+  `uncancelable-` 前缀模拟拒绝。关单后迟到的成功通知不会让单据复活，只记 WARN 与
+  `yichen_payments_late_callbacks_total`，资金差异由对账 `CHANNEL_ONLY` 暴露（ADR 0083）
 - M57-4 批次按渠道筛选：`GET /api/console/reconciliation/batches` 新增 `provider` 等值可选筛选，与 `bizDate`
   相乘定位单批（`(biz_date, provider)` 是唯一键）；未知渠道返回 0 条而不是 400——渠道是数据不是枚举。
   商户视角的计数与明细同步加条件。控制台筛选条改为常驻并加渠道输入框，筛选写进地址栏 `?bizDate=&provider=`，

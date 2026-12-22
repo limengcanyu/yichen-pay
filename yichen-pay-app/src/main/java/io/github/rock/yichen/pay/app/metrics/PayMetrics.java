@@ -37,6 +37,12 @@ public class PayMetrics {
     /** 退款失败次数。 */
     private final Counter refundsFailed;
 
+    /** 支付单关闭次数（ADR 0083）。 */
+    private final Counter paymentsClosed;
+
+    /** 关单后仍收到成功通知的次数；非零表示有资金到了已关闭的单，需靠对账处置（ADR 0083）。 */
+    private final Counter paymentsLateCallbacks;
+
     public PayMetrics(MeterRegistry registry, JdbcOutboxRepository outbox, WebhookProperties webhook, Clock clock) {
         this.registry = registry;
         this.outbox = outbox;
@@ -47,6 +53,10 @@ public class PayMetrics {
         this.paymentsFailed = counter(registry, "failed");
         this.refundsSucceeded = refundCounter(registry, "succeeded");
         this.refundsFailed = refundCounter(registry, "failed");
+        this.paymentsClosed = counter(registry, "closed");
+        this.paymentsLateCallbacks = Counter.builder("yichen.payments.late_callbacks")
+                .description("支付单关闭后仍收到成功通知的次数")
+                .register(registry);
 
         for (String status : OUTBOX_STATUSES) {
             Gauge.builder("yichen.outbox.events", outbox, repo -> countByStatus(repo, status))
@@ -72,6 +82,14 @@ public class PayMetrics {
 
     public void paymentFailed() {
         paymentsFailed.increment();
+    }
+
+    public void paymentClosed() {
+        paymentsClosed.increment();
+    }
+
+    public void paymentLateCallback() {
+        paymentsLateCallbacks.increment();
     }
 
     public void refundSucceeded() {

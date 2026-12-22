@@ -103,9 +103,47 @@ public class StripePaymentGateway implements PaymentGateway, ChannelStatementPor
                 response.toString());
     }
 
+    /**
+     * 关闭 PaymentIntent（ADR 0083）。语义与其它调用不同，因此不用通用的 {@code postForm}：
+     * <ul>
+     *   <li>2xx 视为关单成功；</li>
+     *   <li>4xx 且错误体里 {@code payment_intent.status = canceled} 视为已关闭，按幂等成功返回；</li>
+     *   <li>其它 4xx（典型是 {@code payment_intent_unexpected_state}，意图已被确认成功）抛不可重试异常，
+     *       由业务层转成 409，不落本地关闭；</li>
+     *   <li>5xx / 429 / IO 抛可重试异常，本地不动，调用方重试即可。</li>
+     * </ul>
+     */
     @Override
     public void close(String channelTradeNo) {
-        postForm("/v1/payment_intents/" + channelTradeNo + "/cancel", Map.of());
+        HttpRequest request = requestBuilder("/v1/payment_intents/" + channelTradeNo + "/cancel")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(encode(Map.of())))
+                .build();
+        HttpResponse<String> response = sendRaw(request);
+        int status = response.statusCode();
+        if (status < 300) {
+            return;
+        }
+        String body = response.body();
+        if (status >= 400 && status < 500 && "canceled".equals(paymentIntentStatus(body))) {
+            // 已经关闭过：渠道是一个状态机，重复取消等于同一结果
+            return;
+        }
+        boolean retryable = status >= 500 || status == 429;
+        throw new ChannelException("Stripe 关单失败: " + status + " " + body, retryable);
+    }
+
+    /** 从错误体里取 {@code error.payment_intent.status}；结构不符时返回空串。 */
+    private String paymentIntentStatus(String body) {
+        try {
+            return readTree(body)
+                    .path("error")
+                    .path("payment_intent")
+                    .path("status")
+                    .asText("");
+        } catch (RuntimeException ex) {
+            return "";
+        }
     }
 
     @Override

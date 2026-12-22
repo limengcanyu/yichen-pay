@@ -15,6 +15,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/payments` | 创建支付单（按幂等键去重） |
 | `GET` | `/api/payments/{id}` | 查询支付单 |
 | `POST` | `/api/payments/{id}/refunds` | 发起全额或部分退款 |
+| `POST` | `/api/payments/{id}/close` | 关闭未支付的支付单（先渠道后本地，幂等） |
 | `POST` | `/api/notifications/{provider}` | 接收渠道异步通知（适配器验签） |
 | `POST` | `/api/reconciliation/batches?bizDate=YYYY-MM-DD` | 触发日终对账 |
 | `GET` | `/api/reconciliation/batches/{batchId}` | 查询批次明细与差错工单 |
@@ -400,3 +401,14 @@ Swagger Editor、Postman 或 Apifox 调试。
 - fake：仅本地演示，报文格式 `orderNo=PO-xxx&status=SUCCEEDED`
 
 重复通知幂等，只有 `PAYING` 状态的支付单会推进状态。
+
+## 关单（ADR 0083）
+
+`POST /api/payments/{id}/close` 把放弃支付的单收敛到 `CLOSED`：
+
+- 只处理 `CREATED` / `PAYING`；`FAILED` / `CLOSED` 幂等返回当前单；已支付或退款中返回 409，应走退款
+- 顺序是**先渠道、后本地**：渠道取消成功才落本地 `CLOSED`；渠道拒绝取消返回 409，本地保持原状；
+  渠道临时故障返回 502，可重试
+- `CREATED` 且无渠道交易号时直接本地关闭，不调渠道
+- 关单成功后迟到的成功通知**不会让单据复活**，只记 WARN 与 `yichen_payments_late_callbacks_total`；
+  资金差异由对账 `CHANNEL_ONLY` 暴露，走工单处置

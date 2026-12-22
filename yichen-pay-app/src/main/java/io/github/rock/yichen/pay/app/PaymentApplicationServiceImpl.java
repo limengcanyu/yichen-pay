@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app;
 
 import io.github.rock.yichen.pay.app.metrics.PayMetrics;
+import io.github.rock.yichen.pay.app.payment.PaymentCloseRejectedException;
 import io.github.rock.yichen.pay.app.refund.RefundProperties;
 import io.github.rock.yichen.pay.core.billing.Invoice;
 import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
@@ -8,6 +9,7 @@ import io.github.rock.yichen.pay.core.billing.PaymentMethod;
 import io.github.rock.yichen.pay.core.billing.Subscription;
 import io.github.rock.yichen.pay.core.billing.SubscriptionStatus;
 import io.github.rock.yichen.pay.core.money.Money;
+import io.github.rock.yichen.pay.core.payment.IllegalStateTransitionException;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
 import io.github.rock.yichen.pay.core.payment.PaymentStatus;
@@ -578,6 +580,15 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
         // 重复通知幂等：只有支付中的单才允许推进状态
         if (order.status() != PaymentStatus.PAYING) {
+            // 关单后迟到的成功通知：不复活已关闭的单（ADR 0083），只留观测，资金差异交给对账
+            if (order.status() == PaymentStatus.CLOSED && notification.succeeded()) {
+                log.warn(
+                        "已关闭的支付单收到成功通知，保持 CLOSED，差异待对账处置: orderNo={}, provider={}, tradeNo={}",
+                        order.id(),
+                        provider,
+                        notification.channelTradeNo());
+                metrics.paymentLateCallback();
+            }
             return;
         }
 
@@ -648,6 +659,59 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     public PaymentDetail queryPayment(String merchantId, String paymentOrderId) {
         requirePaymentOwnership(merchantId, paymentOrderId);
         return toDetail(requirePaymentOrder(paymentOrderId));
+    }
+
+    /**
+     * 关单：先渠道、后本地（ADR 0083）。
+     * <p>
+     * 顺序刻意与退款相反：关单没有资金流出，先落本地 {@code CLOSED} 会造出「渠道仍可支付、本地已关闭」
+     * 的窗口，而迟到的成功回调在 {@code CLOSED} 上不会被接受。渠道拒绝时不改本地状态。
+     */
+    @Override
+    public PaymentDetail closePayment(String merchantId, String paymentOrderId) {
+        requirePaymentOwnership(merchantId, paymentOrderId);
+        PaymentOrder order = requirePaymentOrder(paymentOrderId);
+
+        // 已收敛到终态：幂等返回，不再打渠道
+        if (order.status() == PaymentStatus.FAILED || order.status() == PaymentStatus.CLOSED) {
+            return toDetail(order);
+        }
+        if (order.status() != PaymentStatus.CREATED && order.status() != PaymentStatus.PAYING) {
+            throw new PaymentCloseRejectedException("支付单已支付或退款中，不能关单，请走退款: " + paymentOrderId);
+        }
+
+        String tradeNo = order.channelTradeNo();
+        if (tradeNo != null && !tradeNo.isBlank()) {
+            PaymentGateway gateway = gateways.require(order.provider());
+            try {
+                gateway.close(tradeNo);
+            } catch (ChannelException ex) {
+                if (ex.retryable()) {
+                    throw ex;
+                }
+                throw new PaymentCloseRejectedException(
+                        "渠道拒绝关闭支付单: " + paymentOrderId + "（" + ex.getMessage() + "），请先查询结果或等待渠道通知");
+            }
+        }
+
+        PaymentDetail detail;
+        try {
+            detail = transactions.execute(status -> {
+                PaymentOrder latest = requirePaymentOrder(paymentOrderId);
+                if (latest.status() == PaymentStatus.FAILED || latest.status() == PaymentStatus.CLOSED) {
+                    return toDetail(latest);
+                }
+                latest.close(clock.instant());
+                paymentOrders.update(latest);
+                return toDetail(latest);
+            });
+        } catch (IllegalStateTransitionException ex) {
+            // 关单与回调并发：回调先拿到结果，单子已不是可关闭状态
+            throw new PaymentCloseRejectedException("支付单已获得渠道结果，不能关单: " + paymentOrderId);
+        }
+        log.info("支付单已关闭: orderNo={}, provider={}, merchant={}", paymentOrderId, order.provider(), merchantId);
+        metrics.paymentClosed();
+        return detail;
     }
 
     private PaymentDetail toDetail(PaymentOrder order) {

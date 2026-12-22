@@ -93,6 +93,7 @@
 | M55 | 差异工单详情与追溯 | ✅ 已完成（M55-1、M55-2） |
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
+| M58 | 支付单关单 | 🔄 进行中（M58-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -873,6 +874,23 @@ ORDER BY` 看似没事，
   `ReconciliationListView.spec.ts` 从 8 例到 11 例（输入渠道回第 1 页并写地址栏、URL 带渠道首屏即生效且
   清空回全量、业务日与渠道叠加），4 处既有 `toHaveBeenCalledWith` 精确断言补 `provider: undefined`。
   设计取舍见 `docs/adr/0082-console-recon-batch-provider-filter.md`
+- M58-1 未支付支付单的关单：`CLOSED` 状态、`PaymentOrder.close()`、`PaymentGateway.close()` 从 M0/M1 起
+  就在，但**没有任何用例与端点**，未支付的单只能永远挂在 `CREATED` / `PAYING`。新增
+  `POST /api/payments/{id}/close` 与 `PaymentApplicationService.closePayment(merchantId, orderNo)`：
+  `CREATED` / `PAYING` 走关单，`FAILED` / `CLOSED` **幂等返回**当前单（不再打渠道），已支付与退款中抛
+  `PaymentCloseRejectedException` → 409（应走退款）。**顺序是「先渠道、后本地」，与退款相反**：关单没有资金
+  流出，先落本地 `CLOSED` 会造出「渠道仍可支付、本地已关闭」窗口，而迟到的成功回调在 `CLOSED` 上不被接受；
+  先关渠道最坏只是「渠道关了、本地还 PAYING」，可重试。`channelTradeNo` 为空时不调渠道直接关闭；渠道不可重试
+  异常（Stripe 的 `payment_intent_unexpected_state`）转 409、本地不动，可重试异常（5xx/429/IO）原样抛 502。
+  `StripePaymentGateway.close` 因此不再走通用 `postForm`：2xx 成功，4xx 且 `error.payment_intent.status =
+  canceled` 视为已关闭（幂等），其它 4xx 不可重试。`FakePaymentGateway.close` 记已关闭集合，交易号
+  `uncancelable-` 前缀抛不可重试异常供测试覆盖失败路径。**关单后迟到的成功通知不复活单据**：`applyNotification`
+  遇到 `CLOSED` + `succeeded` 只记 WARN 与 `yichen.payments.late_callbacks`（新增 Counter；
+  `yichen.payments` 增 `result=closed`），资金差异交给对账 `CHANNEL_ONLY` + 工单，不加表不加字段。
+  鉴权/限流/CSRF 前缀（`/api/payments/**`）已覆盖，无需改安全配置。测试：`PaymentCloseIntegrationTest` 7 例
+  （渠道与本地双关 + 指标、幂等、迟到回调保持 CLOSED 且不记账、已支付 409、渠道拒绝后仍 PAYING、
+  `CREATED` 无交易号直接关、商户越权 404）+ `StripeCloseTest` 4 例（2xx、已 canceled 幂等、已 succeeded
+  不可重试、5xx 可重试）。设计取舍见 `docs/adr/0083-payment-order-close.md`
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：
