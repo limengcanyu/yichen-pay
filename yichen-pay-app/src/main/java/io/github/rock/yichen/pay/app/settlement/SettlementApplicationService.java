@@ -32,6 +32,15 @@ public interface SettlementApplicationService {
      */
     SettlementBatch settle(String batchId, String scopeMerchantId);
 
+    /**
+     * 冲红：{@code SETTLED → REVERSED}（ADR 0095）。
+     *
+     * <p>写一张反向凭证 {@code JE-UNSETTLE-<批次号>}（借 {@code 1101} / 贷 {@code 2201}，金额取批次净额），
+     * 并释放区间与明细，使同区间可以重新生成一批正确的批次。净额为 0 的批次没有凭证可反向，只转状态。
+     * 出账之后这是唯一的纠错路径：不改历史分录、不作废。</p>
+     */
+    SettlementBatch reverse(String batchId, String reason, String scopeMerchantId);
+
     /** 作废批次并释放占用的凭证：{@code DRAFT|CONFIRMED → VOID}。 */
     SettlementBatch voidBatch(String batchId, String reason, String scopeMerchantId);
 

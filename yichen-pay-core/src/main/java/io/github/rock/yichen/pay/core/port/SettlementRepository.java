@@ -36,6 +36,14 @@ public interface SettlementRepository {
      */
     void voidAndRelease(SettlementBatch batch);
 
+    /**
+     * 冲红批次并释放它占用的凭证（同一事务，ADR 0095）。
+     *
+     * <p>与作废分开命名：冲红只允许从 {@code SETTLED} 发起，且要连反向凭证号一起落库。
+     * 释放语义与作废相同——冲红意味着「这批数不算」，凭证必须能重新结算。</p>
+     */
+    void reverseAndRelease(SettlementBatch batch);
+
     List<SettlementBatch.Item> items(String batchId);
 
     /**

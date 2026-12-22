@@ -124,7 +124,8 @@ public class ConsoleSecurityConfig {
                                 HttpMethod.POST,
                                 "/api/console/settlements",
                                 "/api/console/settlements/*/void",
-                                "/api/console/settlements/*/settle")
+                                "/api/console/settlements/*/settle",
+                                "/api/console/settlements/*/reverse")
                         .hasRole("PLATFORM_ADMIN")
                         // 账本一致性巡检刻意只给平台管理员（ADR 0063）：账本异常属平台运维职责，
                         // 修复必然要平台介入，因此不要把它补进上面的商户只读组

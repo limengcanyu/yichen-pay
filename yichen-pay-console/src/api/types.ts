@@ -936,13 +936,18 @@ export interface Settlement {
   refundedMinor: number
   netMinor: number
   itemCount: number
-  /** SETTLED 是终态：钱已出账，改数走冲红而不是作废。 */
-  status: 'DRAFT' | 'CONFIRMED' | 'SETTLED' | 'VOID'
+  /** REVERSED 是终态：出账之后唯一允许的纠错是冲红（ADR 0095），改数不能改历史凭证。 */
+  status: 'DRAFT' | 'CONFIRMED' | 'SETTLED' | 'REVERSED' | 'VOID'
   voidReason: string | null
   /** 出账时间；未出账为 null。 */
   settledAt: string | null
   /** 结算凭证号 JE-SETTLE-<批次号>；净额为 0 的出账没有凭证，为 null。 */
   journalEntryNo: string | null
+  /** 冲红时间；未冲红为 null。 */
+  reversedAt: string | null
+  /** 反向凭证号 JE-UNSETTLE-<批次号>；零净额批次冲红没有凭证，为 null。 */
+  reversalEntryNo: string | null
+  reversalReason: string | null
   createdAt: string
   updatedAt: string
 }

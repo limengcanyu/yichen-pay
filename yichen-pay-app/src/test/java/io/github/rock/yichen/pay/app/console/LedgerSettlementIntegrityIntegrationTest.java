@@ -133,6 +133,61 @@ class LedgerSettlementIntegrityIntegrationTest extends AbstractPostgresIntegrati
         assertEquals(null, finding.get("merchantId"), "凭证没有商户，孤儿无法归属");
     }
 
+    @Test
+    @DisplayName("冲红后原结算凭证仍要逐笔对得上：只改反向凭证时报金额不符（ADR 0095）")
+    void reportsReversalAmountMismatch() {
+        String batchId = reversedBatch(10_000, 4_000);
+        // 两条分录一起减 100：借贷仍相等，只有金额与净额对不上
+        jdbc.sql("UPDATE journal_line SET amount_minor = amount_minor - 100 WHERE entry_no = :entryNo")
+                .param("entryNo", "JE-UNSETTLE-" + batchId)
+                .update();
+
+        Map<String, Object> finding = findingOf(integrity(loginAdmin()), batchId);
+        assertEquals("SETTLEMENT", finding.get("orderType"));
+        assertEquals("AMOUNT_MISMATCH", finding.get("issue"));
+        assertEquals(6_000, ((Number) finding.get("expectedAmountMinor")).longValue(), "反向凭证也要冲净额那么多");
+        assertEquals(5_900, ((Number) finding.get("actualAmountMinor")).longValue(), "凭证侧按借方合计");
+    }
+
+    @Test
+    @DisplayName("冲红凭证被删时报凭证缺失：批次说钱退回去了，账上却没有这张")
+    void reportsMissingReversalEntry() {
+        String batchId = reversedBatch(10_000, 4_000);
+        jdbc.sql("DELETE FROM journal_line WHERE entry_no = :entryNo")
+                .param("entryNo", "JE-UNSETTLE-" + batchId)
+                .update();
+        jdbc.sql("DELETE FROM journal_entry WHERE entry_no = :entryNo")
+                .param("entryNo", "JE-UNSETTLE-" + batchId)
+                .update();
+
+        Map<String, Object> finding = findingOf(integrity(loginAdmin()), batchId);
+        assertEquals("SETTLEMENT", finding.get("orderType"));
+        assertEquals("MISSING_ENTRY", finding.get("issue"));
+        assertEquals(6_000, ((Number) finding.get("expectedAmountMinor")).longValue());
+        assertEquals(0, ((Number) finding.get("actualAmountMinor")).longValue());
+    }
+
+    @Test
+    @DisplayName("冲红凭证找不到批次时报孤儿：JE-UNSETTLE- 前缀剥出批次号后必须匹配到 reversal_entry_no")
+    void reportsOrphanReversalEntry() {
+        String ghost = "STL-REV" + UUID.randomUUID().toString().substring(0, 6);
+        insertEntry("JE-UNSETTLE-" + ghost, 7_000);
+
+        Map<String, Object> finding = findingOf(integrity(loginAdmin()), ghost);
+        assertEquals("SETTLEMENT", finding.get("orderType"));
+        assertEquals("ORPHAN_ENTRY", finding.get("issue"));
+        assertEquals(7_000, ((Number) finding.get("actualAmountMinor")).longValue());
+    }
+
+    /** 造一张已冲红的结算批次：出账之后再 POST 冲红。 */
+    private String reversedBatch(long paidMinor, long refundMinor) {
+        String batchId = settledBatch(paidMinor, refundMinor);
+        ResponseEntity<Map> reversed =
+                post(loginAdmin(), SETTLEMENTS + "/" + batchId + "/reverse", "{\"reason\":\"巡检用例冲红\"}");
+        assertEquals(200, reversed.getStatusCode().value(), "冲红: " + reversed.getBody());
+        return batchId;
+    }
+
     /** 造一张已出账的结算批次：先收一笔、退一笔，再生成 → 确认 → 出账。 */
     private String settledBatch(long paidMinor, long refundMinor) {
         String payment = payments.createPayment(new PaymentApplicationService.CreatePaymentCommand(

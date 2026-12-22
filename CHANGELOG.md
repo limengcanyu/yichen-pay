@@ -13,6 +13,13 @@
 
 ### 变更
 
+- M62-4 结算冲红（ADR 0095）：新增 `POST /api/console/settlements/{batchId}/reverse`，把 `SETTLED` 批次置为
+  `REVERSED` 并写 `JE-UNSETTLE-<批次号>` 反向凭证（借 1101 渠道应收 / 贷 2201 商户待结算），金额固定取批次净额、
+  请求体只收原因（1–200 字）。**这是出账之后唯一的纠错路径**：不改历史分录，只反向抵消；冲红释放明细占用的凭证、
+  「同商户同币种同区间唯一」不再把冲红批次算在内，同一区间可重新生成批次再出账。`REVERSED` 为终态，零净额批次
+  冲红只转状态不产凭证。账本巡检多认一个前缀（`JE-UNSETTLE-` 的反向凭证比对与孤儿扫描）、`REVERSED` 批次仍在
+  结算链覆盖面内；`merchant-balances` 的 `settledMinor` 改为结算类凭证借贷相抵，冲红后自动归零。控制台结算页加
+  「冲红」按钮、状态「已冲红」与反向凭证/时间/原因展示
 - M62-3 结算链进巡检（ADR 0094）：账本巡检从两条链扩到三条，`JE-SETTLE-<批次号>` 凭证与批次净额逐笔比对，
   复用既有四类差异（`MISSING_ENTRY` / `UNBALANCED_ENTRY` / `AMOUNT_MISMATCH` / `ORPHAN_ENTRY`），只把
   `orderType` 扩成 `PAYMENT` / `REFUND` / `SETTLEMENT`。覆盖面只算净额大于 0 的已出账批次（零额批次按设计无凭证），

@@ -4,16 +4,16 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listMock, detailMock, generateMock, confirmMock, settleMock, voidMock } = vi.hoisted(
-  () => ({
+const { listMock, detailMock, generateMock, confirmMock, settleMock, voidMock, reverseMock } =
+  vi.hoisted(() => ({
     listMock: vi.fn(),
     detailMock: vi.fn(),
     generateMock: vi.fn(),
     confirmMock: vi.fn(),
     settleMock: vi.fn(),
-    voidMock: vi.fn()
-  })
-)
+    voidMock: vi.fn(),
+    reverseMock: vi.fn()
+  }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -27,6 +27,7 @@ vi.mock('@/api/console', () => ({
   confirmSettlement: confirmMock,
   settleSettlement: settleMock,
   voidSettlement: voidMock,
+  reverseSettlement: reverseMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -88,6 +89,7 @@ describe('SettlementListView', () => {
     confirmMock.mockReset()
     settleMock.mockReset()
     voidMock.mockReset()
+    reverseMock.mockReset()
   })
 
   it('首屏拉取批次并展示期间、净额、凭证数与状态', async () => {
@@ -283,5 +285,73 @@ describe('SettlementListView', () => {
       periodEnd: '2026-12-08'
     })
     expect(listMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('已出账批次可以冲红：确认并填原因后调用接口并刷新列表', async () => {
+    const settled = {
+      ...draft,
+      status: 'SETTLED',
+      settledAt: '2026-12-09T02:00:00Z',
+      journalEntryNo: 'JE-SETTLE-STL-1'
+    }
+    listMock.mockResolvedValue([settled])
+    const confirmBox = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const prompt = vi
+      .spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: ' 区间选错 ' } as never)
+    reverseMock.mockResolvedValue({
+      ...settled,
+      status: 'REVERSED',
+      reversedAt: '2026-12-10T02:00:00Z',
+      reversalEntryNo: 'JE-UNSETTLE-STL-1',
+      reversalReason: '区间选错'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('button').filter((item) => item.text() === '冲红')).toHaveLength(1)
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '冲红')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(confirmBox).toHaveBeenCalled()
+    expect(prompt).toHaveBeenCalled()
+    expect(reverseMock).toHaveBeenCalledWith('STL-1', '区间选错')
+    expect(listMock).toHaveBeenCalledTimes(2)
+    confirmBox.mockRestore()
+    prompt.mockRestore()
+  })
+
+  it('已冲红批次没有冲红按钮，抽屉展示反向凭证与原因', async () => {
+    const reversed = {
+      ...draft,
+      status: 'REVERSED',
+      settledAt: '2026-12-09T02:00:00Z',
+      journalEntryNo: 'JE-SETTLE-STL-1',
+      reversedAt: '2026-12-10T02:00:00Z',
+      reversalEntryNo: 'JE-UNSETTLE-STL-1',
+      reversalReason: '区间选错'
+    }
+    listMock.mockResolvedValue([reversed])
+    detailMock.mockResolvedValue({ batch: reversed, items: [] })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已冲红')
+    expect(wrapper.findAll('button').filter((item) => item.text() === '冲红')).toHaveLength(0)
+    expect(wrapper.findAll('button').filter((item) => item.text() === '作废')).toHaveLength(0)
+
+    await wrapper
+      .findAll('.mono')
+      .find((item) => item.text() === 'STL-1')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('JE-SETTLE-STL-1')
+    expect(wrapper.text()).toContain('JE-UNSETTLE-STL-1')
+    expect(wrapper.text()).toContain('区间选错')
+    expect(wrapper.text()).toContain('已冲红：原结算凭证保留')
   })
 })

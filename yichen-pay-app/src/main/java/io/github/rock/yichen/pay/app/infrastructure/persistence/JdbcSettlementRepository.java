@@ -131,12 +131,17 @@ public class JdbcSettlementRepository implements SettlementRepository {
                         """
                         UPDATE settlement_batch
                         SET status = :status, void_reason = :voidReason, settled_at = :settledAt,
-                            journal_entry_no = :journalEntryNo, updated_at = :updatedAt, version = version + 1
+                            journal_entry_no = :journalEntryNo, reversed_at = :reversedAt,
+                            reversal_entry_no = :reversalEntryNo, reversal_reason = :reversalReason,
+                            updated_at = :updatedAt, version = version + 1
                         WHERE id = :id AND version = :version""")
                 .param("status", batch.status().name())
                 .param("voidReason", batch.voidReason())
                 .param("settledAt", batch.settledAt() == null ? null : Timestamp.from(batch.settledAt()))
                 .param("journalEntryNo", batch.journalEntryNo())
+                .param("reversedAt", batch.reversedAt() == null ? null : Timestamp.from(batch.reversedAt()))
+                .param("reversalEntryNo", batch.reversalEntryNo())
+                .param("reversalReason", batch.reversalReason())
                 .param("updatedAt", Timestamp.from(batch.updatedAt()))
                 .param("id", batch.id())
                 .param("version", batch.version())
@@ -162,7 +167,39 @@ public class JdbcSettlementRepository implements SettlementRepository {
         if (rows == 0) {
             throw new OptimisticLockConflictException("结算批次已被并发修改: " + batch.id());
         }
-        // 明细不删（要留证据），只打上释放时间：部分唯一索引随之失效，凭证可以进新批次
+        releaseItems(batch);
+    }
+
+    /**
+     * 冲红并释放（ADR 0095）：状态与冲红字段一起写，明细同样只打释放时间。
+     *
+     * <p>没有并进 {@link #voidAndRelease}：作废只要原因、冲红要原因也要反向凭证号，
+     * 合成一个「任意状态更新 + 释放」的重载会把「哪种状态该带哪些字段」降级成调用方的口头约定。</p>
+     */
+    @Override
+    public void reverseAndRelease(SettlementBatch batch) {
+        int rows = jdbc.sql(
+                        """
+                        UPDATE settlement_batch
+                        SET status = :status, reversed_at = :reversedAt, reversal_entry_no = :reversalEntryNo,
+                            reversal_reason = :reversalReason, updated_at = :updatedAt, version = version + 1
+                        WHERE id = :id AND version = :version""")
+                .param("status", batch.status().name())
+                .param("reversedAt", Timestamp.from(batch.reversedAt()))
+                .param("reversalEntryNo", batch.reversalEntryNo())
+                .param("reversalReason", batch.reversalReason())
+                .param("updatedAt", Timestamp.from(batch.updatedAt()))
+                .param("id", batch.id())
+                .param("version", batch.version())
+                .update();
+        if (rows == 0) {
+            throw new OptimisticLockConflictException("结算批次已被并发修改: " + batch.id());
+        }
+        releaseItems(batch);
+    }
+
+    /** 明细不删（要留证据），只打上释放时间：部分唯一索引随之失效，凭证可以进新批次。 */
+    private void releaseItems(SettlementBatch batch) {
         jdbc.sql(
                         "UPDATE settlement_item SET released_at = :releasedAt WHERE batch_id = :batchId AND released_at IS NULL")
                 .param("releasedAt", Timestamp.from(batch.updatedAt()))
@@ -281,6 +318,11 @@ public class JdbcSettlementRepository implements SettlementRepository {
                         ? null
                         : rs.getTimestamp("settled_at").toInstant(),
                 rs.getString("journal_entry_no"),
+                rs.getTimestamp("reversed_at") == null
+                        ? null
+                        : rs.getTimestamp("reversed_at").toInstant(),
+                rs.getString("reversal_entry_no"),
+                rs.getString("reversal_reason"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant(),
                 rs.getLong("version"));

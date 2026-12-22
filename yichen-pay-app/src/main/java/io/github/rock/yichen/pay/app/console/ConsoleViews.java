@@ -722,6 +722,12 @@ public final class ConsoleViews {
             Instant settledAt,
             /** 结算凭证号 {@code JE-SETTLE-<批次号>}；净额为 0 的出账没有凭证，为 null。 */
             String journalEntryNo,
+            /** 冲红时间；未冲红为 null（ADR 0095）。 */
+            Instant reversedAt,
+            /** 冲红凭证号 {@code JE-UNSETTLE-<批次号>}；净额为 0 的批次没有凭证可反向，为 null。 */
+            String reversalEntryNo,
+            /** 冲红原因；未冲红为 null。 */
+            String reversalReason,
             Instant createdAt,
             Instant updatedAt) {}
 
@@ -738,4 +744,7 @@ public final class ConsoleViews {
 
     /** 作废结算批次：原因必填，作废是状态不删明细。 */
     public record VoidSettlementRequest(String reason) {}
+
+    /** 冲红结算批次：原因必填；金额不在请求体里，反向凭证固定取批次净额（ADR 0095）。 */
+    public record ReverseSettlementRequest(String reason) {}
 }

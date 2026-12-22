@@ -97,7 +97,7 @@
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1 … M59-5） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 | M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额 | ✅ 已完成（M61-1 … M61-4） |
-| M62 | 结算单：批次建模、生成、确认、出账、作废、结算链巡检 | 🔄 进行中（M62-1、M62-2、M62-3 已完成） |
+| M62 | 结算单：批次建模、生成、确认、出账、冲红、作废、结算链巡检 | ✅ 已完成（M62-1 … M62-4） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1070,6 +1070,22 @@ ORDER BY` 看似没事，
   归属不落到默认商户、未登录 401）、`LedgerIntegrityView.spec.ts` 12 例；后端 401 → 407 例、前端 177 → 179 例。
   **踩坑**：`fk_payment_merchant` 让「商户被删除」造不出来，原本想测的「名称为空」用例改成了
   「退款归属原商户」——`merchantName` 仍按可空建模（只读投影不该依赖另一张表的约束保证自己非空）。
+- M62-4 结算冲红（ADR 0095）：M62-2 把 `SETTLED` 定成「不许作废」，于是金额错了巡检能报、系统内却没有纠错路径
+  （ADR 0093/0094 的已知限制）。账务标准做法是**冲红**：不改历史分录，另写一张反向凭证抵消，然后重新生成批次再出账。
+  七条决策：①反向凭证用**独立前缀** `JE-UNSETTLE-<批次号>`，绝不复用 `JE-SETTLE-`——否则巡检剥出 `RV-<批次号>`
+  会把商户净额算错、还给孤儿扫描造两条假孤儿；②借 `1101` / 贷 `2201`，金额固定取批次净额，请求体只有原因，
+  冲掉多少必须等于当初付了多少；③`SETTLED → REVERSED` 是唯一迁移且 `REVERSED` 也是终态（一张凭证只能冲一次），
+  原因必填 1–200 字（`reversal_reason`，与作废原因同取舍）；④冲红释放明细（`released_at`）并让
+  `uk_settlement_period` 排除 `REVERSED`，同区间可重新生成；⑤`merchantBalances` 的 `settled` 改成
+  **结算类凭证「借方合计 - 贷方合计」**，一个表达式同时吃掉出账与冲红，不必为冲红写第二个分支；⑥巡检覆盖面从
+  `SETTLED` 扩到 `SETTLED`+`REVERSED`（原结算凭证仍在账上要验），`REVERSED` 且有反向凭证的再单独验反向凭证，
+  孤儿扫描加第四段 `JE-UNSETTLE-`（`LEFT JOIN settlement_batch ON sb.id = 剥出批次号 AND sb.reversal_entry_no = je.entry_no`），
+  `settle_count` 计入两种前缀；⑦冲红仅 `PLATFORM_ADMIN`（与出账同权限，动钱）。零净额批次出账本来无凭证，冲红也不产凭证、
+  只转状态。**领域校验顺序**：`SettlementBatch.reverse` 先判状态机再判参数，否则对 `DRAFT` 冲红会抛
+  `IllegalArgumentException`（凭证号校验先命中）而不是 `IllegalStateTransitionException`。`SettlementBatch.restore`
+  扩到 18 参（`reversedAt` / `reversalEntryNo` / `reversalReason`）。测试 core 5 例 + ledger 2 例（现 5）+
+  `SettlementReversalIntegrationTest` 5 例 + 巡检测试 +3（反向凭证被改/被删/伪造孤儿）+ 前端 +2（191 例）；
+  openapi paths 93 → 94；设计取舍见 `docs/adr/0095-settlement-reversal.md`
 - M62-3 结算链进巡检（ADR 0094）：巡检此前只覆盖 `JE-PAY-` / `JE-REFUND-`，出账凭证与批次净额是否一致没有任何
   自动比对（M62-2 的已知限制），而这是账本唯一「钱真流出去了」的链路。**只加第三条链、不新增差异类型**：
   `SETTLEMENT` 复用既有四类，`LedgerIntegrityIssue` 与 `byIssue` 四桶顺序零改动，只把 `orderType` 扩成三值。

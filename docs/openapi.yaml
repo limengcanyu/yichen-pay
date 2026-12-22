@@ -2502,6 +2502,7 @@ paths:
               - SETTLEMENT_GENERATE
               - SETTLEMENT_CONFIRM
               - SETTLEMENT_SETTLE
+              - SETTLEMENT_REVERSE
               - SETTLEMENT_VOID
         - name: merchantId
           in: query
@@ -3251,6 +3252,45 @@ paths:
       responses:
         '200':
           description: 出账后的批次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/console/settlements/{batchId}/reverse:
+    post:
+      tags: [控制台]
+      summary: 冲红结算批次
+      description: '`SETTLED → REVERSED`，原因必填（1–200 字）。冲红是出账之后唯一的纠错路径（ADR 0095）：
+        不改历史凭证，另写一张借 1101 / 贷 2201 的反向凭证 `JE-UNSETTLE-<批次号>`，金额固定取批次净额
+        （请求体不给数，冲掉多少必须等于当初付了多少）；净额为 0 的批次本来就没有结算凭证，冲红只转状态不产凭证。
+        冲红同时释放明细占用的凭证，同一区间可重新生成批次再出账。仅平台管理员可调用，写 SETTLEMENT_REVERSE 审计。'
+      operationId: consoleReverseSettlement
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReverseSettlementRequest'
+      responses:
+        '200':
+          description: 冲红后的批次
           content:
             application/json:
               schema:
@@ -5014,8 +5054,8 @@ components:
           description: 明细凭证条数
         status:
           type: string
-          enum: [DRAFT, CONFIRMED, SETTLED, VOID]
-          description: SETTLED 是终态——钱已出账，改数走冲红而不是作废
+          enum: [DRAFT, CONFIRMED, SETTLED, REVERSED, VOID]
+          description: SETTLED 只能走向 REVERSED（冲红写反向凭证，ADR 0095）；REVERSED 与 VOID 都是终态
         voidReason:
           type: string
           nullable: true
@@ -5028,6 +5068,20 @@ components:
           type: string
           nullable: true
           description: 结算凭证号 JE-SETTLE-<批次号>；净额为 0 的出账没有凭证，为 null
+        reversedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 冲红时间；未冲红为 null
+        reversalEntryNo:
+          type: string
+          nullable: true
+          description: 反向凭证号 JE-UNSETTLE-<批次号>；零净额批次冲红没有凭证，为 null
+        reversalReason:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: 冲红原因；冲红不删历史凭证，原因用于事后解释为什么把出账收回
         createdAt:
           type: string
           format: date-time
@@ -5081,6 +5135,15 @@ components:
           type: string
           format: date
           description: 结束业务日（不含），必须晚于 periodStart
+    ReverseSettlementRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 冲红原因；金额不在请求体里，反向凭证固定取批次净额
     VoidSettlementRequest:
       type: object
       required: [reason]

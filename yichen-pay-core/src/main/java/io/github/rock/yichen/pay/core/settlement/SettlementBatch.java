@@ -46,6 +46,12 @@ public final class SettlementBatch {
     private Instant settledAt;
     /** 结算凭证号；净额为 0 的批次没有资金可动，为 null。 */
     private String journalEntryNo;
+    /** 冲红时间；{@code status} 为 {@code REVERSED} 时必有值（ADR 0095）。 */
+    private Instant reversedAt;
+    /** 冲红凭证号；净额为 0 的批次没有凭证可反向，为 null。 */
+    private String reversalEntryNo;
+    /** 冲红原因；{@code status} 为 {@code REVERSED} 时必有值。 */
+    private String reversalReason;
 
     private SettlementBatch(
             String id,
@@ -60,6 +66,9 @@ public final class SettlementBatch {
             String voidReason,
             Instant settledAt,
             String journalEntryNo,
+            Instant reversedAt,
+            String reversalEntryNo,
+            String reversalReason,
             Instant createdAt,
             Instant updatedAt,
             long version) {
@@ -87,6 +96,9 @@ public final class SettlementBatch {
         this.voidReason = voidReason;
         this.settledAt = settledAt;
         this.journalEntryNo = journalEntryNo;
+        this.reversedAt = reversedAt;
+        this.reversalEntryNo = reversalEntryNo;
+        this.reversalReason = reversalReason;
         this.createdAt = Objects.requireNonNull(createdAt, "创建时间不能为空");
         this.updatedAt = Objects.requireNonNull(updatedAt, "更新时间不能为空");
         this.version = version;
@@ -116,6 +128,9 @@ public final class SettlementBatch {
                 null,
                 null,
                 null,
+                null,
+                null,
+                null,
                 now,
                 now,
                 0L);
@@ -135,6 +150,9 @@ public final class SettlementBatch {
             String voidReason,
             Instant settledAt,
             String journalEntryNo,
+            Instant reversedAt,
+            String reversalEntryNo,
+            String reversalReason,
             Instant createdAt,
             Instant updatedAt,
             long version) {
@@ -151,6 +169,9 @@ public final class SettlementBatch {
                 voidReason,
                 settledAt,
                 journalEntryNo,
+                reversedAt,
+                reversalEntryNo,
+                reversalReason,
                 createdAt,
                 updatedAt,
                 version);
@@ -194,6 +215,36 @@ public final class SettlementBatch {
         transitionTo(SettlementStatus.SETTLED, now);
         this.settledAt = now;
         this.journalEntryNo = journalEntryNo;
+    }
+
+    /**
+     * 冲红：{@code SETTLED → REVERSED}，用反向凭证把出账抵消（ADR 0095）。
+     *
+     * <p>金额不在这里给：反向凭证固定取原结算凭证的金额，「冲掉多少」与「当初付了多少」永远相等。
+     * 净额为 0 的批次出账时没有凭证，冲红自然也没有，{@code reversalEntryNo} 传 null。</p>
+     *
+     * <p>原因必填：与作废同一取舍，事后要能解释「为什么把这笔钱收回来」。</p>
+     */
+    public void reverse(String reason, Instant now, String reversalEntryNo) {
+        // 状态先判：对 DRAFT 批次冲红是「状态不对」，不该被后面的字段校验抢成「参数不对」
+        if (!status.canTransitionTo(SettlementStatus.REVERSED)) {
+            throw new IllegalStateTransitionException(id, status, SettlementStatus.REVERSED);
+        }
+        String trimmed = requireText(reason, "冲红原因").trim();
+        if (trimmed.length() > 200) {
+            throw new IllegalArgumentException("冲红原因不能超过 200 字");
+        }
+        boolean hasSettlementEntry = journalEntryNo != null;
+        if (hasSettlementEntry && (reversalEntryNo == null || reversalEntryNo.isBlank())) {
+            throw new IllegalArgumentException("有结算凭证的批次冲红必须给出反向凭证号");
+        }
+        if (!hasSettlementEntry && reversalEntryNo != null) {
+            throw new IllegalArgumentException("没有结算凭证的批次冲红不应产生凭证");
+        }
+        transitionTo(SettlementStatus.REVERSED, now);
+        this.reversedAt = now;
+        this.reversalEntryNo = reversalEntryNo;
+        this.reversalReason = trimmed;
     }
 
     private void transitionTo(SettlementStatus next, Instant now) {
@@ -272,6 +323,18 @@ public final class SettlementBatch {
 
     public String journalEntryNo() {
         return journalEntryNo;
+    }
+
+    public Instant reversedAt() {
+        return reversedAt;
+    }
+
+    public String reversalEntryNo() {
+        return reversalEntryNo;
+    }
+
+    public String reversalReason() {
+        return reversalReason;
     }
 
     /** 明细行：一条账本凭证（只读投影，不是实体）。 */

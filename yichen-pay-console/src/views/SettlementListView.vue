@@ -102,6 +102,15 @@
               出账
             </el-button>
             <el-button
+              v-if="isAdmin && row.status === 'SETTLED'"
+              link
+              type="warning"
+              :loading="actingId === row.id"
+              @click="reverseRow(row)"
+            >
+              冲红
+            </el-button>
+            <el-button
               v-if="isAdmin && (row.status === 'DRAFT' || row.status === 'CONFIRMED')"
               link
               type="danger"
@@ -158,10 +167,31 @@
             <div class="label">结算凭证</div>
             <div class="value mono">{{ detail.batch.journalEntryNo || '无（净额为零）' }}</div>
           </div>
+          <div v-if="detail.batch.reversedAt" class="detail-item">
+            <div class="label">冲红时间</div>
+            <div class="value time">{{ formatTime(detail.batch.reversedAt) }}</div>
+          </div>
+          <div v-if="detail.batch.reversedAt" class="detail-item">
+            <div class="label">反向凭证</div>
+            <div class="value mono">
+              {{ detail.batch.reversalEntryNo || '无（净额为零）' }}
+            </div>
+          </div>
+          <div v-if="detail.batch.reversalReason" class="detail-item">
+            <div class="label">冲红原因</div>
+            <div class="value">{{ detail.batch.reversalReason }}</div>
+          </div>
         </div>
 
         <el-alert
-          v-if="detail.batch.status === 'SETTLED'"
+          v-if="detail.batch.status === 'REVERSED'"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="已冲红：原结算凭证保留，另有一张借 1101 / 贷 2201 的反向凭证把出账抵消；同区间已释放，可重新生成"
+        />
+        <el-alert
+          v-else-if="detail.batch.status === 'SETTLED'"
           type="success"
           :closable="false"
           show-icon
@@ -250,6 +280,7 @@ import {
   generateSettlement,
   getSettlement,
   listSettlements,
+  reverseSettlement,
   settleSettlement,
   voidSettlement
 } from '@/api/console'
@@ -262,6 +293,7 @@ const STATUS_OPTIONS = [
   { value: 'DRAFT', label: '草稿' },
   { value: 'CONFIRMED', label: '已确认' },
   { value: 'SETTLED', label: '已出账' },
+  { value: 'REVERSED', label: '已冲红' },
   { value: 'VOID', label: '已作废' }
 ]
 
@@ -270,6 +302,7 @@ const STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿',
   CONFIRMED: '已确认',
   SETTLED: '已出账',
+  REVERSED: '已冲红',
   VOID: '已作废'
 }
 
@@ -375,6 +408,44 @@ async function settleRow(row: Settlement): Promise<void> {
     const settled = await settleSettlement(row.id)
     ElMessage.success(
       settled.journalEntryNo ? `已出账，凭证 ${settled.journalEntryNo}` : '已出账（净额为零）'
+    )
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    actingId.value = ''
+  }
+}
+
+/**
+ * 冲红：已出账之后唯一的纠错路径（ADR 0095）。冲红不改历史凭证，只加一张反方向的；
+ * 冲完之后同区间能重新生成批次，走正常流程再出一次正确的账。
+ */
+async function reverseRow(row: Settlement): Promise<void> {
+  let reason = ''
+  try {
+    await ElMessageBox.confirm(
+      `确认冲掉 ${row.id} 这笔 ${formatAmount(row.netMinor, row.currency)} 的出账？` +
+        '会另写一张反向凭证（借 1101 / 贷 2201），把待结算余额还回商户；原结算凭证保留不改，' +
+        '本批次进入已冲红且不能再冲。冲红后请按正确区间重新生成批次再出账。',
+      '结算冲红',
+      { type: 'warning' }
+    )
+    const result = await ElMessageBox.prompt('冲红原因（会记入审计与批次详情）', '填写冲红原因', {
+      inputPlaceholder: '例如：区间选错，重新出账',
+      inputValidator: (value: string) => (value && value.trim() ? true : '原因必填')
+    })
+    reason = result.value.trim()
+  } catch {
+    return
+  }
+  actingId.value = row.id
+  try {
+    const reversed = await reverseSettlement(row.id, reason)
+    ElMessage.success(
+      reversed.reversalEntryNo
+        ? `已冲红，反向凭证 ${reversed.reversalEntryNo}`
+        : '已冲红（净额为零，无凭证）'
     )
     await load()
   } catch (error) {

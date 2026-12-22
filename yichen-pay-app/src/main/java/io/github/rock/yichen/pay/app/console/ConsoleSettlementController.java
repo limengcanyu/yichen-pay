@@ -131,6 +131,32 @@ public class ConsoleSettlementController {
         return toView(batch);
     }
 
+    /**
+     * 冲红：{@code SETTLED → REVERSED}，写 {@code JE-UNSETTLE-<批次号>} 反向凭证并释放区间。只允许平台管理员。
+     *
+     * <p>出账之后唯一的纠错路径（ADR 0095）：金额固定取批次净额，请求体只带原因——冲掉多少必须等于当初付了多少。
+     * 冲红后同区间可以重新生成一批正确的批次。</p>
+     */
+    @PostMapping("/settlements/{batchId}/reverse")
+    public ConsoleViews.SettlementView reverse(
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication,
+            @PathVariable String batchId,
+            @RequestBody(required = false) ConsoleViews.ReverseSettlementRequest request) {
+        SettlementBatch batch = settlements.reverse(
+                batchId, request == null ? null : request.reason(), ConsoleSupport.tenantScope(user));
+        auditRecorder.record(
+                authentication,
+                "SETTLEMENT_REVERSE",
+                "SETTLEMENT",
+                batch.id(),
+                batch.merchantId(),
+                "冲红结算批次，净额 " + batch.netMinor() + " " + batch.currency() + "，反向凭证 "
+                        + (batch.reversalEntryNo() == null ? "无（净额为零）" : batch.reversalEntryNo())
+                        + "，原因=" + batch.reversalReason());
+        return toView(batch);
+    }
+
     /** 作废并释放占用的凭证。原因必填：作废不删明细，没有原因事后无法解释。 */
     @PostMapping("/settlements/{batchId}/void")
     public ConsoleViews.SettlementView voidBatch(
@@ -179,6 +205,9 @@ public class ConsoleSettlementController {
                 batch.voidReason(),
                 batch.settledAt(),
                 batch.journalEntryNo(),
+                batch.reversedAt(),
+                batch.reversalEntryNo(),
+                batch.reversalReason(),
                 batch.createdAt(),
                 batch.updatedAt());
     }

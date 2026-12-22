@@ -720,6 +720,18 @@ export async function settleSettlement(batchId: string): Promise<Settlement> {
   return data
 }
 
+/**
+ * 结算冲红（ADR 0095）：SETTLED → REVERSED，写 JE-UNSETTLE-<批次号> 反向凭证抵消出账。
+ * 原因必填：冲红是动钱的纠错，事后必须能解释为什么。
+ */
+export async function reverseSettlement(batchId: string, reason: string): Promise<Settlement> {
+  const { data } = await http.post<Settlement>(
+    `/settlements/${encodeURIComponent(batchId)}/reverse`,
+    { reason }
+  )
+  return data
+}
+
 export async function voidSettlement(batchId: string, reason: string): Promise<Settlement> {
   const { data } = await http.post<Settlement>(`/settlements/${encodeURIComponent(batchId)}/void`, {
     reason

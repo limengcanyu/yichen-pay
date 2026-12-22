@@ -148,6 +148,28 @@ public class SettlementApplicationServiceImpl implements SettlementApplicationSe
 
     @Override
     @Transactional
+    public SettlementBatch reverse(String batchId, String reason, String scopeMerchantId) {
+        SettlementBatch batch = requireBatch(batchId, scopeMerchantId);
+        if (batch.status() != SettlementStatus.SETTLED) {
+            // 只有已出账的批次能冲红：没动过钱的批次改数走作废重生成，不需要反向凭证
+            throw new SettlementRejectedException("只有已出账的结算批次才能冲红，当前状态: " + batch.status() + " (" + batch.id() + ")");
+        }
+
+        Instant now = clock.instant();
+        String reversalEntryNo = null;
+        if (batch.netMinor() > 0) {
+            // 金额取批次净额，不接受请求体里的数：冲掉多少必须等于当初付了多少
+            reversalEntryNo = SettlementPosting.reversalEntryNo(batch.id());
+            ledger.post(SettlementPosting.reversed(
+                    batch.id(), Money.ofMinor(batch.netMinor(), Currency.getInstance(batch.currency())), now));
+        }
+        batch.reverse(reason, now, reversalEntryNo);
+        repository.reverseAndRelease(batch);
+        return batch;
+    }
+
+    @Override
+    @Transactional
     public SettlementBatch confirm(String batchId, String scopeMerchantId) {
         SettlementBatch batch = requireBatch(batchId, scopeMerchantId);
         batch.confirm(clock.instant());
