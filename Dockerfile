@@ -2,7 +2,7 @@
 
 # 构建阶段：使用 JDK 21 与 Maven 打包可执行 jar
 # 基础镜像固定 digest 保证可重复构建；升级时同步更新 tag 与 digest
-FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build
+FROM maven:3.10.2-eclipse-temurin-27@sha256:f290c21ed5f807f94c4d9cb4bfd7d73fa2be3b3905ee508130352935eea0e23f AS build
 WORKDIR /workspace
 COPY . .
 # frontend-maven-plugin 在 package 阶段构建控制台，npm 缓存单独挂载避免重复下载
