@@ -68,8 +68,11 @@ update-types: [version-update:semver-major]`，等 `typescript-eslint` 与 `vue-
 - 三个 PR 不会以「一键合并」的方式关闭，而是随对应里程碑的 `package.json` 变更由 Dependabot 自动关闭；
   在里程碑完成前它们保持 open，作为待办的可见提醒。
 - 每次升级只动一层，四项检查的失败原因面窄，修起来有明确方向（如 M60-1 的失败只会来自构建或测试环境）。
-- 已知限制：`vite 8` 要求 `node ^20.19.0 || >=22.12.0`，CI 的 `setup-node` 目前固定
-  `node-version: '20'`，需确认 20 的实际小版本满足 `^20.19`，否则 CI 会在 M60-1 之后红一次。
+- `vite 8` 要求 `node ^20.19.0 || >=22.12.0`，项目里有**两个** node 来源必须同步升级：
+  CI 的 `actions/setup-node`（已从 `20` 改 `22`）与 `yichen-pay-app/pom.xml` 中
+  `frontend-maven-plugin` 的 `nodeVersion`（`v20.18.1` → `v22.23.2`，`npmVersion` → `10.9.8`）。
+  只改前者时 `console` job 会绿，但 `docker` job 在镜像内 `mvn -DskipTests package` 阶段失败
+  （run 139 实测）。
 - 已知限制：`vue-router 5` 的 breaking change 尚未逐条核对（本项目只用 `createRouter` /
   `createWebHistory` / `beforeEach` / `:pathMatch(.*)*` 等基础能力，风险集中在守卫返回值与类型），
   M60-2 实施时以四项检查为准。

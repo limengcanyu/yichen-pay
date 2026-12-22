@@ -16,7 +16,9 @@
 - M60-1 前端构建与测试栈升级（ADR 0087）：`vite` 6.4 → 8.4、`@vitejs/plugin-vue` 5.2 → 6.1、
   `vitest` 2.1 → 5.1、`jsdom` 25 → 31。vite 8 默认换用 rolldown 打包，产物体积告警的提示文案随之变化，
   构建输出目录不变。CI 的 `setup-node` 从 20 升到 22（vite 8 要求 `^20.19.0 || >=22.12.0`）。
-  前端四项（173 例、lint、format、build）全绿
+  前端四项（173 例、lint、format、build）全绿。随包构建用的 `frontend-maven-plugin` 的
+  `nodeVersion` 同步从 `v20.18.1` 升到 `v22.23.2`（`npmVersion` 10.9.8）——这一处漏改会让 `docker`
+  任务在镜像内构建 console 时失败，与 CI 的 `setup-node` 是两个独立的 node 来源
 - M59-3 首批 Dependabot PR 验收：合并 12 个依赖升级 PR——CI actions（`checkout@v7`、`upload-artifact@v7`、
   `setup-java@v6`、`docker/login-action@v4`、`deploy-pages@v5`）、Maven 插件与 wrapper（`jacoco` 0.8.16、
   `surefire` 3.7.0、wrapper 3.10.3）、Spring Boot `4.1.3 → 4.2.1`、Jackson `2.21.8 → 2.23.1`、

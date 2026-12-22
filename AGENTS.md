@@ -957,7 +957,12 @@ ORDER BY` 看似没事，
   `vue`（vue/`vue-*`/`@vue/*`/pinia）/ `build`（vite/vitest/`@vitejs/*`/`@vitest/*`/jsdom）/ `lint`
   （eslint/`eslint-*`/`@typescript-eslint/*`/typescript-eslint/prettier），与三层升级路线一一对应。
   vite 8 默认换 rolldown 打包，产物体积告警提示变成 `build.rolldownOptions.output.codeSplitting`（配置无需改）。
-  验收：前端四项全绿（173 例、lint、format:check、build，build 2.38s）
+  验收：前端四项全绿（173 例、lint、format:check、build，build 2.38s）。**坑**：CI 的 `console` job 走
+  `setup-node@v7`（已改 22）能过，但 `docker` job 里的 console 构建来自 `frontend-maven-plugin` 自带的
+  `nodeVersion`（`yichen-pay-app/pom.xml`，原 `v20.18.1`），它不满足 vite 8 的 `^20.19.0`，镜像构建在
+  `mvn -DskipTests package` 阶段直接失败（run 139 的 annotation：`buildx failed ... exit code: 1`）。
+  修法是把 `nodeVersion` 升到 `v22.23.2`、`npmVersion` 到 `10.9.8`（与本地一致），**两个 node 来源
+  （CI action 与 Maven 插件）必须同步改，漏一个 docker job 就红**
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：
