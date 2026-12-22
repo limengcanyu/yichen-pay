@@ -74,6 +74,23 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 
 对账批次本身用控制台查看；指标只回答「有没有人欠处理」。
 
+### 账本一致性
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_ledger_integrity_enabled` | Gauge | 1 表示后台巡检启用；0 表示只有手动接口可用 |
+| `yichen_ledger_integrity_scanned` | Gauge | 最近一次巡检扫描的单据数（支付 + 退款） |
+| `yichen_ledger_integrity_findings` | Gauge | 最近一次巡检的差异总数 |
+| `yichen_ledger_integrity_alerting` | Gauge | 1 表示差异数达到阈值 |
+| `yichen_ledger_integrity_runs_total` | Counter | 巡检执行次数 |
+| `yichen_ledger_integrity_findings_detected_total{issue}` | Counter | 累计发现的差异数，按 `MISSING_ENTRY` / `UNBALANCED_ENTRY` / `AMOUNT_MISMATCH` 区分 |
+| `yichen_ledger_integrity_alerts_total` | Counter | 进入告警的次数 |
+
+**`findings` 必须与 `scanned` 一起看**：`scanned=0` 时 `findings=0` 不代表账本干净，只代表没扫到东西。
+巡检默认关闭（`yichen.ledger.integrity.enabled=false`），cron 每天 04:40，单次只扫最近
+`scan-limit`（默认 200、上限 1000）条成功单据——更老的差异属于历史数据核查，不在每日任务范围内。
+巡检只发现不处置：不补账、不开工单、不改单据状态，处置走控制台 `/billing/ledger-integrity`（ADR 0063、0088）。
+
 ### 订阅计费
 
 | 指标 | 类型 | 含义 |
@@ -177,6 +194,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `YichenChannelErrors` | 10 分钟新增超 10 次 | 按 `provider` 定位渠道，看 Stripe 返回码与网络；确认降级是否生效 |
 | `YichenRateLimitRejected` | 5 分钟拒绝超 50 次 | 区分真实攻击与阈值过低；代理后注意取到的是真实客户端 IP |
 | `YichenMerchantQuotaRejected` | 5 分钟拒绝超 50 次 | 查是否某商户流量突增，或配额配置过低；平台全局密钥不受该限制 |
+| `YichenLedgerIntegrityFindings` | 巡检启用且差异数 > 0（持续 30 分钟） | 打开 `/billing/ledger-integrity` 看单号与类型：`MISSING_ENTRY` 走补账，`AMOUNT_MISMATCH` 先查谁改了数。**不要直接改 `journal_entry` 抹平**——巡检比对的就是它 |
+| `YichenLedgerIntegrityBlind` | 巡检启用且扫描数为 0（持续 26 小时） | `scanned=0` 不是健康信号。查 cron 是否被跳过、数据库是否可写、库里是否确实没有成功单据（新环境可静音） |
 
 阈值是默认起点，不是契约。业务量变化后直接改 `alerts.yml`，不要为了「不告警」把阈值调到失效。
 

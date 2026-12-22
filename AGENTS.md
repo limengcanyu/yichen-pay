@@ -96,6 +96,7 @@
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1 … M59-5） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
+| M61 | 账本巡检定时化与告警 | ✅ 已完成（M61-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -987,6 +988,28 @@ ORDER BY` 看似没事，
   必须把 `vue-eslint-parser@^10.5.1` 一起显式声明为 devDependency 才解得开。`eslint.config.js` 的
   flat config 写法（`tseslint.config(...)` + `pluginVue.configs['flat/essential']`）在 v10 语义未变，零代码改动。
   验收：前端四项全绿（173 例、lint、format:check、build）
+- M61-1 账本一致性巡检定时化与告警（ADR 0088）：新增 `app.ledger.LedgerIntegrityMonitor` +
+  `LedgerIntegrityProperties`（`yichen.ledger.integrity.enabled` 默认 **false**、`scan-limit` 默认 200、
+  `alert-threshold` 默认 1），`@Scheduled(cron = "${yichen.ledger.integrity.cron:0 40 4 * * ?}")` 每天 04:40，
+  方法内先看 `enabled` 再跑（cron 排在已有 01:30 对账 / 03:00 逾期 / 03:30 审计清理 / 04:30 逾期收口之后）。
+  **扫描直接调 `ConsoleQueryRepository.ledgerIntegrity(null, limit)`，不复制 SQL**——M49 的凭证号关联与三类
+  差异判定顺序是踩过坑才对的（ADR 0063「只查 SUCCEEDED 导致 checkedPayments=0」），两份实现必然漂移；
+  这条依赖方向（app.ledger → app.console）是刻意接受的分层让步，ArchitectureTest 未约束 app.ledger，
+  **但不要据此往 app.ledger 里继续塞 console 依赖**。指标六条：Gauge `findings` / `scanned` / `alerting` /
+  `enabled`（`enabled` 用 `Gauge.builder(..., properties, p -> p.isEnabled() ? 1 : 0)`，否则关闭巡检时
+  规则无法区分「没扫到」与「没启用」）、Counter `runs` / `findings.detected{issue}` / `alerts`；
+  `findings` 必须与 `scanned` 一起读，`scanned=0` 时 `findings=0` 不是健康信号。告警沿用
+  `WebhookBacklogMonitor` 的状态切换模式（进入 WARN + `alerts++`、恢复 INFO、持续只 DEBUG）；
+  `findings.detected` 按 issue 打 tag（补账 vs 查改数是两种处置）。**只发现不处置**：不补账、不开工单、
+  不写审计、不改单据状态。`scan-limit` 用私有 `clampLimit` 收进 1..1000（不能复用
+  `ConsoleSupport.pageSize`，那是 1..100），**0 会让 SQL 空扫并静默变成「健康」**。
+  `deploy/observability/alerts.yml` 补 `YichenLedgerIntegrityFindings`（critical，`enabled==1 and findings>0`
+  持续 30m）与 `YichenLedgerIntegrityBlind`（warning，`enabled==1 and scanned==0` 持续 26h），
+  `docs/operations.md` 补指标表与处置行。测试 `LedgerIntegrityMonitorIntegrationTest` 5 例
+  （健康巡检 scanned=1/findings=0、告警只在切换时累加且恢复归零、limit=0 被收进 1、阈值放宽到 2 不告警、
+  开关关闭时 `scheduledCheck()` 不执行）；**`findings.detected` 跨用例共用同一 registry，只能断言增量**
+  （`detectedBefore + 1`）；基类每个方法前已全量 truncate，`@BeforeEach` 不要重复 UPDATE 残留单据，
+  只需复位 properties 并空跑一次 `checkOnce()` 清掉上一轮的告警状态。
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：

@@ -13,6 +13,12 @@
 
 ### 变更
 
+- M61-1 账本一致性巡检定时化（ADR 0088）：新增 `LedgerIntegrityMonitor`，按 cron（默认每天 04:40，
+  `yichen.ledger.integrity.enabled` 默认关闭）跑 M49 的逐笔巡检——直接复用 `ConsoleQueryRepository`
+  的扫描实现，不复制 SQL。产出 `yichen.ledger.integrity.{findings,scanned,alerting,enabled}` 四个快照与
+  `runs` / `findings.detected{issue}` / `alerts` 三条计数器；差异达阈值时进入告警并写 WARN，恢复写 INFO，
+  持续期间只记 DEBUG。只发现不处置：不补账、不开工单、不写审计、不改单据状态。
+  `deploy/observability/alerts.yml` 增加 `YichenLedgerIntegrityFindings` 与 `YichenLedgerIntegrityBlind`
 - M59-5 `spotless-maven-plugin` 2.44.2 → 3.12.0：插件跨主版本，但格式化内核 `palantirJavaFormat`
   仍固定 2.50.0，`spotless:check` 零差异、全量 `verify`（388 + 11 例）全绿。至此首轮 Dependabot 开出的
   依赖 PR 除「需人工升级的 Docker 基础镜像」外全部处置完毕
