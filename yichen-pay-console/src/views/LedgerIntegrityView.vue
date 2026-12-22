@@ -35,6 +35,11 @@
             <div class="cell-sub">仅退款成功的单</div>
           </div>
           <div class="detail-item">
+            <div class="label">已巡检结算批次</div>
+            <div class="value strong">{{ view?.checkedSettlements ?? 0 }}</div>
+            <div class="cell-sub">净额大于 0 的已出账批次</div>
+          </div>
+          <div class="detail-item">
             <div class="label">已巡检凭证</div>
             <div class="value strong">{{ view?.checkedEntries ?? 0 }}</div>
             <div class="cell-sub">孤儿扫描看过的凭证条数</div>
@@ -77,7 +82,16 @@
               >
                 {{ shortId(row.orderId) }}
               </el-link>
-              <el-link v-else type="primary" class="mono" @click="openRefund(row.orderId)">
+              <el-link
+                v-else-if="row.orderType === 'REFUND'"
+                type="primary"
+                class="mono"
+                @click="openRefund(row.orderId)"
+              >
+                {{ shortId(row.orderId) }}
+              </el-link>
+              <!-- 结算批次没有独立详情路由（只有 /settlements 页的抽屉），点过去由运营自己找批次 -->
+              <el-link v-else type="primary" class="mono" @click="openSettlements()">
                 {{ shortId(row.orderId) }}
               </el-link>
             </div>
@@ -439,7 +453,10 @@ function issuePill(issue: string): string {
 }
 
 function orderTypeLabel(orderType: string): string {
-  return orderType === 'REFUND' ? '退款' : '支付'
+  if (orderType === 'REFUND') {
+    return '退款'
+  }
+  return orderType === 'SETTLEMENT' ? '结算' : '支付'
 }
 
 function openPayment(orderId: string): void {
@@ -449,6 +466,10 @@ function openPayment(orderId: string): void {
 /** 退款单详情由 ADR 0065 补上，差异可以直接落到退款本体与它的凭证。 */
 function openRefund(orderId: string): void {
   router.push({ name: 'refund-detail', params: { id: orderId } })
+}
+
+function openSettlements(): void {
+  router.push({ name: 'settlements' })
 }
 
 async function load(): Promise<void> {

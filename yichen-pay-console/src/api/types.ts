@@ -762,9 +762,9 @@ export interface InvoiceOverview {
 export type LedgerIntegrityIssue =
   'MISSING_ENTRY' | 'UNBALANCED_ENTRY' | 'AMOUNT_MISMATCH' | 'ORPHAN_ENTRY'
 
-/** 一条账本一致性差异：成功的支付或退款单据与它应有的凭证对不上（ADR 0063）。 */
+/** 一条账本一致性差异：成功的支付、退款或已出账结算批次与它应有的凭证对不上（ADR 0063、0094）。 */
 export interface LedgerIntegrityFinding {
-  orderType: 'PAYMENT' | 'REFUND'
+  orderType: 'PAYMENT' | 'REFUND' | 'SETTLEMENT'
   orderId: string
   merchantId?: string | null
   expectedAmountMinor: number
@@ -780,10 +780,12 @@ export interface LedgerIntegrityBucket {
   count: number
 }
 
-/** 账本一致性巡检结果：checked* 是扫描条数而非差异数；checkedEntries 是孤儿扫描看过的凭证条数（ADR 0089）。 */
+/** 账本一致性巡检结果：checked* 是扫描条数而非差异数；checkedEntries 是孤儿扫描看过的凭证条数（ADR 0089）；
+ * checkedSettlements 只数净额大于 0 的已出账批次——零额批次按设计不产生凭证（ADR 0094）。 */
 export interface LedgerIntegrityView {
   checkedPayments: number
   checkedRefunds: number
+  checkedSettlements: number
   checkedEntries: number
   totalFindings: number
   byIssue: LedgerIntegrityBucket[]

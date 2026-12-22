@@ -1040,16 +1040,19 @@ public class ConsoleQueryRepository {
     /**
      * 账本一致性巡检（ADR 0063）：最近 {@code limit} 条成功单据，与按凭证号规则推导出的凭证比对。
      *
-     * <p>凭证号前缀引用 {@code PaymentPosting} 的常量（{@code PAYMENT_ENTRY_PREFIX} / {@code REFUND_ENTRY_PREFIX}），
-     * 与记账端同源。两条链分开查、各自限流，避免一次全表扫描。
+     * <p>凭证号前缀引用 {@code PaymentPosting} / {@code SettlementPosting} 的常量
+     * （{@code PAYMENT_ENTRY_PREFIX} / {@code REFUND_ENTRY_PREFIX} / {@code PAYOUT_ENTRY_PREFIX}），
+     * 与记账端同源。三条链分开查、各自限流，避免一次全表扫描。
      */
     public ConsoleViews.LedgerIntegrityView ledgerIntegrity(String merchantId, int limit) {
         LedgerScan payments = paymentLedgerFindings(merchantId, limit);
         LedgerScan refunds = refundLedgerFindings(merchantId, limit);
+        LedgerScan settlements = settlementLedgerFindings(merchantId, limit);
         LedgerScan orphans = orphanEntryFindings(merchantId, limit);
 
         List<ConsoleViews.LedgerIntegrityFinding> findings = new ArrayList<>(payments.findings());
         findings.addAll(refunds.findings());
+        findings.addAll(settlements.findings());
         findings.addAll(orphans.findings());
         findings.sort(Comparator.comparing(ConsoleViews.LedgerIntegrityFinding::occurredAt)
                 .reversed());
@@ -1068,7 +1071,13 @@ public class ConsoleQueryRepository {
         // checked* 是扫到的单据数，不是差异数：无差异时也必须如实反映巡检覆盖面；
         // checkedEntries 是孤儿扫描看过的凭证条数，与单据数分开报（ADR 0089 决策 5）
         return new ConsoleViews.LedgerIntegrityView(
-                payments.checked(), refunds.checked(), orphans.checked(), findings.size(), buckets, findings);
+                payments.checked(),
+                refunds.checked(),
+                settlements.checked(),
+                orphans.checked(),
+                findings.size(),
+                buckets,
+                findings);
     }
 
     /** 一条链的巡检结果：扫了多少单、其中多少单有差异。 */
@@ -1384,10 +1393,81 @@ public class ConsoleQueryRepository {
     }
 
     /**
+     * 结算链（ADR 0094）：已出账批次与它的 {@code JE-SETTLE-<批次号>} 凭证比对。
+     *
+     * <p><b>只看净额大于 0 的 {@code SETTLED} 批次</b>：净额为零的批次按设计不产生凭证（ADR 0093 决策 5），
+     * 把它们纳入巡检会把「按规矩没凭证」报成「凭证缺失」。{@code DRAFT} / {@code CONFIRMED} 还没动钱，也不看。
+     *
+     * <p>应记金额取批次净额（{@code paid - refunded}）而不是 {@code 2201} 余额差：出账凭证的借方就是净额，
+     * 拿余额差比会把同商户其他期间的凭证混进来。凭证侧仍按借方合计对齐，与支付/退款两链同口径。
+     */
+    private LedgerScan settlementLedgerFindings(String merchantId, int limit) {
+        // 行尾空格不能省：下面拼的是以换行开头的文本块，空格省掉会粘成 0GROUP BY
+        StringBuilder where =
+                new StringBuilder(" WHERE sb.status = 'SETTLED' AND sb.paid_minor - sb.refunded_minor > 0 ");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            // 尾随空格不能省：下面拼的是文本块，开头换行会被剥离，粘起来就成了 merchantIdGROUP
+            where.append(" AND sb.merchant_id = :merchantId ");
+            params.put("merchantId", merchantId);
+        }
+        params.put("limit", limit);
+
+        int checked = jdbc.sql("SELECT COUNT(*) FROM settlement_batch sb" + where)
+                .params(params)
+                .query(Integer.class)
+                .single();
+
+        List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
+                        """
+                        SELECT sb.id AS order_id, sb.merchant_id,
+                               sb.paid_minor - sb.refunded_minor AS expected_minor,
+                               sb.currency, sb.settled_at,
+                               je.entry_no,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                        FROM settlement_batch sb
+                        LEFT JOIN journal_entry je ON je.entry_no = sb.journal_entry_no
+                        LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                        """
+                                + where
+                                + """
+                        GROUP BY sb.id, sb.merchant_id, sb.paid_minor, sb.refunded_minor, sb.currency, sb.settled_at,
+                                 je.entry_no
+                        ORDER BY sb.settled_at DESC
+                        LIMIT :limit""")
+                .params(params)
+                .query((rs, rowNum) -> {
+                    long expected = rs.getLong("expected_minor");
+                    long debit = rs.getLong("debit_total");
+                    long credit = rs.getLong("credit_total");
+                    boolean present = rs.getString("entry_no") != null;
+                    String issue = ledgerIssue(present, debit, credit, expected);
+                    return issue == null
+                            ? null
+                            : new ConsoleViews.LedgerIntegrityFinding(
+                                    "SETTLEMENT",
+                                    rs.getString("order_id"),
+                                    rs.getString("merchant_id"),
+                                    expected,
+                                    debit,
+                                    rs.getString("currency"),
+                                    issue,
+                                    rs.getTimestamp("settled_at").toInstant());
+                })
+                .list();
+
+        List<ConsoleViews.LedgerIntegrityFinding> findings =
+                scanned.stream().filter(Objects::nonNull).toList();
+        return new LedgerScan(findings, checked);
+    }
+
+    /**
      * 孤儿凭证（ADR 0089）：与前两条链方向相反——从 {@code journal_entry} 出发，用凭证号前缀剥出单号，
      * {@code LEFT JOIN} 业务单，业务单不存在即孤儿（钱记了，单没了）。
      *
-     * <p>前缀偏移量由 {@link PaymentPosting} 的常量算出后用 {@code formatted} 填进 SQL：它是代码常量不是用户输入，
+     * <p>前缀偏移量由 {@link PaymentPosting} / {@link SettlementPosting} 的常量算出后用 {@code formatted}
+     * 填进 SQL：它是代码常量不是用户输入，
      * 而把偏移量做成绑定参数会让 PostgreSQL 在 {@code substring} 位置推断不出参数类型。**不要用字符串
      * {@code +} 拼接**——text block 会吃掉行尾空格，{@code FROM } 与数字粘成 {@code FROM8} 直接语法错。
      *
@@ -1400,21 +1480,27 @@ public class ConsoleQueryRepository {
         }
         String payPrefix = PaymentPosting.PAYMENT_ENTRY_PREFIX;
         String refundPrefix = PaymentPosting.REFUND_ENTRY_PREFIX;
+        String settlePrefix = SettlementPosting.PAYOUT_ENTRY_PREFIX;
         int payOffset = payPrefix.length() + 1;
         int refundOffset = refundPrefix.length() + 1;
+        int settleOffset = settlePrefix.length() + 1;
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("payLike", payPrefix + "%");
         params.put("refundLike", refundPrefix + "%");
         params.put("limit", limit);
 
-        record EntryCount(int pay, int refund) {}
+        params.put("settleLike", SettlementPosting.PAYOUT_ENTRY_PREFIX + "%");
+
+        record EntryCount(int pay, int refund, int settle) {}
         EntryCount checked = jdbc.sql(
                         """
                         SELECT COUNT(*) FILTER (WHERE entry_no LIKE :payLike) AS pay_count,
-                               COUNT(*) FILTER (WHERE entry_no LIKE :refundLike) AS refund_count
+                               COUNT(*) FILTER (WHERE entry_no LIKE :refundLike) AS refund_count,
+                               COUNT(*) FILTER (WHERE entry_no LIKE :settleLike) AS settle_count
                         FROM journal_entry""")
                 .params(params)
-                .query((rs, rowNum) -> new EntryCount(rs.getInt("pay_count"), rs.getInt("refund_count")))
+                .query((rs, rowNum) ->
+                        new EntryCount(rs.getInt("pay_count"), rs.getInt("refund_count"), rs.getInt("settle_count")))
                 .single();
 
         List<ConsoleViews.LedgerIntegrityFinding> findings = jdbc.sql(
@@ -1443,10 +1529,21 @@ public class ConsoleQueryRepository {
                             LEFT JOIN refund_order ro ON ro.id = substring(je.entry_no FROM %2$d)
                             WHERE je.entry_no LIKE :refundLike AND ro.id IS NULL
                             GROUP BY je.entry_no, je.created_at
+                            UNION ALL
+                            SELECT 'SETTLEMENT' AS order_type,
+                                   substring(je.entry_no FROM %3$d) AS order_id,
+                                   COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                                   MIN(jl.currency) AS currency,
+                                   je.created_at
+                            FROM journal_entry je
+                            LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                            LEFT JOIN settlement_batch sb ON sb.id = substring(je.entry_no FROM %3$d)
+                            WHERE je.entry_no LIKE :settleLike AND sb.id IS NULL
+                            GROUP BY je.entry_no, je.created_at
                         ) orphan
                         ORDER BY orphan.created_at DESC
                         LIMIT :limit"""
-                                .formatted(payOffset, refundOffset))
+                                .formatted(payOffset, refundOffset, settleOffset))
                 .params(params)
                 .query((rs, rowNum) -> new ConsoleViews.LedgerIntegrityFinding(
                         rs.getString("order_type"),
@@ -1460,7 +1557,7 @@ public class ConsoleQueryRepository {
                         LedgerIntegrityIssue.ORPHAN_ENTRY.name(),
                         rs.getTimestamp("created_at").toInstant()))
                 .list();
-        return new LedgerScan(findings, checked.pay() + checked.refund());
+        return new LedgerScan(findings, checked.pay() + checked.refund() + checked.settle());
     }
 
     /**

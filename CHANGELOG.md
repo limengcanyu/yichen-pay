@@ -13,6 +13,11 @@
 
 ### 变更
 
+- M62-3 结算链进巡检（ADR 0094）：账本巡检从两条链扩到三条，`JE-SETTLE-<批次号>` 凭证与批次净额逐笔比对，
+  复用既有四类差异（`MISSING_ENTRY` / `UNBALANCED_ENTRY` / `AMOUNT_MISMATCH` / `ORPHAN_ENTRY`），只把
+  `orderType` 扩成 `PAYMENT` / `REFUND` / `SETTLEMENT`。覆盖面只算净额大于 0 的已出账批次（零额批次按设计无凭证），
+  孤儿扫描加第三段 `UNION ALL`；`GET /api/console/billing/ledger-integrity` 的响应多出 `checkedSettlements`，
+  控制台巡检页加「已巡检结算批次」并让结算差异跳结算列表
 - M62-2 结算出账（ADR 0093）：新增 `POST /api/console/settlements/{batchId}/settle`，把 `CONFIRMED` 批次置为
   `SETTLED` 并写 `JE-SETTLE-<批次号>` 凭证（借 2201 商户待结算 / 贷 1101 渠道应收），登记出账时间。**不调用渠道
   打款**——钱由运营线下划出，端点只登记资金流出，请求体为空、金额固定取批次净额。负净额拒绝（409，留待冲抵），

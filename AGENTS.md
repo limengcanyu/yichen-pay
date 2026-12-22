@@ -97,7 +97,7 @@
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1 … M59-5） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 | M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额 | ✅ 已完成（M61-1 … M61-4） |
-| M62 | 结算单：批次建模、生成、确认、出账、作废 | 🔄 进行中（M62-1、M62-2 已完成） |
+| M62 | 结算单：批次建模、生成、确认、出账、作废、结算链巡检 | 🔄 进行中（M62-1、M62-2、M62-3 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1070,6 +1070,20 @@ ORDER BY` 看似没事，
   归属不落到默认商户、未登录 401）、`LedgerIntegrityView.spec.ts` 12 例；后端 401 → 407 例、前端 177 → 179 例。
   **踩坑**：`fk_payment_merchant` 让「商户被删除」造不出来，原本想测的「名称为空」用例改成了
   「退款归属原商户」——`merchantName` 仍按可空建模（只读投影不该依赖另一张表的约束保证自己非空）。
+- M62-3 结算链进巡检（ADR 0094）：巡检此前只覆盖 `JE-PAY-` / `JE-REFUND-`，出账凭证与批次净额是否一致没有任何
+  自动比对（M62-2 的已知限制），而这是账本唯一「钱真流出去了」的链路。**只加第三条链、不新增差异类型**：
+  `SETTLEMENT` 复用既有四类，`LedgerIntegrityIssue` 与 `byIssue` 四桶顺序零改动，只把 `orderType` 扩成三值。
+  覆盖面只算 `status='SETTLED' AND paid_minor - refunded_minor > 0`——`DRAFT`/`CONFIRMED` 没动钱、零额批次按
+  设计无凭证（ADR 0093 决策 5），扫进来会制造永远抹不掉的 `MISSING_ENTRY`；`expected` 取**批次净额**而不是
+  同商户 2201 余额差（余额差会混入同商户其他期间的凭证，永远对不上单一批次）。孤儿扫描加第三段 `UNION ALL`
+  （`JE-SETTLE-` 剥批次号后 `LEFT JOIN settlement_batch`，偏移量由 `SettlementPosting.PAYOUT_ENTRY_PREFIX`
+  用 `formatted` 填入），`settle_count` 并入 `checkedEntries`。`ConsoleViews.LedgerIntegrityView` 新增
+  `checkedSettlements`；前端巡检页加「已巡检结算批次」卡片，差异行 `SETTLEMENT` 标签为「结算」、点击只跳
+  `/settlements` 列表页（批次没有独立详情路由，详情是列表里的抽屉）；openapi 同步三处，paths 仍 93。
+  **坑**：拼接 `WHERE ... > 0` 与以换行开头的 `GROUP BY` 文本块时必须留行尾空格，否则粘成 `0GROUP BY`
+  直接 500（本次 13 个巡检测试全红都是它）；`checked*` 断言别数全局，同容器里别的类留下的批次会让数字漂，
+  按自己造的批次 id 在 findings 里定位。测试 `LedgerSettlementIntegrityIntegrationTest` 5 例 + 前端 +1；
+  设计取舍见 `docs/adr/0094-settlement-ledger-integrity.md`
 - M62-2 结算出账（ADR 0093）：账本第一次**真实减少负债与资产**，所以全部取舍都以「错了能不能看出来、
   会不会付两遍」为准。出账记**借 `2201` 商户待结算 / 贷 `1101` 渠道应收**——钱一直在渠道账户里，`1101`
   就是那笔钱的资产科目，**不新设 `1002 银行存款`**（多设科目只是让同一笔钱在两个资产科目间倒一次手）。

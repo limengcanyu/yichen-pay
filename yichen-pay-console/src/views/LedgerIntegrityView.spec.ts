@@ -37,6 +37,7 @@ function view(body: Partial<Record<string, unknown>> = {}) {
   return {
     checkedPayments: 12,
     checkedRefunds: 3,
+    checkedSettlements: 2,
     checkedEntries: 15,
     totalFindings: 0,
     byIssue: [
@@ -134,6 +135,8 @@ describe('LedgerIntegrityView', () => {
     expect(text).toContain('12')
     expect(text).toContain('已巡检退款单')
     expect(text).toContain('3')
+    expect(text).toContain('已巡检结算批次')
+    expect(text).toContain('净额大于 0 的已出账批次')
     expect(text).toContain('已巡检凭证')
     expect(text).toContain('15')
     expect(text).toContain('差异总数')
@@ -259,6 +262,45 @@ describe('LedgerIntegrityView', () => {
 
     await links[1].trigger('click')
     expect(pushMock).toHaveBeenLastCalledWith({ name: 'refund-detail', params: { id: 'RF-1' } })
+  })
+
+  it('结算批次差异标为结算，点击跳到结算列表页', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 1,
+        byIssue: [
+          { issue: 'MISSING_ENTRY', count: 1 },
+          { issue: 'UNBALANCED_ENTRY', count: 0 },
+          { issue: 'AMOUNT_MISMATCH', count: 0 },
+          { issue: 'ORPHAN_ENTRY', count: 0 }
+        ],
+        findings: [
+          {
+            orderType: 'SETTLEMENT',
+            orderId: 'STL-1',
+            merchantId: 'MRC-A',
+            expectedAmountMinor: 6000,
+            actualAmountMinor: 0,
+            currency: 'CNY',
+            issue: 'MISSING_ENTRY',
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('结算')
+    expect(text).toContain('已巡检结算批次')
+    expect(text).toContain('2')
+
+    // 结算批次没有独立详情路由，只有 /settlements 页的抽屉
+    const link = wrapper.findAll('a.el-link').find((item) => item.text().includes('STL-1'))
+    expect(link).toBeTruthy()
+    await link!.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith({ name: 'settlements' })
   })
 
   it('孤儿凭证给文本单号且不跳转，避免点进 404', async () => {

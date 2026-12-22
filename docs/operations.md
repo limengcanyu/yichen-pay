@@ -93,6 +93,10 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 `scan-limit`（默认 200、上限 1000）条成功单据——更老的差异属于历史数据核查，不在每日任务范围内。
 巡检只发现不处置：不补账、不开工单、不改单据状态，处置走控制台 `/billing/ledger-integrity`（ADR 0063、0088）。
 
+**结算链也在这套巡检里**：`JE-SETTLE-<批次号>` 凭证与批次净额逐笔比对（ADR 0094），覆盖面只算净额大于 0 的
+已出账批次——零额批次按设计不产生凭证，`DRAFT`/`CONFIRMED` 还没动钱，两者都不进扫描。所以
+`checkedSettlements` 小于「出账过的批次数」是正常的，差的就是零额批次。
+
 **窗口外的老数据靠试算平衡兜底**：同一页面的「全账试算平衡」区块调
 `GET /api/console/billing/ledger-trial-balance`，全表聚合校验「每个币种的借方合计 = 贷方合计」，
 并列出全表借贷不等的凭证，不受上面 `scan-limit` 窗口限制（ADR 0090）。它不产生指标、不进告警，

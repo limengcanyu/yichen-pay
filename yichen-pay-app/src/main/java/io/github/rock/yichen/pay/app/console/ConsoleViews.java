@@ -395,9 +395,9 @@ public final class ConsoleViews {
     public record ChargeStallSummaryView(
             long stalledInvoices, long stalledAmountMinor, List<ChargeStallBucket> buckets) {}
 
-    /** 账本一致性差异：一张成功的支付或退款单据与它应有的凭证对不上（ADR 0063）。 */
+    /** 账本一致性差异：一张成功的支付、退款或已出账结算批次与它应有的凭证对不上（ADR 0063、0094）。 */
     public record LedgerIntegrityFinding(
-            /** 单据类型：{@code PAYMENT} 或 {@code REFUND}。 */
+            /** 单据类型：{@code PAYMENT} / {@code REFUND} / {@code SETTLEMENT}。 */
             String orderType,
             String orderId,
             String merchantId,
@@ -485,11 +485,16 @@ public final class ConsoleViews {
      * 只读、只报错，不提供补账动作；金额是最小货币单位的原始值。
      *
      * <p>{@code checkedEntries} 是匹配凭证号前缀的凭证条数（孤儿扫描的覆盖面），与 {@code checkedPayments}
-     * / {@code checkedRefunds} 的单据数不是一回事：只看差异数分不清「没有孤儿」与「压根没扫凭证」。
+     * / {@code checkedRefunds} / {@code checkedSettlements} 的单据数不是一回事：
+     * 只看差异数分不清「没有孤儿」与「压根没扫凭证」。
+     *
+     * <p>{@code checkedSettlements} 只数净额大于 0 的已出账批次：净额为零的批次按设计不产生凭证
+     * （ADR 0093 决策 5），把它们算进来会让缺口看起来像异常。
      */
     public record LedgerIntegrityView(
             int checkedPayments,
             int checkedRefunds,
+            int checkedSettlements,
             int checkedEntries,
             long totalFindings,
             List<LedgerIntegrityBucket> byIssue,
