@@ -94,7 +94,7 @@
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
-| M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1、M59-2、M59-3、M59-4） |
+| M59 | 依赖与漏洞巡检常态化、集成测试共享容器、依赖升级验收 | ✅ 已完成（M59-1 … M59-5） |
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
@@ -954,6 +954,12 @@ ORDER BY` 看似没事，
   `OpenApiContractTest` 2 例、前端 `format:check`、`actionlint`（容器）全通过。**`spotless-maven-plugin` 2.44→3.12
   未合**：它跨主版本，会连带改变默认的 `google-java-format` 版本与格式基线，属于「会重排全仓 Java 代码」的变更，
   需单独立项（先跑 `spotless:check` 看差异面再决定）
+- M59-5 `spotless-maven-plugin` 2.44.2→3.12.0：**格式基线没变**，因为格式化内核是 `palantirJavaFormat`
+  且版本仍固定 2.50.0，跨主版本改的是插件自身。验收方式就是先单独跑 `spotless:check`（换版本后仍 0 差异）
+  再跑全量 `verify`（388+11 全绿）。**本地 Docker 资源不足时会伪装成代码问题**：这一轮第一次 verify 出现
+  202 处 `ConnectException: Connection refused`，原因是 24 个用户容器 + 16.8GB 构建缓存把资源吃满，
+  `docker builder prune -f` + 清理 `label=org.testcontainers=true` 残留后重跑即全绿；判定代码是否有问题前
+  先看报错是不是容器起不来
 - M60-1 前端构建与测试栈升级（ADR 0087）：`vite` 6.4→8.4、`@vitejs/plugin-vue` 5.2→6.1、`vitest` 2.1→5.1、
   `jsdom` 25→31，CI 的 `setup-node` 20→22（vite 8 engines 是 `^20.19.0 || >=22.12.0`）。**背景**：Dependabot 的
   `vue` / `tooling` 两组不能直接合并——`vue-router@5` 的 peer 是 `vite ^7.3.0 || ^8.0.0`，先合 #12 会 `npm ci`
