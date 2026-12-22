@@ -95,7 +95,7 @@
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、首批依赖升级验收 | ✅ 已完成（M59-1、M59-2、M59-3） |
-| M60 | 前端依赖主版本升级（分层推进） | ✅ **进行中**（M60-1、M60-2 已完成，M60-3 待做） |
+| M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -969,6 +969,13 @@ ORDER BY` 看似没事，
   `pinia 4` 只移除 Vue 2 支持，本项目 store 是 setup 风格（`defineStore('auth', () => {...})`），
   `vue-router 5` 的 `createRouter` / `createWebHistory` / `beforeEach` / `:pathMatch(.*)*` 用法均未变，
   唯一实测差异是 `vue-tsc` 3.x 的类型检查无新增报错。验收：前端四项全绿（173 例、lint、format:check、build）
+- M60-3 lint 工具与 TypeScript minor 升级（ADR 0087）：`eslint` 9.39→10.17、`eslint-plugin-vue` 9.33→10.14、
+  `typescript` 5.6.3→5.9.3（minor，ADR 0087 只拦 major）。**坑**：`eslint-plugin-vue@10` 的 peer 是
+  `vue-eslint-parser ^10.5.1`，而项目原来只有 9.x 的解析器（由 plugin-vue 9 传递带入），直接
+  `npm install eslint-plugin-vue@10` 会 ERESOLVE，且**先 `npm remove` 再装**也报同样的冲突——
+  必须把 `vue-eslint-parser@^10.5.1` 一起显式声明为 devDependency 才解得开。`eslint.config.js` 的
+  flat config 写法（`tseslint.config(...)` + `pluginVue.configs['flat/essential']`）在 v10 语义未变，零代码改动。
+  验收：前端四项全绿（173 例、lint、format:check、build）
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：

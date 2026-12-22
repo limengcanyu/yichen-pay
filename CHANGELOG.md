@@ -13,6 +13,11 @@
 
 ### 变更
 
+- M60-3 lint 工具与 TypeScript minor 升级（ADR 0087）：`eslint` 9.39 → 10.17、`eslint-plugin-vue`
+  9.33 → 10.14、新增显式 `vue-eslint-parser ^10.5.1`、`typescript` 5.6.3 → 5.9.3。`eslint-plugin-vue@10`
+  把解析器声明成 peer，不同时显式安装会让 `npm ci` 直接 ERESOLVE；`eslint.config.js` 的 flat config
+  写法在 v10 语义未变，零代码改动。TypeScript 只升 minor：`typescript-eslint` 的 peer 上限仍是 `<6.1.0`，
+  TS 7 由 Dependabot 忽略。前端四项全绿（173 例、lint、format:check、build）
 - M60-2 Vue 运行时与类型检查升级（ADR 0087）：`vue` 3.5.13 → 3.5.48、`vue-router` 4.5 → 5.7.6、
   `pinia` 2.3 → 4.1.1、`vue-tsc` 2.2 → 3.4.4。零业务代码改动——store 是 setup 风格，路由只用
   `createRouter` / `createWebHistory` / `beforeEach` / `:pathMatch(.*)*`，这些在 v5 语义未变。

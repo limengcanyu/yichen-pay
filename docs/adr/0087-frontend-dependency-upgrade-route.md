@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受（M60-1 已实施；M60-2、M60-3 待实施）
+已接受（M60-1、M60-2、M60-3 均已实施）
 
 ## 背景
 
@@ -73,6 +73,8 @@ update-types: [version-update:semver-major]`，等 `typescript-eslint` 与 `vue-
   `frontend-maven-plugin` 的 `nodeVersion`（`v20.18.1` → `v22.23.2`，`npmVersion` → `10.9.8`）。
   只改前者时 `console` job 会绿，但 `docker` job 在镜像内 `mvn -DskipTests package` 阶段失败
   （run 139 实测）。
+- `eslint-plugin-vue@10` 需要显式的 `vue-eslint-parser ^10.5.1`：它不在依赖树里自动满足，
+  必须写进 `devDependencies`，否则 `npm install` 阶段就 ERESOLVE（M60-3 实测）。
 - 已知限制：`vue-router 5` 的 breaking change 尚未逐条核对（本项目只用 `createRouter` /
   `createWebHistory` / `beforeEach` / `:pathMatch(.*)*` 等基础能力，风险集中在守卫返回值与类型），
   M60-2 实施时以四项检查为准。

@@ -284,10 +284,10 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M59-2 集成测试共享一个 PostgreSQL 容器：每方法前按 `information_schema` truncate 并重放平台种子，容器启动 73 次降到 1 次
   - [x] M59-3 首批 Dependabot PR 验收：12 个 PR 合并（CI actions、Maven 插件、Spring Boot 4.2.1、Jackson 2.23.1、前端补丁），
     两个 Docker 基础镜像改为人工升级（JDK 基线 + digest 固定），前端大版本组留作里程碑
-- [ ] M60 前端依赖主版本升级（分层推进，ADR 0087）
+- [x] M60 前端依赖主版本升级（分层推进，ADR 0087）
   - [x] M60-1 构建与测试栈：`vite` 8、`@vitejs/plugin-vue` 6、`vitest` 5、`jsdom` 31；CI Node 升到 22
   - [x] M60-2 Vue 运行时与类型检查：`vue` 3.5.48、`vue-router` 5、`pinia` 4、`vue-tsc` 3（零业务代码改动）
-  - [ ] M60-3 lint：`eslint` 10、`eslint-plugin-vue` 10
+  - [x] M60-3 lint 与 TypeScript minor：`eslint` 10、`eslint-plugin-vue` 10、`vue-eslint-parser` 10、`typescript` 5.9.3
 - [x] M45 账单查询与运营视角
   - [x] M45-1 账单按类型过滤：开放 API 与控制台列表支持 `kind`，控制台账单页加类型列与筛选
   - [x] M45-2 账单金额概览：服务端一次聚合按状态与类型分桶，控制台账单页顶部展示全部/待支付/已支付/补差
