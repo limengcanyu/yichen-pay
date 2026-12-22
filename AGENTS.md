@@ -95,7 +95,7 @@
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、首批依赖升级验收 | ✅ 已完成（M59-1、M59-2、M59-3） |
-| M60 | 前端依赖主版本升级（分层推进） | ✅ **进行中**（M60-1 已完成，M60-2、M60-3 待做） |
+| M60 | 前端依赖主版本升级（分层推进） | ✅ **进行中**（M60-1、M60-2 已完成，M60-3 待做） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -963,6 +963,12 @@ ORDER BY` 看似没事，
   `mvn -DskipTests package` 阶段直接失败（run 139 的 annotation：`buildx failed ... exit code: 1`）。
   修法是把 `nodeVersion` 升到 `v22.23.2`、`npmVersion` 到 `10.9.8`（与本地一致），**两个 node 来源
   （CI action 与 Maven 插件）必须同步改，漏一个 docker job 就红**
+- M60-2 Vue 运行时与类型检查升级（ADR 0087）：`vue` 3.5.13→3.5.48、`vue-router` 4.5→5.7.6、
+  `pinia` 2.3→4.1.1、`vue-tsc` 2.2→3.4.4，**零业务代码改动**。`npm ci` 现在能过是因为 M60-1 已把 vite 抬到 8
+  （`vue-router@5` 的 peer 是 `vite ^7.3.0 || ^8.0.0`，M60-1 之前单独合 #12 会 ERESOLVE）；
+  `pinia 4` 只移除 Vue 2 支持，本项目 store 是 setup 风格（`defineStore('auth', () => {...})`），
+  `vue-router 5` 的 `createRouter` / `createWebHistory` / `beforeEach` / `:pathMatch(.*)*` 用法均未变，
+  唯一实测差异是 `vue-tsc` 3.x 的类型检查无新增报错。验收：前端四项全绿（173 例、lint、format:check、build）
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：

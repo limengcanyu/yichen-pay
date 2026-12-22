@@ -13,6 +13,11 @@
 
 ### 变更
 
+- M60-2 Vue 运行时与类型检查升级（ADR 0087）：`vue` 3.5.13 → 3.5.48、`vue-router` 4.5 → 5.7.6、
+  `pinia` 2.3 → 4.1.1、`vue-tsc` 2.2 → 3.4.4。零业务代码改动——store 是 setup 风格，路由只用
+  `createRouter` / `createWebHistory` / `beforeEach` / `:pathMatch(.*)*`，这些在 v5 语义未变。
+  `vue-router@5` 的 peer 要求 `vite >=7`，因此本步必须在 M60-1 之后做。前端四项全绿（173 例、lint、
+  format:check、build）
 - M60-1 前端构建与测试栈升级（ADR 0087）：`vite` 6.4 → 8.4、`@vitejs/plugin-vue` 5.2 → 6.1、
   `vitest` 2.1 → 5.1、`jsdom` 25 → 31。vite 8 默认换用 rolldown 打包，产物体积告警的提示文案随之变化，
   构建输出目录不变。CI 的 `setup-node` 从 20 升到 22（vite 8 要求 `^20.19.0 || >=22.12.0`）。

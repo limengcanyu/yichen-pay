@@ -286,7 +286,7 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     两个 Docker 基础镜像改为人工升级（JDK 基线 + digest 固定），前端大版本组留作里程碑
 - [ ] M60 前端依赖主版本升级（分层推进，ADR 0087）
   - [x] M60-1 构建与测试栈：`vite` 8、`@vitejs/plugin-vue` 6、`vitest` 5、`jsdom` 31；CI Node 升到 22
-  - [ ] M60-2 Vue 运行时与类型检查：`vue` 3.5.48、`vue-router` 5、`pinia` 4、`vue-tsc` 3
+  - [x] M60-2 Vue 运行时与类型检查：`vue` 3.5.48、`vue-router` 5、`pinia` 4、`vue-tsc` 3（零业务代码改动）
   - [ ] M60-3 lint：`eslint` 10、`eslint-plugin-vue` 10
 - [x] M45 账单查询与运营视角
   - [x] M45-1 账单按类型过滤：开放 API 与控制台列表支持 `kind`，控制台账单页加类型列与筛选
