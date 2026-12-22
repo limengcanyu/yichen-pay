@@ -5216,8 +5216,8 @@ components:
           format: date-time
     SettlementDetailView:
       type: object
-      description: 结算批次头 + 逐凭证明细。
-      required: [batch, items]
+      description: 结算批次头 + 逐凭证明细 + 出账闸门状态（ADR 0097）。
+      required: [batch, items, blockers]
       properties:
         batch:
           $ref: '#/components/schemas/SettlementView'
@@ -5225,6 +5225,27 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SettlementItemRow'
+        blockers:
+          $ref: '#/components/schemas/SettlementBlockerView'
+    SettlementBlockerView:
+      type: object
+      description: '出账闸门（ADR 0097）：该商户该币种在该业务日区间内还有多少未闭合的对账差异。
+        为真时出账会被拦成 409；为假时只记 WARN 日志放行，前端把提示降级成提醒。'
+      required: [openDiffTickets, diffTypes, enforced]
+      properties:
+        openDiffTickets:
+          type: integer
+          minimum: 0
+          description: 区间内 OPEN 状态的差异工单条数。
+        diffTypes:
+          type: array
+          description: 差异类型（去重、稳定排序），不含条数明细；要下钻去对账工单页。
+          items:
+            type: string
+            enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
+        enforced:
+          type: boolean
+          description: 是否硬拦（`yichen.settlement.require-clean-reconciliation`，默认 true）。
     SettlementStatementView:
       type: object
       description: '结算对账单快照头（ADR 0096）。金额与批次状态都是生成时刻的复制，不会随后续冲红改变；

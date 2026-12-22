@@ -184,6 +184,13 @@
         </div>
 
         <el-alert
+          v-if="detail.blockers.openDiffTickets > 0"
+          type="error"
+          :closable="false"
+          show-icon
+          :title="blockerTitle"
+        />
+        <el-alert
           v-if="detail.batch.status === 'REVERSED'"
           type="warning"
           :closable="false"
@@ -424,6 +431,21 @@ async function openDetail(row: Settlement): Promise<void> {
     ElMessage.error(errorMessage(error))
   }
 }
+
+/**
+ * 出账闸门提示（ADR 0097）：期间内有未闭合对账差异时先说清楚，别让运营按了「出账」才看到 409。
+ * 配置成只告警时降低措辞强度——钱还是会走，只是提醒这笔数没核干净。
+ */
+const blockerTitle = computed(() => {
+  const blockers = detail.value?.blockers
+  if (!blockers || blockers.openDiffTickets === 0) {
+    return ''
+  }
+  const types = blockers.diffTypes.length > 0 ? `（${blockers.diffTypes.join('、')}）` : ''
+  return blockers.enforced
+    ? `该期间还有 ${blockers.openDiffTickets} 条对账差异未闭合${types}：出账会被拒绝，先处理差异工单`
+    : `该期间还有 ${blockers.openDiffTickets} 条对账差异未闭合${types}：当前配置为只告警，仍可出账`
+})
 
 /** 只有认过的批次能出对账单：草稿的金额还会变，作废的不对外（ADR 0096）。 */
 const canIssueStatement = computed(() => {

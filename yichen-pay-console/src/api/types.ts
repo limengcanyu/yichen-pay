@@ -964,6 +964,17 @@ export interface SettlementItem {
 export interface SettlementDetailView {
   batch: Settlement
   items: SettlementItem[]
+  blockers: SettlementBlocker
+}
+
+/**
+ * 出账闸门（ADR 0097）：该商户该币种在该业务日区间内还有多少未闭合的对账差异。
+ * `enforced` 为真时出账会被拦成 409；为假时只告警放行。
+ */
+export interface SettlementBlocker {
+  openDiffTickets: number
+  diffTypes: string[]
+  enforced: boolean
 }
 
 /**

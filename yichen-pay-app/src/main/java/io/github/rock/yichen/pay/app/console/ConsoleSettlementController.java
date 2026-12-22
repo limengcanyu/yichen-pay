@@ -2,6 +2,8 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.settlement.SettlementApplicationService;
 import io.github.rock.yichen.pay.app.settlement.SettlementApplicationService.GenerateSettlementCommand;
+import io.github.rock.yichen.pay.app.settlement.SettlementDiffGate;
+import io.github.rock.yichen.pay.app.settlement.SettlementDiffPolicy;
 import io.github.rock.yichen.pay.core.settlement.SettlementBatch;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -29,16 +31,22 @@ import org.springframework.web.bind.annotation.RestController;
 public class ConsoleSettlementController {
 
     private final SettlementApplicationService settlements;
+    private final SettlementDiffGate diffGate;
+    private final SettlementDiffPolicy diffPolicy;
     private final ConsoleQueryRepository queryRepository;
     private final ConsoleAdminRepository adminRepository;
     private final ConsoleAuditRecorder auditRecorder;
 
     public ConsoleSettlementController(
             SettlementApplicationService settlements,
+            SettlementDiffGate diffGate,
+            SettlementDiffPolicy diffPolicy,
             ConsoleQueryRepository queryRepository,
             ConsoleAdminRepository adminRepository,
             ConsoleAuditRecorder auditRecorder) {
         this.settlements = settlements;
+        this.diffGate = diffGate;
+        this.diffPolicy = diffPolicy;
         this.queryRepository = queryRepository;
         this.adminRepository = adminRepository;
         this.auditRecorder = auditRecorder;
@@ -177,8 +185,12 @@ public class ConsoleSettlementController {
     }
 
     private ConsoleViews.SettlementDetailView toDetail(SettlementBatch.Created created) {
+        SettlementBatch batch = created.batch();
+        // 详情里就给出闸门状态：不让运营按了「出账」才看到 409（ADR 0097）
+        SettlementDiffGate.OpenDiffs diffs =
+                diffGate.openDiffs(batch.merchantId(), batch.currency(), batch.periodStart(), batch.periodEnd());
         return new ConsoleViews.SettlementDetailView(
-                toView(created.batch()),
+                toView(batch),
                 created.items().stream()
                         .map(item -> new ConsoleViews.SettlementItemRow(
                                 item.entryNo(),
@@ -186,7 +198,9 @@ public class ConsoleSettlementController {
                                 item.amountMinor(),
                                 item.currency(),
                                 item.occurredAt()))
-                        .toList());
+                        .toList(),
+                new ConsoleViews.SettlementBlockerView(
+                        diffs.total(), List.copyOf(diffs.byType().keySet()), diffPolicy.enforced()));
     }
 
     private ConsoleViews.SettlementView toView(SettlementBatch batch) {

@@ -13,6 +13,12 @@
 
 ### 变更
 
+- M63-2 出账前对账差异闸门（ADR 0097）：`POST /api/console/settlements/{batchId}/settle` 在动钱前先看
+  同商户、同币种、同业务日区间内还有多少张 `OPEN` 差异工单，有则 `409` 并在报文里给出条数与差异类型。
+  只拦出账（生成与确认不动钱），`RESOLVED` 不拦，币种缺失的对账明细也算进来。开关
+  `yichen.settlement.require-clean-reconciliation` 默认 `true`，配成 `false` 只记 WARN 日志并放行
+  （渠道长期挂账这类差异关不掉，硬拦会把人逼去改库）。批次详情新增 `blockers`
+  （`openDiffTickets` / `diffTypes` / `enforced`），控制台抽屉据此直接给出红字提示
 - M63-1 结算对账单（ADR 0096）：新增 `POST /api/console/settlements/{batchId}/statements`、
   `GET /api/console/settlements/{batchId}/statements`、`GET /api/console/statements/{statementId}`、
   `GET /api/console/statements/{statementId}/export.csv`。对账单是**快照**而非视图：生成时把批次头（金额、

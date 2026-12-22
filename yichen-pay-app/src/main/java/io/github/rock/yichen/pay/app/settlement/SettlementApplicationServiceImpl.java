@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SettlementApplicationServiceImpl implements SettlementApplicationService {
 
+    private static final Logger log = LoggerFactory.getLogger(SettlementApplicationServiceImpl.class);
+
     /** 单个批次的凭证上限：生成是一次全区间扫描，区间选成一年会拖住整个请求。 */
     static final int MAX_ITEMS = 2000;
 
@@ -44,16 +48,22 @@ public class SettlementApplicationServiceImpl implements SettlementApplicationSe
 
     private final SettlementRepository repository;
     private final LedgerPort ledger;
+    private final SettlementDiffGate diffGate;
+    private final SettlementDiffPolicy diffPolicy;
     private final Clock clock;
     private final ZoneId zone;
 
     public SettlementApplicationServiceImpl(
             SettlementRepository repository,
             LedgerPort ledger,
+            SettlementDiffGate diffGate,
+            SettlementDiffPolicy diffPolicy,
             Clock clock,
             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone) {
         this.repository = repository;
         this.ledger = ledger;
+        this.diffGate = diffGate;
+        this.diffPolicy = diffPolicy;
         this.clock = clock;
         this.zone = ZoneId.of(zone);
     }
@@ -127,6 +137,7 @@ public class SettlementApplicationServiceImpl implements SettlementApplicationSe
             // 只有「运营认过」的批次才动钱；DRAFT 直接出账等于跳过确认
             throw new SettlementRejectedException("只有已确认的结算批次才能出账，当前状态: " + batch.status() + " (" + batch.id() + ")");
         }
+        requireCleanReconciliation(batch);
         long net = batch.netMinor();
         if (net < 0) {
             // 负数意味着商户倒欠平台，划出去是反向收款，本步骤不支持；留给人工冲抵
@@ -208,6 +219,39 @@ public class SettlementApplicationServiceImpl implements SettlementApplicationSe
         String normalizedCurrency =
                 currency == null || currency.isBlank() ? null : currency.trim().toUpperCase(Locale.ROOT);
         return repository.list(merchantId, parsed == null ? null : parsed.name(), normalizedCurrency, limit);
+    }
+
+    /**
+     * 出账闸门（ADR 0097）：该商户该币种在该业务日区间内还有未闭合的对账差异时拒绝出账。
+     *
+     * <p>拦在出账而不是生成/确认：生成只是把凭证圈起来、确认是商户自助，都不动钱；出账是唯一对应
+     * 线下真实划款的动作，也是唯一值得为「数没核干净」付一次拒绝成本的地方。策略可配置成只告警，
+     * 留给渠道侧长期挂账这类关不掉的差异。</p>
+     */
+    private void requireCleanReconciliation(SettlementBatch batch) {
+        SettlementDiffGate.OpenDiffs diffs =
+                diffGate.openDiffs(batch.merchantId(), batch.currency(), batch.periodStart(), batch.periodEnd());
+        if (diffs.clean()) {
+            return;
+        }
+        String summary = diffs.byType().entrySet().stream()
+                .map(entry -> entry.getKey() + " " + entry.getValue())
+                .reduce((left, right) -> left + "、" + right)
+                .orElse("");
+        if (!diffPolicy.enforced()) {
+            log.warn(
+                    "结算出账放行：期间内仍有 {} 条未闭合对账差异（{}），批次 {} 商户 {} {} {}~{}",
+                    diffs.total(),
+                    summary,
+                    batch.id(),
+                    batch.merchantId(),
+                    batch.currency(),
+                    batch.periodStart(),
+                    batch.periodEnd());
+            return;
+        }
+        throw new SettlementRejectedException(
+                "期间内还有 " + diffs.total() + " 条对账差异未闭合（" + summary + "），先把差异工单处理完再出账，批次: " + batch.id());
     }
 
     /** 越权与不存在统一 404：不告诉调用方「这个批次存在但不是你的」。 */

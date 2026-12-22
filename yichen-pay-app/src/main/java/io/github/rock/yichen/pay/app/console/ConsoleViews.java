@@ -735,8 +735,17 @@ public final class ConsoleViews {
     public record SettlementItemRow(
             String entryNo, String kind, long amountMinor, String currency, Instant occurredAt) {}
 
-    /** 结算批次详情：批次头 + 逐凭证明细。 */
-    public record SettlementDetailView(SettlementView batch, List<SettlementItemRow> items) {}
+    /** 结算批次详情：批次头 + 逐凭证明细 + 出账闸门状态。 */
+    public record SettlementDetailView(
+            SettlementView batch, List<SettlementItemRow> items, SettlementBlockerView blockers) {}
+
+    /**
+     * 出账闸门（ADR 0097）：该商户该币种在该业务日区间内还有多少未闭合的对账差异。
+     *
+     * <p>放在详情里是为了让运营在按按钮之前就知道会被拦；{@code enforced} 为假时差异只记日志不拦，
+     * 前端据此把提示降级成提醒。</p>
+     */
+    public record SettlementBlockerView(int openDiffTickets, List<String> diffTypes, boolean enforced) {}
 
     /** 生成结算批次：期间是业务日半开区间 {@code [periodStart, periodEnd)}。 */
     public record GenerateSettlementRequest(

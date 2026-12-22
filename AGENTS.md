@@ -98,7 +98,7 @@
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 | M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额 | ✅ 已完成（M61-1 … M61-4） |
 | M62 | 结算单：批次建模、生成、确认、出账、冲红、作废、结算链巡检 | ✅ 已完成（M62-1 … M62-4） |
-| M63 | 结算交付物：对账单快照与 CSV 导出 | 🔄 进行中（M63-1 已完成） |
+| M63 | 结算交付物：对账快照、CSV 导出、出账前对账差异闸门 | 🔄 进行中（M63-1、M63-2 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1071,6 +1071,22 @@ ORDER BY` 看似没事，
   归属不落到默认商户、未登录 401）、`LedgerIntegrityView.spec.ts` 12 例；后端 401 → 407 例、前端 177 → 179 例。
   **踩坑**：`fk_payment_merchant` 让「商户被删除」造不出来，原本想测的「名称为空」用例改成了
   「退款归属原商户」——`merchantName` 仍按可空建模（只读投影不该依赖另一张表的约束保证自己非空）。
+- M63-2 出账前的对账差异闸门（ADR 0097）：M62 的结算闭环只保证「账本内部一致」，与对账线零耦合——
+  一个业务日明明有 `LOCAL_ONLY` / `AMOUNT_MISMATCH` 的工单开着，照样能生成、确认、出账，把钱划出去，
+  而错了只能冲红：账能冲回来，钱已经在商户手里。闸门只设在 `settle`（生成只是圈凭证、确认是商户自助，
+  都不动钱）；判定一条 SQL：`recon_diff_ticket` join `recon_item`（`merchant_id` = 批次商户、
+  `currency` 相同**或明细没记币种**）join `recon_batch`（`biz_date ∈ [periodStart, periodEnd)`）、
+  只数 `OPEN`；有差异则 409 并在报文里带条数与类型分布，`yichen.settlement.require-clean-reconciliation`
+  默认 `true`，配成 `false` 只记 WARN 并放行（渠道长期挂账这类差异关不掉，硬拦会把人逼去改库；
+  放行只能靠审计对齐）。详情响应加 `blockers`（`openDiffTickets` / `diffTypes` / `enforced`），
+  控制台抽屉直接红字提示，不让运营按了按钮才知道。新增 `SettlementDiffGate`（只读计数端口）+
+  `JdbcSettlementDiffGate` + `SettlementDiffPolicy`（策略单独成 bean，出账用例与详情视图读同一个开关，
+  不各读一遍配置各写一个默认值）；`SettlementApplicationServiceImpl` 构造器多两个依赖（现有测试都是
+  Spring 装配，不涉及手写构造）。**坑**：`recon_diff_ticket` 没有商户与币种，必须 join 到 `recon_item` 才切得动；
+  `Date.valueOf(...)` 绑 `biz_date`（`LocalDate` 直接绑过不了）。测试 `SettlementDiffGateIntegrationTest` 4 例 +
+  `SettlementDiffAdvisoryIntegrationTest` 1 例（两个上下文共用一个抽象基类造数，避免复制登录/CSRF 那套辅助）+
+  前端 +2（195 例）；openapi 新增 `SettlementBlockerView` 并给 `SettlementDetailView` 加必填 `blockers`
+  （paths 仍 97）；设计取舍见 `docs/adr/0097-settlement-diff-gate.md`
 - M63-1 结算对账单（ADR 0096）：M62 把结算做成闭环（生成 → 确认 → 出账 → 冲红 → 重生成），但最后一米是空的——
   运营算完账还得手工整理一份发给商户核对。批次本身当不了对账单：它会被冲红、同区间会重新生成、作废会释放明细，
   下载时实时读会让商户手里的旧文件「自己变了」。所以**对账单是快照**：`settlement_statement` +

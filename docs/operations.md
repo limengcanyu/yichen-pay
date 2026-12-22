@@ -170,6 +170,21 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 - **谁能出**：登录即可，按 `tenantScope` 切片，越权与不存在统一 404（对账单是商户自己的账，不动钱，
   不需要出账那一档权限）；生成写审计 `SETTLEMENT_STATEMENT`
 
+**出账前的对账差异闸门**（ADR 0097）：`POST /api/console/settlements/{batchId}/settle` 在动钱之前先看一眼
+同商户、同币种、同业务日区间内还有多少张 `OPEN` 差异工单：
+
+- **只拦出账**：生成只是把凭证圈起来、确认是商户自助，都不动钱；出账是唯一对应线下真实划款的动作，
+  也是唯一值得为「数没核干净」付一次拒绝成本的地方
+- **口径按批次自己**：`recon_item.merchant_id` = 批次商户、币种相同（明细没记币种的也算）、
+  `recon_batch.biz_date ∈ [periodStart, periodEnd)`——看的日子和批次算的日子完全一致
+- **`RESOLVED` 不拦**：那是人工判断过「这笔差异已解释清楚」，再拦就是重复劳动
+- **默认硬拦，可降级告警**：`yichen.settlement.require-clean-reconciliation`（默认 `true`）为真时 409，
+  报文带条数与差异类型；配成 `false` 只记 WARN 日志并放行——渠道侧长期挂账这类差异可能永远关不掉，
+  硬编码成「永不放行」会把人逼去改库。放行决定只能靠审计 `SETTLEMENT_SETTLE` 事后对齐
+- **详情先给结论**：批次详情的 `blockers`（`openDiffTickets` / `diffTypes` / `enforced`）在控制台抽屉里
+  直接变成一条红字提示，不让运营按了按钮才看到 409
+- **管不到事后**：已出账之后才冒出来的差异由巡检负责，不是这道闸门的职责
+
 ### 订阅计费
 
 | 指标 | 类型 | 含义 |

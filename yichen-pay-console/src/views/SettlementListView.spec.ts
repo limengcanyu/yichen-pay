@@ -138,6 +138,7 @@ describe('SettlementListView', () => {
   it('点批次号拉明细并展示逐凭证行', async () => {
     detailMock.mockResolvedValue({
       batch: draft,
+      blockers: { openDiffTickets: 0, diffTypes: [], enforced: true },
       items: [
         {
           entryNo: 'JE-PAY-1',
@@ -252,7 +253,11 @@ describe('SettlementListView', () => {
       journalEntryNo: 'JE-SETTLE-STL-1'
     }
     listMock.mockResolvedValue([settled])
-    detailMock.mockResolvedValue({ batch: settled, items: [] })
+    detailMock.mockResolvedValue({
+      batch: settled,
+      items: [],
+      blockers: { openDiffTickets: 0, diffTypes: [], enforced: true }
+    })
     const wrapper = mountView()
     await flushPromises()
 
@@ -354,7 +359,11 @@ describe('SettlementListView', () => {
       reversalReason: '区间选错'
     }
     listMock.mockResolvedValue([reversed])
-    detailMock.mockResolvedValue({ batch: reversed, items: [] })
+    detailMock.mockResolvedValue({
+      batch: reversed,
+      items: [],
+      blockers: { openDiffTickets: 0, diffTypes: [], enforced: true }
+    })
     const wrapper = mountView()
     await flushPromises()
 
@@ -377,7 +386,11 @@ describe('SettlementListView', () => {
   it('已确认批次的抽屉能生成对账单，生成后刷新历史', async () => {
     const confirmed = { ...draft, status: 'CONFIRMED' }
     listMock.mockResolvedValue([confirmed])
-    detailMock.mockResolvedValue({ batch: confirmed, items: [] })
+    detailMock.mockResolvedValue({
+      batch: confirmed,
+      items: [],
+      blockers: { openDiffTickets: 0, diffTypes: [], enforced: true }
+    })
     statementListMock.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         id: 'SS-1',
@@ -426,7 +439,11 @@ describe('SettlementListView', () => {
   })
 
   it('草稿批次不出对账单：金额还会变，发出去会打脸', async () => {
-    detailMock.mockResolvedValue({ batch: draft, items: [] })
+    detailMock.mockResolvedValue({
+      batch: draft,
+      items: [],
+      blockers: { openDiffTickets: 0, diffTypes: [], enforced: true }
+    })
     const wrapper = mountView()
     await flushPromises()
 
@@ -438,5 +455,52 @@ describe('SettlementListView', () => {
 
     expect(wrapper.findAll('button').filter((item) => item.text() === '生成对账单')).toHaveLength(0)
     expect(statementListMock).not.toHaveBeenCalled()
+  })
+
+  it('期间内有未闭合差异时抽屉直接明说会被拒，不用等 409', async () => {
+    const confirmed = { ...draft, status: 'CONFIRMED' }
+    listMock.mockResolvedValue([confirmed])
+    detailMock.mockResolvedValue({
+      batch: confirmed,
+      blockers: {
+        openDiffTickets: 2,
+        diffTypes: ['AMOUNT_MISMATCH', 'LOCAL_ONLY'],
+        enforced: true
+      },
+      items: []
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('.mono')
+      .find((item) => item.text() === 'STL-1')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('2 条对账差异未闭合')
+    expect(wrapper.text()).toContain('AMOUNT_MISMATCH')
+    expect(wrapper.text()).toContain('出账会被拒绝')
+  })
+
+  it('配置成只告警时提示降级为提醒，不吓唬运营', async () => {
+    const confirmed = { ...draft, status: 'CONFIRMED' }
+    listMock.mockResolvedValue([confirmed])
+    detailMock.mockResolvedValue({
+      batch: confirmed,
+      blockers: { openDiffTickets: 1, diffTypes: ['LOCAL_ONLY'], enforced: false },
+      items: []
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('.mono')
+      .find((item) => item.text() === 'STL-1')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前配置为只告警，仍可出账')
+    expect(wrapper.text()).not.toContain('出账会被拒绝')
   })
 })
