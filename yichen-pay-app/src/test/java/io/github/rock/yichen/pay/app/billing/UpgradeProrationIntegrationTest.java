@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService.BindCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreateSubscriptionFromPlanCommand;
@@ -25,11 +26,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 升级立即生效并按剩余时间补差（ADR 0052）：补差账单独立、账期从变更时刻起、当轮被扣款任务命中。
@@ -37,11 +33,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"yichen.webhook.enabled=false", "yichen.refund.recovery-initial-delay-ms=3600000"})
-@Testcontainers
-class UpgradeProrationIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class UpgradeProrationIntegrationTest extends AbstractPostgresIntegrationTest {
 
     /** 账期 30 天，升级时刻固定在正中间，补差应正好是差额的一半。 */
     private static final Instant START = Instant.parse("2026-12-01T00:00:00Z");
@@ -57,13 +49,6 @@ class UpgradeProrationIntegrationTest {
         Clock fixedClock() {
             return Clock.fixed(MID, ZoneOffset.UTC);
         }
-    }
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
     @Autowired

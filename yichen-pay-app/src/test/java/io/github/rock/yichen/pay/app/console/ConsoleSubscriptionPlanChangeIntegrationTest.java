@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.console;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreateSubscriptionFromPlanCommand;
@@ -26,11 +27,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 控制台换套餐入口（ADR 0051）：试用期立即生效、写审计、未登录 401。
@@ -44,22 +40,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.console.admin.username=admin",
             "yichen.console.admin.password=admin-pass"
         })
-@Testcontainers
-class ConsoleSubscriptionPlanChangeIntegrationTest {
+class ConsoleSubscriptionPlanChangeIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant BASE = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     private static final String MERCHANT = "MRC-PLANCHG";
     private static final BillingPeriod MONTH = BillingPeriod.months(1);
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

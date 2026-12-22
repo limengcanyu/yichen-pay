@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreateSubscriptionFromPlanCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.ChangePlanCommand;
@@ -21,11 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 换套餐（ADR 0051）：试用期立即生效，正常计费中降级下一账期生效（升级立即补差见
@@ -34,21 +30,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"yichen.webhook.enabled=false", "yichen.refund.recovery-initial-delay-ms=3600000"})
-@Testcontainers
-class SubscriptionPlanChangeIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class SubscriptionPlanChangeIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant BASE = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     private static final BillingPeriod MONTH = BillingPeriod.months(1);
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private SubscriptionApplicationService service;

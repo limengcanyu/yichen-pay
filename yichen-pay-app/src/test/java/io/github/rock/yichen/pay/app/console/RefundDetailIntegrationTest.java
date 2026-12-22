@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.core.money.Money;
 import java.util.Currency;
@@ -26,11 +27,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 退款详情（ADR 0065）：本体 + 来源支付单摘要 + 凭证摘要，以及商户级切片。
@@ -46,11 +42,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.console.admin.username=admin",
             "yichen.console.admin.password=admin-pass"
         })
-@Testcontainers
-class RefundDetailIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class RefundDetailIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Currency CNY = Currency.getInstance("CNY");
     private static final String MERCHANT_ID = "MRC-REFUND-DETAIL";
@@ -58,13 +50,6 @@ class RefundDetailIntegrationTest {
     private static final String MERCHANT_USER = "refundDetailUser";
     private static final String PASSWORD = "pass-123";
     private static final String ENDPOINT = "/api/console/refunds/";
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

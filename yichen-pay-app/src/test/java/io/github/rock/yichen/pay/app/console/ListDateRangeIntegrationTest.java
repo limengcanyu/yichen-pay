@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.console;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.core.money.Money;
 import java.sql.Timestamp;
@@ -28,11 +29,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 列表的日期区间过滤（ADR 0069）：左闭右开、日界与按日趋势同一时区、与既有条件可组合。
@@ -49,11 +45,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.console.admin.username=admin",
             "yichen.console.admin.password=admin-pass"
         })
-@Testcontainers
-class ListDateRangeIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class ListDateRangeIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Currency CNY = Currency.getInstance("CNY");
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
@@ -61,13 +53,6 @@ class ListDateRangeIntegrationTest {
     private static final String OTHER_MERCHANT_ID = "MRC-RANGE-OTHER";
     private static final String MERCHANT_USER = "rangeUser";
     private static final String PASSWORD = "pass-123";
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

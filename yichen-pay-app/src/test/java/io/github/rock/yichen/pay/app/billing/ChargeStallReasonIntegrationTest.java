@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.billing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import io.github.rock.yichen.pay.app.console.ConsoleQueryRepository;
@@ -19,11 +20,6 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRe
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 扣款停滞原因归因（ADR 0060）：投影层把「为什么停着不动」折叠成一个枚举，
@@ -37,24 +33,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.refund.recovery-initial-delay-ms=3600000",
             "yichen.billing.charge.retry-delays-days=1"
         })
-@Testcontainers
-class ChargeStallReasonIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class ChargeStallReasonIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant BASE = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     private static final Instant PERIOD_START = BASE.minus(10, ChronoUnit.DAYS);
     private static final Instant PERIOD_END = BASE.plus(20, ChronoUnit.DAYS);
     private static final Instant TRIAL_END = BASE.plus(5, ChronoUnit.DAYS);
     private static final Instant DUE_AT = BASE.minus(2, ChronoUnit.DAYS);
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

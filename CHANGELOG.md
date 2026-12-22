@@ -13,6 +13,12 @@
 
 ### 变更
 
+- M59-2 集成测试共享一个 PostgreSQL 容器：新增 `AbstractPostgresIntegrationTest`，整个 JVM 共用一个容器
+  （`protected static final` + static 启动，由 Ryuk 回收，不用 `@Testcontainers` / `@Container`），
+  73 个集成测试类改为 `extends`；基类在每个测试方法前按 `information_schema` 动态取表名做
+  `TRUNCATE ... RESTART IDENTITY CASCADE` 并重放平台种子（`V7` 的 `MRC-DEFAULT` 与启动时的管理员），
+  类间隔离等价于原来的「新容器 + 全量迁移」。容器启动 73 次降到 1 次、迁移 73 遍降到 1 遍，
+  修掉 `mvn verify` 一次跑全量时的 `Connection refused` 抖动（ADR 0086）
 - M59-1 依赖与漏洞巡检常态化：新增 `.github/dependabot.yml`（maven / npm / github-actions / docker 四个生态，
   每周一跑，Spring、Testcontainers、Jackson、Vue、前端工具链按升级链分组，不开 auto-merge）与
   `.github/workflows/vulnerability-scan.yml`（每天 UTC 19:00、手动、以及 `pom.xml` / 锁文件 / `Dockerfile`

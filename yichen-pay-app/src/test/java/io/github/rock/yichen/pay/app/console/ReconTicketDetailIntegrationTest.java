@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -28,11 +29,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 工单详情与处置时间线（ADR 0075）：一次返回工单本体、原始批次摘要与按正序排列的审计时间线；
@@ -47,24 +43,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.console.admin.username=admin",
             "yichen.console.admin.password=admin-pass"
         })
-@Testcontainers
-class ReconTicketDetailIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class ReconTicketDetailIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final String MERCHANT_ID = "MRC-DETAIL";
     private static final String OTHER_MERCHANT_ID = "MRC-DETAIL-OTHER";
     private static final String MERCHANT_USER = "reconDetailUser";
     private static final String PASSWORD = "pass-123";
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

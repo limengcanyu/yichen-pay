@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.console;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
 import java.time.Instant;
@@ -24,11 +25,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 控制台订阅写操作（ADR 0041）：取消、结束试用与手动出账，全部复用既有用例方法。
@@ -42,24 +38,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.console.admin.username=admin",
             "yichen.console.admin.password=admin-pass"
         })
-@Testcontainers
-class ConsoleSubscriptionActionIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class ConsoleSubscriptionActionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant BASE = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     private static final Instant PERIOD_START = BASE.minus(10, ChronoUnit.DAYS);
     private static final Instant PERIOD_END = BASE.plus(20, ChronoUnit.DAYS);
     private static final Instant TRIAL_END = BASE.plus(5, ChronoUnit.DAYS);
     private static final String PASSWORD = "pass-123";
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

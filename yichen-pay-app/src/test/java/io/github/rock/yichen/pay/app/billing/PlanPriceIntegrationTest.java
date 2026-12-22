@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.console.MerchantApiKeyRepository;
 import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
 import io.github.rock.yichen.pay.core.billing.PlanPrice;
@@ -26,11 +27,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 套餐价目版本化（ADR 0046）：建套餐即写 v1 在售价、改价退役旧版本并同步投影、
@@ -44,21 +40,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.webhook.enabled=false",
             "yichen.refund.recovery-initial-delay-ms=3600000"
         })
-@Testcontainers
-class PlanPriceIntegrationTest {
+class PlanPriceIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String MERCHANT_A = "MRC-PRICE-A";
     private static final String MERCHANT_B = "MRC-PRICE-B";
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

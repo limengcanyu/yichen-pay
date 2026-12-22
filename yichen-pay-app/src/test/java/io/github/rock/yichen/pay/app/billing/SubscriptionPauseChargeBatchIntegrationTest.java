@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.billing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import java.time.Instant;
@@ -15,11 +16,6 @@ import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 暂停订阅的账单不占扣款扫描批位（ADR 0058）：批大小为 1 时，最早的暂停账单不能挡住正常账单。
@@ -32,23 +28,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.refund.recovery-initial-delay-ms=3600000",
             "yichen.billing.charge.batch-size=1"
         })
-@Testcontainers
-class SubscriptionPauseChargeBatchIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class SubscriptionPauseChargeBatchIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant BASE = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     private static final Instant PERIOD_START = BASE.minus(10, ChronoUnit.DAYS);
     private static final Instant PERIOD_END = BASE.plus(20, ChronoUnit.DAYS);
     private static final Instant TRIAL_END = BASE.plus(5, ChronoUnit.DAYS);
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

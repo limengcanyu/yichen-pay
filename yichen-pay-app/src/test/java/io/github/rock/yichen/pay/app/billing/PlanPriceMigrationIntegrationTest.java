@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrateCommand;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrationResult;
 import io.github.rock.yichen.pay.app.console.MerchantApiKeyRepository;
@@ -27,11 +28,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 存量订阅迁移到新价目（ADR 0047）：只改金额快照与来源价目、不动账期与 updatedAt、
@@ -45,21 +41,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.webhook.enabled=false",
             "yichen.refund.recovery-initial-delay-ms=3600000"
         })
-@Testcontainers
-class PlanPriceMigrationIntegrationTest {
+class PlanPriceMigrationIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String MERCHANT_A = "MRC-MIG-A";
     private static final String MERCHANT_B = "MRC-MIG-B";
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

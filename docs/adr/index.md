@@ -89,6 +89,7 @@
 | [0083](0083-payment-order-close.md) | 未支付支付单的关单：先渠道后本地、`CREATED`/`PAYING` 之外拒绝、幂等、关单后迟到回调只观测不复活（M58-1） | 已采纳 |
 | [0084](0084-console-payment-close.md) | 控制台关单入口：同一用例不复制逻辑、商户自助 `authenticated()`、每次动作一条 `PAYMENT_CLOSE` 审计、只在未支付行给按钮（M58-2） | 已采纳 |
 | [0085](0085-dependency-vulnerability-surveillance.md) | 依赖与漏洞巡检常态化：Dependabot 四生态分链分组不开 auto-merge、定时 Trivy 出 SARIF、巡检只发现不阻断、SARIF 上传允许失败（M59-1） | 已采纳 |
+| [0086](0086-shared-postgres-test-container.md) | 集成测试共享一个 PostgreSQL 容器：单例由 Ryuk 回收、每方法前按 `information_schema` 动态 truncate、重放默认商户与管理员种子、只共享容器不共享上下文（M59-2） | 已采纳 |
 
 ## 约定
 

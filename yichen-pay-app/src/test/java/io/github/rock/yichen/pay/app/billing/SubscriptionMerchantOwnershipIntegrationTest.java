@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.billing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
@@ -21,11 +22,6 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRe
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 订阅的商户归属（ADR 0037）：订阅记住创建方商户，扣款单与账单沿订阅继承，不再统一记到默认商户。
@@ -34,26 +30,15 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"yichen.webhook.enabled=false", "yichen.refund.recovery-initial-delay-ms=3600000"})
-@Testcontainers
-class SubscriptionMerchantOwnershipIntegrationTest {
+class SubscriptionMerchantOwnershipIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String MERCHANT = "MRC-B";
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
     private static final Instant BASE = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     private static final Instant PERIOD_START = BASE.minus(10, ChronoUnit.DAYS);
     private static final Instant PERIOD_END = BASE.plus(20, ChronoUnit.DAYS);
     private static final Instant TRIAL_END = BASE.plus(5, ChronoUnit.DAYS);
     private static final Instant DUE_AT = BASE.minus(2, ChronoUnit.DAYS);
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

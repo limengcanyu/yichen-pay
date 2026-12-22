@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.billing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import io.github.rock.yichen.pay.app.console.MerchantApiKeyRepository;
@@ -24,11 +25,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 订阅子树的商户隔离（ADR 0038）：商户密钥只能访问本商户的订阅、账单与支付方式，
@@ -42,29 +38,18 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.webhook.enabled=false",
             "yichen.refund.recovery-initial-delay-ms=3600000"
         })
-@Testcontainers
-class SubscriptionMerchantScopeIntegrationTest {
+class SubscriptionMerchantScopeIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String PLATFORM_KEY = "platform-test-key";
     private static final String CUSTOMER = "C-SHARED";
     private static final String MERCHANT_A = "MRC-SCOPE-A";
     private static final String MERCHANT_B = "MRC-SCOPE-B";
 
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
     private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
     private static final Instant PERIOD_START = NOW.minus(10, ChronoUnit.DAYS);
     private static final Instant PERIOD_END = NOW.plus(20, ChronoUnit.DAYS);
     private static final Instant TRIAL_END = NOW.plus(5, ChronoUnit.DAYS);
     private static final Instant DUE_AT = PERIOD_END;
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

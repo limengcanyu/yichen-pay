@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.billing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreateSubscriptionFromPlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanDetail;
@@ -19,11 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 自然月账期端到端：建订阅按自然月推进，2 月被钳制到 28 号后，3 月回到锚定日 31 号（ADR 0049）。
@@ -31,11 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"yichen.webhook.enabled=false", "yichen.refund.recovery-initial-delay-ms=3600000"})
-@Testcontainers
-class NaturalMonthBillingIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class NaturalMonthBillingIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
 
@@ -50,13 +42,6 @@ class NaturalMonthBillingIntegrationTest {
     /** 锚定日 31 让 3 月账期回到 31 日。 */
     private static final Instant SECOND_PERIOD_END =
             LocalDateTime.of(2026, 3, 31, 10, 30).atZone(SHANGHAI).toInstant();
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private SubscriptionApplicationService subscriptions;

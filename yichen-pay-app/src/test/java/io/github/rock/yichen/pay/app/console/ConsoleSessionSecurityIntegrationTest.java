@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,11 +25,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @AutoConfigureTestRestTemplate
 @SpringBootTest(
@@ -41,18 +37,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.webhook.alert-initial-delay-ms=3600000",
             "yichen.refund.recovery-initial-delay-ms=3600000"
         })
-@Testcontainers
-class ConsoleSessionSecurityIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
+class ConsoleSessionSecurityIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String MERCHANT = "MRC-SESSION";
     private static final String USERNAME = "session-user";

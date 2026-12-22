@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.webhook;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -13,11 +14,6 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest(
         properties = {
@@ -30,19 +26,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.webhook.cleanup-interval-ms=3600000",
             "yichen.webhook.cleanup-initial-delay-ms=3600000"
         })
-@Testcontainers
 @Execution(ExecutionMode.SAME_THREAD)
-class OutboxCleanupIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
+class OutboxCleanupIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired
     private OutboxCleanupScheduler cleanup;

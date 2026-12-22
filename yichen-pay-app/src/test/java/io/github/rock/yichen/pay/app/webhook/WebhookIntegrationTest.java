@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.core.money.Money;
 import java.io.IOException;
@@ -29,9 +30,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest(
         properties = {
@@ -41,9 +39,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.webhook.poll-interval-ms=3600000",
             "yichen.webhook.initial-delay-ms=3600000"
         })
-@Testcontainers
 @Execution(ExecutionMode.SAME_THREAD)
-class WebhookIntegrationTest {
+class WebhookIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String SECRET = "whsec_integration";
     private static final String MERCHANT_SECRET = "whsec_merchant";
@@ -57,14 +54,9 @@ class WebhookIntegrationTest {
 
     private static final HttpServer SERVER = startServer();
 
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
+    /** 端点端口在运行时才确定，只能动态注册；数据源由 {@link AbstractPostgresIntegrationTest} 提供。 */
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    static void webhookProperties(DynamicPropertyRegistry registry) {
         registry.add(
                 "yichen.webhook.endpoint",
                 () -> "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/hook");

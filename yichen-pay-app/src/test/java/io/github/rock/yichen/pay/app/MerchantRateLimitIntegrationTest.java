@@ -21,11 +21,6 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 商户维度配额端到端验证：只有通过商户密钥鉴权的开放接口请求计入配额，
@@ -42,20 +37,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.webhook.enabled=false",
             "yichen.refund.recovery-initial-delay-ms=3600000"
         })
-@Testcontainers
-class MerchantRateLimitIntegrationTest {
+class MerchantRateLimitIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final String PLATFORM_KEY = "platform-test-key";
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
 
     @Autowired
     private TestRestTemplate rest;

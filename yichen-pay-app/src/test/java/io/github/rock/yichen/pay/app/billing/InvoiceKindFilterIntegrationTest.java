@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.billing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCommand;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreateSubscriptionFromPlanCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.ChangePlanCommand;
@@ -31,11 +32,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * 账单按类型过滤（ADR 0055）：开放 API 与控制台都支持 {@code kind}，非法值 400。
@@ -48,12 +44,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
             "yichen.console.admin.username=admin",
             "yichen.console.admin.password=admin-pass"
         })
-@Testcontainers
 @AutoConfigureTestRestTemplate
-class InvoiceKindFilterIntegrationTest {
-
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+class InvoiceKindFilterIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final Instant START = Instant.parse("2026-12-01T00:00:00Z");
     private static final Instant MID = START.plusSeconds(15 * 24 * 3600);
@@ -66,13 +58,6 @@ class InvoiceKindFilterIntegrationTest {
         Clock fixedClock() {
             return Clock.fixed(MID, ZoneOffset.UTC);
         }
-    }
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
     @Autowired

@@ -94,7 +94,7 @@
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
-| M59 | 依赖与漏洞巡检常态化 | ✅ 已完成（M59-1） |
+| M59 | 依赖与漏洞巡检常态化、集成测试共享容器 | ✅ **进行中**（M59-1 已完成，M59-2 待验收） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -921,6 +921,18 @@ ORDER BY` 看似没事，
   拆开升只会互相冲突。本机没有 actionlint，验收用容器跑：
   `docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest -color`，无输出即通过；
   真实触发靠 `push` 的 paths 条目，推送后看首轮 run。文档：`docs/operations.md` 加「依赖与漏洞巡检」
+- M59-2 集成测试共享 PostgreSQL 容器（ADR 0086）：新增 `AbstractPostgresIntegrationTest`（public 抽象类，
+  `app` 包），容器是 `protected static final` + static 块 `start()`，**不用 `@Testcontainers` / `@Container`**
+  （那两个的语义是随类启停，正是要摆脱的），由 Ryuk 在 JVM 退出后回收；基类 `@BeforeEach` 按
+  `information_schema` **动态取表名**后 `TRUNCATE ... RESTART IDENTITY CASCADE`（保留
+  `flyway_schema_history`），表清单不写死，加迁移不用回来改。**踩坑**：truncate 会清掉两样「平台不变量」——
+  `V7` 迁移插入的 `MRC-DEFAULT` 与 `ConsoleAdminBootstrap`（`ApplicationRunner`）启动时插入的 `USR-ADMIN`，
+  而大量用例假设它们存在（登录、租户回落默认商户），首版直接 truncate 导致 `DailyStatsIntegrationTest`
+  4 例 401；修法是清空后立刻重放这两条（默认商户用 SQL 复刻 V7、管理员直接注入 bean 调 `run(...)`）。
+  73 个 IT 类删掉三件套改 `extends`，唯一保留 `POSTGRES` 引用的是
+  `ChargeUnknownResolveJobIntegrationTest`（`@BeforeAll` 读库时间）。只共享容器、不共享上下文：
+  各类仍自己声明 `@SpringBootTest(properties=...)`。效果：容器启动 73→1、全量迁移 73 遍→1 遍，
+  同批后续类从十几秒降到 1.6–3 秒；`mvn verify` 一次跑完不再是抖动源，AGENTS「4 类一批」的说法作废
   小节（两条通道对照表 + 处置顺序 + 本地复现命令）、`docs/adr/0085-...md`、adr 索引补齐 0083–0085
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
@@ -1253,6 +1265,10 @@ io.github.rock.yichen.pay.<module>.<layer>
 
 - `core`：纯单元测试，不启动 Spring，不连数据库
 - `app` / `adapter`：集成测试，用 Testcontainers 起 PostgreSQL，禁止依赖本机数据库
+- 集成测试类一律 `extends AbstractPostgresIntegrationTest`（ADR 0086）：整个 JVM 共用一个
+  PostgreSQL 容器，基类在每个测试方法前 truncate 全部业务表并重放平台种子（默认商户 + 管理员），
+  **不要再写 `@Testcontainers` / `@Container` / `@DynamicPropertySource` 三件套**；
+  需要直连数据库时用基类的 `POSTGRES`
 - 外部渠道：只有在无法本地化时才 mock，领域对象禁止 mock
 
 **写法**
