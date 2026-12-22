@@ -13,6 +13,13 @@
 
 ### 变更
 
+- M63-3 结算差异的事后复核（ADR 0098）：账本一致性巡检（`GET /api/console/billing/ledger-integrity`）新增
+  差异类型 `SETTLED_WITH_DIFFS`——结算批次已经出账，但它覆盖的业务日区间里还有未闭合的 `OPEN` 对账差异。
+  出账闸门只管按下按钮那一刻，事后补跑对账、流水晚到、闸门降级放行的情况此前无人提示，而钱已经到了商户手里。
+  判定口径与闸门完全一致（同商户、同币种或明细未记币种、`biz_date ∈ [periodStart, periodEnd)`、只数 `OPEN`），
+  差异条数按需现算不落库，工单关掉后下一轮自动消失；只报 `SETTLED`（`REVERSED` 已冲回、`DRAFT`/`CONFIRMED`
+  闸门不拦）。`LedgerIntegrityFinding` 新增可选 `detail`，本类写「N 条未闭合差异（类型列表）」，
+  金额两列仍是正常的应记/实记值；`byIssue` 固定五类全量返回，新类型排在最后
 - M63-2 出账前对账差异闸门（ADR 0097）：`POST /api/console/settlements/{batchId}/settle` 在动钱前先看
   同商户、同币种、同业务日区间内还有多少张 `OPEN` 差异工单，有则 `409` 并在报文里给出条数与差异类型。
   只拦出账（生成与确认不动钱），`RESOLVED` 不拦，币种缺失的对账明细也算进来。开关

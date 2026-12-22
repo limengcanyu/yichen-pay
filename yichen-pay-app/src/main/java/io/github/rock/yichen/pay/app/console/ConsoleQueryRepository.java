@@ -1347,6 +1347,7 @@ public class ConsoleQueryRepository {
                                     debit,
                                     rs.getString("currency"),
                                     issue,
+                                    null,
                                     rs.getTimestamp("created_at").toInstant());
                 })
                 .list();
@@ -1398,6 +1399,7 @@ public class ConsoleQueryRepository {
                                     debit,
                                     rs.getString("currency"),
                                     issue,
+                                    null,
                                     rs.getTimestamp("created_at").toInstant());
                 })
                 .list();
@@ -1469,6 +1471,7 @@ public class ConsoleQueryRepository {
                                     debit,
                                     rs.getString("currency"),
                                     issue,
+                                    null,
                                     rs.getTimestamp("settled_at").toInstant());
                 })
                 .list();
@@ -1476,7 +1479,69 @@ public class ConsoleQueryRepository {
         List<ConsoleViews.LedgerIntegrityFinding> findings = new ArrayList<>();
         scanned.stream().filter(Objects::nonNull).forEach(findings::add);
         findings.addAll(settlementReversalFindings(merchantId, limit));
+        findings.addAll(settledWithDiffFindings(merchantId, limit));
         return new LedgerScan(findings, checked);
+    }
+
+    /**
+     * 已出账但期间还有未闭合对账差异（ADR 0098）：出账闸门（ADR 0097）只管出账那一刻，
+     * 之后补跑对账、渠道流水晚到冒出来的差异没有任何地方会提，钱却已经在商户手里。
+     *
+     * <p>只看 {@code SETTLED}：{@code REVERSED} 的钱已冲回，再报是长期消不掉的噪音；
+     * {@code DRAFT}/{@code CONFIRMED} 还没动钱，闸门会拦。区间与币种口径和闸门一字不差——
+     * 两处不一致会出现「闸门放行的批次被巡检报出来」，运营会先怀疑工具再怀疑账。</p>
+     *
+     * <p>差异数用 {@code LATERAL} 现算：它是时点数据，落进批次表立刻过期。</p>
+     */
+    private List<ConsoleViews.LedgerIntegrityFinding> settledWithDiffFindings(String merchantId, int limit) {
+        StringBuilder where = new StringBuilder(" WHERE sb.status = 'SETTLED'");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            // 尾随空格不能省：下面拼的是文本块，开头换行会被剥离，粘起来就成了 merchantIdGROUP
+            where.append(" AND sb.merchant_id = :merchantId ");
+            params.put("merchantId", merchantId);
+        }
+        params.put("limit", limit);
+
+        return jdbc.sql(
+                        """
+                        SELECT sb.id AS order_id, sb.merchant_id, sb.currency, sb.settled_at,
+                               sb.paid_minor - sb.refunded_minor AS expected_minor,
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                               d.open_tickets, d.diff_types
+                        FROM settlement_batch sb
+                        JOIN LATERAL (
+                            SELECT count(*) AS open_tickets,
+                                   string_agg(DISTINCT t.diff_type, ',' ORDER BY t.diff_type) AS diff_types
+                            FROM recon_diff_ticket t
+                            JOIN recon_item i ON i.id = t.recon_item_id
+                            JOIN recon_batch b ON b.id = t.batch_id
+                            WHERE t.status = 'OPEN'
+                              AND i.merchant_id = sb.merchant_id
+                              AND (i.currency IS NULL OR i.currency = sb.currency)
+                              AND b.biz_date >= sb.period_start AND b.biz_date < sb.period_end
+                        ) d ON d.open_tickets > 0
+                        LEFT JOIN journal_entry je ON je.entry_no = sb.journal_entry_no
+                        LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                        """
+                                + where
+                                + """
+                        GROUP BY sb.id, sb.merchant_id, sb.currency, sb.settled_at,
+                                 sb.paid_minor, sb.refunded_minor, d.open_tickets, d.diff_types
+                        ORDER BY sb.settled_at DESC
+                        LIMIT :limit""")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.LedgerIntegrityFinding(
+                        "SETTLEMENT",
+                        rs.getString("order_id"),
+                        rs.getString("merchant_id"),
+                        rs.getLong("expected_minor"),
+                        rs.getLong("debit_total"),
+                        rs.getString("currency"),
+                        LedgerIntegrityIssue.SETTLED_WITH_DIFFS.name(),
+                        rs.getInt("open_tickets") + " 条未闭合差异（" + rs.getString("diff_types") + "）",
+                        rs.getTimestamp("settled_at").toInstant()))
+                .list();
     }
 
     /**
@@ -1529,6 +1594,7 @@ public class ConsoleQueryRepository {
                                     debit,
                                     rs.getString("currency"),
                                     issue,
+                                    null,
                                     rs.getTimestamp("reversed_at").toInstant());
                 })
                 .list();
@@ -1645,6 +1711,7 @@ public class ConsoleQueryRepository {
                         rs.getLong("debit_total"),
                         rs.getString("currency"),
                         LedgerIntegrityIssue.ORPHAN_ENTRY.name(),
+                        null,
                         rs.getTimestamp("created_at").toInstant()))
                 .list();
         return new LedgerScan(findings, checked.pay() + checked.refund() + checked.settle());

@@ -126,6 +126,7 @@
             <span class="status-pill" :class="issuePill(row.issue)">{{
               issueLabel(row.issue)
             }}</span>
+            <div v-if="row.detail" class="cell-sub">{{ row.detail }}</div>
           </template>
         </el-table-column>
         <el-table-column label="创建时间" min-width="170">
@@ -348,12 +349,13 @@ import { formatAmount, formatTime, shortId } from '@/utils/format'
 /** 扫描窗口：服务端 limit 上限 1000，这里只给几个够用的档位。 */
 const LIMIT_OPTIONS = [100, 200, 500, 1000]
 
-/** 四类差异固定顺序（与后端枚举一致）：前三项是单据侧判定顺序，孤儿凭证是反向扫描排最后（ADR 0089）。 */
+/** 五类差异固定顺序（与后端枚举一致）：前三项是单据侧判定顺序，孤儿凭证与结算差异复核不参与该顺序，排后面。 */
 const ISSUES: LedgerIntegrityIssue[] = [
   'MISSING_ENTRY',
   'UNBALANCED_ENTRY',
   'AMOUNT_MISMATCH',
-  'ORPHAN_ENTRY'
+  'ORPHAN_ENTRY',
+  'SETTLED_WITH_DIFFS'
 ]
 
 const ISSUE_META: Record<
@@ -383,6 +385,12 @@ const ISSUE_META: Record<
     hint: '钱记了没单据',
     tone: 'text-danger',
     pill: 'is-danger'
+  },
+  SETTLED_WITH_DIFFS: {
+    label: '结算差异',
+    hint: '已出账但数没核干净',
+    tone: 'text-warning',
+    pill: 'is-warning'
   }
 }
 

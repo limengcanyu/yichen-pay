@@ -4931,20 +4931,26 @@ components:
           description: 币种
         issue:
           type: string
-          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH]
-          description: 差异类型，判定顺序为缺失 → 借贷不平 → 金额不符
+          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH, ORPHAN_ENTRY, SETTLED_WITH_DIFFS]
+          description: '差异类型：前三项的判定顺序为缺失 → 借贷不平 → 金额不符；`ORPHAN_ENTRY` 是反向扫描
+            （凭证 → 单据，ADR 0089）；`SETTLED_WITH_DIFFS` 表示批次已出账但期间内还有未闭合对账差异（ADR 0098），
+            它不表示凭证记错，金额字段仍是「应记 / 实记」的正常值。'
+        detail:
+          type: string
+          nullable: true
+          description: 人可读补充说明；金额类差异为 null，`SETTLED_WITH_DIFFS` 写差异条数与类型
         occurredAt:
           type: string
           format: date-time
-          description: 单据创建时间
+          description: 单据创建时间（结算取结算时间）
     LedgerIntegrityBucket:
       type: object
       required: [issue, count]
       properties:
         issue:
           type: string
-          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH]
-          description: 差异类型
+          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH, ORPHAN_ENTRY, SETTLED_WITH_DIFFS]
+          description: 差异类型，五类固定全量返回（0 也在）
         count:
           type: integer
           format: int64

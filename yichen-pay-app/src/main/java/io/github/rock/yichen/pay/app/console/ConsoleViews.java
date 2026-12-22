@@ -408,6 +408,13 @@ public final class ConsoleViews {
             String currency,
             /** 差异类型，见 {@link LedgerIntegrityIssue}。 */
             String issue,
+            /**
+             * 人可读的补充说明，金额类差异为 null。
+             *
+             * <p>{@code SETTLED_WITH_DIFFS} 用它写差异条数与类型（ADR 0098）：这类问题的「多少钱」
+             * 已由上面两个金额字段给出，剩下的信息是「差几条、差在哪」，塞不进枚举名。</p>
+             */
+            String detail,
             Instant occurredAt) {}
 
     /** 账本一致性巡检的一个分桶：差异类型 + 命中条数，三者固定全量返回（0 也在）。 */

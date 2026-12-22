@@ -101,6 +101,7 @@
 | [0095](0095-settlement-reversal.md) | 结算冲红：独立前缀 `JE-UNSETTLE-`、借 1101/贷 2201、`SETTLED→REVERSED` 终态、释放区间可重生成、净额按科目方向算、冲红入巡检（M62-4） | 已采纳 |
 | [0096](0096-settlement-statement.md) | 结算对账单：快照而非视图（只增不改）、只对 CONFIRMED/SETTLED/REVERSED 出单、CSV 一行一条明细、商户自助越权 404（M63-1） | 已采纳 |
 | [0097](0097-settlement-diff-gate.md) | 出账前对账差异闸门：只拦 settle、按商户+币种+业务日区间数 OPEN 工单、默认硬拦可配告警、差异数暴露在批次详情（M63-2） | 已采纳 |
+| [0098](0098-settled-with-diffs-audit.md) | 结算对账差异事后复核：进账本一致性巡检新增 `SETTLED_WITH_DIFFS`、只报已出账批次、口径与闸门一致、finding 加可选 `detail`（M63-3） | 已采纳 |
 
 ## 约定
 

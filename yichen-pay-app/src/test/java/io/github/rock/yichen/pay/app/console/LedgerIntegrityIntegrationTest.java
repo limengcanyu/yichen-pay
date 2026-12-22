@@ -88,11 +88,12 @@ class LedgerIntegrityIntegrationTest extends AbstractPostgresIntegrationTest {
         assertTrue(((List<Object>) view.get("findings")).isEmpty());
 
         List<Map<String, Object>> buckets = (List<Map<String, Object>>) view.get("byIssue");
-        assertEquals(4, buckets.size(), "四类差异固定全量返回，0 也在");
+        assertEquals(5, buckets.size(), "五类差异固定全量返回，0 也在");
         assertEquals("MISSING_ENTRY", buckets.get(0).get("issue"));
         assertEquals("UNBALANCED_ENTRY", buckets.get(1).get("issue"));
         assertEquals("AMOUNT_MISMATCH", buckets.get(2).get("issue"));
         assertEquals("ORPHAN_ENTRY", buckets.get(3).get("issue"), "孤儿凭证排第四，前三项位置不变");
+        assertEquals("SETTLED_WITH_DIFFS", buckets.get(4).get("issue"), "结算差异事后复核排最后，不动前四项位置（ADR 0098）");
         buckets.forEach(bucket -> assertEquals(0, ((Number) bucket.get("count")).intValue()));
     }
 

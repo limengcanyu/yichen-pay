@@ -32,7 +32,7 @@ vi.mock('element-plus', async () => {
 
 import LedgerIntegrityView from './LedgerIntegrityView.vue'
 
-/** 账本巡检页面（ADR 0064、ADR 0089）：只读、只报差异，四类差异固定占位。 */
+/** 账本巡检页面（ADR 0064、ADR 0089、ADR 0098）：只读、只报差异，五类差异固定占位。 */
 function view(body: Partial<Record<string, unknown>> = {}) {
   return {
     checkedPayments: 12,
@@ -44,7 +44,8 @@ function view(body: Partial<Record<string, unknown>> = {}) {
       { issue: 'MISSING_ENTRY', count: 0 },
       { issue: 'UNBALANCED_ENTRY', count: 0 },
       { issue: 'AMOUNT_MISMATCH', count: 0 },
-      { issue: 'ORPHAN_ENTRY', count: 0 }
+      { issue: 'ORPHAN_ENTRY', count: 0 },
+      { issue: 'SETTLED_WITH_DIFFS', count: 0 }
     ],
     findings: [],
     ...body
@@ -125,7 +126,7 @@ describe('LedgerIntegrityView', () => {
     expect(getMerchantBalancesMock).toHaveBeenCalledWith(200)
   })
 
-  it('展示扫描覆盖面与差异总数，四类差异固定占位', async () => {
+  it('展示扫描覆盖面与差异总数，五类差异固定占位', async () => {
     getLedgerIntegrityMock.mockResolvedValue(view())
     const wrapper = mountView()
     await flushPromises()
@@ -141,8 +142,8 @@ describe('LedgerIntegrityView', () => {
     expect(text).toContain('15')
     expect(text).toContain('差异总数')
     expect(text).toContain('账本与单据一致')
-    // 四类差异即使为 0 也要占位，并给出各自的含义
-    for (const label of ['凭证缺失', '借贷不平', '金额不符', '孤儿凭证']) {
+    // 五类差异即使为 0 也要占位，并给出各自的含义
+    for (const label of ['凭证缺失', '借贷不平', '金额不符', '孤儿凭证', '结算差异']) {
       expect(text).toContain(label)
     }
     expect(text).toContain('钱收了没记账')
@@ -461,5 +462,41 @@ describe('LedgerIntegrityView', () => {
 
     expect(wrapper.text()).toContain('9999')
     expect(wrapper.text()).toContain('未知科目')
+  })
+
+  it('已出账但数没核干净的批次单独一类，并写明差几条、差在哪（ADR 0098）', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 1,
+        byIssue: [
+          { issue: 'MISSING_ENTRY', count: 0 },
+          { issue: 'UNBALANCED_ENTRY', count: 0 },
+          { issue: 'AMOUNT_MISMATCH', count: 0 },
+          { issue: 'ORPHAN_ENTRY', count: 0 },
+          { issue: 'SETTLED_WITH_DIFFS', count: 1 }
+        ],
+        findings: [
+          {
+            orderType: 'SETTLEMENT',
+            orderId: 'STL-DIFFS-1',
+            merchantId: 'MRC-A',
+            expectedAmountMinor: 31800,
+            actualAmountMinor: 31800,
+            currency: 'CNY',
+            issue: 'SETTLED_WITH_DIFFS',
+            detail: '2 条未闭合差异（AMOUNT_MISMATCH,LOCAL_ONLY）',
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('结算差异')
+    expect(text).toContain('2 条未闭合差异（AMOUNT_MISMATCH,LOCAL_ONLY）')
+    // 金额本身是对的（应记＝实记），问题在「数没核干净」，所以不能把这一行的金额标红误导成记错账
+    expect(wrapper.find('.el-table__row').findAll('.text-danger')).toHaveLength(0)
   })
 })

@@ -83,7 +83,7 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_ledger_integrity_findings` | Gauge | 最近一次巡检的差异总数 |
 | `yichen_ledger_integrity_alerting` | Gauge | 1 表示差异数达到阈值 |
 | `yichen_ledger_integrity_runs_total` | Counter | 巡检执行次数 |
-| `yichen_ledger_integrity_findings_detected_total{issue}` | Counter | 累计发现的差异数，按 `MISSING_ENTRY` / `UNBALANCED_ENTRY` / `AMOUNT_MISMATCH` / `ORPHAN_ENTRY` 区分 |
+| `yichen_ledger_integrity_findings_detected_total{issue}` | Counter | 累计发现的差异数，按 `MISSING_ENTRY` / `UNBALANCED_ENTRY` / `AMOUNT_MISMATCH` / `ORPHAN_ENTRY` / `SETTLED_WITH_DIFFS` 区分 |
 | `yichen_ledger_integrity_alerts_total` | Counter | 进入告警的次数 |
 
 **`findings` 必须与 `scanned` 一起看**：`scanned=0` 时 `findings=0` 不代表账本干净，只代表没扫到东西。
@@ -101,6 +101,16 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 账上，只是多了一张反方向的），另有一段单独比对 `JE-UNSETTLE-<批次号>` 反向凭证的借方合计与批次净额。
 孤儿扫描也多认一个前缀：`JE-UNSETTLE-` 剥出批次号后必须能匹配到某个批次的 `reversal_entry_no`，
 否则同样是 `ORPHAN_ENTRY`。净额为零的 `REVERSED` 批次没有反向凭证，不进反向扫描。
+
+**已出账的批次事后还得再核一次**（ADR 0098）：出账闸门（ADR 0097）只管按下按钮那一刻，日终对账补跑、
+渠道流水晚到、闸门被降级成告警时出的账，钱已经在商户手里，事后没有别的地方会提。巡检因此多一类
+`SETTLED_WITH_DIFFS`：「这批已经出账，但它覆盖的期间里还有没闭合的对账差异」。判定口径与闸门一字不差
+（同商户、同币种、`biz_date ∈ [periodStart, periodEnd)`、只数 `OPEN`），差异条数按需现算、不落库，
+所以关掉工单之后下一轮巡检它自己就消失了。差异内容写在 `detail`（如
+`2 条未闭合差异（AMOUNT_MISMATCH,LOCAL_ONLY）`），金额两列仍是正常的「应记 / 实记」，两列相等不是漏报。
+两个边界：只报 `SETTLED`——`REVERSED` 的钱已经冲回，再报就是永远消不掉的噪音；`DRAFT`/`CONFIRMED`
+按闸门的设计不拦，也就不在事后名单里。处置动作与金额类差异不同：金额类是「账记错了」要补账，
+这一类是「钱付了、数没核干净」要回去把差异工单关掉或追渠道退款。
 
 **窗口外的老数据靠试算平衡兜底**：同一页面的「全账试算平衡」区块调
 `GET /api/console/billing/ledger-trial-balance`，全表聚合校验「每个币种的借方合计 = 贷方合计」，
