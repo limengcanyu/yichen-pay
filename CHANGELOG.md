@@ -13,6 +13,13 @@
 
 ### 变更
 
+- M59-3 首批 Dependabot PR 验收：合并 12 个依赖升级 PR——CI actions（`checkout@v7`、`upload-artifact@v7`、
+  `setup-java@v6`、`docker/login-action@v4`、`deploy-pages@v5`）、Maven 插件与 wrapper（`jacoco` 0.8.16、
+  `surefire` 3.7.0、wrapper 3.10.3）、Spring Boot `4.1.3 → 4.2.1`、Jackson `2.21.8 → 2.23.1`、
+  前端 `element-plus` 2.14.10 与 `typescript-eslint` 8.76.0。无业务代码与运行时行为改动，两批各跑一次全量
+  验收（388 + 11 例）且 CI 四 job 全绿。Docker 两个基础镜像在 `dependabot.yml` 里 `ignore`：构建镜像升到
+  JDK 27 会让 spotless 的 google-java-format 崩溃，且违反「构建与运行同为 JDK 21」与 digest 固定基线，
+  改由人工升级（ADR 0085 决策 5）
 - M59-2 集成测试共享一个 PostgreSQL 容器：新增 `AbstractPostgresIntegrationTest`，整个 JVM 共用一个容器
   （`protected static final` + static 启动，由 Ryuk 回收，不用 `@Testcontainers` / `@Container`），
   73 个集成测试类改为 `extends`；基类在每个测试方法前按 `information_schema` 动态取表名做

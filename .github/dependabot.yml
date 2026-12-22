@@ -93,3 +93,9 @@ updates:
     labels:
       - dependencies
       - docker
+    # 基础镜像升级涉及 JDK 基线（构建与运行必须同为 21）与 digest 固定（ADR 0006），
+    # 且 google-java-format 在高于 21 的 JDK 上会崩（spotless 阶段必失败），
+    # 自动 PR 无法通过 CI。改由人工升级：同步改 tag + digest、复核 CVE 与 JDK 基线。
+    ignore:
+      - dependency-name: "maven"
+      - dependency-name: "eclipse-temurin"

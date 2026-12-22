@@ -94,7 +94,7 @@
 | M56 | 控制台运营总览 | ✅ 已完成（M56-1、M56-2） |
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
-| M59 | 依赖与漏洞巡检常态化、集成测试共享容器 | ✅ **进行中**（M59-1 已完成，M59-2 待验收） |
+| M59 | 依赖与漏洞巡检常态化、集成测试共享容器、首批依赖升级验收 | ✅ 已完成（M59-1、M59-2、M59-3） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -934,6 +934,20 @@ ORDER BY` 看似没事，
   各类仍自己声明 `@SpringBootTest(properties=...)`。效果：容器启动 73→1、全量迁移 73 遍→1 遍，
   同批后续类从十几秒降到 1.6–3 秒；`mvn verify` 一次跑完不再是抖动源，AGENTS「4 类一批」的说法作废
   小节（两条通道对照表 + 处置顺序 + 本地复现命令）、`docs/adr/0085-...md`、adr 索引补齐 0083–0085
+- M59-3 首批 Dependabot PR 验收（纯配置/依赖版本，无业务代码改动）：配置推送后 GitHub 开出 17 个 PR，
+  **12 个按「本地验证 → 推送 → 四 job 全绿」合并**——CI actions 5 个（checkout v7、upload-artifact v7、
+  setup-java v6、login-action v4、deploy-pages v5）、Maven 插件与 wrapper 3 个（jacoco 0.8.16、surefire 3.7.0、
+  wrapper 3.10.3）、Spring Boot 4.1.3→4.2.1 与 Jackson 2.21.8→2.23.1、前端 element-plus 2.14.10 与
+  typescript-eslint 8.76.0。**三个坑**：①多个 PR 改同一文件时不能连续 `git merge --squash`（第二次会因工作树
+  不干净失败），第 2 个起改用 `sed` 直接改并单独 commit；②commit message 里中文括号紧跟 `$n` 会被 bash 当变量名
+  一部分，产生非法 UTF-8 message，改用纯 ASCII 描述；③`pom.xml` 里 Spring Boot BOM 升到 4.2.1 后其
+  `tomcat.version` 正好也是 `11.0.30`（与既有 CVE 覆盖一致，无需再调），Jackson BOM 是 3.1.9（`tools.jackson`），
+  项目 SDK 仍走 Jackson 2 且用 `${jackson.version}` 显式声明，两条线互不影响。**Docker 两个基础镜像
+  （`maven:3.10.2-eclipse-temurin-27`、`eclipse-temurin:25-jre`）在 `dependabot.yml` 里 `ignore`**：构建镜像升到
+  JDK 27 会让 spotless 阶段的 google-java-format 直接崩（本地 JDK 25 已复现 `NoSuchMethodError`），且违反
+  「构建与运行同为 JDK 21」与 digest 固定基线（ADR 0006），只能人工升级。剩余前端三个大版本组
+  （vue/pinia 组、tooling 组含 vite 8 / vitest 5 / typescript 7、jsdom 25→31）留在里程碑推进，
+  理由与迁移边界见 ADR 0085 决策 5
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：
