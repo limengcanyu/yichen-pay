@@ -90,6 +90,7 @@
 | [0084](0084-console-payment-close.md) | 控制台关单入口：同一用例不复制逻辑、商户自助 `authenticated()`、每次动作一条 `PAYMENT_CLOSE` 审计、只在未支付行给按钮（M58-2） | 已采纳 |
 | [0085](0085-dependency-vulnerability-surveillance.md) | 依赖与漏洞巡检常态化：Dependabot 四生态分链分组不开 auto-merge、定时 Trivy 出 SARIF、巡检只发现不阻断、SARIF 上传允许失败（M59-1） | 已采纳 |
 | [0086](0086-shared-postgres-test-container.md) | 集成测试共享一个 PostgreSQL 容器：单例由 Ryuk 回收、每方法前按 `information_schema` 动态 truncate、重放默认商户与管理员种子、只共享容器不共享上下文（M59-2） | 已采纳 |
+| [0087](0087-frontend-dependency-upgrade-route.md) | 前端依赖主版本升级分三层（构建与测试栈 → Vue 运行时 → lint），TypeScript 主版本暂不升并由 Dependabot 忽略：`typescript-eslint` peer 上限 `<6.1.0`、`vue-router 5` 要求 `vite >=7`（M60） | 已采纳 |
 
 ## 约定
 

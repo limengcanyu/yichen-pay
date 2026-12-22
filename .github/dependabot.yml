@@ -44,25 +44,37 @@ updates:
       - dependencies
       - frontend
     groups:
+      # 运行时一组：vue-router 5 要求 pinia ^3.0.4 || ^4.0.2，两者不能拆开（ADR 0087）
       vue:
         patterns:
           - "vue"
           - "vue-*"
           - "@vue/*"
           - "pinia"
-      # 构建与测试工具链一起升，单独升通常互相不兼容
-      tooling:
+      # 构建与测试栈一组：vue-router 5 的 peer 要求 vite >=7，jsdom 只服务 vitest 的 jsdom 环境
+      build:
         dependency-type: development
         patterns:
           - "vite"
           - "vitest"
           - "@vitejs/*"
           - "@vitest/*"
-          - "typescript"
+          - "jsdom"
+      # lint 与格式化一组
+      lint:
+        dependency-type: development
+        patterns:
           - "eslint"
           - "eslint-*"
           - "@typescript-eslint/*"
+          - "typescript-eslint"
           - "prettier"
+    # typescript-eslint 的 peer 是 `typescript >=4.8.4 <6.1.0`（8.77.0 仍如此），
+    # 升 TypeScript 主版本会让 `npm ci` 直接 ERESOLVE，lint 与 build 全部不可用（ADR 0087 决策 2）
+    ignore:
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
 
   - package-ecosystem: github-actions
     directory: "/"

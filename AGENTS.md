@@ -95,6 +95,7 @@
 | M57 | 对账重跑对比 | ✅ 已完成（M57-1、M57-2、M57-3、M57-4） |
 | M58 | 支付单关单 | ✅ 已完成（M58-1、M58-2） |
 | M59 | 依赖与漏洞巡检常态化、集成测试共享容器、首批依赖升级验收 | ✅ 已完成（M59-1、M59-2、M59-3） |
+| M60 | 前端依赖主版本升级（分层推进） | ✅ **进行中**（M60-1 已完成，M60-2、M60-3 待做） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -948,6 +949,15 @@ ORDER BY` 看似没事，
   「构建与运行同为 JDK 21」与 digest 固定基线（ADR 0006），只能人工升级。剩余前端三个大版本组
   （vue/pinia 组、tooling 组含 vite 8 / vitest 5 / typescript 7、jsdom 25→31）留在里程碑推进，
   理由与迁移边界见 ADR 0085 决策 5
+- M60-1 前端构建与测试栈升级（ADR 0087）：`vite` 6.4→8.4、`@vitejs/plugin-vue` 5.2→6.1、`vitest` 2.1→5.1、
+  `jsdom` 25→31，CI 的 `setup-node` 20→22（vite 8 engines 是 `^20.19.0 || >=22.12.0`）。**背景**：Dependabot 的
+  `vue` / `tooling` 两组不能直接合并——`vue-router@5` 的 peer 是 `vite ^7.3.0 || ^8.0.0`，先合 #12 会 `npm ci`
+  直接 ERESOLVE；而 `typescript-eslint`（8.77.0 仍如此）peer 是 `typescript >=4.8.4 <6.1.0`，**TS 7 无法与 lint
+  共存**，故 `dependabot.yml` 的 npm 段对 `typescript` 加 `semver-major` ignore，分组也从 `vue`/`tooling` 改为
+  `vue`（vue/`vue-*`/`@vue/*`/pinia）/ `build`（vite/vitest/`@vitejs/*`/`@vitest/*`/jsdom）/ `lint`
+  （eslint/`eslint-*`/`@typescript-eslint/*`/typescript-eslint/prettier），与三层升级路线一一对应。
+  vite 8 默认换 rolldown 打包，产物体积告警提示变成 `build.rolldownOptions.output.codeSplitting`（配置无需改）。
+  验收：前端四项全绿（173 例、lint、format:check、build，build 2.38s）
 - M57-3 差异工单的处置留痕：`recon_diff_ticket` 加 `resolved_by` / `resolved_at`（Flyway `V28`），**与
   `updated_at` 解耦**——`updated_at` 是「这行最后被改」，补写备注也会推后它（ADR 0039 在订阅上踩过），拿它当
   处置时间会把「补了一句话」读成「刚处理完」。**迁移从 `audit_log` 回填历史处理人**：
