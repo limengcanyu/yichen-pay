@@ -13,6 +13,14 @@
 
 ### 变更
 
+- M63-1 结算对账单（ADR 0096）：新增 `POST /api/console/settlements/{batchId}/statements`、
+  `GET /api/console/settlements/{batchId}/statements`、`GET /api/console/statements/{statementId}`、
+  `GET /api/console/statements/{statementId}/export.csv`。对账单是**快照**而非视图：生成时把批次头（金额、
+  生成时刻的状态、结算/冲红凭证号）与逐笔明细整份复制进 `settlement_statement` / `settlement_statement_item`，
+  之后批次被冲红、同区间重新生成都不会改动它——发给商户的那份数必须始终对应当时的样子。只允许
+  `CONFIRMED` / `SETTLED` / `REVERSED`（`DRAFT` 金额还会变、`VOID` 已作废，均 409），一个批次可补发多份。
+  CSV 一行一条明细、元信息逐行冗余、金额保持最小货币单位正数、带 UTF-8 BOM；全部端点登录即用并按租户切片，
+  越权与不存在统一 404，生成写审计 `SETTLEMENT_STATEMENT`。控制台结算抽屉加「生成对账单」与历史下载
 - M62-4 结算冲红（ADR 0095）：新增 `POST /api/console/settlements/{batchId}/reverse`，把 `SETTLED` 批次置为
   `REVERSED` 并写 `JE-UNSETTLE-<批次号>` 反向凭证（借 1101 渠道应收 / 贷 2201 商户待结算），金额固定取批次净额、
   请求体只收原因（1–200 字）。**这是出账之后唯一的纠错路径**：不改历史分录，只反向抵消；冲红释放明细占用的凭证、

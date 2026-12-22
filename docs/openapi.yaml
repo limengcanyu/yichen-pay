@@ -2503,6 +2503,7 @@ paths:
               - SETTLEMENT_CONFIRM
               - SETTLEMENT_SETTLE
               - SETTLEMENT_REVERSE
+              - SETTLEMENT_STATEMENT
               - SETTLEMENT_VOID
         - name: merchantId
           in: query
@@ -3266,6 +3267,112 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/console/settlements/{batchId}/statements:
+    post:
+      tags: [控制台]
+      summary: 生成结算对账单
+      description: '把批次现状拍成快照：批次头（金额、生成时刻的状态与结算/冲红凭证号）与逐笔明细整份复制进
+        `settlement_statement`，之后批次被冲红或同区间重新生成都不会改动它（ADR 0096）。只允许
+        `CONFIRMED` / `SETTLED` / `REVERSED`，`DRAFT`（金额还会变）与 `VOID`（已作废）返回 409。
+        同一批次可生成多份（重发、补发），每份独立。登录即可调用，按租户切片，越权 404，写 SETTLEMENT_STATEMENT 审计。'
+      operationId: consoleGenerateSettlementStatement
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '201':
+          description: 生成的对账单快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementStatementDetailView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      tags: [控制台]
+      summary: 查询某批次的全部对账单
+      description: 生成时间倒序，一个批次可以补发多份（ADR 0096）。
+      operationId: consoleListSettlementStatements
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 20}
+      responses:
+        '200':
+          description: 对账单列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettlementStatementView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/statements/{statementId}:
+    get:
+      tags: [控制台]
+      summary: 结算对账单详情
+      description: 快照头 + 逐笔明细；越权与不存在统一 404（ADR 0096）。
+      operationId: consoleGetSettlementStatement
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: statementId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 对账单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementStatementDetailView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/statements/{statementId}/export.csv:
+    get:
+      tags: [控制台]
+      summary: 导出结算对账单 CSV
+      description: '一行一条明细，元信息（对账单号、批次号、商户、币种、期间、批次状态）逐行冗余，
+        任何一行都能独立解释自己；金额是最小货币单位的正数，方向由「明细类型」表达；带 UTF-8 BOM（ADR 0096）。'
+      operationId: consoleExportSettlementStatement
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: statementId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: CSV 文件
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/settlements/{batchId}/reverse:
     post:
       tags: [控制台]
@@ -5118,6 +5225,103 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SettlementItemRow'
+    SettlementStatementView:
+      type: object
+      description: '结算对账单快照头（ADR 0096）。金额与批次状态都是生成时刻的复制，不会随后续冲红改变；
+        商户名只用于展示，归属以 merchantId 为准。'
+      required:
+        - id
+        - batchId
+        - merchantId
+        - currency
+        - periodStart
+        - periodEnd
+        - paidMinor
+        - refundedMinor
+        - netMinor
+        - itemCount
+        - batchStatus
+        - generatedAt
+        - generatedBy
+      properties:
+        id:
+          type: string
+          example: SS-1A2B3C4D
+        batchId:
+          type: string
+        merchantId:
+          type: string
+        merchantName:
+          type: string
+          nullable: true
+        currency:
+          type: string
+          example: CNY
+        periodStart:
+          type: string
+          format: date
+        periodEnd:
+          type: string
+          format: date
+        paidMinor:
+          type: integer
+          format: int64
+        refundedMinor:
+          type: integer
+          format: int64
+        netMinor:
+          type: integer
+          format: int64
+        itemCount:
+          type: integer
+        batchStatus:
+          type: string
+          enum: [CONFIRMED, SETTLED, REVERSED]
+          description: 生成时刻的批次状态：文件必须能说明这份是出账那份还是冲红那份
+        journalEntryNo:
+          type: string
+          nullable: true
+        reversalEntryNo:
+          type: string
+          nullable: true
+        generatedAt:
+          type: string
+          format: date-time
+        generatedBy:
+          type: string
+    SettlementStatementItemRow:
+      type: object
+      description: 对账单明细行：一条账本凭证，金额恒为正，方向由 kind 表达。
+      required: [lineNo, entryNo, kind, amountMinor, currency, occurredAt]
+      properties:
+        lineNo:
+          type: integer
+          description: 行号，从 1 连续递增，便于逐行核对
+        entryNo:
+          type: string
+          example: JE-PAY-1f0c…
+        kind:
+          type: string
+          enum: [PAYMENT, REFUND]
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    SettlementStatementDetailView:
+      type: object
+      description: 对账单快照头 + 明细。
+      required: [statement, items]
+      properties:
+        statement:
+          $ref: '#/components/schemas/SettlementStatementView'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementStatementItemRow'
     GenerateSettlementRequest:
       type: object
       required: [merchantId, currency, periodStart, periodEnd]

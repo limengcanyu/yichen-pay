@@ -53,6 +53,8 @@ import type {
   Settlement,
   SettlementDetailView,
   SettlementQuery,
+  SettlementStatement,
+  SettlementStatementDetailView,
   GenerateSettlementInput,
   Subscription,
   SubscriptionDetail,
@@ -686,6 +688,47 @@ export async function getOverview(): Promise<ConsoleOverview> {
 }
 
 /** 结算批次列表（ADR 0092）；商户用户只看本商户，平台管理员可传 merchantId 收窄。 */
+/**
+ * 生成结算对账单（ADR 0096）：把批次现状拍成快照，之后批次冲红也不会改动这份文件。
+ * 只对已确认 / 已出账 / 已冲红的批次有效，草稿与作废 409。
+ */
+export async function generateSettlementStatement(
+  batchId: string
+): Promise<SettlementStatementDetailView> {
+  const { data } = await http.post<SettlementStatementDetailView>(
+    `/settlements/${encodeURIComponent(batchId)}/statements`
+  )
+  return data
+}
+
+/** 某批次的全部对账单，生成时间倒序：一个批次可以补发多份。 */
+export async function listSettlementStatements(
+  batchId: string,
+  limit = 20
+): Promise<SettlementStatement[]> {
+  const { data } = await http.get<SettlementStatement[]>(
+    `/settlements/${encodeURIComponent(batchId)}/statements`,
+    { params: { limit } }
+  )
+  return data
+}
+
+/** 下载对账单 CSV：一行一条明细，元信息逐行冗余，带 BOM 便于 Excel 打开中文。 */
+export async function downloadSettlementStatementCsv(statementId: string): Promise<void> {
+  const { data } = await http.get<Blob>(
+    `/statements/${encodeURIComponent(statementId)}/export.csv`,
+    { responseType: 'blob' }
+  )
+  const url = URL.createObjectURL(data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `settlement-statement-${statementId}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
 export async function listSettlements(query: SettlementQuery = {}): Promise<Settlement[]> {
   const { data } = await http.get<Settlement[]>('/settlements', { params: query })
   return data

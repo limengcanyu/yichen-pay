@@ -98,6 +98,7 @@
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 | M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额 | ✅ 已完成（M61-1 … M61-4） |
 | M62 | 结算单：批次建模、生成、确认、出账、冲红、作废、结算链巡检 | ✅ 已完成（M62-1 … M62-4） |
+| M63 | 结算交付物：对账单快照与 CSV 导出 | 🔄 进行中（M63-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1070,6 +1071,21 @@ ORDER BY` 看似没事，
   归属不落到默认商户、未登录 401）、`LedgerIntegrityView.spec.ts` 12 例；后端 401 → 407 例、前端 177 → 179 例。
   **踩坑**：`fk_payment_merchant` 让「商户被删除」造不出来，原本想测的「名称为空」用例改成了
   「退款归属原商户」——`merchantName` 仍按可空建模（只读投影不该依赖另一张表的约束保证自己非空）。
+- M63-1 结算对账单（ADR 0096）：M62 把结算做成闭环（生成 → 确认 → 出账 → 冲红 → 重生成），但最后一米是空的——
+  运营算完账还得手工整理一份发给商户核对。批次本身当不了对账单：它会被冲红、同区间会重新生成、作废会释放明细，
+  下载时实时读会让商户手里的旧文件「自己变了」。所以**对账单是快照**：`settlement_statement` +
+  `settlement_statement_item` 两张只增不改的表（没有 update/delete 路径），生成时把批次头（金额、**生成时刻的状态**、
+  结算/冲红凭证号）与逐笔明细整份复制。五条决策：①只允许 `CONFIRMED`/`SETTLED`/`REVERSED`，`DRAFT` 的数还会变、
+  `VOID` 已作废，都 409；②一个批次可生成多份（补发），每份独立，旧的不作废；③CSV 一行一条明细、元信息逐行冗余
+  （两段式在 Excel 里列不对齐、脚本要先跳行），金额保持最小货币单位正数、方向交给 `明细类型`，带 UTF-8 BOM；
+  ④全部端点 `authenticated` + `tenantScope`，越权与不存在统一 404（对账单不动钱，不需要出账那一档权限），
+  生成写审计 `SETTLEMENT_STATEMENT`；⑤单号 `SS-` + 8 位随机串，同 `STL-` 不把业务含义压进主键。商户名不进快照
+  （归属以 `merchantId` 为准），视图里实时取。新增 `ConsoleSettlementStatementController`（必须在
+  `OpenApiContractTest` 硬编码清单里登记，否则契约测试直接失败）；`ConsoleViews` 加三个视图 record。
+  **坑**：`JdbcClient` 绑定 `Instant` 会抛「无法推测实例 java.time.Instant 的 SQL 类型」，必须 `Timestamp.from(...)`。
+  测试 `SettlementStatementIntegrationTest` 5 例（快照字段与行号、冲红后旧快照不变新快照 REVERSED、CSV BOM 与逐行
+  元信息、DRAFT/VOID 409、商户自助与越权 404 与未登录 401）+ 前端 +2（193 例）；openapi paths 94 → 97；
+  设计取舍见 `docs/adr/0096-settlement-statement.md`
 - M62-4 结算冲红（ADR 0095）：M62-2 把 `SETTLED` 定成「不许作废」，于是金额错了巡检能报、系统内却没有纠错路径
   （ADR 0093/0094 的已知限制）。账务标准做法是**冲红**：不改历史分录，另写一张反向凭证抵消，然后重新生成批次再出账。
   七条决策：①反向凭证用**独立前缀** `JE-UNSETTLE-<批次号>`，绝不复用 `JE-SETTLE-`——否则巡检剥出 `RV-<批次号>`

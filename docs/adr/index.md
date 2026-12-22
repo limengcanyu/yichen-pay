@@ -99,6 +99,7 @@
 | [0092](0092-settlement-batch.md) | 结算批次：批次+逐凭证明细，`entry_no` 全局唯一挡重复结算，期间用业务日半开区间，净额可负，只到「已确认」不动钱（M62-1） | 已采纳 |
 | [0094](0094-settlement-ledger-integrity.md) | 结算链进巡检：加第三条链不新增差异类型、只数净额>0 的已出账批次、应记金额取批次净额、孤儿扫描加第三段 UNION（M62-3） | 已采纳 |
 | [0095](0095-settlement-reversal.md) | 结算冲红：独立前缀 `JE-UNSETTLE-`、借 1101/贷 2201、`SETTLED→REVERSED` 终态、释放区间可重生成、净额按科目方向算、冲红入巡检（M62-4） | 已采纳 |
+| [0096](0096-settlement-statement.md) | 结算对账单：快照而非视图（只增不改）、只对 CONFIRMED/SETTLED/REVERSED 出单、CSV 一行一条明细、商户自助越权 404（M63-1） | 已采纳 |
 
 ## 约定
 

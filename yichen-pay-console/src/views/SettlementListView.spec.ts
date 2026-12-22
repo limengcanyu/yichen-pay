@@ -4,16 +4,29 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listMock, detailMock, generateMock, confirmMock, settleMock, voidMock, reverseMock } =
-  vi.hoisted(() => ({
-    listMock: vi.fn(),
-    detailMock: vi.fn(),
-    generateMock: vi.fn(),
-    confirmMock: vi.fn(),
-    settleMock: vi.fn(),
-    voidMock: vi.fn(),
-    reverseMock: vi.fn()
-  }))
+const {
+  listMock,
+  detailMock,
+  generateMock,
+  confirmMock,
+  settleMock,
+  voidMock,
+  reverseMock,
+  statementListMock,
+  statementGenerateMock,
+  statementDownloadMock
+} = vi.hoisted(() => ({
+  listMock: vi.fn(),
+  detailMock: vi.fn(),
+  generateMock: vi.fn(),
+  confirmMock: vi.fn(),
+  settleMock: vi.fn(),
+  voidMock: vi.fn(),
+  reverseMock: vi.fn(),
+  statementListMock: vi.fn(),
+  statementGenerateMock: vi.fn(),
+  statementDownloadMock: vi.fn()
+}))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -28,6 +41,9 @@ vi.mock('@/api/console', () => ({
   settleSettlement: settleMock,
   voidSettlement: voidMock,
   reverseSettlement: reverseMock,
+  listSettlementStatements: statementListMock,
+  generateSettlementStatement: statementGenerateMock,
+  downloadSettlementStatementCsv: statementDownloadMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -90,6 +106,9 @@ describe('SettlementListView', () => {
     settleMock.mockReset()
     voidMock.mockReset()
     reverseMock.mockReset()
+    statementListMock.mockReset().mockResolvedValue([])
+    statementGenerateMock.mockReset()
+    statementDownloadMock.mockReset()
   })
 
   it('首屏拉取批次并展示期间、净额、凭证数与状态', async () => {
@@ -353,5 +372,71 @@ describe('SettlementListView', () => {
     expect(wrapper.text()).toContain('JE-UNSETTLE-STL-1')
     expect(wrapper.text()).toContain('区间选错')
     expect(wrapper.text()).toContain('已冲红：原结算凭证保留')
+  })
+
+  it('已确认批次的抽屉能生成对账单，生成后刷新历史', async () => {
+    const confirmed = { ...draft, status: 'CONFIRMED' }
+    listMock.mockResolvedValue([confirmed])
+    detailMock.mockResolvedValue({ batch: confirmed, items: [] })
+    statementListMock.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: 'SS-1',
+        batchId: 'STL-1',
+        merchantId: 'MRC-DEFAULT',
+        merchantName: '默认商户',
+        currency: 'CNY',
+        periodStart: '2026-12-01',
+        periodEnd: '2026-12-08',
+        paidMinor: 35000,
+        refundedMinor: 4000,
+        netMinor: 31000,
+        itemCount: 3,
+        batchStatus: 'CONFIRMED',
+        journalEntryNo: null,
+        reversalEntryNo: null,
+        generatedAt: '2026-12-09T02:00:00Z',
+        generatedBy: 'admin'
+      }
+    ])
+    statementGenerateMock.mockResolvedValue({
+      statement: { id: 'SS-1' },
+      items: []
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('.mono')
+      .find((item) => item.text() === 'STL-1')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(statementListMock).toHaveBeenCalledWith('STL-1')
+    expect(wrapper.text()).toContain('还没有对账单')
+
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '生成对账单')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(statementGenerateMock).toHaveBeenCalledWith('STL-1')
+    expect(statementListMock).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('SS-1')
+  })
+
+  it('草稿批次不出对账单：金额还会变，发出去会打脸', async () => {
+    detailMock.mockResolvedValue({ batch: draft, items: [] })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('.mono')
+      .find((item) => item.text() === 'STL-1')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('button').filter((item) => item.text() === '生成对账单')).toHaveLength(0)
+    expect(statementListMock).not.toHaveBeenCalled()
   })
 })

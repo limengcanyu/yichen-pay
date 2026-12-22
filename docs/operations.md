@@ -156,6 +156,20 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 冲红之后商户净额投影回到冲红前的数（`settledMinor` 靠「结算类凭证借方合计 - 贷方合计」自然相抵，
 一个表达式同时吃掉出账与冲红），待结算余额重新欠在商户名下。
 
+**结算对账单**：`POST /api/console/settlements/{batchId}/statements` 生成快照，
+`GET /api/console/settlements/{batchId}/statements` 看历史，`GET /api/console/statements/{statementId}` 看详情，
+`GET /api/console/statements/{statementId}/export.csv` 下载（ADR 0096）。四条运营口径：
+
+- **对账单是快照，不是视图**：生成时把批次头（金额、当时的状态、结算/冲红凭证号）与逐笔明细整份复制下来，
+  之后批次被冲红、同区间重新生成，都不会改动它。商户手里那份数必须一直对得上，否则核对变成追着数据跑
+- **只有认过的批次能出**：`CONFIRMED` / `SETTLED` / `REVERSED` 可以；`DRAFT`（金额还会变）与 `VOID`（已作废）409。
+  允许 `CONFIRMED` 是刻意的——商户常常先要对账单看一眼再确认
+- **一个批次可以补发多份**：每份独立快照，旧的仍然存在（审计价值），不提供作废
+- **CSV 一行一条明细**：元信息（对账单号、批次、商户、币种、期间、批次状态）逐行冗余，任何一行都能独立解释自己；
+  金额是最小货币单位的正数，方向由「明细类型」表达；带 BOM，Excel 打开中文不乱码
+- **谁能出**：登录即可，按 `tenantScope` 切片，越权与不存在统一 404（对账单是商户自己的账，不动钱，
+  不需要出账那一档权限）；生成写审计 `SETTLEMENT_STATEMENT`
+
 ### 订阅计费
 
 | 指标 | 类型 | 含义 |

@@ -225,6 +225,54 @@
             </template>
           </el-table-column>
         </el-table>
+
+        <div v-if="canIssueStatement" class="section-head">
+          <span>对账单（发给商户核对的那份数）</span>
+          <el-button
+            type="primary"
+            size="small"
+            :loading="issuingStatement"
+            @click="issueStatement"
+          >
+            生成对账单
+          </el-button>
+        </div>
+        <el-table
+          v-if="statements.length"
+          :data="statements"
+          empty-text="还没有对账单"
+          size="small"
+        >
+          <el-table-column label="对账单号" min-width="160">
+            <template #default="{ row }">
+              <span class="mono">{{ row.id }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="生成时状态" width="110">
+            <template #default="{ row }">{{ statementStatusLabel(row.batchStatus) }}</template>
+          </el-table-column>
+          <el-table-column label="净额" width="130" align="right">
+            <template #default="{ row }">
+              <span class="mono">{{ formatAmount(row.netMinor, row.currency) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="凭证" width="70" align="right">
+            <template #default="{ row }">{{ row.itemCount }}</template>
+          </el-table-column>
+          <el-table-column label="生成时间" min-width="170">
+            <template #default="{ row }">
+              <span class="time">{{ formatTime(row.generatedAt) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="90" align="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="downloadStatement(row)">CSV</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-if="canIssueStatement && !statements.length" class="hint statement-hint">
+          还没有对账单。对账单是快照：生成之后即使批次被冲红，这份文件也不会变。
+        </div>
       </template>
     </el-drawer>
 
@@ -277,15 +325,23 @@ import { Plus, Refresh } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import {
   confirmSettlement,
+  downloadSettlementStatementCsv,
   generateSettlement,
+  generateSettlementStatement,
   getSettlement,
   listSettlements,
+  listSettlementStatements,
   reverseSettlement,
   settleSettlement,
   voidSettlement
 } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { Settlement, SettlementDetailView, GenerateSettlementInput } from '@/api/types'
+import type {
+  Settlement,
+  SettlementDetailView,
+  SettlementStatement,
+  GenerateSettlementInput
+} from '@/api/types'
 import { formatAmount, formatTime, statusClass } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 
@@ -363,6 +419,57 @@ async function openDetail(row: Settlement): Promise<void> {
   try {
     detail.value = await getSettlement(row.id)
     detailVisible.value = true
+    await loadStatements(row.id)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+/** 只有认过的批次能出对账单：草稿的金额还会变，作废的不对外（ADR 0096）。 */
+const canIssueStatement = computed(() => {
+  const status = detail.value?.batch.status
+  return status === 'CONFIRMED' || status === 'SETTLED' || status === 'REVERSED'
+})
+
+const statements = ref<SettlementStatement[]>([])
+const issuingStatement = ref(false)
+
+function statementStatusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status
+}
+
+async function loadStatements(batchId: string): Promise<void> {
+  statements.value = []
+  if (!['CONFIRMED', 'SETTLED', 'REVERSED'].includes(detail.value?.batch.status ?? '')) {
+    return
+  }
+  try {
+    statements.value = await listSettlementStatements(batchId)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+/** 生成一份新快照：一个批次可以补发多份，旧的不会被改写。 */
+async function issueStatement(): Promise<void> {
+  if (!detail.value) {
+    return
+  }
+  issuingStatement.value = true
+  try {
+    const created = await generateSettlementStatement(detail.value.batch.id)
+    ElMessage.success(`已生成对账单 ${created.statement.id}`)
+    await loadStatements(detail.value.batch.id)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    issuingStatement.value = false
+  }
+}
+
+async function downloadStatement(row: SettlementStatement): Promise<void> {
+  try {
+    await downloadSettlementStatementCsv(row.id)
   } catch (error) {
     ElMessage.error(errorMessage(error))
   }
@@ -515,5 +622,17 @@ onMounted(load)
 <style scoped>
 .negative {
   color: var(--el-color-danger);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 20px 0 8px;
+  font-weight: 600;
+}
+
+.statement-hint {
+  margin-top: 4px;
 }
 </style>

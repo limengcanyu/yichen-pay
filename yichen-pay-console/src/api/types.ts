@@ -966,6 +966,45 @@ export interface SettlementDetailView {
   items: SettlementItem[]
 }
 
+/**
+ * 结算对账单快照（ADR 0096）：金额与批次状态都是生成时刻的复制，批次后来冲红也不会改动它。
+ * 发给商户核对的就是这份东西。
+ */
+export interface SettlementStatement {
+  id: string
+  batchId: string
+  merchantId: string
+  merchantName: string | null
+  currency: string
+  periodStart: string
+  periodEnd: string
+  paidMinor: number
+  refundedMinor: number
+  netMinor: number
+  itemCount: number
+  /** 生成时刻的批次状态：文件要能说明这份是出账那份还是冲红那份。 */
+  batchStatus: 'CONFIRMED' | 'SETTLED' | 'REVERSED'
+  journalEntryNo: string | null
+  reversalEntryNo: string | null
+  generatedAt: string
+  generatedBy: string
+}
+
+/** 对账单明细行：一条账本凭证，金额恒为正，方向由 kind 表达。 */
+export interface SettlementStatementItem {
+  lineNo: number
+  entryNo: string
+  kind: 'PAYMENT' | 'REFUND'
+  amountMinor: number
+  currency: string
+  occurredAt: string
+}
+
+export interface SettlementStatementDetailView {
+  statement: SettlementStatement
+  items: SettlementStatementItem[]
+}
+
 export interface SettlementQuery {
   merchantId?: string
   status?: string

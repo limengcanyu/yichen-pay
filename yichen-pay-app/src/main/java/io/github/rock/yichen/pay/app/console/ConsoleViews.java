@@ -747,4 +747,33 @@ public final class ConsoleViews {
 
     /** 冲红结算批次：原因必填；金额不在请求体里，反向凭证固定取批次净额（ADR 0095）。 */
     public record ReverseSettlementRequest(String reason) {}
+
+    /** 结算对账单快照（ADR 0096）：金额与批次状态都是生成时刻的复制，不会随后续冲红改变。 */
+    public record SettlementStatementView(
+            String id,
+            String batchId,
+            String merchantId,
+            /** 商户名实时取，只用于展示——归属以 merchantId 为准，改名不影响对账。 */
+            String merchantName,
+            String currency,
+            LocalDate periodStart,
+            LocalDate periodEnd,
+            long paidMinor,
+            long refundedMinor,
+            long netMinor,
+            int itemCount,
+            /** 生成时刻的批次状态：CONFIRMED / SETTLED / REVERSED。 */
+            String batchStatus,
+            String journalEntryNo,
+            String reversalEntryNo,
+            Instant generatedAt,
+            String generatedBy) {}
+
+    /** 对账单明细行：一条账本凭证，金额恒为正，方向由 kind 表达。 */
+    public record SettlementStatementItemRow(
+            int lineNo, String entryNo, String kind, long amountMinor, String currency, Instant occurredAt) {}
+
+    /** 对账单详情：快照头 + 明细。 */
+    public record SettlementStatementDetailView(
+            SettlementStatementView statement, List<SettlementStatementItemRow> items) {}
 }
