@@ -3183,6 +3183,76 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: 区间内凭证已被占用，或区间内无可结算凭证
+  /api/console/settlements/monthly:
+    get:
+      tags: [控制台]
+      summary: 结算月报
+      description: '跨批次按资金发生时间归月（ADR 0099）：出账计入 `settled_at` 所在月，冲红计入 `reversed_at`
+        所在月，所以同一批次可能在两个月各出现一次、方向相反。`totals` 按币种分桶（不折算），
+        `netMinor = settledMinor - reversedMinor`；`events` 受 `limit` 限制，`totals` 永远完整。
+        只统计净额大于 0 的批次——净额为 0 的出账按 ADR 0093 不产生凭证，账本上没有资金流。
+        月份边界按 `yichen.reconciliation.zone` 换算，不用 UTC。登录即可调用，按租户切片；
+        管理员可传 `merchantId` 收窄，商户不存在 404。只读，不写审计。'
+      operationId: consoleSettlementMonthly
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema: {type: string, example: '2026-12'}
+          description: '月份 `YYYY-MM`，缺省取服务器时区的当前月（`yichen.reconciliation.zone`）'
+        - name: merchantId
+          in: query
+          required: false
+          schema: {type: string}
+          description: 商户号；商户用户忽略此参数，只看本商户
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, default: 200, minimum: 1, maximum: 1000}
+          description: 事件流上限，只截断明细，不影响 totals
+      responses:
+        '200':
+          description: 月报
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementMonthlyView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/settlements/monthly/export.csv:
+    get:
+      tags: [控制台]
+      summary: 导出结算月报 CSV
+      description: 一行一条事件，元信息（月份、商户、币种、期间、方向、批次状态、凭证号）逐行冗余，
+        金额保持最小货币单位，带 UTF-8 BOM。任何一行脱离上下文也能自己解释（ADR 0099 决策 6）。
+      operationId: consoleExportSettlementMonthlyCsv
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema: {type: string, example: '2026-12'}
+        - name: merchantId
+          in: query
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: CSV 文件
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/settlements/{batchId}:
     get:
       tags: [控制台]
@@ -5316,6 +5386,59 @@ components:
           format: date-time
         generatedBy:
           type: string
+    SettlementMonthlyBucket:
+      type: object
+      required: [currency, settledCount, settledMinor, reversedCount, reversedMinor, netMinor]
+      properties:
+        currency: {type: string, description: 币种，各币种独立成桶，不折算}
+        settledCount: {type: integer, description: 当月出账笔数}
+        settledMinor: {type: integer, format: int64, description: 当月出账金额合计（最小货币单位）}
+        reversedCount: {type: integer, description: 当月冲红笔数}
+        reversedMinor: {type: integer, format: int64, description: 当月冲红金额合计}
+        netMinor:
+          type: integer
+          format: int64
+          description: '当月净出账 = settledMinor - reversedMinor；跨月冲红时可为负'
+    SettlementMonthlyEvent:
+      type: object
+      required:
+        [batchId, merchantId, currency, periodStart, periodEnd, netMinor, direction, batchStatus, occurredAt]
+      properties:
+        batchId: {type: string}
+        merchantId: {type: string}
+        merchantName: {type: string, description: 实时取商户名，仅用于展示}
+        currency: {type: string}
+        periodStart: {type: string, format: date}
+        periodEnd: {type: string, format: date}
+        netMinor: {type: integer, format: int64, description: 批次净额，恒为正，方向由 direction 表达}
+        direction:
+          type: string
+          enum: [SETTLE, REVERSE]
+          description: '`SETTLE` 出账（归 settledAt 所在月）、`REVERSE` 冲红（归 reversedAt 所在月）'
+        batchStatus:
+          type: string
+          enum: [SETTLED, REVERSED]
+          description: 批次当前状态，仅供参考，不是归月依据
+        journalEntryNo: {type: string, nullable: true}
+        reversalEntryNo: {type: string, nullable: true}
+        occurredAt: {type: string, format: date-time, description: 该事件的发生时间}
+    SettlementMonthlyView:
+      type: object
+      required: [month, monthStart, monthEndExclusive, totals, events]
+      properties:
+        month: {type: string, description: '`YYYY-MM`'}
+        monthStart: {type: string, format: date, description: 当月 1 日（含）}
+        monthEndExclusive: {type: string, format: date, description: 次月 1 日（不含）}
+        totals:
+          type: array
+          description: 按币种的汇总，按币种名排序；不受 limit 影响
+          items:
+            $ref: '#/components/schemas/SettlementMonthlyBucket'
+        events:
+          type: array
+          description: 当月事件流，发生时间倒序；同一批次可能出现两次（出账 + 跨月冲红）
+          items:
+            $ref: '#/components/schemas/SettlementMonthlyEvent'
     SettlementStatementItemRow:
       type: object
       description: 对账单明细行：一条账本凭证，金额恒为正，方向由 kind 表达。

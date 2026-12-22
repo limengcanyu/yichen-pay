@@ -792,4 +792,48 @@ public final class ConsoleViews {
     /** 对账单详情：快照头 + 明细。 */
     public record SettlementStatementDetailView(
             SettlementStatementView statement, List<SettlementStatementItemRow> items) {}
+
+    /**
+     * 月报里的一个币种汇总（ADR 0099）。
+     *
+     * <p>{@code netMinor = settledMinor - reversedMinor}：当月出账减去**当月发生的**冲红。
+     * 冲红可能来自上个月出账的批次，所以这里不是「本月批次里状态为 REVERSED 的那些」。</p>
+     */
+    public record SettlementMonthlyBucket(
+            String currency,
+            int settledCount,
+            long settledMinor,
+            int reversedCount,
+            long reversedMinor,
+            long netMinor) {}
+
+    /**
+     * 月报里的一条资金事件（ADR 0099）：同一批次可能出现两次——出账一次、跨月冲红再一次。
+     *
+     * @param direction {@code SETTLE}（出账，计入 {@code settledAt} 所在月）或 {@code REVERSE}（冲红，
+     *     计入 {@code reversedAt} 所在月）；金额恒为批次净额的正数，方向由本字段表达
+     * @param occurredAt 该事件的发生时间：出账取 {@code settled_at}，冲红取 {@code reversed_at}
+     * @param batchStatus 批次**当前**状态（{@code SETTLED} / {@code REVERSED}），只是参考，不是归月依据
+     */
+    public record SettlementMonthlyEvent(
+            String batchId,
+            String merchantId,
+            String merchantName,
+            String currency,
+            LocalDate periodStart,
+            LocalDate periodEnd,
+            long netMinor,
+            String direction,
+            String batchStatus,
+            String journalEntryNo,
+            String reversalEntryNo,
+            Instant occurredAt) {}
+
+    /** 结算月报（ADR 0099）：月份、按币种的汇总、当月事件流。 */
+    public record SettlementMonthlyView(
+            String month,
+            LocalDate monthStart,
+            LocalDate monthEndExclusive,
+            List<SettlementMonthlyBucket> totals,
+            List<SettlementMonthlyEvent> events) {}
 }

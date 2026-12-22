@@ -318,6 +318,10 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
         报文带条数与类型；默认硬拦、可配只告警，批次详情先给 `blockers`（ADR 0097）
   - [x] M63-3 结算差异事后复核：账本巡检多一类 `SETTLED_WITH_DIFFS`，已出账批次的期间里还有未闭合差异
         就报一条并在 `detail` 写明条数与类型，口径与闸门一致（ADR 0098）
+- [x] M64 结算月报
+  - [x] M64-1 跨批次月度汇总：`GET /api/console/settlements/monthly` 与 `/monthly/export.csv` 按资金发生时间
+    归月（出账计 `settled_at`、冲红计 `reversed_at`），按币种给净出账与事件流；纯查询不落快照，
+    月份边界取 `yichen.reconciliation.zone`，净额为 0 的批次不进报表（ADR 0099）
 
 - [x] M45 账单查询与运营视角
   - [x] M45-1 账单按类型过滤：开放 API 与控制台列表支持 `kind`，控制台账单页加类型列与筛选

@@ -2434,6 +2434,115 @@ public class ConsoleQueryRepository {
                 rs.getTimestamp("updated_at").toInstant());
     }
 
+    /**
+     * 结算月报（ADR 0099）：跨批次按**资金发生时间**归月。
+     *
+     * <p>两条分支各自归月：出账按 {@code settled_at}、冲红按 {@code reversed_at}。所以同一个批次
+     * 可能在一个月里出现一次（只出账），也可能在两个月各出现一次（出账月 + 冲红月），方向相反。
+     * 反过来的做法（取当月出账的批次再把状态 REVERSED 的减掉）会在跨月冲红时同时错两个月——
+     * 出账月少减一笔、冲红月多减一笔，而银行流水是按真实时间排的。</p>
+     *
+     * <p>汇总不受 {@code limit} 影响：明细可以截断，合计数必须完整，否则月报的头和身对不上。
+     * 净额为 0 的批次不进统计——ADR 0093 下它们不产生凭证，账本上没有资金流（同 ADR 0094 口径）。</p>
+     *
+     * @param monthStart 当月 1 日（含）
+     * @param monthEndExclusive 次月 1 日（不含），边界按 {@code zone} 换算成瞬时再比较
+     */
+    public ConsoleViews.SettlementMonthlyView settlementMonthly(
+            LocalDate monthStart, LocalDate monthEndExclusive, ZoneId zone, String merchantId, int limit) {
+        String where = monthlyWhere(merchantId);
+        Map<String, Object> params = new LinkedHashMap<>();
+        // Instant 不能直接绑定，JdbcClient 猜不出实例类型（ADR 0096 的坑）
+        params.put("from", Timestamp.from(monthStart.atStartOfDay(zone).toInstant()));
+        params.put("to", Timestamp.from(monthEndExclusive.atStartOfDay(zone).toInstant()));
+        if (merchantId != null) {
+            params.put("merchantId", merchantId);
+        }
+
+        List<ConsoleViews.SettlementMonthlyBucket> totals = jdbc.sql(
+                        """
+                        SELECT e.currency,
+                               COUNT(*) FILTER (WHERE e.direction = 'SETTLE') AS settled_count,
+                               COALESCE(SUM(e.net_minor) FILTER (WHERE e.direction = 'SETTLE'), 0) AS settled_minor,
+                               COUNT(*) FILTER (WHERE e.direction = 'REVERSE') AS reversed_count,
+                               COALESCE(SUM(e.net_minor) FILTER (WHERE e.direction = 'REVERSE'), 0) AS reversed_minor
+                        FROM ("""
+                                + monthlyUnion(where)
+                                + """
+                        ) e
+                        GROUP BY e.currency
+                        ORDER BY e.currency""")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.SettlementMonthlyBucket(
+                        rs.getString("currency"),
+                        rs.getInt("settled_count"),
+                        rs.getLong("settled_minor"),
+                        rs.getInt("reversed_count"),
+                        rs.getLong("reversed_minor"),
+                        rs.getLong("settled_minor") - rs.getLong("reversed_minor")))
+                .list();
+
+        params.put("limit", limit);
+        List<ConsoleViews.SettlementMonthlyEvent> events = jdbc.sql(
+                        "SELECT e.* FROM (" + monthlyUnion(where) + ") e ORDER BY e.occurred_at DESC LIMIT :limit")
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.SettlementMonthlyEvent(
+                        rs.getString("batch_id"),
+                        rs.getString("merchant_id"),
+                        rs.getString("merchant_name"),
+                        rs.getString("currency"),
+                        rs.getDate("period_start").toLocalDate(),
+                        rs.getDate("period_end").toLocalDate(),
+                        rs.getLong("net_minor"),
+                        rs.getString("direction"),
+                        rs.getString("status"),
+                        rs.getString("journal_entry_no"),
+                        rs.getString("reversal_entry_no"),
+                        rs.getTimestamp("occurred_at").toInstant()))
+                .list();
+
+        return new ConsoleViews.SettlementMonthlyView(
+                monthStart.toString().substring(0, 7), monthStart, monthEndExclusive, totals, events);
+    }
+
+    /**
+     * 出账与冲红两条事件分支：列必须完全对齐才能 {@code UNION ALL}。
+     *
+     * <p>三条分支的拼接处都显式写 {@code \n}：文本块会剥掉开头换行，靠缩进拼接会得到
+     * {@code 0UNION ALL}（本仓库在这个坑上翻过好几次，ADR 0098 又踩了一次）。</p>
+     */
+    private static String monthlyUnion(String where) {
+        String settle =
+                """
+                       SELECT sb.id AS batch_id, sb.merchant_id, m.name AS merchant_name, sb.currency,
+                              sb.period_start, sb.period_end,
+                              sb.paid_minor - sb.refunded_minor AS net_minor,
+                              'SETTLE' AS direction, sb.status, sb.journal_entry_no, sb.reversal_entry_no,
+                              sb.settled_at AS occurred_at
+                       FROM settlement_batch sb
+                       LEFT JOIN merchant m ON m.id = sb.merchant_id
+                       WHERE sb.settled_at >= :from AND sb.settled_at < :to
+                         AND sb.paid_minor - sb.refunded_minor > 0""";
+        String reverse =
+                """
+                         UNION ALL
+                         SELECT sb.id AS batch_id, sb.merchant_id, m.name AS merchant_name, sb.currency,
+                                sb.period_start, sb.period_end,
+                                sb.paid_minor - sb.refunded_minor AS net_minor,
+                                'REVERSE' AS direction, sb.status, sb.journal_entry_no, sb.reversal_entry_no,
+                                sb.reversed_at AS occurred_at
+                         FROM settlement_batch sb
+                         LEFT JOIN merchant m ON m.id = sb.merchant_id
+                         WHERE sb.reversed_at >= :from AND sb.reversed_at < :to
+                           AND sb.paid_minor - sb.refunded_minor > 0""";
+        return settle + where + "\n" + reverse + where;
+    }
+
+    /** 商户切片的公共谓词。尾随空格不能省：拼在文本块后面会被吃掉，粘成 `merchantIdUNION`。 */
+    private static String monthlyWhere(String merchantId) {
+        return merchantId == null ? "" : " AND sb.merchant_id = :merchantId ";
+    }
+
     /** 退款行映射：与 {@link #REFUND_COLUMNS} 一一对应，列表与支付详情共用（ADR 0066）。 */
     private ConsoleViews.RefundRow mapRefund(ResultSet rs) throws SQLException {
         return new ConsoleViews.RefundRow(

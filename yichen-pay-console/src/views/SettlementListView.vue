@@ -6,6 +6,7 @@
     >
       <template #actions>
         <el-button :icon="Refresh" @click="load">刷新</el-button>
+        <el-button :icon="Calendar" @click="openMonthly">月报</el-button>
         <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="openGenerate">
           生成批次
         </el-button>
@@ -283,6 +284,108 @@
       </template>
     </el-drawer>
 
+    <el-drawer v-model="monthlyVisible" title="结算月报" size="60%">
+      <div class="monthly-bar">
+        <el-date-picker
+          v-model="monthly.month"
+          type="month"
+          value-format="YYYY-MM"
+          placeholder="选择月份"
+          :clearable="false"
+          @change="loadMonthly"
+        />
+        <el-input
+          v-if="isAdmin"
+          v-model="monthly.merchantId"
+          placeholder="商户号（留空看全平台）"
+          clearable
+          style="width: 220px"
+          @change="loadMonthly"
+        />
+        <el-button :icon="Refresh" @click="loadMonthly">刷新</el-button>
+        <el-button :icon="Download" @click="downloadMonthly">下载 CSV</el-button>
+      </div>
+
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="月报是查询不是凭证：批次事后被冲红时，历史月份的数字会跟着变（钱确实退回去了）。要发给商户的定稿走对账单快照。"
+      />
+
+      <div v-if="monthlyView && monthlyView.totals.length" class="monthly-cards">
+        <div v-for="bucket in monthlyView.totals" :key="bucket.currency" class="monthly-card">
+          <div class="monthly-card-head">
+            <span class="monthly-currency">{{ bucket.currency }}</span>
+            <span class="cell-sub">当月净出账</span>
+          </div>
+          <div class="monthly-net mono" :class="{ negative: bucket.netMinor < 0 }">
+            {{ formatAmount(bucket.netMinor, bucket.currency) }}
+          </div>
+          <div class="monthly-row">
+            <span>出账 {{ bucket.settledCount }} 笔</span>
+            <span class="mono">{{ formatAmount(bucket.settledMinor, bucket.currency) }}</span>
+          </div>
+          <div class="monthly-row">
+            <span>冲红 {{ bucket.reversedCount }} 笔</span>
+            <span class="mono">{{ formatAmount(bucket.reversedMinor, bucket.currency) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <el-table
+        v-loading="monthlyLoading"
+        :data="monthlyView?.events ?? []"
+        empty-text="这个月没有资金流"
+      >
+        <el-table-column label="发生时间" min-width="170">
+          <template #default="{ row }">
+            <span class="time">{{ formatTime(row.occurredAt) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="方向" width="90">
+          <template #default="{ row }">
+            <span
+              class="status-pill"
+              :class="row.direction === 'SETTLE' ? 'is-success' : 'is-warning'"
+            >
+              {{ directionLabel(row.direction) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="批次号" min-width="190">
+          <template #default="{ row }">
+            <el-link type="primary" class="mono" @click="openDetailById(row.batchId)">
+              {{ row.batchId }}
+            </el-link>
+          </template>
+        </el-table-column>
+        <el-table-column label="商户" min-width="170">
+          <template #default="{ row }">
+            <div>{{ row.merchantName || '-' }}</div>
+            <div class="cell-sub mono muted">{{ row.merchantId }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="期间" min-width="190">
+          <template #default="{ row }">
+            <span class="mono">{{ row.periodStart }} ~ {{ row.periodEnd }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="金额" width="140" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ formatAmount(row.netMinor, row.currency) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="批次状态" width="100">
+          <template #default="{ row }">{{ statusLabel(row.batchStatus) }}</template>
+        </el-table-column>
+      </el-table>
+      <div class="hint">
+        跨月冲红会让同一批次出现两次：出账算在出账那个月，冲红算在冲红那个月。净额为 0
+        的批次不产生凭证，不进月报。
+      </div>
+    </el-drawer>
+
     <el-dialog v-model="generateVisible" title="生成结算批次" width="520px">
       <el-form label-width="96px">
         <el-form-item label="商户">
@@ -327,7 +430,7 @@
 // 生成、出账与作废是运营动作（平台管理员）；确认不扣钱，商户可自助确认本商户批次。
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh } from '@element-plus/icons-vue'
+import { Calendar, Download, Plus, Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
 import {
@@ -337,7 +440,9 @@ import {
   generateSettlementStatement,
   getSettlement,
   listSettlements,
+  getSettlementMonthly,
   listSettlementStatements,
+  downloadSettlementMonthlyCsv,
   reverseSettlement,
   settleSettlement,
   voidSettlement
@@ -346,6 +451,7 @@ import { errorMessage } from '@/api/http'
 import type {
   Settlement,
   SettlementDetailView,
+  SettlementMonthlyView,
   SettlementStatement,
   GenerateSettlementInput
 } from '@/api/types'
@@ -452,6 +558,66 @@ const canIssueStatement = computed(() => {
   const status = detail.value?.batch.status
   return status === 'CONFIRMED' || status === 'SETTLED' || status === 'REVERSED'
 })
+
+/**
+ * 月报（ADR 0099）：查询不是快照。默认看当月，管理员可再按商户收窄；
+ * 商户用户不需要填，后端按登录商户自切片。
+ */
+const monthlyVisible = ref(false)
+const monthlyLoading = ref(false)
+const monthlyView = ref<SettlementMonthlyView | null>(null)
+const monthly = reactive({ month: currentMonth(), merchantId: '' })
+
+function currentMonth(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+}
+
+function directionLabel(direction: string): string {
+  return direction === 'SETTLE' ? '出账' : '冲红'
+}
+
+async function openMonthly(): Promise<void> {
+  monthlyVisible.value = true
+  await loadMonthly()
+}
+
+async function loadMonthly(): Promise<void> {
+  monthlyLoading.value = true
+  try {
+    monthlyView.value = await getSettlementMonthly(
+      monthly.month,
+      isAdmin.value && monthly.merchantId ? monthly.merchantId.trim() : undefined
+    )
+  } catch (error) {
+    monthlyView.value = null
+    ElMessage.error(errorMessage(error))
+  } finally {
+    monthlyLoading.value = false
+  }
+}
+
+async function downloadMonthly(): Promise<void> {
+  try {
+    await downloadSettlementMonthlyCsv(
+      monthly.month,
+      isAdmin.value && monthly.merchantId ? monthly.merchantId.trim() : undefined
+    )
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+/** 月报里的批次号也能点进详情：月报只是入口，追数还是要看那一批的凭证。 */
+async function openDetailById(batchId: string): Promise<void> {
+  try {
+    detail.value = await getSettlement(batchId)
+    detailVisible.value = true
+    await loadStatements(batchId)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
 
 const statements = ref<SettlementStatement[]>([])
 const issuingStatement = ref(false)
@@ -652,6 +818,57 @@ onMounted(load)
   justify-content: space-between;
   margin: 20px 0 8px;
   font-weight: 600;
+}
+
+.monthly-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.monthly-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.monthly-card {
+  flex: 1 1 220px;
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
+  background: var(--el-fill-color-blank);
+}
+
+.monthly-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.monthly-currency {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.monthly-net {
+  margin: 8px 0 10px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.monthly-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.8;
+}
+
+.negative {
+  color: var(--el-color-danger);
 }
 
 .statement-hint {

@@ -13,6 +13,7 @@ import io.github.rock.yichen.pay.app.console.ConsolePaymentQueryController;
 import io.github.rock.yichen.pay.app.console.ConsolePlanController;
 import io.github.rock.yichen.pay.app.console.ConsoleReconciliationController;
 import io.github.rock.yichen.pay.app.console.ConsoleSettlementController;
+import io.github.rock.yichen.pay.app.console.ConsoleSettlementMonthlyController;
 import io.github.rock.yichen.pay.app.console.ConsoleSettlementStatementController;
 import io.github.rock.yichen.pay.app.console.ConsoleStatsController;
 import io.github.rock.yichen.pay.app.console.ConsoleWebhookController;
@@ -91,6 +92,7 @@ class OpenApiContractTest {
                 ConsoleWebhookController.class,
                 ConsoleAuditLogController.class,
                 ConsoleSettlementController.class,
+                ConsoleSettlementMonthlyController.class,
                 ConsoleSettlementStatementController.class,
                 ConsoleOverviewController.class)) {
             String base = "";

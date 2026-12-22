@@ -1019,6 +1019,48 @@ export interface SettlementStatementDetailView {
   items: SettlementStatementItem[]
 }
 
+/**
+ * 月报里的一个币种汇总（ADR 0099）：`netMinor = settledMinor - reversedMinor`。
+ * 冲红可能是上个月出账的批次，所以这里不是「本月批次里状态为 REVERSED 的那些」。
+ */
+export interface SettlementMonthlyBucket {
+  currency: string
+  settledCount: number
+  settledMinor: number
+  reversedCount: number
+  reversedMinor: number
+  netMinor: number
+}
+
+/**
+ * 月报里的一条资金事件（ADR 0099）：同一批次可能出现两次——出账一次、跨月冲红再一次。
+ * `direction` 决定加减，`netMinor` 恒为正。
+ */
+export interface SettlementMonthlyEvent {
+  batchId: string
+  merchantId: string
+  merchantName: string | null
+  currency: string
+  periodStart: string
+  periodEnd: string
+  netMinor: number
+  direction: 'SETTLE' | 'REVERSE'
+  /** 批次当前状态，仅供参考，不是归月依据。 */
+  batchStatus: 'SETTLED' | 'REVERSED'
+  journalEntryNo: string | null
+  reversalEntryNo: string | null
+  occurredAt: string
+}
+
+/** 结算月报（ADR 0099）：查询不是快照，批次事后冲红会让历史月份的数字变化。 */
+export interface SettlementMonthlyView {
+  month: string
+  monthStart: string
+  monthEndExclusive: string
+  totals: SettlementMonthlyBucket[]
+  events: SettlementMonthlyEvent[]
+}
+
 export interface SettlementQuery {
   merchantId?: string
   status?: string

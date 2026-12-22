@@ -13,6 +13,15 @@
 
 ### 变更
 
+- M64-1 结算月报（ADR 0099）：新增 `GET /api/console/settlements/monthly?month=YYYY-MM` 与
+  `GET /api/console/settlements/monthly/export.csv`，把跨批次的资金流按月汇总，回答商户月底那句
+  「这个月总共结了多少、含哪几批、有没有退回来的」。**查询不是凭证**：月报随批次状态变化，要发给商户的
+  定稿仍走对账单快照。归月按资金发生时间——出账计 `settled_at`、冲红计 `reversed_at`，
+  跨月冲红让同一批次在两个月各出现一次（方向相反）；只统计净额大于 0 的批次（零额不产生凭证），
+  币种各自汇总不折算；月份边界取 `yichen.reconciliation.zone`（默认 `Asia/Shanghai`）。
+  返回按币种的分桶合计与逐条事件（方向、批次、商户、期间、金额、批次状态），CSV 一行一条事件、
+  带 UTF-8 BOM。登录即用并按租户切片，商户用户只看自己，管理员可传 `merchantId` 收窄（不存在 404），
+  只读不写审计。控制台结算页新增「月报」抽屉（月份选择、币种卡片、事件表、下载 CSV）
 - M63-3 结算差异的事后复核（ADR 0098）：账本一致性巡检（`GET /api/console/billing/ledger-integrity`）新增
   差异类型 `SETTLED_WITH_DIFFS`——结算批次已经出账，但它覆盖的业务日区间里还有未闭合的 `OPEN` 对账差异。
   出账闸门只管按下按钮那一刻，事后补跑对账、流水晚到、闸门降级放行的情况此前无人提示，而钱已经到了商户手里。

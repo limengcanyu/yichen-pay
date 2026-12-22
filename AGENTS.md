@@ -98,7 +98,8 @@
 | M60 | 前端依赖主版本升级（分层推进） | ✅ 已完成（M60-1、M60-2、M60-3） |
 | M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额 | ✅ 已完成（M61-1 … M61-4） |
 | M62 | 结算单：批次建模、生成、确认、出账、冲红、作废、结算链巡检 | ✅ 已完成（M62-1 … M62-4） |
-| M63 | 结算交付物：对账快照、CSV 导出、出账前对账差异闸门、差异事后复核 | 🔄 进行中（M63-1 … M63-3 已完成） |
+| M63 | 结算交付物：对账快照、CSV 导出、出账前对账差异闸门、差异事后复核 | ✅ 已完成（M63-1 … M63-3） |
+| M64 | 结算月报：跨批次月度汇总与事件流 | 🔄 进行中（M64-1 已完成） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1071,6 +1072,26 @@ ORDER BY` 看似没事，
   归属不落到默认商户、未登录 401）、`LedgerIntegrityView.spec.ts` 12 例；后端 401 → 407 例、前端 177 → 179 例。
   **踩坑**：`fk_payment_merchant` 让「商户被删除」造不出来，原本想测的「名称为空」用例改成了
   「退款归属原商户」——`merchantName` 仍按可空建模（只读投影不该依赖另一张表的约束保证自己非空）。
+- M64-1 结算月报（ADR 0099）：结算一直是「一批一单」，商户月底要的却是「这个月总共结了多少、含哪几批、
+  有没有退回来的」，以前只能一批一批下 CSV 手工加。做法是**纯查询**，不新增表、不落快照、不改结算链：
+  `GET /api/console/settlements/monthly?month=YYYY-MM` 与 `/monthly/export.csv` 两条路径，月份缺省取
+  当前月（按 `yichen.reconciliation.zone`），`YearMonth.parse` 失败 400、`limit` 默认 200 上限 1000。
+  口径七条：①**不落快照**——对账单是凭证必须冻结，月报是「现在看是什么样」，落快照会出现「同一月两份不一样，
+  哪份算数」，真要锁死得做结账锁月，本组件不做；②**按资金发生时间归月**，出账计 `settled_at`、冲红计
+  `reversed_at`，`netMinor = settledMinor - reversedMinor`，跨月冲红让同一批次在两个月各出现一次（方向相反）；
+  ③**只统计净额 > 0**（净额 0 不产生凭证，同 ADR 0094 口径）；④月份边界取 `yichen.reconciliation.zone`，
+  UTC 会让上海 00:00–08:00 的出账掉到上月；⑤币种各自汇总不折算（同 ADR 0056/0090）；⑥CSV 与对账单同规矩
+  （一行一条事件、元信息逐行冗余、最小货币单位、UTF-8 BOM）；⑦`authenticated` + `tenantScope`、商户不存在 404、
+  只读不写审计。实现上 `ConsoleQueryRepository.settlementMonthly` 用两条 `UNION ALL` 分支（出账 / 冲红）加外层
+  聚合，`totals` 单独查一次因此在 `limit` 截断事件后仍然完整；控制器靠「字面量优先于路径变量」压过
+  `/settlements/{batchId}`——**不能改写成 `/settlements/{month}`**，否则批次详情会被月报抢走。
+  **踩坑**：①文本块 `+` 拼接吃到行尾换行，SQL 变成 `0UNION ALL`，报 `trailing junk after numeric literal`，
+  改成显式 `settle + where + "\n" + reverse + where`；②币种桶按 `currency` 升序（CNY 在 USD 前），想断言
+  USD 第一会失败；③默认商户名是「默认商户」不是测试里随手写的名字；④前端 spec 里 `ElDatePicker` 内部也有
+  `ElInput`，判断「商户输入框不存在」要按占位文案而不是组件计数。测试 `SettlementMonthlyReportIntegrationTest`
+  5 例（当月按币种分桶 + 事件流 + CSV BOM、跨月冲红各归各月且当月净额为负、零额批次不进、按商户切片 +
+  404 + 未登录 401、月份边界按上海时区算），前端 `SettlementListView.spec.ts` +4（月报抽屉按币种汇总与方向、
+  换月与商户收窄、下载 CSV、批次号进详情）；后端 446 → 451 例、前端 196 → 200 例，openapi `paths` 97 → 99。
 - M63-3 结算差异的事后复核（ADR 0098）：闸门只管按下 `settle` 那一刻，日终对账补跑、渠道流水晚到、
   闸门被降级成告警时出的账，钱已经在商户手里，事后没有任何地方会提。做法是挂进既有的账本一致性巡检，
   新增 `LedgerIntegrityIssue.SETTLED_WITH_DIFFS`（**排在枚举最后**，前四类顺序与 `byIssue` 数组位置一律不动，

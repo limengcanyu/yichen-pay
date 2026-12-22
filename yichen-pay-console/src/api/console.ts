@@ -53,6 +53,7 @@ import type {
   Settlement,
   SettlementDetailView,
   SettlementQuery,
+  SettlementMonthlyView,
   SettlementStatement,
   SettlementStatementDetailView,
   GenerateSettlementInput,
@@ -723,6 +724,40 @@ export async function downloadSettlementStatementCsv(statementId: string): Promi
   const link = document.createElement('a')
   link.href = url
   link.download = `settlement-statement-${statementId}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+/**
+ * 结算月报（ADR 0099）：跨批次按资金发生时间归月。`month` 缺省取服务端当前月。
+ * 管理员可传 `merchantId` 收窄，商户用户忽略该参数。
+ */
+export async function getSettlementMonthly(
+  month?: string,
+  merchantId?: string,
+  limit = 200
+): Promise<SettlementMonthlyView> {
+  const { data } = await http.get<SettlementMonthlyView>('/settlements/monthly', {
+    params: { month, merchantId, limit }
+  })
+  return data
+}
+
+/** 下载月报 CSV：一行一条事件，元信息逐行冗余，带 BOM。 */
+export async function downloadSettlementMonthlyCsv(
+  month?: string,
+  merchantId?: string
+): Promise<void> {
+  const { data } = await http.get<Blob>('/settlements/monthly/export.csv', {
+    params: { month, merchantId },
+    responseType: 'blob'
+  })
+  const url = URL.createObjectURL(data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `settlement-monthly-${month ?? 'current'}.csv`
   document.body.appendChild(link)
   link.click()
   link.remove()
