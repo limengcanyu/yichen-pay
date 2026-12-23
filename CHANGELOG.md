@@ -7,6 +7,9 @@
 
 ### 修复
 
+- 镜像构建的依赖下载韧性（ADR 0109）：`Dockerfile` 去掉 `/root/.npm` 缓存挂载——它寄生在 CI 的 gha
+  构建缓存里，tarball 条目一旦损坏，`npm ci` 会在几十秒内稳定失败，只能靠空提交重跑；npm 放宽到
+  `fetch-retries=5` 与 2 分钟退避上限并关掉 audit/fund，Maven 显式 `retryHandler.count=3`
 - 内嵌 Tomcat 覆盖到 `11.0.30`，修掉 `tomcat-embed-core` 的 `CVE-2026-118028`（CRITICAL，Trivy 阻断镜像发布）。
   Spring Boot 的 BOM 是 `import` 引入的，其内部 `${tomcat.version}` 无法被子项目覆盖，必须在
   `dependencyManagement` 里显式声明 `tomcat-embed-core` / `-el` / `-websocket`

@@ -4,11 +4,22 @@
 # 基础镜像固定 digest 保证可重复构建；升级时同步更新 tag 与 digest
 FROM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build
 WORKDIR /workspace
+
+# 依赖下载的韧性（ADR 0109）：CI 里一次 registry 抖动就能让整条流水线变红，只能靠重跑。
+# npm 放宽重试次数与退避上限，并关掉 audit/fund 这两次纯装饰性的网络往返。
+ENV NPM_CONFIG_FETCH_RETRIES=5 \
+    NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=20000 \
+    NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000 \
+    NPM_CONFIG_AUDIT=false \
+    NPM_CONFIG_FUND=false
+
 COPY . .
-# frontend-maven-plugin 在 package 阶段构建控制台，npm 缓存单独挂载避免重复下载
+# frontend-maven-plugin 在 package 阶段构建控制台。
+# 只挂 Maven 本地仓库：npm 缓存不做挂载——它寄生在 CI 的 gha 构建缓存里，条目一旦损坏，
+# `npm ci` 会在几十秒内稳定失败，而换一个缓存 key 重跑又能过，属于修不了根因、只能重跑的那类抖动；
+# 每次干净下载只多几十秒，比一次 5 分钟的误红重跑便宜。
 RUN --mount=type=cache,target=/root/.m2 \
-    --mount=type=cache,target=/root/.npm \
-    mvn -B -DskipTests package
+    mvn -B -DskipTests -Dmaven.wagon.http.retryHandler.count=3 package
 
 # 运行阶段：仅保留 JRE 与 jar，并以非 root 用户运行
 # digest 不含 pebble（Go 二进制，会带出 Go stdlib 漏洞）；升级时同步更新 digest

@@ -104,6 +104,7 @@
 | M66 | 月度对账单出单覆盖概览与动作闭环 | ✅ 已完成（M66-1、M66-2） |
 | M67 | 月度对账单与当期口径的漂移自检 | ✅ 已完成（M67-1、M67-2） |
 | M68 | 整月漂移体检 | ✅ 已完成（M68-1、M68-2） |
+| M69 | 工程债：镜像构建韧性与依赖 PR 收尾 | 🚧 进行中（M69-0） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -777,6 +778,22 @@ M8-M19 摘要：
   测试 `SettlementListView.spec.ts` 5 例（四块计数 + GONE 在前 + 摘要文案、全部一致只给成功条不出表、
   `truncated` 提示、点行进自检且体检 `modelValue=false` 与自检 `true`、商户用户看不到入口），
   前端 216 → **221**；设计取舍见 `docs/adr/0108-drift-scan-console.md`
+- M69-0 镜像构建的依赖下载韧性：CI 的 docker job 已经两次把流水线打成红的，两次都不是代码问题——
+  `构建镜像` 步 49 秒退出（上一轮成功时这一步 117 秒，说明没走到编译就断在下载依赖），本地同一条命令
+  `BUILD SUCCESS 2m22s`。根因有两条且都与缓存有关：① `Dockerfile` 给 `/root/.npm` 挂了
+  `--mount=type=cache`，CI 用 `cache-to: type=gha,mode=max` 把这块内容一起导出，npm 缓存是内容寻址的
+  tarball 库，其中一条损坏就会让 `npm ci` 在解包阶段稳定失败（`EINTEGRITY`），而**重试救不回本地文件**；
+  ② npm 默认 `fetch-retries=2`、退避上限 1 分钟，registry 抖两下就放弃。改法：**去掉 `/root/.npm`
+  缓存挂载**（保留 `/root/.m2`——它的失败信息明确、重建要下几百兆），代价是每次多下几十秒前端依赖；
+  build 阶段加 `NPM_CONFIG_FETCH_RETRIES=5` / `NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=20000` /
+  `NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000` / `NPM_CONFIG_AUDIT=false` / `NPM_CONFIG_FUND=false`
+  （audit 与 fund 是纯装饰性的额外 registry 往返，漏洞扫描由 Trivy 与定时 Dependabot 负责，ADR 0085），
+  Maven 显式 `-Dmaven.wagon.http.retryHandler.count=3`（写出来是为让「会重试」在 Dockerfile 里可读）；
+  **CI 的 `cache-from/cache-to` 不动**——它缓存的是构建层，命中时整步跳过，收益是分钟级，问题只出在
+  挂在里面的 npm tarball。验收：本地 `docker build --no-cache` 在干净缓存下构建成功（7m35s，`BUILD SUCCESS`，
+  镜像 452MB，验证去掉挂载后不依赖任何本地残留）。**不写 `continue-on-error`、不加 `paths-ignore`**：
+  「镜像能构建」是发布前置条件，这个 job 的结论必须可信；设计取舍见
+  `docs/adr/0109-image-build-download-resilience.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**
