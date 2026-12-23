@@ -64,4 +64,31 @@ public record SettlementMonthStatement(
             int skipped,
             int failed,
             List<BatchItem> items) {}
+
+    /**
+     * 出单覆盖的一行（ADR 0103）：一个商户在这个月该不该有单、实际有几份。
+     *
+     * <p>{@code status} 四态：{@code MISSING} 该出没出、{@code MULTI_VERSION} 有多个版本、
+     * {@code EXTRA} 没有资金流却有单、{@code COVERED} 正好一份。异常在前——运营打开就该看到待办。</p>
+     */
+    public record CoverageRow(
+            String merchantId,
+            boolean expected,
+            int statementCount,
+            String latestStatementId,
+            Long latestNetMinor,
+            Instant latestGeneratedAt,
+            String status) {}
+
+    /** 覆盖概览：五个计数 + 行（异常优先），{@code truncated} 表示还有没列出来的商户。 */
+    public record Coverage(
+            String month,
+            String currency,
+            int expected,
+            int covered,
+            int missing,
+            int multiVersion,
+            int extra,
+            boolean truncated,
+            List<CoverageRow> rows) {}
 }

@@ -4,10 +4,15 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.TreeSet;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -149,6 +154,100 @@ public class SettlementMonthStatementServiceImpl implements SettlementMonthState
             throw new NoSuchElementException("月度对账单不存在: " + statementId);
         }
         return new SettlementMonthStatement.Detail(statement, statements.items(statement.id()));
+    }
+
+    @Override
+    public SettlementMonthStatement.Coverage coverage(String currency, YearMonth month, String merchantId, int limit) {
+        String targetCurrency = requireText(currency, "币种不能为空").toUpperCase(Locale.ROOT);
+        if (month == null) {
+            throw new IllegalArgumentException("月份不能为空");
+        }
+        if (limit < 1 || limit > MAX_LIST_LIMIT) {
+            throw new IllegalArgumentException("limit 必须在 1.." + MAX_LIST_LIMIT + " 之间");
+        }
+        String only = blankToNull(merchantId);
+        LocalDate monthStart = month.atDay(1);
+        LocalDate monthEndExclusive = month.plusMonths(1).atDay(1);
+
+        // 两边都取现成查询：应当出的（月报归月 SQL）与已出的（单据列表），本方法只做对齐
+        List<String> activity =
+                monthlyQuery.merchantIdsWithActivity(monthStart, monthEndExclusive, zone, targetCurrency, limit);
+        List<SettlementMonthStatement> issued = statements.list(only, month.toString(), targetCurrency, limit);
+        boolean truncated = activity.size() >= limit || issued.size() >= limit;
+
+        Set<String> expected = new TreeSet<>();
+        for (String id : activity) {
+            if (only == null || only.equals(id)) {
+                expected.add(id);
+            }
+        }
+        Map<String, List<SettlementMonthStatement>> byMerchant = new HashMap<>();
+        for (SettlementMonthStatement statement : issued) {
+            byMerchant
+                    .computeIfAbsent(statement.merchantId(), key -> new ArrayList<>())
+                    .add(statement);
+        }
+
+        Set<String> merchants = new TreeSet<>(expected);
+        merchants.addAll(byMerchant.keySet());
+
+        List<SettlementMonthStatement.CoverageRow> rows = new ArrayList<>(merchants.size());
+        int covered = 0;
+        int missing = 0;
+        int multiVersion = 0;
+        int extra = 0;
+        for (String id : merchants) {
+            List<SettlementMonthStatement> own = byMerchant.getOrDefault(id, List.of());
+            boolean isExpected = expected.contains(id);
+            SettlementMonthStatement latest = own.isEmpty() ? null : own.get(0);
+            String status;
+            if (isExpected) {
+                if (own.isEmpty()) {
+                    status = "MISSING";
+                    missing++;
+                } else if (own.size() > 1) {
+                    status = "MULTI_VERSION";
+                    multiVersion++;
+                } else {
+                    status = "COVERED";
+                    covered++;
+                }
+            } else {
+                // 没有净额大于 0 的批次却有单：冲红补发出来的净零/负单，数是对的但要看得见
+                status = "EXTRA";
+                extra++;
+            }
+            rows.add(new SettlementMonthStatement.CoverageRow(
+                    id,
+                    isExpected,
+                    own.size(),
+                    latest == null ? null : latest.id(),
+                    latest == null ? null : latest.netMinor(),
+                    latest == null ? null : latest.generatedAt(),
+                    status));
+        }
+        // 异常优先：打开这张表第一屏就该是待办
+        rows.sort(Comparator.comparingInt((SettlementMonthStatement.CoverageRow row) -> rank(row.status()))
+                .thenComparing(SettlementMonthStatement.CoverageRow::merchantId));
+        return new SettlementMonthStatement.Coverage(
+                month.toString(),
+                targetCurrency,
+                expected.size(),
+                covered,
+                missing,
+                multiVersion,
+                extra,
+                truncated,
+                rows);
+    }
+
+    private static int rank(String status) {
+        return switch (status) {
+            case "MISSING" -> 0;
+            case "MULTI_VERSION" -> 1;
+            case "EXTRA" -> 2;
+            default -> 3;
+        };
     }
 
     private static String blankToNull(String value) {

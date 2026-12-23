@@ -1137,6 +1137,33 @@ export interface SettlementMonthStatementBatchView {
   items: SettlementMonthStatementBatchItem[]
 }
 
+/**
+ * 出单覆盖的一行（ADR 0103）：一个商户在这个月该不该有单、实际几份。
+ * `MISSING` 该出没出、`MULTI_VERSION` 多份（冲红补发）、`EXTRA` 没有资金流却有单、`COVERED` 正好一份。
+ */
+export interface SettlementMonthStatementCoverageRow {
+  merchantId: string
+  expected: boolean
+  statementCount: number
+  latestStatementId: string | null
+  latestNetMinor: number | null
+  latestGeneratedAt: string | null
+  status: string
+}
+
+/** 覆盖概览：五个计数 + 行（异常优先），`truncated` 表示还有没列出来的商户。 */
+export interface SettlementMonthStatementCoverage {
+  month: string
+  currency: string
+  expected: number
+  covered: number
+  missing: number
+  multiVersion: number
+  extra: number
+  truncated: boolean
+  rows: SettlementMonthStatementCoverageRow[]
+}
+
 export interface GenerateMonthStatementBatchInput {
   currency: string
   /** `YYYY-MM`，必填。 */

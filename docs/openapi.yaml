@@ -3361,6 +3361,49 @@ paths:
           description: 显式列表里有不存在的商户（整批拒绝）
         '403':
           description: 商户用户不能批量出单，只能给自己出一份
+  /api/console/settlements/monthly/statements/coverage:
+    get:
+      tags: [控制台]
+      summary: 月度对账单出单覆盖概览
+      description: '月末对一次「这个月该出的单还有哪家没出」（ADR 0103）。「应有单」用月报归月 SQL 枚举、
+        「已出单」用单据列表，两边对齐后一行一商户，只给平台管理员。四态：
+        `MISSING` 该出没出、`MULTI_VERSION` 多份（冲红补发）、`EXTRA` 没有资金流却有单、`COVERED` 正好一份；
+        排序异常优先，第一屏就是待办。空集返回 200 与全 0 计数（空表本身就是答案，不学打包的 404）；
+        行数达到上限时 `truncated=true` 而不是 400。只读，不写审计。'
+      operationId: consoleSettlementMonthStatementCoverage
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema: {type: string, example: '2026-12'}
+        - name: currency
+          in: query
+          required: true
+          schema: {type: string, example: CNY}
+        - name: merchantId
+          in: query
+          required: false
+          schema: {type: string}
+          description: 只看一家
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, default: 200, minimum: 1, maximum: 200}
+      responses:
+        '200':
+          description: 覆盖概览：五个计数 + 行（异常优先）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementMonthStatementCoverageView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 商户用户不能看出单覆盖（跨商户的运营视图）
   /api/console/settlements/monthly/statements/export.zip:
     get:
       tags: [控制台]
@@ -5760,6 +5803,36 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SettlementMonthStatementBatchItem'
+
+    SettlementMonthStatementCoverageRow:
+      type: object
+      description: 覆盖表的一行：一个商户在这个月该不该有单、实际几份（商户名不进视图，归属只认 merchantId）。
+      properties:
+        merchantId: {type: string, example: MRC-1A2B3C4D}
+        expected: {type: boolean, description: 该月该币种是否有净额大于 0 的批次}
+        statementCount: {type: integer, description: 已出单据份数}
+        latestStatementId: {type: string, nullable: true, example: MS-1A2B3C4D}
+        latestNetMinor: {type: integer, format: int64, nullable: true}
+        latestGeneratedAt: {type: string, format: date-time, nullable: true}
+        status:
+          type: string
+          enum: [MISSING, MULTI_VERSION, EXTRA, COVERED]
+    SettlementMonthStatementCoverageView:
+      type: object
+      description: 出单覆盖概览：五个计数 + 行（异常优先），truncated 表示还有没列出来的商户。
+      properties:
+        month: {type: string, example: '2026-12'}
+        currency: {type: string, example: CNY}
+        expected: {type: integer, description: 该月该币种应当出单的商户数}
+        covered: {type: integer}
+        missing: {type: integer}
+        multiVersion: {type: integer}
+        extra: {type: integer}
+        truncated: {type: boolean}
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementMonthStatementCoverageRow'
     SettlementStatementItemRow:
       type: object
       description: 对账单明细行：一条账本凭证，金额恒为正，方向由 kind 表达。

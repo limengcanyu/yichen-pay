@@ -185,6 +185,46 @@ public class ConsoleSettlementMonthStatementController {
     }
 
     /**
+     * 出单覆盖概览（ADR 0103）：这个月该出的单与已出的单并列，一行一商户。
+     *
+     * <p>只给平台管理员——这是「哪家还没出」的运营视图，天然跨商户，与批量出单同一道门。
+     * 「该出」与「已出」都用现成查询对齐（月报归月 SQL + 单据列表），本端点不判断金额。
+     * 空集返回 200 与全 0 计数：这个月确实没事，就是答案。只读，不写审计。</p>
+     */
+    @GetMapping("/settlements/monthly/statements/coverage")
+    public ConsoleViews.SettlementMonthStatementCoverageView coverage(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam String month,
+            @RequestParam String currency,
+            @RequestParam(required = false) String merchantId,
+            @RequestParam(defaultValue = "200") int limit) {
+        if (ConsoleSupport.tenantScope(user) != null) {
+            throw new AccessDeniedException("出单覆盖仅平台管理员可用");
+        }
+        SettlementMonthStatement.Coverage coverage =
+                statements.coverage(currency, parseMonth(month), blankToNull(merchantId), limit);
+        return new ConsoleViews.SettlementMonthStatementCoverageView(
+                coverage.month(),
+                coverage.currency(),
+                coverage.expected(),
+                coverage.covered(),
+                coverage.missing(),
+                coverage.multiVersion(),
+                coverage.extra(),
+                coverage.truncated(),
+                coverage.rows().stream()
+                        .map(row -> new ConsoleViews.SettlementMonthStatementCoverageRow(
+                                row.merchantId(),
+                                row.expected(),
+                                row.statementCount(),
+                                row.latestStatementId(),
+                                row.latestNetMinor(),
+                                row.latestGeneratedAt(),
+                                row.status()))
+                        .toList());
+    }
+
+    /**
      * 批量打包下载（ADR 0102）：一个 zip = 一份索引 + 每单一 CSV，供月末一次发给几十家商户。
      *
      * <p>同一商户同月同币种有多份历史单据时<b>只打最新一份</b>：一个包里出现同商户同期的两个数字就是事故，

@@ -125,6 +125,8 @@ public class ConsoleSecurityConfig {
                                 "/api/console/settlements",
                                 // 批量出单是跨商户的运营动作，商户用户走单份生成（ADR 0101 决策 4）
                                 "/api/console/settlements/monthly/statements/batch",
+                                // 出单覆盖是跨商户的运营视图，商户用户看自己的单据列表就够（ADR 0103 决策 2）
+                                "/api/console/settlements/monthly/statements/coverage",
                                 "/api/console/settlements/*/void",
                                 "/api/console/settlements/*/settle",
                                 "/api/console/settlements/*/reverse")

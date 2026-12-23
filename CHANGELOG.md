@@ -13,6 +13,15 @@
 
 ### 变更
 
+- M66-1 月度对账单出单覆盖概览（ADR 0103）：新增
+  `GET /api/console/settlements/monthly/statements/coverage?month=&currency=[&merchantId=]&limit=200`，
+  把「这个月该出的单」（月报同一段归月 SQL 枚举的商户）与「已经出了的单」（月度对账单列表）对齐成一张表，
+  只做对齐不判金额。一行一商户四态：`MISSING`（有资金没单）/ `MULTI_VERSION`（多份，冲红补发）/
+  `EXTRA`（没资金流却有单）/ `COVERED`（正好一份），排序缺失 → 多版本 → 额外 → 已覆盖，同类按商户号。
+  **空集返回 200 与全 0 计数**（空表本身就是答案，与打包的空集 404 刻意不同）、上限 200 户超出标
+  `truncated` 而不 400；只给平台管理员（与批量出单同一道门）；不落快照、只读、不写审计。
+  控制台月报抽屉新增「出单覆盖」按钮与对话框（六块计数 + 明细，异常优先）。契约路径 104 → 105；
+  测试 `SettlementMonthStatementCoverageIntegrationTest` 5 例 + `SettlementListView.spec.ts` 2 例
 - M65-2 月度对账单批量打包下载（ADR 0102）：新增
   `GET /api/console/settlements/monthly/statements/export.zip?month=&currency=[&merchantId=]`，响应一个 zip：
   `index.csv`（单据号,商户号,月份,币种,净额(分),事件数,生成时间,文件名，带 BOM）打头，后跟每单

@@ -41,4 +41,15 @@ public interface SettlementMonthStatementService {
 
     /** 单据详情（头 + 事件行）。 */
     SettlementMonthStatement.Detail detail(String statementId, String scopeMerchantId);
+
+    /**
+     * 出单覆盖概览（ADR 0103）：这个月该出的单与已出的单并列，一行一商户。
+     *
+     * <p>「应有单」用月报同一段归月 SQL、「已出单」用单据列表同一段查询——本方法只做对齐，
+     * 不判断金额也不重新归月。排序异常优先（缺失 / 多版本 / 额外 / 已覆盖），
+     * 行数达到 {@code limit} 时 {@code truncated=true}，不当作错误。</p>
+     *
+     * @param merchantId 只看一家；{@code null} 表示全部
+     */
+    SettlementMonthStatement.Coverage coverage(String currency, YearMonth month, String merchantId, int limit);
 }

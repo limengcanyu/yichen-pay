@@ -101,6 +101,7 @@
 | M63 | 结算交付物：对账快照、CSV 导出、出账前对账差异闸门、差异事后复核 | ✅ 已完成（M63-1 … M63-3） |
 | M64 | 结算月报与月度对账单 | ✅ 已完成（M64-1、M64-2） |
 | M65 | 月度对账单批量出单与打包下载 | ✅ 已完成（M65-1、M65-2） |
+| M66 | 月度对账单出单覆盖概览 | ✅ 已完成（M66-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -672,6 +673,27 @@ M8-M19 摘要：
   `SettlementMonthStatementExportBundleIntegrationTest` 5 例（多商户索引与包内文件名、只打最新一份、
   包内 CSV 与单份导出一致、商户切片与未登录 401、空集 404 与缺币种 400）+ `SettlementListView.spec.ts`
   2 例；设计取舍见 `docs/adr/0102-settlement-month-statement-export-bundle.md`
+- M66-1 月度对账单出单覆盖概览：`GET /api/console/settlements/monthly/statements/coverage`
+  （`month`、`currency` 必填，`merchantId` 可选收窄，`limit` 默认 200）把「这个月该出的单」与「已经出了的单」
+  摆在同一张表。**口径完全复用、不写第三套规则**：应有单 = `SettlementMonthlyQuery.merchantIdsWithActivity`
+  （与月报、M65-1 批量枚举同一段归月 SQL），已出单 = `SettlementMonthStatementRepository.list(null, month,
+  currency, limit)`（与列表同一段查询），端点只做对齐，不判金额、不重新归月——口径漂移会让这张表变成第四个
+  版本的真相；实现落在 `SettlementMonthStatementServiceImpl.coverage(...)`，零新增依赖注入。
+  一行一商户四态 `MISSING` / `MULTI_VERSION` / `EXTRA` / `COVERED`，`rank()` 给出排序
+  （缺失 0 → 多版本 1 → 额外 2 → 已覆盖 3），同类按 `merchantId`，第一屏即待办。
+  **空集 200 + 计数全 0、不学打包 404**：包里没东西可给所以 404，覆盖空表本身就是答案；
+  `truncated = activity.size() >= limit || issued.size() >= limit`，截断比 400 有用但不假装完整；
+  只读不动状态，**不写审计**（审计记动作不记浏览，与 M65-2 打包「取走 N 份对外单据」性质不同）。
+  只给 `PLATFORM_ADMIN`（`ConsoleSecurityConfig` 的 admin 组，与 `.../batch` 同级），商户用户 403。
+  `openapi.yaml` 路径 104 → 105 + `SettlementMonthStatementCoverageRow` /
+  `SettlementMonthStatementCoverageView` 两个 schema；前端 `getMonthStatementCoverage(query)` + 月报抽屉
+  「出单覆盖」按钮（仅管理员）与对话框（六块计数 + 明细，`COVERAGE_STATUS_LABELS` 在展示层映射
+  `MISSING 缺失` / `MULTI_VERSION 多版本` / `EXTRA 额外` / `COVERED 已覆盖`）；测试
+  `SettlementMonthStatementCoverageIntegrationTest` 5 例（缺失与已覆盖并列且缺失在前、多版本取最新、
+  额外单（造数要 `refundToZero` 把 `refunded_minor = paid_minor`——`merchantIdsWithActivity` 是
+  `DISTINCT merchant_id` 且 SETTLE 分支只看 `settled_at` 区间与 `net_minor > 0`、不按 status 过滤，
+  冲红批次 `settled_at` 仍是 now、净额仍 > 0，所以「冲红」造不出 EXTRA）、空月全 0、403/401/缺币种 400）
+  + `SettlementListView.spec.ts` 2 例；设计取舍见 `docs/adr/0103-settlement-month-statement-coverage.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**

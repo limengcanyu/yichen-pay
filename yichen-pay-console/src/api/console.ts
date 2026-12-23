@@ -55,6 +55,7 @@ import type {
   SettlementQuery,
   SettlementMonthlyView,
   SettlementMonthStatementDetailView,
+  SettlementMonthStatementCoverage,
   SettlementMonthStatementView,
   SettlementMonthStatementBatchView,
   GenerateMonthStatementInput,
@@ -808,6 +809,23 @@ export async function listMonthStatements(
 ): Promise<SettlementMonthStatementView[]> {
   const { data } = await http.get<SettlementMonthStatementView[]>(
     '/settlements/monthly/statements',
+    { params: query }
+  )
+  return data
+}
+
+/**
+ * 出单覆盖概览（ADR 0103）：这个月该出的单与已出的单并列，异常优先。
+ * 只给平台管理员；空月返回全 0 计数而不是错误。
+ */
+export async function getMonthStatementCoverage(query: {
+  month: string
+  currency: string
+  merchantId?: string
+  limit?: number
+}): Promise<SettlementMonthStatementCoverage> {
+  const { data } = await http.get<SettlementMonthStatementCoverage>(
+    '/settlements/monthly/statements/coverage',
     { params: query }
   )
   return data

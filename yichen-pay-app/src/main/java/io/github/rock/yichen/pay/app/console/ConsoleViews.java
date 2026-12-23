@@ -866,6 +866,39 @@ public final class ConsoleViews {
             List<SettlementMonthStatementBatchItem> items) {}
 
     /**
+     * 出单覆盖的一行（ADR 0103）。
+     *
+     * <p>{@code status}：{@code MISSING} 该出没出、{@code MULTI_VERSION} 多个版本（冲红补发）、
+     * {@code EXTRA} 没有资金流却有单、{@code COVERED} 正好一份。商户名不进视图——快照里不存名字，
+     * 归属只认 {@code merchantId}（同 ADR 0096/0100）。</p>
+     */
+    public record SettlementMonthStatementCoverageRow(
+            String merchantId,
+            boolean expected,
+            int statementCount,
+            String latestStatementId,
+            Long latestNetMinor,
+            Instant latestGeneratedAt,
+            String status) {}
+
+    /**
+     * 出单覆盖概览：五个计数 + 行（异常优先）。
+     *
+     * <p>{@code truncated=true} 表示还有没列出来的商户——它是查看动作，截断比 400 有用，
+     * 但不假装完整。</p>
+     */
+    public record SettlementMonthStatementCoverageView(
+            String month,
+            String currency,
+            int expected,
+            int covered,
+            int missing,
+            int multiVersion,
+            int extra,
+            boolean truncated,
+            List<SettlementMonthStatementCoverageRow> rows) {}
+
+    /**
      * 月报里的一个币种汇总（ADR 0099）。
      *
      * <p>{@code netMinor = settledMinor - reversedMinor}：当月出账减去**当月发生的**冲红。

@@ -416,6 +416,9 @@
           <el-button size="small" :loading="bundleDownloading" @click="downloadStatementBundle">
             打包下载
           </el-button>
+          <el-button v-if="isAdmin" size="small" :loading="coverageLoading" @click="openCoverage">
+            出单覆盖
+          </el-button>
         </div>
       </div>
       <el-table :data="monthStatements" empty-text="这个月还没出过对账单" size="small">
@@ -468,6 +471,63 @@
         同一商户只放最新那一份，月末发给几十家商户不用一个个点。
       </div>
     </el-drawer>
+
+    <el-dialog v-model="coverageVisible" title="出单覆盖" width="860px">
+      <div class="batch-summary coverage-summary">
+        <span>应当出 {{ coverage?.expected ?? 0 }}</span>
+        <span class="batch-created">已覆盖 {{ coverage?.covered ?? 0 }}</span>
+        <span class="batch-failed">缺失 {{ coverage?.missing ?? 0 }}</span>
+        <span class="batch-skipped">多版本 {{ coverage?.multiVersion ?? 0 }}</span>
+        <span class="batch-reused">额外 {{ coverage?.extra ?? 0 }}</span>
+      </div>
+      <el-alert
+        v-if="coverage?.truncated"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="还有没列出来的商户：按商户收窄或换币种再看"
+      />
+      <el-table :data="coverage?.rows ?? []" size="small" empty-text="这个月该币种没有任何单据">
+        <el-table-column label="商户号" min-width="160">
+          <template #default="{ row }">
+            <span class="mono">{{ row.merchantId }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="120">
+          <template #default="{ row }">
+            <span :class="coverageStatusClass(row.status)">{{
+              coverageStatusLabel(row.status)
+            }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="份数" width="70">
+          <template #default="{ row }">{{ row.statementCount }}</template>
+        </el-table-column>
+        <el-table-column label="最新单据" min-width="150">
+          <template #default="{ row }">
+            <span class="mono">{{ row.latestStatementId || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="净额" width="140">
+          <template #default="{ row }">
+            <span class="mono">{{
+              row.latestNetMinor === null
+                ? '-'
+                : formatAmount(row.latestNetMinor, coverage?.currency ?? '')
+            }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="生成时间" width="170">
+          <template #default="{ row }">{{
+            row.latestGeneratedAt ? formatTime(row.latestGeneratedAt) : '-'
+          }}</template>
+        </el-table-column>
+      </el-table>
+      <div class="hint">
+        覆盖是「此刻」的视图：缺失＝该出没出，多版本＝冲红补发过，额外＝没有资金流却有单。
+        异常排在最前面，打开第一屏就是待办；它只读不落库，出单、冲红、补发都会让它跟着变。
+      </div>
+    </el-dialog>
 
     <el-dialog v-model="batchVisible" title="批量生成月度对账单" width="760px">
       <el-form label-width="96px">
@@ -602,6 +662,7 @@ import {
   generateMonthStatementBatch,
   listMonthStatements,
   downloadMonthStatementBundle,
+  getMonthStatementCoverage,
   downloadMonthStatementCsv,
   reverseSettlement,
   settleSettlement,
@@ -614,6 +675,7 @@ import type {
   SettlementMonthlyView,
   SettlementMonthStatementView,
   SettlementMonthStatementBatchView,
+  SettlementMonthStatementCoverage,
   SettlementStatement,
   GenerateSettlementInput
 } from '@/api/types'
@@ -828,6 +890,9 @@ const batchVisible = ref(false)
 const batchGenerating = ref(false)
 const batchForm = reactive({ month: '', currency: 'CNY', merchantIds: '' })
 const batchResult = ref<SettlementMonthStatementBatchView | null>(null)
+const coverageVisible = ref(false)
+const coverageLoading = ref(false)
+const coverage = ref<SettlementMonthStatementCoverage | null>(null)
 
 const BATCH_STATUS_LABELS: Record<string, string> = {
   CREATED: '新建',
@@ -889,6 +954,52 @@ async function submitBatch(): Promise<void> {
     ElMessage.error(errorMessage(error))
   } finally {
     batchGenerating.value = false
+  }
+}
+
+const COVERAGE_STATUS_LABELS: Record<string, string> = {
+  MISSING: '缺失',
+  MULTI_VERSION: '多版本',
+  EXTRA: '额外',
+  COVERED: '已覆盖'
+}
+
+function coverageStatusLabel(status: string): string {
+  return COVERAGE_STATUS_LABELS[status] ?? status
+}
+
+/** 缺失与多版本要显眼：它们是月末真正要处理的两件事。 */
+function coverageStatusClass(status: string): string {
+  if (status === 'MISSING') return 'negative'
+  if (status === 'MULTI_VERSION') return 'batch-skipped'
+  return ''
+}
+
+/**
+ * 出单覆盖（ADR 0103）：这个月该出的单与已出的单并列，异常优先。
+ * 它只读，跟着月报的月份与币种走，不另设筛选器。
+ */
+async function openCoverage(): Promise<void> {
+  if (!monthly.month) {
+    ElMessage.warning('先选月份')
+    return
+  }
+  if (!statementCurrency.value) {
+    ElMessage.warning('先选币种')
+    return
+  }
+  coverageLoading.value = true
+  try {
+    coverage.value = await getMonthStatementCoverage({
+      month: monthly.month,
+      currency: statementCurrency.value,
+      merchantId: monthly.merchantId ? monthly.merchantId.trim() : undefined
+    })
+    coverageVisible.value = true
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    coverageLoading.value = false
   }
 }
 

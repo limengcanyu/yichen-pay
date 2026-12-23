@@ -21,7 +21,8 @@ const {
   monthStatementGenerateMock,
   monthStatementBatchMock,
   monthStatementCsvMock,
-  monthStatementBundleMock
+  monthStatementBundleMock,
+  monthStatementCoverageMock
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   detailMock: vi.fn(),
@@ -39,7 +40,8 @@ const {
   monthStatementGenerateMock: vi.fn(),
   monthStatementBatchMock: vi.fn(),
   monthStatementCsvMock: vi.fn(),
-  monthStatementBundleMock: vi.fn()
+  monthStatementBundleMock: vi.fn(),
+  monthStatementCoverageMock: vi.fn()
 }))
 
 vi.mock('vue-router', () => ({
@@ -64,6 +66,7 @@ vi.mock('@/api/console', () => ({
   generateMonthStatement: monthStatementGenerateMock,
   generateMonthStatementBatch: monthStatementBatchMock,
   downloadMonthStatementBundle: monthStatementBundleMock,
+  getMonthStatementCoverage: monthStatementCoverageMock,
   downloadMonthStatementCsv: monthStatementCsvMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -213,6 +216,7 @@ describe('SettlementListView', () => {
     monthStatementBatchMock.mockReset()
     monthStatementCsvMock.mockReset()
     monthStatementBundleMock.mockReset()
+    monthStatementCoverageMock.mockReset()
   })
 
   it('首屏拉取批次并展示期间、净额、凭证数与状态', async () => {
@@ -832,6 +836,83 @@ describe('SettlementListView', () => {
 
     // 商户用户没有商户筛选器，参数留给后端按登录态决定
     expect(monthStatementBundleMock).toHaveBeenCalledWith('2026-12', 'CNY', undefined)
+  })
+
+  it('出单覆盖：缺失排在前面，计数与状态文案一起给出', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementCoverageMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      expected: 2,
+      covered: 1,
+      missing: 1,
+      multiVersion: 0,
+      extra: 0,
+      truncated: false,
+      rows: [
+        {
+          merchantId: 'MRC-B',
+          expected: true,
+          statementCount: 0,
+          latestStatementId: null,
+          latestNetMinor: null,
+          latestGeneratedAt: null,
+          status: 'MISSING'
+        },
+        {
+          merchantId: 'MRC-A',
+          expected: true,
+          statementCount: 1,
+          latestStatementId: 'MS-1',
+          latestNetMinor: 38000,
+          latestGeneratedAt: '2026-12-31T10:00:00Z',
+          status: 'COVERED'
+        }
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    await monthlyDrawer(wrapper)
+      .findAll('button')
+      .find((item) => item.text() === '出单覆盖')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementCoverageMock).toHaveBeenCalledWith({
+      month: '2026-12',
+      currency: 'CNY',
+      merchantId: undefined
+    })
+    const dialog = wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((item) => item.props('title') === '出单覆盖')!
+    expect(dialog.text()).toContain('缺失 1')
+    expect(dialog.text()).toContain('已覆盖 1')
+    expect(dialog.text()).toContain('MRC-B')
+    expect(dialog.text()).toContain('缺失')
+  })
+
+  it('出单覆盖只给管理员：商户用户在月报里看不到这个按钮', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    const wrapper = mountView(false)
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const texts = monthlyDrawer(wrapper)
+      .findAll('button')
+      .map((item) => item.text())
+    expect(texts).not.toContain('出单覆盖')
+    expect(texts).toContain('打包下载')
   })
 
   it('批量出单只给管理员：商户用户在月报里看不到这个按钮', async () => {
