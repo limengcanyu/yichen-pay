@@ -52,4 +52,15 @@ public interface SettlementMonthStatementService {
      * @param merchantId 只看一家；{@code null} 表示全部
      */
     SettlementMonthStatement.Coverage coverage(String currency, YearMonth month, String merchantId, int limit);
+
+    /**
+     * 漂移自检（ADR 0105）：把单据快照的五个数与「按当期数据重算」的结果逐项对照。
+     *
+     * <p>重算复用 {@link SettlementMonthlyQuery} 的归月 SQL，区间取快照里的
+     * {@code monthStart}/{@code monthEndExclusive}（不按 {@code month} 重新推边界），时区取当前配置。
+     * 只读、不写审计、不修正快照——要改数字走冲红 + 重新出单。</p>
+     *
+     * @param scopeMerchantId 登录用户所属商户；{@code null} 表示不限（平台管理员），越权与不存在统一 404
+     */
+    SettlementMonthStatement.Drift drift(String statementId, String scopeMerchantId);
 }

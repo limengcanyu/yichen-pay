@@ -91,4 +91,34 @@ public record SettlementMonthStatement(
             int extra,
             boolean truncated,
             List<CoverageRow> rows) {}
+
+    /** 一项数字在「快照」与「当期重算」之间的对照（ADR 0105）。 */
+    public record DriftField(String field, long stored, long current) {}
+
+    /** 五个数的一侧：快照侧或当期侧，字段同名便于逐项对照。 */
+    public record DriftTotals(
+            int settledCount,
+            long settledMinor,
+            int reversedCount,
+            long reversedMinor,
+            long netMinor,
+            int eventCount) {}
+
+    /**
+     * 单据与当期口径的漂移（ADR 0105）。
+     *
+     * <p>{@code status} 三态：{@code MATCH} 完全一致、{@code DRIFT} 当期仍有事件但数字变了、
+     * {@code GONE} 当期该商户该月该币种已没有任何事件（{@code current} 为 {@code null}）。
+     * {@code fields} 只列不一致项，{@code MATCH} 时为空。漂移不是错误——快照按 ADR 0100 本就不动，
+     * 这里只解释「差在哪、为什么」。</p>
+     */
+    public record Drift(
+            String statementId,
+            String merchantId,
+            String month,
+            String currency,
+            String status,
+            DriftTotals stored,
+            DriftTotals current,
+            List<DriftField> fields) {}
 }

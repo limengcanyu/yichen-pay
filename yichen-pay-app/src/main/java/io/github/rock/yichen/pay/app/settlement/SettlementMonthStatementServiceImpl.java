@@ -147,13 +147,90 @@ public class SettlementMonthStatementServiceImpl implements SettlementMonthState
 
     @Override
     public SettlementMonthStatement.Detail detail(String statementId, String scopeMerchantId) {
+        SettlementMonthStatement statement = requireStatement(statementId, scopeMerchantId);
+        return new SettlementMonthStatement.Detail(statement, statements.items(statement.id()));
+    }
+
+    /**
+     * 漂移自检（ADR 0105）：快照五项与当期重算逐项对照。
+     *
+     * <p>重算走的是月报同一段归月 SQL，区间取快照里的两个日期而不是从 {@code month} 重新推——
+     * 单据写的是哪一天，就不该被重新解释；时区用当前配置，改了配置产生的偏移是真实差异、应该被看见。</p>
+     */
+    @Override
+    public SettlementMonthStatement.Drift drift(String statementId, String scopeMerchantId) {
+        SettlementMonthStatement statement = requireStatement(statementId, scopeMerchantId);
+        SettlementMonthStatement.DriftTotals stored = new SettlementMonthStatement.DriftTotals(
+                statement.settledCount(),
+                statement.settledMinor(),
+                statement.reversedCount(),
+                statement.reversedMinor(),
+                statement.netMinor(),
+                statement.eventCount());
+
+        List<SettlementMonthlyQuery.Bucket> totals = monthlyQuery
+                .report(statement.monthStart(), statement.monthEndExclusive(), zone, statement.merchantId(), 0)
+                .totals();
+        SettlementMonthlyQuery.Bucket bucket = totals.stream()
+                .filter(item -> statement.currency().equals(item.currency()))
+                .findFirst()
+                .orElse(null);
+        if (bucket == null) {
+            // 当期这个月对这家什么都不剩（批次作废或净额归零）——不是「差一点」，是「没有了」
+            return new SettlementMonthStatement.Drift(
+                    statement.id(),
+                    statement.merchantId(),
+                    statement.month(),
+                    statement.currency(),
+                    "GONE",
+                    stored,
+                    null,
+                    List.of());
+        }
+
+        SettlementMonthStatement.DriftTotals current = new SettlementMonthStatement.DriftTotals(
+                bucket.settledCount(),
+                bucket.settledMinor(),
+                bucket.reversedCount(),
+                bucket.reversedMinor(),
+                bucket.netMinor(),
+                bucket.settledCount() + bucket.reversedCount());
+
+        List<SettlementMonthStatement.DriftField> fields = new ArrayList<>();
+        // 五个都报：netMinor 虽是派生量，但运营第一眼看的就是它
+        diff(fields, "settledCount", stored.settledCount(), current.settledCount());
+        diff(fields, "settledMinor", stored.settledMinor(), current.settledMinor());
+        diff(fields, "reversedCount", stored.reversedCount(), current.reversedCount());
+        diff(fields, "reversedMinor", stored.reversedMinor(), current.reversedMinor());
+        diff(fields, "netMinor", stored.netMinor(), current.netMinor());
+        // eventCount 单列：能抓到「合计没变但事件行换过」的情况
+        diff(fields, "eventCount", stored.eventCount(), current.eventCount());
+
+        return new SettlementMonthStatement.Drift(
+                statement.id(),
+                statement.merchantId(),
+                statement.month(),
+                statement.currency(),
+                fields.isEmpty() ? "MATCH" : "DRIFT",
+                stored,
+                current,
+                fields);
+    }
+
+    private static void diff(List<SettlementMonthStatement.DriftField> fields, String name, long stored, long current) {
+        if (stored != current) {
+            fields.add(new SettlementMonthStatement.DriftField(name, stored, current));
+        }
+    }
+
+    private SettlementMonthStatement requireStatement(String statementId, String scopeMerchantId) {
         SettlementMonthStatement statement = statements
                 .findById(requireText(statementId, "单据号不能为空"))
                 .orElseThrow(() -> new NoSuchElementException("月度对账单不存在: " + statementId));
         if (scopeMerchantId != null && !scopeMerchantId.equals(statement.merchantId())) {
             throw new NoSuchElementException("月度对账单不存在: " + statementId);
         }
-        return new SettlementMonthStatement.Detail(statement, statements.items(statement.id()));
+        return statement;
     }
 
     @Override

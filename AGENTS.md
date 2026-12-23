@@ -102,6 +102,7 @@
 | M64 | 结算月报与月度对账单 | ✅ 已完成（M64-1、M64-2） |
 | M65 | 月度对账单批量出单与打包下载 | ✅ 已完成（M65-1、M65-2） |
 | M66 | 月度对账单出单覆盖概览与动作闭环 | ✅ 已完成（M66-1、M66-2） |
+| M67 | 月度对账单与当期口径的漂移自检 | ✅ 已完成（M67-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -709,6 +710,24 @@ M8-M19 摘要：
   不给冲红/作废/删除：覆盖表是「还差谁」的视图，把它做成处置台会牵出权限、并发与撤销。测试
   `SettlementListView.spec.ts` 3 例（单户提交与两处重拉、`skipped` 给 warning 且不报 success、
   看版本展开与收起且 `monthlyMock` 调用次数不变）；设计取舍见 `docs/adr/0104-coverage-actions.md`
+- M67-1 月度对账单与当期口径的漂移自检：`GET /api/console/month-statements/{statementId}/drift`
+  （ADR 0105）。月报是查询、月度对账单是快照，批次事后冲红会让两者分叉——这是快照存在的意义，但此前没有任何
+  页面能回答「这份单和现在的月报差在哪」。端点只读：重算当期同口径现值与快照逐项比，**不回写快照、不写审计**。
+  **三态**：`MATCH`（六项全等，`fields` 空数组）/ `DRIFT`（当期仍有该币种事件但数字变了，逐项给 `stored` 与
+  `current`）/ `GONE`（当期该商户该月该币种已无任何事件，`current` 为 `null`）。**比六项且只列不一致的**：
+  `settledCount` / `settledMinor` / `reversedCount` / `reversedMinor` / `netMinor` / `eventCount`
+  （`current.eventCount = bucket.settledCount() + bucket.reversedCount()`）。**区间取快照里的
+  `monthStart` / `monthEndExclusive`**、不从 `month` 重推（月长或时区配置变更后会算出相邻区间），时区取当前
+  `yichen.reconciliation.zone`，重算复用 `monthlyQuery.report(...).totals()` 里同币种的 `Bucket`，不在
+  自检里另写一段归月 SQL。领域记录 `DriftField` / `DriftTotals` / `Drift` 放在 `SettlementMonthStatement` 内，
+  服务契约加 `drift(statementId, scopeMerchantId)`，`detail` 与 `drift` 共用抽出的私有
+  `requireStatement(statementId, scopeMerchantId)`（越权与不存在统一 404）；权限沿用
+  `/api/console/month-statements/**` 的 `authenticated()`，**安全配置零改动**。契约 openapi 加
+  `SettlementMonthStatementDriftTotals` / `...DriftField` / `...DriftView` 三个 schema（`current` 用
+  `allOf + nullable: true` 表达可空对象），paths 105 → 106。测试
+  `SettlementMonthStatementDriftIntegrationTest` 4 例（MATCH 且两次查询一致、冲红后 DRIFT 且差异集恰为
+  `reversedCount`/`reversedMinor`/`netMinor`/`eventCount`、全额退款归零后 GONE、权限切片 200/404/401/404），
+  连跑两次同断言确认只读；设计取舍见 `docs/adr/0105-month-statement-drift.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**

@@ -898,6 +898,34 @@ public final class ConsoleViews {
             boolean truncated,
             List<SettlementMonthStatementCoverageRow> rows) {}
 
+    /** 漂移自检里的一侧数字（ADR 0105）：与单据字段同名，前端不用再做映射。 */
+    public record SettlementMonthStatementDriftTotals(
+            int settledCount,
+            long settledMinor,
+            int reversedCount,
+            long reversedMinor,
+            long netMinor,
+            int eventCount) {}
+
+    /** 一项不一致：字段名 + 快照值 + 当期值。{@code MATCH} 时清单为空。 */
+    public record SettlementMonthStatementDriftField(String field, long stored, long current) {}
+
+    /**
+     * 单据与当期口径的漂移（ADR 0105）。
+     *
+     * <p>{@code status} 三态：{@code MATCH} / {@code DRIFT} / {@code GONE}（{@code current} 为 null，
+     * 当期该商户该月该币种已没有事件）。漂移不是错误，快照本就不动，这里只解释差在哪。</p>
+     */
+    public record SettlementMonthStatementDriftView(
+            String statementId,
+            String merchantId,
+            String month,
+            String currency,
+            String status,
+            SettlementMonthStatementDriftTotals stored,
+            SettlementMonthStatementDriftTotals current,
+            List<SettlementMonthStatementDriftField> fields) {}
+
     /**
      * 月报里的一个币种汇总（ADR 0099）。
      *

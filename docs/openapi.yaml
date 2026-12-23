@@ -3471,6 +3471,36 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/month-statements/{statementId}/drift:
+    get:
+      tags: [控制台]
+      summary: 月度对账单漂移自检
+      description: >-
+        把单据快照的五个数与「按当期数据重算」的结果逐项对照（ADR 0105）。月报是查询、对账单是快照，
+        批次事后冲红会让两者分叉——这是快照的意义，不是缺陷，本端点只解释差在哪。
+        三态：MATCH（完全一致）/ DRIFT（当期仍有事件但数字变了）/ GONE（当期该商户该月该币种已没有事件，
+        current 为 null）。fields 只列不一致项，MATCH 时为空数组。重算复用月报同一段归月 SQL，
+        区间取快照里的 monthStart/monthEndExclusive，时区取当前配置。只读、不写审计、不修正快照。
+        权限与单据详情一致：商户只看本商户单据，越权与不存在统一 404。
+      operationId: consoleSettlementMonthStatementDrift
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: statementId
+          in: path
+          required: true
+          schema: {type: string, example: MS-1A2B3C4D}
+      responses:
+        '200':
+          description: 漂移对照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementMonthStatementDriftView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/month-statements/{statementId}/export.csv:
     get:
       tags: [控制台]
@@ -5738,6 +5768,47 @@ components:
         journalEntryNo: {type: string, nullable: true}
         reversalEntryNo: {type: string, nullable: true}
         occurredAt: {type: string, format: date-time}
+    SettlementMonthStatementDriftTotals:
+      type: object
+      description: 漂移自检的一侧数字（快照侧或当期侧），字段与单据同名（ADR 0105）。
+      properties:
+        settledCount: {type: integer}
+        settledMinor: {type: integer, format: int64}
+        reversedCount: {type: integer}
+        reversedMinor: {type: integer, format: int64}
+        netMinor: {type: integer, format: int64}
+        eventCount: {type: integer}
+    SettlementMonthStatementDriftField:
+      type: object
+      description: 一项不一致：字段名、快照值与当期值。
+      properties:
+        field:
+          type: string
+          enum: [settledCount, settledMinor, reversedCount, reversedMinor, netMinor, eventCount]
+        stored: {type: integer, format: int64}
+        current: {type: integer, format: int64}
+    SettlementMonthStatementDriftView:
+      type: object
+      description: 单据与当期口径的漂移；GONE 时 current 为 null。
+      properties:
+        statementId: {type: string}
+        merchantId: {type: string}
+        month: {type: string, example: '2026-12'}
+        currency: {type: string, example: CNY}
+        status:
+          type: string
+          enum: [MATCH, DRIFT, GONE]
+        stored:
+          $ref: '#/components/schemas/SettlementMonthStatementDriftTotals'
+        current:
+          allOf:
+            - $ref: '#/components/schemas/SettlementMonthStatementDriftTotals'
+          nullable: true
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementMonthStatementDriftField'
+
     SettlementMonthStatementDetailView:
       type: object
       required: [statement, items]

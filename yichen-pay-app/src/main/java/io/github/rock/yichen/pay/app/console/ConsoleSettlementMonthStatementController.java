@@ -185,6 +185,42 @@ public class ConsoleSettlementMonthStatementController {
     }
 
     /**
+     * 漂移自检（ADR 0105）：这份单当初的数，与「按当期数据重算」的数逐项对照。
+     *
+     * <p>月报是查询、对账单是快照，批次事后冲红会让两者分叉——这是快照的意义，不是缺陷。
+     * 本端点只解释「差在哪」：三态 {@code MATCH} / {@code DRIFT} / {@code GONE}，差异清单只列不一致项。
+     * 只读、不写审计、不修正快照；权限与单据详情一致（商户只看自己，越权 404）。</p>
+     */
+    @GetMapping("/month-statements/{statementId}/drift")
+    public ConsoleViews.SettlementMonthStatementDriftView drift(
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable String statementId) {
+        SettlementMonthStatement.Drift drift = statements.drift(statementId, ConsoleSupport.tenantScope(user));
+        return new ConsoleViews.SettlementMonthStatementDriftView(
+                drift.statementId(),
+                drift.merchantId(),
+                drift.month(),
+                drift.currency(),
+                drift.status(),
+                toDriftTotals(drift.stored()),
+                drift.current() == null ? null : toDriftTotals(drift.current()),
+                drift.fields().stream()
+                        .map(field -> new ConsoleViews.SettlementMonthStatementDriftField(
+                                field.field(), field.stored(), field.current()))
+                        .toList());
+    }
+
+    private static ConsoleViews.SettlementMonthStatementDriftTotals toDriftTotals(
+            SettlementMonthStatement.DriftTotals totals) {
+        return new ConsoleViews.SettlementMonthStatementDriftTotals(
+                totals.settledCount(),
+                totals.settledMinor(),
+                totals.reversedCount(),
+                totals.reversedMinor(),
+                totals.netMinor(),
+                totals.eventCount());
+    }
+
+    /**
      * 出单覆盖概览（ADR 0103）：这个月该出的单与已出的单并列，一行一商户。
      *
      * <p>只给平台管理员——这是「哪家还没出」的运营视图，天然跨商户，与批量出单同一道门。

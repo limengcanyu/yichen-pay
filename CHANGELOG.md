@@ -13,6 +13,13 @@
 
 ### 变更
 
+- M67-1 月度对账单与当期口径的漂移自检（ADR 0105）：新增
+  `GET /api/console/month-statements/{statementId}/drift`，按快照里的 `monthStart`/`monthEndExclusive` 与当前
+  时区重算当期同口径现值，与快照比 `settledCount`/`settledMinor`/`reversedCount`/`reversedMinor`/`netMinor`/
+  `eventCount` 六项，只返回不一致项。三态：`MATCH`（全等、差异清单为空）、`DRIFT`（仍有该币种事件但数字变了）、
+  `GONE`（当期已无事件，`current` 为 `null`）。**只读**——不回写快照、不写审计、不修正单据；权限与单份详情
+  一致，商户越权与不存在统一 404。契约 paths 105 → 106（新增 3 个 schema），安全配置零改动；测试
+  `SettlementMonthStatementDriftIntegrationTest` 4 例
 - M66-2 覆盖表到动作的闭环（ADR 0104）：控制台「出单覆盖」对话框内可动手——`MISSING` 行
   「补出单」直接调批量端点、`merchantIds` 只带这一户，按四态结论报数（**跳过是口径不一致的告警，不是成功**），
   动作后覆盖表与单据列表一起重拉；有单的行「看版本」就地展开该户该月该币种的全部单据（再点收起），

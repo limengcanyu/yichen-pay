@@ -276,6 +276,23 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
   提示「口径不一致，先看月报」；有单的行「看版本」在对话框内就地展开该户该月该币种的全部单据（再点收起），
   不跳页、不动月报筛选器。覆盖表不给冲红/作废：它是「还差谁」的视图，不是单据处置台
 
+**单据漂移自检**：`GET /api/console/month-statements/{statementId}/drift`（ADR 0105）
+月度对账单是出单那一刻的快照，月报是「此刻」的查询——批次事后冲红、补退款，两者必然分叉。这是快照的
+意义（事后不能改已发出的东西），但原先任何页面都无法回答「这份单和现在的月报差在哪」，只能拿两张表眼对：
+
+- **只读、不修正**：端点算出当期同口径的现值、与快照逐项比较，**不回写快照、不写审计**；要不要重出单
+  是运营的决定，不是自检的动作
+- **三态**：`MATCH`（五项全等，返回空差异清单）/ `DRIFT`（当期仍有该币种事件但数字变了，逐项列出
+  `stored` 与 `current`）/ `GONE`（当期该商户该月该币种已无任何事件，`current` 为 `null`——整批被冲光或删净）
+- **比六项、只列不一致的**：`settledCount` / `settledMinor` / `reversedCount` / `reversedMinor` /
+  `netMinor` / `eventCount`；相等项不出现，读的人不必自己找哪一格变了
+- **重算复用月报同一段逻辑**：以快照里的 `monthStart` / `monthEndExclusive` 为区间（不从 `month` 重推，
+  避免月长/时区配置变更后算出相邻区间）、时区取当前 `yichen.reconciliation.zone`，调月报 `report(...)`
+  取同币种那一桶；`eventCount = settledCount + reversedCount`
+- **权限与单份详情一致**：商户只看本商户，越权与单据不存在统一 404；挂 `/api/console/month-statements/`
+  子资源下，与列表/详情/CSV 同一道门（`authenticated`），不需要额外的 admin 白名单
+- **月份与币种以快照为准**：不进请求参数——问的是「这份单」，不是「这个月」
+
 ### 订阅计费
 
 | 指标 | 类型 | 含义 |
