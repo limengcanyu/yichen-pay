@@ -5782,7 +5782,8 @@ components:
       description: 月度对账单快照头（ADR 0100）：一张单据 = 商户 + 币种 + 月份，只增不改。
       required:
         [id, merchantId, currency, month, monthStart, monthEndExclusive, settledCount, settledMinor,
-         reversedCount, reversedMinor, netMinor, eventCount, generatedAt, generatedBy]
+         reversedCount, reversedMinor, netMinor, eventCount, generatedAt, generatedBy, versionNo,
+         versionCount]
       properties:
         id: {type: string, example: MS-1A2B3C4D}
         merchantId: {type: string}
@@ -5802,6 +5803,14 @@ components:
         eventCount: {type: integer, description: 事件行数，等于 settledCount + reversedCount}
         generatedAt: {type: string, format: date-time}
         generatedBy: {type: string}
+        versionNo:
+          type: integer
+          description: >-
+            组内第几版（ADR 0111）：同商户 + 同月 + 同币种按生成时间升序，从 1 起算。
+            补发一次就多一版，旧版仍然有效。
+        versionCount:
+          type: integer
+          description: 组内共几版；为 1 时前端不显示版本徽标
     SettlementMonthStatementItemRow:
       type: object
       description: 月度对账单的一行事件：出账或冲红，金额恒为正，方向由 direction 表达。

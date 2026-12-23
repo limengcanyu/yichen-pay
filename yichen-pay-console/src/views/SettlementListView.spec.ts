@@ -200,7 +200,9 @@ const monthStatement = {
   netMinor: 38000,
   eventCount: 3,
   generatedAt: '2026-12-31T10:00:00Z',
-  generatedBy: 'admin'
+  generatedBy: 'admin',
+  versionNo: 1,
+  versionCount: 1
 }
 
 describe('SettlementListView', () => {
@@ -1521,6 +1523,29 @@ describe('SettlementListView', () => {
     expect(scan.props('modelValue')).toBe(false)
     expect(drift.props('modelValue')).toBe(true)
     expect(drift.text()).toContain('与当期月报一致')
+  })
+
+  it('月报历史同组多版本：最新标「最新」、旧版标「旧版」，单版本的行不显示徽标', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementListMock.mockResolvedValue([
+      { ...monthStatement, id: 'MS-3', versionNo: 2, versionCount: 2 },
+      { ...monthStatement, id: 'MS-1', versionNo: 1, versionCount: 2 },
+      { ...monthStatement, id: 'MS-9', merchantId: 'MRC-B', versionNo: 1, versionCount: 1 }
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const text = (await monthlyDrawer(wrapper)).text()
+    expect(text).toContain('v2 最新')
+    expect(text).toContain('v1 旧版')
+    // 只有一份的组不显示任何版本字样，绝大多数单子不该被噪声污染
+    expect(text).not.toContain('v1 最新')
   })
 
   it('漂移体检：漂移行就地补发，新单号与旧不同时如实报出并重拉体检', async () => {

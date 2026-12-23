@@ -66,6 +66,25 @@ public class ConsoleQueryRepository {
             JOIN payment_order p ON p.id = r.payment_order_id
             """;
 
+    /**
+     * 月度对账单的组内版本号（ADR 0111）：同商户 + 同月 + 同币种按生成时间升序的第几版、共几版。
+     *
+     * <p>版本是**派生**信息，不落库：补发只是再插一行，「哪份最新」由 (generated_at, id) 自然表达，
+     * 加一列 version 反而要在每次插入时争抢同一个值。相关子查询走
+     * {@code idx_settlement_month_statement_period (merchant_id, month, currency, generated_at DESC)}，
+     * 每次只在同组内数几行。</p>
+     */
+    private static final String MONTH_STATEMENT_VERSION_COLUMNS =
+            """
+            , (SELECT COUNT(*) FROM settlement_month_statement o
+                WHERE o.merchant_id = s.merchant_id AND o.month = s.month AND o.currency = s.currency
+              ) AS version_count
+            , (SELECT COUNT(*) FROM settlement_month_statement o
+                WHERE o.merchant_id = s.merchant_id AND o.month = s.month AND o.currency = s.currency
+                  AND (o.generated_at, o.id) <= (s.generated_at, s.id)
+              ) AS version_no
+            """;
+
     /** 支付详情里退款记录的上限（ADR 0066）：一笔支付理论上可退很多次，详情页不做全量导出。 */
     static final int REFUND_DETAIL_LIMIT = 200;
 
@@ -2449,4 +2468,53 @@ public class ConsoleQueryRepository {
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());
     }
+    /**
+     * 列表页每一行的组内版本（ADR 0111）。
+     *
+     * <p>过滤条件、排序与 {@code SettlementMonthStatementRepository.list} 逐项一致（含 limit），
+     * 所以两批行的集合严格相同，按 id 对齐即可；版本号本身在整组内计算，不受 limit 截断影响。</p>
+     */
+    public Map<String, MonthStatementVersion> monthStatementVersions(
+            String merchantId, String month, String currency, int limit) {
+        StringBuilder sql = new StringBuilder("SELECT s.id")
+                .append(MONTH_STATEMENT_VERSION_COLUMNS)
+                .append(" FROM settlement_month_statement s WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            sql.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        if (month != null) {
+            sql.append(" AND s.month = :month");
+            params.put("month", month);
+        }
+        if (currency != null) {
+            sql.append(" AND s.currency = :currency");
+            params.put("currency", currency);
+        }
+        sql.append(" ORDER BY s.generated_at DESC, s.id DESC LIMIT :limit");
+        params.put("limit", limit);
+        Map<String, MonthStatementVersion> marks = new LinkedHashMap<>();
+        jdbc.sql(sql.toString())
+                .params(params)
+                .query((rs, rowNum) -> Map.entry(
+                        rs.getString("id"),
+                        new MonthStatementVersion(rs.getInt("version_no"), rs.getInt("version_count"))))
+                .list()
+                .forEach(entry -> marks.put(entry.getKey(), entry.getValue()));
+        return marks;
+    }
+
+    /** 单份单据的组内版本：详情页同样要能说出「这是第几版」，否则只有列表能看等于没人能看。 */
+    public MonthStatementVersion monthStatementVersion(String statementId) {
+        return jdbc.sql("SELECT s.id" + MONTH_STATEMENT_VERSION_COLUMNS
+                        + " FROM settlement_month_statement s WHERE s.id = :id")
+                .param("id", statementId)
+                .query((rs, rowNum) -> new MonthStatementVersion(rs.getInt("version_no"), rs.getInt("version_count")))
+                .optional()
+                .orElse(new MonthStatementVersion(1, 1));
+    }
+
+    /** 组内版本：{@code versionNo} 从 1 起算，{@code versionCount == 1} 说明这组只有这一份。 */
+    public record MonthStatementVersion(int versionNo, int versionCount) {}
 }

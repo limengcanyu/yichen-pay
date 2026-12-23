@@ -105,7 +105,7 @@
 | M67 | 月度对账单与当期口径的漂移自检 | ✅ 已完成（M67-1、M67-2） |
 | M68 | 整月漂移体检 | ✅ 已完成（M68-1、M68-2） |
 | M69 | 工程债：镜像构建韧性与依赖 PR 收尾 | 🟡 M69-0 已完成；M69-1 待人工关闭 5 个依赖 PR |
-| M70 | 体检到补发的动作闭环 | ✅ 已完成（M70-1） |
+| M70 | 体检到补发的动作闭环与版本标识 | ✅ 已完成（M70-1、M70-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -779,6 +779,23 @@ M8-M19 摘要：
   测试 `SettlementListView.spec.ts` 5 例（四块计数 + GONE 在前 + 摘要文案、全部一致只给成功条不出表、
   `truncated` 提示、点行进自检且体检 `modelValue=false` 与自检 `true`、商户用户看不到入口），
   前端 216 → **221**；设计取舍见 `docs/adr/0108-drift-scan-console.md`
+- M70-2 多版本月度对账单的版本标识：补发一旦用起来，同商户同月同币种就会有两三份，而列表里它们长得
+  一样，运营只能靠生成时间猜哪份是当前口径。版本是**派生**值、不落库：分组键 `(merchant_id, month, currency)`
+  （`month` 由 `month_start`/`month_end_exclusive` 唯一决定，且被 `idx_settlement_month_statement_period`
+  `(merchant_id, month, currency, generated_at DESC)` 覆盖），按 `(generated_at, id)` 升序编号从 1 起算，
+  `versionNo == versionCount` 即最新。**不用窗口函数**：`ROW_NUMBER/COUNT OVER` 要先算整表窗口再过滤，
+  列表带 `LIMIT 20` 也照样全表扫；改成两个相关子查询（`versionCount` 数同组行数、`versionNo` 数「不晚于自己的份数」，`<=` 里带 `id` 保证同毫秒稳定），每次只在组内数几行。`ConsoleQueryRepository` 加
+  `monthStatementVersions(merchantId, month, currency, limit)`（列表批量，过滤/排序/limit 与
+  `SettlementMonthStatementRepository.list` **逐项一致**，否则两批行对不上；对不上的行用 `(1,1)` 兜底
+  而不是抛 500）与 `monthStatementVersion(statementId)`（详情单条），共享 `MONTH_STATEMENT_VERSION_COLUMNS`；
+  `ConsoleViews.SettlementMonthStatementView` 尾部加 `versionNo` / `versionCount`，控制器 `list` 先查版本
+  再 `toView(statement, version)`，`toView(statement)` 改为委托单条版本查询（详情也要说得出第几版——
+  只标列表等于点进去就丢）。前端 `SettlementListView` 月报历史表在「对账单号」后加「版本」列：
+  `versionCount > 1` 才显示、最新标 `vN 最新`（绿）、其余标 `vN 旧版`（灰），`versionCount == 1` 显示 `-`；
+  **措辞刻意不用「失效/作废」**——旧版仍是当时发给商户的有效凭证，只是不再代表当前口径。无迁移、无新端点、
+  新增四件套（console 视图、openapi schema 两字段、前端类型与列）；测试 `SettlementMonthStatementIntegrationTest`
+  +1（补发一版后列表 2/2 与 1/2、详情报 1/2、另一币种仍是 1/1，app **481 → 482**）+
+  `SettlementListView.spec.ts` +1（前端 **224 → 225**）；设计取舍见 `docs/adr/0111-month-statement-versions.md`
 - M70-1 体检到补发的动作闭环：纯前端，**后端与契约零改动**（复用单户出单端点）。体检对话框的异常行操作列
   在 `DRIFT` 行多一个「补发」，`GONE` 行不给——那个商户那个月那个币种已经没有资金流，单户生成会被
   `SettlementMonthStatementGenerator` 直接拒掉（ADR 0100 决策 3），摆一个按下去必然 409 的按钮只是把后端约束

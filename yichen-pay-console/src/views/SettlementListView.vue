@@ -430,6 +430,14 @@
             <span class="mono">{{ row.id }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="版本" width="100">
+          <template #default="{ row }">
+            <span v-if="row.versionCount > 1" :class="versionClass(row)">
+              {{ versionLabel(row) }}
+            </span>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="月份" width="100">
           <template #default="{ row }">{{ row.month }}</template>
         </el-table-column>
@@ -1422,6 +1430,15 @@ async function refreshScan(): Promise<void> {
 }
 
 /** 关闭即清：下一次打开不闪上一次的计数。 */
+/** 同组多版本时给一行一个说法（ADR 0111）：最新那份是「当前口径」，其余仍是有效凭证、只是已被取代。 */
+function versionLabel(row: SettlementMonthStatementView): string {
+  return row.versionNo === row.versionCount ? `v${row.versionNo} 最新` : `v${row.versionNo} 旧版`
+}
+
+function versionClass(row: SettlementMonthStatementView): string {
+  return row.versionNo === row.versionCount ? 'version-latest' : 'version-old'
+}
+
 function resetScan(): void {
   scan.value = null
   repairingStatementId.value = ''
@@ -1769,6 +1786,15 @@ onMounted(load)
 }
 
 /* ---- 漂移体检（ADR 0108）：四块计数 + 只列异常的表 ---- */
+.version-latest {
+  color: #16a34a;
+  font-weight: 600;
+}
+
+.version-old {
+  color: #94a3b8;
+}
+
 .scan-body {
   min-height: 120px;
 }

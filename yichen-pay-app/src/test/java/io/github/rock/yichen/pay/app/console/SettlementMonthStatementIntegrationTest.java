@@ -153,6 +153,65 @@ class SettlementMonthStatementIntegrationTest extends SettlementDiffGateSupport 
     }
 
     @Test
+    @DisplayName("同组多版本按生成时间编号：补发一次多一版，旧版仍标出「共几版」")
+    void versionsAreNumberedWithinGroup() {
+        String cookie = loginAdmin();
+        String batchId = seedSettledBatch("MRC-DEFAULT", "CNY", TODAY.minusDays(5), TODAY.minusDays(4), 8_000);
+        Map<String, Object> first = (Map<String, Object>) generate(cookie, "MRC-DEFAULT", "CNY", THIS_MONTH.toString())
+                .getBody()
+                .get("statement");
+        String older = (String) first.get("id");
+        // 第一版自己的组里只有一份
+        assertEquals(1, ((Number) first.get("versionNo")).intValue());
+        assertEquals(1, ((Number) first.get("versionCount")).intValue());
+
+        jdbc.sql(
+                        """
+                        UPDATE settlement_batch
+                        SET status = 'REVERSED', settled_at = now(), reversed_at = now(),
+                            journal_entry_no = :journalEntryNo, reversal_entry_no = :reversalEntryNo,
+                            reversal_reason = '测试冲红', version = version + 1
+                        WHERE id = :id
+                        """)
+                .param("journalEntryNo", "JE-SETTLE-" + batchId)
+                .param("reversalEntryNo", "JE-UNSETTLE-" + batchId)
+                .param("id", batchId)
+                .update();
+        Map<String, Object> newer = (Map<String, Object>) generate(cookie, "MRC-DEFAULT", "CNY", THIS_MONTH.toString())
+                .getBody()
+                .get("statement");
+        assertEquals(2, ((Number) newer.get("versionNo")).intValue(), "补发的那份是第 2 版");
+        assertEquals(2, ((Number) newer.get("versionCount")).intValue());
+
+        // 列表按生成时间倒序：第一行是最新版，第二行是旧版，两者都报「共 2 版」
+        List<Map<String, Object>> history = history(cookie, "MRC-DEFAULT", THIS_MONTH.toString(), "CNY");
+        assertEquals(2, history.size());
+        assertEquals(newer.get("id"), history.get(0).get("id"));
+        assertEquals(2, ((Number) history.get(0).get("versionNo")).intValue());
+        assertEquals(1, ((Number) history.get(1).get("versionNo")).intValue());
+        assertEquals(2, ((Number) history.get(1).get("versionCount")).intValue(), "旧版也要知道同组共有几版");
+
+        // 详情同样要说得出「第几版」：只标在列表上等于点进去就丢信息
+        Map<String, Object> detail = (Map<String, Object>) rest.exchange(
+                        "/api/console/month-statements/" + older,
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers(cookie)),
+                        Map.class)
+                .getBody()
+                .get("statement");
+        assertEquals(1, ((Number) detail.get("versionNo")).intValue());
+        assertEquals(2, ((Number) detail.get("versionCount")).intValue());
+
+        // 另一个币种是另一组：单份就是 1/1，不该被同月的 CNY 版本数带跑
+        seedSettledBatch("MRC-DEFAULT", "USD", TODAY.minusDays(5), TODAY.minusDays(4), 3_000);
+        Map<String, Object> usd = (Map<String, Object>) generate(cookie, "MRC-DEFAULT", "USD", THIS_MONTH.toString())
+                .getBody()
+                .get("statement");
+        assertEquals(1, ((Number) usd.get("versionNo")).intValue());
+        assertEquals(1, ((Number) usd.get("versionCount")).intValue());
+    }
+
+    @Test
     @DisplayName("内容没变时重复生成返回同一份：手抖点两次不该在商户那里变成两份凭证")
     void regenerationIsIdempotent() {
         String cookie = loginAdmin();

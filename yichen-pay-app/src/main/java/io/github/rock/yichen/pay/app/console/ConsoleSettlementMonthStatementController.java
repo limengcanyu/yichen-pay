@@ -165,15 +165,17 @@ public class ConsoleSettlementMonthStatementController {
         if (effectiveMerchant != null && !adminRepository.merchantExists(effectiveMerchant)) {
             throw new NoSuchElementException("商户不存在: " + effectiveMerchant);
         }
-        return statements
-                .list(
-                        merchantId,
-                        month == null ? null : parseMonth(month).toString(),
-                        currency,
-                        scope,
-                        limit <= 0 ? DEFAULT_LIMIT : limit)
-                .stream()
-                .map(this::toView)
+        String effectiveMonth = month == null ? null : parseMonth(month).toString();
+        String effectiveCurrency =
+                blankToNull(currency) == null ? null : currency.trim().toUpperCase(Locale.ROOT);
+        int effectiveLimit = limit <= 0 ? DEFAULT_LIMIT : limit;
+        // 版本号在整组内计算（ADR 0111）：过滤条件与排序必须和 list 完全一致，否则两批行对不上
+        Map<String, ConsoleQueryRepository.MonthStatementVersion> versions = queryRepository.monthStatementVersions(
+                effectiveMerchant, effectiveMonth, effectiveCurrency, effectiveLimit);
+        return statements.list(merchantId, effectiveMonth, effectiveCurrency, scope, effectiveLimit).stream()
+                .map(statement -> toView(
+                        statement,
+                        versions.getOrDefault(statement.id(), new ConsoleQueryRepository.MonthStatementVersion(1, 1))))
                 .toList();
     }
 
@@ -563,6 +565,11 @@ public class ConsoleSettlementMonthStatementController {
     }
 
     private ConsoleViews.SettlementMonthStatementView toView(SettlementMonthStatement statement) {
+        return toView(statement, queryRepository.monthStatementVersion(statement.id()));
+    }
+
+    private ConsoleViews.SettlementMonthStatementView toView(
+            SettlementMonthStatement statement, ConsoleQueryRepository.MonthStatementVersion version) {
         return new ConsoleViews.SettlementMonthStatementView(
                 statement.id(),
                 statement.merchantId(),
@@ -578,6 +585,8 @@ public class ConsoleSettlementMonthStatementController {
                 statement.netMinor(),
                 statement.eventCount(),
                 statement.generatedAt(),
-                statement.generatedBy());
+                statement.generatedBy(),
+                version.versionNo(),
+                version.versionCount());
     }
 }

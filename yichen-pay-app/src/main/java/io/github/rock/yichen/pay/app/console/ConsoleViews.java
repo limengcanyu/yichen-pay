@@ -813,7 +813,11 @@ public final class ConsoleViews {
             long netMinor,
             int eventCount,
             Instant generatedAt,
-            String generatedBy) {}
+            String generatedBy,
+            /** 组内第几版（ADR 0111）：同商户 + 同月 + 同币种按生成时间升序，从 1 起算。 */
+            int versionNo,
+            /** 组内共几版；为 1 说明这个月这一版是唯一一份，前端不必显示任何版本徽标。 */
+            int versionCount) {}
 
     /** 月度对账单的一行事件：出账或冲红，金额恒为正，方向由 {@code direction} 表达。 */
     public record SettlementMonthStatementItemRow(

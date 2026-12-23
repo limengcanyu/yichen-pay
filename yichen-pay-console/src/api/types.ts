@@ -1082,6 +1082,10 @@ export interface SettlementMonthStatementView {
   eventCount: number
   generatedAt: string
   generatedBy: string
+  /** 组内第几版（ADR 0111）：同商户 + 同月 + 同币种按生成时间升序，从 1 起算。 */
+  versionNo: number
+  /** 组内共几版；为 1 说明只有这一份，界面不显示版本徽标。 */
+  versionCount: number
 }
 
 /** 月度对账单的一行事件：出账或冲红，金额恒为正，方向由 `direction` 表达。 */
