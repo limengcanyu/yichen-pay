@@ -7,6 +7,13 @@
 
 ### 新增
 
+- M76 人工介入的效果回看（ADR 0118）：运营总览的 `GET /api/console/overview` 多一个 `manualActions`，
+  由审计表统计三类手动动作（`PAYMENT_RECOVER` / `CHARGE_RECOVER` / `REFUND_REPLAY`），每类给
+  `attempts`（审计条数）、`orders`（按单号去重的张数）、`stillStuck`（其中当前仍在悬置的张数）。
+  窗口 `yichen.console.overview.manual-action-window-hours`（默认 24，`<= 0` 时全 0）。
+  「仍未收敛」按当前状态判定（`PAYING` / `PROCESSING`），不叠时间阈值；商户切片沿单据归属而非
+  `audit_log.merchant_id`，平台代操作也算在商户头上。前端并进「悬置未收口」卡片底部一行，不加新区块。
+  无迁移、无新表、无新指标、无新端点
 - M75 退款卡单的手动重放（ADR 0117）：退款单页给 `PROCESSING` 的行加「立即重放」，
   `POST /api/console/refunds/{refundId}/replay`，与 `RefundRecoveryScheduler` 走同一条执行路径
   （按原退款单号构造 `RefundRequest` → 渠道 → `completeRefund`），只是不等 60 秒超时。渠道按退款单号幂等，

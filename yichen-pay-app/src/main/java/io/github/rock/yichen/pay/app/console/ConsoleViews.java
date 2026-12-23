@@ -312,6 +312,24 @@ public final class ConsoleViews {
     public record OverviewParkedStats(long payments, long charges, long refunds) {}
 
     /**
+     * 一类手动介入的窗口内统计（ADR 0118）。
+     *
+     * <p>{@code attempts} 是审计条数（同一张单点三次算三次），{@code orders} 是被动过的单据张数，
+     * {@code stillStuck} 是其中**当前仍在悬置状态**的张数——三个数回答的是不同问题，不能合并：
+     * 次数涨而单据数不涨说明有人在反复点同一张，{@code stillStuck} 长期等于 {@code orders} 说明这类单
+     * 靠按钮救不了。</p>
+     */
+    public record ManualActionStat(long attempts, long orders, long stillStuck) {}
+
+    /**
+     * 三类手动介入的效果回看（ADR 0118），窗口由调用方按配置算好传入。
+     *
+     * <p>数据来自审计表，动作口径就是三个已有的 action：普通支付回查、扣款未知回查、退款重放。</p>
+     */
+    public record OverviewManualActions(
+            ManualActionStat paymentRecover, ManualActionStat chargeRecover, ManualActionStat refundReplay) {}
+
+    /**
      * 控制台运营总览（ADR 0077 / 0115）：七个区块一次返回，全部复用各页面已有的只读投影。
      *
      * <p>口径耦合是已知成本：任何区块改了统计方式，必须同步这里与对应页面，否则首页与列表会互相打脸。
@@ -325,7 +343,8 @@ public final class ConsoleViews {
             OverviewLedgerStats ledger,
             OverviewWebhookStats webhook,
             OverviewChargeStats charge,
-            OverviewParkedStats parked) {}
+            OverviewParkedStats parked,
+            OverviewManualActions manualActions) {}
 
     /**
      * 工单对应的本地单据（ADR 0076）：只给跳转与确认身份所需的最小字段，不复刻单据详情。

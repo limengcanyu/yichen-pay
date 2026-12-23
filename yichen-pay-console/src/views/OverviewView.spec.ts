@@ -34,6 +34,11 @@ function overview(overrides: Record<string, unknown> = {}) {
     webhook: { pending: 4, dead: 1 },
     charge: { stalledInvoices: 3, stalledAmountMinor: 59700 },
     parked: { payments: 1, charges: 2, refunds: 0 },
+    manualActions: {
+      paymentRecover: { attempts: 2, orders: 1, stillStuck: 1 },
+      chargeRecover: { attempts: 0, orders: 0, stillStuck: 0 },
+      refundReplay: { attempts: 1, orders: 1, stillStuck: 0 }
+    },
     ...overrides
   }
 }
@@ -117,6 +122,34 @@ describe('OverviewView', () => {
     expect(parkedCard(pending).find('.stat-value').element.classList.contains('text-warning')).toBe(
       true
     )
+  })
+
+  it('人工介入按类展示次数与仍未收敛数（ADR 0118）', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const line = wrapper.find('.manual-line')
+    expect(line.text()).toContain('近 24h 人工介入')
+    expect(line.text()).toContain('支付 2 次 · 仍 1')
+    expect(line.text()).toContain('扣款 0 次 · 仍 0')
+    expect(line.text()).toContain('退款 1 次 · 仍 0')
+  })
+
+  it('窗口内没有人工介入时只说「无」，不摆一串 0', async () => {
+    getOverviewMock.mockResolvedValue(
+      overview({
+        manualActions: {
+          paymentRecover: { attempts: 0, orders: 0, stillStuck: 0 },
+          chargeRecover: { attempts: 0, orders: 0, stillStuck: 0 },
+          refundReplay: { attempts: 0, orders: 0, stillStuck: 0 }
+        }
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const line = wrapper.find('.manual-line')
+    expect(line.text()).toBe('近 24h 无人工介入')
   })
 
   it('三类悬置各自下钻到同一口径的列表页（ADR 0115）', async () => {

@@ -111,6 +111,7 @@
 | M73 | 悬置并进运营总览 | ✅ 已完成（M73） |
 | M74 | 扣款未知单的手动回查 | ✅ 已完成（M74） |
 | M75 | 退款卡单的手动重放 | ✅ 已完成（M75） |
+| M76 | 人工介入的效果回看 | ✅ 已完成（M76） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -875,6 +876,25 @@ M8-M19 摘要：
   重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
+
+- M76 人工介入的效果回看（ADR 0118）：M71–M75 让三类悬置「看得见、点得动」，但**动作之后的结果没人看**——
+  运营点完只剩那一次 outcome 与刷新后的行，「昨天点了十几次有没有用」「这类单是不是点了也没救」只能翻审计页。
+  总览加 `manualActions`：`ConsoleViews.ManualActionStat(attempts, orders, stillStuck)` +
+  `OverviewManualActions(paymentRecover, chargeRecover, refundReplay)`，`ConsoleOverviewView` 追加一个字段。
+  **数据取审计表**（三个 action 早已落 `audit_log`），不新建表也不加计数器——Prometheus 的计数器没有单号，
+  回答不了「动了 5 次还剩 2 张」。三个数不能合并：`attempts` 是审计条数、`orders` 是按单号去重的张数、
+  `stillStuck` 是其中当前仍在悬置的张数；次数涨而单据数不涨 = 在反复点同一张，`stillStuck` 长期等于
+  `orders` = 按钮救不了。`stillStuck` **按当前状态判定**（支付/扣款 `PAYING`、退款 `PROCESSING`），
+  **不叠** `recover.after-hours` / `processing-timeout` 那层阈值——那是「自动机制该不该接手」的界限，
+  这里问的是「动过之后有没有走出去」；代价是掺入刚点完、渠道还没回话的单，刻意接受。
+  商户切片**不取 `audit_log.merchant_id`**（管理员操作时它是空串），而是 join 目标单据取真实归属，
+  平台代商户动过的手在商户视角里也可见。窗口 `yichen.console.overview.manual-action-window-hours`
+  默认 24、`<= 0` 时三项全 0；起点在控制器算好（`ConsoleQueryRepository.overview` 多收 `manualSince`），
+  SQL 里仍不出现 `now()`。前端并进「悬置未收口」卡片底部一行，不加第八个区块；全 0 时只说「近 24h 无人工介入」。
+  测试：`ConsoleOverviewIntegrationTest` +2（8 例：同单点两次计 2 次 1 张仍 1 张未收敛、窗口外不计、
+  单据转终态后 `stillStuck` 归零；管理员代操作沿单据归属切片、商户只看到自己那张），
+  `OverviewView.spec.ts` +2。openapi 只加 `OverviewManualActions` / `ManualActionStat` 两个 schema
+  与 `ConsoleOverview.manualActions` 属性，**path 数不变（111）**
 
 - M70-2 多版本月度对账单的版本标识：补发一旦用起来，同商户同月同币种就会有两三份，而列表里它们长得
   一样，运营只能靠生成时间猜哪份是当前口径。版本是**派生**值、不落库：分组键 `(merchant_id, month, currency)`

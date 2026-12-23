@@ -117,6 +117,28 @@
           </span>
         </div>
         <div class="stat-line">已超自动回查窗口，只能人工核对渠道</div>
+        <!-- 人工介入的效果回看（ADR 0118）：次数涨而单据数不涨说明在反复点同一张，
+             仍悬置数长期等于单据数说明这类单靠按钮救不了，只能去渠道后台 -->
+        <div class="stat-line manual-line">
+          <template v-if="manualTotal === 0">
+            <span class="manual-label">近 24h 无人工介入</span>
+          </template>
+          <template v-else>
+            <span class="manual-label">近 24h 人工介入</span>
+            <span>
+              支付 {{ data?.manualActions.paymentRecover.attempts ?? 0 }} 次 · 仍
+              {{ data?.manualActions.paymentRecover.stillStuck ?? 0 }}
+            </span>
+            <span>
+              扣款 {{ data?.manualActions.chargeRecover.attempts ?? 0 }} 次 · 仍
+              {{ data?.manualActions.chargeRecover.stillStuck ?? 0 }}
+            </span>
+            <span>
+              退款 {{ data?.manualActions.refundReplay.attempts ?? 0 }} 次 · 仍
+              {{ data?.manualActions.refundReplay.stillStuck ?? 0 }}
+            </span>
+          </template>
+        </div>
       </section>
     </div>
 
@@ -155,6 +177,17 @@ const parkedTotal = computed(() => {
 })
 
 const parkedTone = computed(() => (parkedTotal.value > 0 ? 'text-warning' : ''))
+
+/** 窗口内三类人工介入的总次数（ADR 0118）：为 0 时整行只说「没动过」，不摆一串 0。 */
+const manualTotal = computed(() => {
+  const actions = data.value?.manualActions
+  if (!actions) {
+    return 0
+  }
+  return (
+    actions.paymentRecover.attempts + actions.chargeRecover.attempts + actions.refundReplay.attempts
+  )
+})
 const reconOldestText = computed(() => {
   const seconds = data.value?.recon.oldestOpenSeconds
   if (seconds === null || seconds === undefined) {
@@ -275,6 +308,18 @@ onMounted(load)
   display: flex;
   gap: 14px;
   align-items: center;
+}
+
+.manual-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.manual-label {
+  color: var(--el-text-color-secondary);
 }
 
 @media (max-width: 1100px) {

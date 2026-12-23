@@ -150,6 +150,14 @@ Swagger Editor、Postman 或 Apifox 调试。
   **金额只累加成功单据**；`oldestOpenSeconds` 无待处理时为 `null`；`ledger.findings` 与扫描条数同为 0 表示
   「最近没有可巡检的单据」而不是「一切正常」。七个区块**全部复用各列表页已有的只读投影**，概览不定义第二套
   统计口径；只读不写审计，商户用户按本商户切片。控制台默认首页改为 `/overview`
+- 人工介入的效果回看（ADR 0118）：总览多了 `manualActions`，由审计表统计三类动作——`PAYMENT_RECOVER`、
+  `CHARGE_RECOVER`、`REFUND_REPLAY`，每类给三个数：`attempts`（审计条数，同一张单点三次算三条）、
+  `orders`（按单号去重的张数）、`stillStuck`（其中当前仍在悬置状态的张数）。窗口取
+  `yichen.console.overview.manual-action-window-hours`（默认 24，`<= 0` 时三项全 0）。
+  「仍未收敛」按**当前状态**判定（支付与扣款单 `PAYING`、退款单 `PROCESSING`），不叠时间阈值——
+  那层阈值是「自动机制该不该接手」的界限，这里问的是「动过之后有没有走出去」，所以会掺入刚点完、
+  渠道还没回话的单，这是当下快照的固有代价。商户切片沿**单据归属**而不是 `audit_log.merchant_id`
+  （管理员操作时后者是空串），平台代商户动过的手在商户视角里也可见
 - 账本一致性巡检（ADR 0063）：`GET /api/console/billing/ledger-integrity` 取最近 `limit` 条（默认 200、
   上限 1000，支付链与退款链各算）成功的支付单与退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>`
   左连 `journal_entry` / `journal_line`，比对借方合计与单据金额，报三类差异：`MISSING_ENTRY`（没有凭证）、

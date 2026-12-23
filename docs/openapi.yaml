@@ -6227,7 +6227,7 @@ components:
           description: 作废原因；作废不删明细，原因用于事后解释
     ConsoleOverviewView:
       type: object
-      required: [asOf, bizDate, payments, refunds, recon, ledger, webhook, charge, parked]
+      required: [asOf, bizDate, payments, refunds, recon, ledger, webhook, charge, parked, manualActions]
       properties:
         asOf:
           type: string
@@ -6251,6 +6251,42 @@ components:
           $ref: '#/components/schemas/OverviewChargeStats'
         parked:
           $ref: '#/components/schemas/OverviewParkedStats'
+        manualActions:
+          $ref: '#/components/schemas/OverviewManualActions'
+    OverviewManualActions:
+      type: object
+      required: [paymentRecover, chargeRecover, refundReplay]
+      description: |
+        三类手动介入的效果回看（ADR 0118）。数据来自 `audit_log` 的三个 action，窗口取
+        `yichen.console.overview.manual-action-window-hours`（默认 24，`<= 0` 时三项全为 0）。
+        「仍未收敛」按当前状态判定（普通支付与扣款单 `PAYING`、退款单 `PROCESSING`），不叠时间阈值。
+        商户切片沿单据归属（不是 `audit_log.merchant_id`），管理员代操作也算在商户头上。
+      properties:
+        paymentRecover:
+          $ref: '#/components/schemas/ManualActionStat'
+        chargeRecover:
+          $ref: '#/components/schemas/ManualActionStat'
+        refundReplay:
+          $ref: '#/components/schemas/ManualActionStat'
+    ManualActionStat:
+      type: object
+      required: [attempts, orders, stillStuck]
+      description: |
+        一类手动介入的窗口内统计。三个数回答不同问题：`attempts` 涨而 `orders` 不涨说明在反复点同一张；
+        `stillStuck` 长期等于 `orders` 说明这类单靠按钮救不了，只能去渠道后台核对。
+      properties:
+        attempts:
+          type: integer
+          format: int64
+          description: 窗口内该动作的审计条数（同一张单点三次算三条）
+        orders:
+          type: integer
+          format: int64
+          description: 被真正动过的单据张数（按单号去重）
+        stillStuck:
+          type: integer
+          format: int64
+          description: 上述单据中当前仍处于悬置状态的张数（当下快照，不判因果）
     OverviewParkedStats:
       type: object
       required: [payments, charges, refunds]

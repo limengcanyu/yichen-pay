@@ -34,6 +34,8 @@ public class ConsoleOverviewController {
     private final long chargeResolveWindowSeconds;
     /** 退款「等太久」的界限，与退款补偿任务同源（ADR 0003）。 */
     private final long refundProcessingTimeoutSeconds;
+    /** 人工介入效果的回看窗口（ADR 0118）：`<= 0` 时三项全返回 0，等于关闭统计但字段仍在。 */
+    private final long manualActionWindowHours;
 
     public ConsoleOverviewController(
             ConsoleQueryRepository queryRepository,
@@ -42,7 +44,8 @@ public class ConsoleOverviewController {
             @Value("${yichen.payment.recover.after-hours:24}") long paymentStalledAfterHours,
             @Value("${yichen.payment.recover.window-days:7}") long paymentWindowDays,
             @Value("${yichen.billing.charge.resolve-window-seconds:86400}") long chargeResolveWindowSeconds,
-            @Value("${yichen.refund.processing-timeout-seconds:60}") long refundProcessingTimeoutSeconds) {
+            @Value("${yichen.refund.processing-timeout-seconds:60}") long refundProcessingTimeoutSeconds,
+            @Value("${yichen.console.overview.manual-action-window-hours:24}") long manualActionWindowHours) {
         this.queryRepository = queryRepository;
         this.clock = clock;
         this.reconciliationZone = ZoneId.of(reconciliationZone);
@@ -50,9 +53,15 @@ public class ConsoleOverviewController {
         this.paymentWindowDays = Math.max(1, paymentWindowDays);
         this.chargeResolveWindowSeconds = Math.max(0, chargeResolveWindowSeconds);
         this.refundProcessingTimeoutSeconds = Math.max(0, refundProcessingTimeoutSeconds);
+        this.manualActionWindowHours = manualActionWindowHours;
     }
 
-    /** 运营总览：今日支付/退款、对账积压、账本巡检、Webhook 积压、扣款停滞、三类悬置。 */
+    /**
+     * 运营总览：今日支付/退款、对账积压、账本巡检、Webhook 积压、扣款停滞、三类悬置、人工介入效果。
+     *
+     * <p>人工介入的窗口（ADR 0118）在这里算好起点再交给仓储，与悬置阈值同一手法：SQL 里不出现 {@code now()}。
+     * 窗口 `<= 0` 时把起点设成 `now`，三条聚合自然全为 0。</p>
+     */
     @GetMapping("/overview")
     public ConsoleViews.ConsoleOverviewView overview(@AuthenticationPrincipal ConsoleUser user) {
         Instant now = clock.instant();
@@ -61,6 +70,7 @@ public class ConsoleOverviewController {
                 now.minus(Duration.ofDays(paymentWindowDays)),
                 now.minusSeconds(chargeResolveWindowSeconds),
                 now.minusSeconds(refundProcessingTimeoutSeconds));
-        return queryRepository.overview(ConsoleSupport.tenantScope(user), now, reconciliationZone, parked);
+        Instant manualSince = manualActionWindowHours <= 0 ? now : now.minusSeconds(manualActionWindowHours * 3600);
+        return queryRepository.overview(ConsoleSupport.tenantScope(user), now, reconciliationZone, parked, manualSince);
     }
 }

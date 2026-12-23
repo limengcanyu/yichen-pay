@@ -386,6 +386,23 @@ export interface RefundReplayResult {
   status: string
 }
 
+/**
+ * 一类手动介入的窗口内统计（ADR 0118）。
+ * `attempts` 是审计条数，`orders` 是被动过的单据张数，`stillStuck` 是其中当前仍悬置的张数。
+ */
+export interface ManualActionStat {
+  attempts: number
+  orders: number
+  stillStuck: number
+}
+
+/** 三类手动介入的效果回看（ADR 0118），窗口由后端按配置算好。 */
+export interface OverviewManualActions {
+  paymentRecover: ManualActionStat
+  chargeRecover: ManualActionStat
+  refundReplay: ManualActionStat
+}
+
 /** 订阅只读投影：金额为最小货币单位的整数。 */
 export interface Subscription {
   id: string
@@ -672,6 +689,7 @@ export interface ConsoleOverview {
   ledger: OverviewLedgerStats
   webhook: OverviewWebhookStats
   charge: OverviewChargeStats
+  manualActions: OverviewManualActions
   parked: OverviewParkedStats
 }
 

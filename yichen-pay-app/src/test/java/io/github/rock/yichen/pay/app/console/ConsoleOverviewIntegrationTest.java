@@ -210,6 +210,78 @@ class ConsoleOverviewIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("人工介入按审计统计次数/单据数/仍未收敛，收敛后 stillStuck 归零，窗口外不计（ADR 0118）")
+    @SuppressWarnings("unchecked")
+    void countsManualActionsAndTheirEffect() {
+        // 普通支付悬置：同一张单点了两次，仍是 PAYING → 未收敛
+        insertPayment("PO-MAN-1", MERCHANT_A, "PAYING", 1000L, Instant.now().minus(2, ChronoUnit.DAYS));
+        insertAudit("PAYMENT_RECOVER", "PO-MAN-1", MERCHANT_A, Instant.now().minus(1, ChronoUnit.HOURS));
+        insertAudit("PAYMENT_RECOVER", "PO-MAN-1", MERCHANT_A, Instant.now().minus(30, ChronoUnit.MINUTES));
+        // 窗口外的那次不算
+        insertAudit("PAYMENT_RECOVER", "PO-MAN-1", MERCHANT_A, Instant.now().minus(30, ChronoUnit.HOURS));
+
+        // 扣款未知：张账单关联的 PAYING 单，回查一次
+        insertSubscription("SUB-MAN", MERCHANT_A, 5000L);
+        insertInvoice("INV-MAN", "SUB-MAN", 5000L);
+        insertUnknownCharge("PO-MAN-CHG", MERCHANT_A, "INV-MAN", Instant.now().minus(2, ChronoUnit.DAYS));
+        insertAudit("CHARGE_RECOVER", "PO-MAN-CHG", MERCHANT_A, Instant.now().minus(10, ChronoUnit.MINUTES));
+
+        // 退款卡单：重放一次，仍是 PROCESSING
+        insertPayment("PO-MAN-REF", MERCHANT_A, "SUCCEEDED", 3000L, Instant.now());
+        insertRefund("RE-MAN", "PO-MAN-REF", "PROCESSING", 500L, Instant.now().minus(2, ChronoUnit.HOURS));
+        insertAudit("REFUND_REPLAY", "RE-MAN", MERCHANT_A, Instant.now().minus(5, ChronoUnit.MINUTES));
+
+        Map<String, Object> actions = (Map<String, Object>)
+                getJson(login("admin", "admin-pass").cookieHeader()).get("manualActions");
+
+        Map<String, Object> payment = (Map<String, Object>) actions.get("paymentRecover");
+        assertEquals(2, num(payment.get("attempts")), "窗口内两次，窗口外那次不算");
+        assertEquals(1, num(payment.get("orders")), "同一张单点两次只算一张");
+        assertEquals(1, num(payment.get("stillStuck")), "仍是 PAYING 就是没收敛");
+
+        Map<String, Object> charge = (Map<String, Object>) actions.get("chargeRecover");
+        assertEquals(1, num(charge.get("attempts")));
+        assertEquals(1, num(charge.get("orders")));
+        assertEquals(1, num(charge.get("stillStuck")));
+
+        Map<String, Object> refund = (Map<String, Object>) actions.get("refundReplay");
+        assertEquals(1, num(refund.get("attempts")));
+        assertEquals(1, num(refund.get("stillStuck")));
+
+        // 渠道回查成功后单据转终态：次数与单据数不变，未收敛归零
+        jdbc.sql("UPDATE payment_order SET status = 'SUCCEEDED' WHERE id = 'PO-MAN-1'")
+                .update();
+        Map<String, Object> converged = (Map<String, Object>) ((Map<String, Object>)
+                        getJson(login("admin", "admin-pass").cookieHeader()).get("manualActions"))
+                .get("paymentRecover");
+        assertEquals(2, num(converged.get("attempts")));
+        assertEquals(0, num(converged.get("stillStuck")), "走出原状态就不再算未收敛");
+    }
+
+    @Test
+    @DisplayName("人工介入沿单据归属切片，管理员代操作也算在商户头上（ADR 0118）")
+    @SuppressWarnings("unchecked")
+    void scopesManualActionsByOrderOwnership() {
+        insertPayment("PO-MAN-MINE", MERCHANT_A, "PAYING", 1000L, Instant.now());
+        insertPayment("PO-MAN-OTHER", MERCHANT_B, "PAYING", 2000L, Instant.now());
+        // 管理员操作时审计里的 merchant_id 是空串，切片必须沿单据走
+        insertAudit("PAYMENT_RECOVER", "PO-MAN-MINE", "", Instant.now().minus(1, ChronoUnit.MINUTES));
+        insertAudit("PAYMENT_RECOVER", "PO-MAN-OTHER", "", Instant.now().minus(1, ChronoUnit.MINUTES));
+
+        Map<String, Object> mine = (Map<String, Object>) ((Map<String, Object>)
+                        getJson(login(USER_A, PASSWORD).cookieHeader()).get("manualActions"))
+                .get("paymentRecover");
+        assertEquals(1, num(mine.get("attempts")), "商户只看到自己那张");
+        assertEquals(1, num(mine.get("stillStuck")));
+
+        Map<String, Object> all = (Map<String, Object>) ((Map<String, Object>)
+                        getJson(login("admin", "admin-pass").cookieHeader()).get("manualActions"))
+                .get("paymentRecover");
+        assertEquals(2, num(all.get("attempts")));
+        assertEquals(2, num(all.get("orders")));
+    }
+
+    @Test
     @DisplayName("商户用户七个区块都只看到本商户，未登录 401")
     @SuppressWarnings("unchecked")
     void scopesToMerchantAndRejectsAnonymous() {
@@ -388,6 +460,21 @@ class ConsoleOverviewIntegrationTest extends AbstractPostgresIntegrationTest {
                 .param("amount", 5000L)
                 .param("invoiceId", invoiceId)
                 .param("at", Timestamp.from(updatedAt))
+                .update();
+    }
+
+    /** 一条控制台审计（ADR 0118 的统计来源）：只填统计要用的四列。 */
+    private void insertAudit(String action, String targetId, String merchantId, Instant createdAt) {
+        jdbc.sql(
+                        """
+                        INSERT INTO audit_log (actor, action, target_type, target_id, merchant_id, detail,
+                                               created_at)
+                        VALUES ('tester', :action, 'ORDER', :targetId, :merchantId, '', :createdAt)
+                        """)
+                .param("action", action)
+                .param("targetId", targetId)
+                .param("merchantId", merchantId)
+                .param("createdAt", Timestamp.from(createdAt))
                 .update();
     }
 

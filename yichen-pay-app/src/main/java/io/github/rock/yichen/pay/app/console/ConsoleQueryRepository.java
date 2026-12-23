@@ -2386,7 +2386,7 @@ public class ConsoleQueryRepository {
      * @param parked 三类悬置的截止时间（ADR 0115），由调用方按配置算出，仓储不读配置
      */
     public ConsoleViews.ConsoleOverviewView overview(
-            String merchantId, Instant asOf, ZoneId zone, ParkedWindows parked) {
+            String merchantId, Instant asOf, ZoneId zone, ParkedWindows parked, Instant manualSince) {
         LocalDate bizDate = asOf.atZone(zone).toLocalDate();
         Instant from = bizDate.atStartOfDay(zone).toInstant();
         Instant to = bizDate.plusDays(1).atStartOfDay(zone).toInstant();
@@ -2452,6 +2452,7 @@ public class ConsoleQueryRepository {
         ConsoleViews.WebhookDeliverySummary webhookView = webhookDeliverySummary(merchantId);
         ConsoleViews.ChargeStallSummaryView chargeView = summarizeChargeStalls(merchantId);
         ConsoleViews.OverviewParkedStats parkedStats = countParked(merchantId, parked);
+        ConsoleViews.OverviewManualActions manualActions = countManualActions(merchantId, manualSince);
 
         return new ConsoleViews.ConsoleOverviewView(
                 asOf,
@@ -2463,7 +2464,8 @@ public class ConsoleQueryRepository {
                         ledgerView.checkedPayments(), ledgerView.checkedRefunds(), ledgerView.totalFindings()),
                 new ConsoleViews.OverviewWebhookStats(webhookView.pending(), webhookView.dead()),
                 new ConsoleViews.OverviewChargeStats(chargeView.stalledInvoices(), chargeView.stalledAmountMinor()),
-                parkedStats);
+                parkedStats,
+                manualActions);
     }
 
     /**
@@ -2534,6 +2536,76 @@ public class ConsoleQueryRepository {
                 .single();
 
         return new ConsoleViews.OverviewParkedStats(payments, charges, refunds);
+    }
+
+    /**
+     * 三类手动介入的窗口内统计（ADR 0118）：数据来自审计表，不另建表也不加计数器。
+     *
+     * <p>「仍未收敛」按**当前状态**判定，不叠时间阈值——那层阈值是「自动机制该不该接手」的界限，
+     * 这里问的是「动过之后有没有从原状态走出去」。代价是掺入刚点完、渠道还没回话的单，这是刻意接受的：
+     * 总览是当下快照，不判因果。</p>
+     *
+     * <p>商户切片不取 {@code audit_log.merchant_id}（管理员操作时它是空串），而是 join 目标单据取真实归属，
+     * 这样平台替商户动过的手在商户视角里也看得见。</p>
+     */
+    private ConsoleViews.OverviewManualActions countManualActions(String merchantId, Instant since) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("since", Timestamp.from(since));
+        if (merchantId != null) {
+            params.put("merchantId", merchantId);
+        }
+        String paymentScope = merchantId == null ? "" : " AND po.merchant_id = :merchantId";
+        String refundScope = merchantId == null ? "" : " AND po.merchant_id = :merchantId";
+
+        ConsoleViews.ManualActionStat paymentRecover = jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS attempts,
+                               COUNT(DISTINCT a.target_id) AS orders,
+                               COUNT(DISTINCT a.target_id) FILTER (WHERE po.status = 'PAYING') AS still_stuck
+                        FROM audit_log a
+                        JOIN payment_order po ON po.id = a.target_id
+                        WHERE a.action = 'PAYMENT_RECOVER'
+                          AND a.created_at >= :since
+                          AND po.invoice_id IS NULL"""
+                                + paymentScope)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ManualActionStat(
+                        rs.getLong("attempts"), rs.getLong("orders"), rs.getLong("still_stuck")))
+                .single();
+
+        ConsoleViews.ManualActionStat chargeRecover = jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS attempts,
+                               COUNT(DISTINCT a.target_id) AS orders,
+                               COUNT(DISTINCT a.target_id) FILTER (WHERE po.status = 'PAYING') AS still_stuck
+                        FROM audit_log a
+                        JOIN payment_order po ON po.id = a.target_id
+                        WHERE a.action = 'CHARGE_RECOVER'
+                          AND a.created_at >= :since
+                          AND po.invoice_id IS NOT NULL"""
+                                + paymentScope)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ManualActionStat(
+                        rs.getLong("attempts"), rs.getLong("orders"), rs.getLong("still_stuck")))
+                .single();
+
+        ConsoleViews.ManualActionStat refundReplay = jdbc.sql(
+                        """
+                        SELECT COUNT(*) AS attempts,
+                               COUNT(DISTINCT a.target_id) AS orders,
+                               COUNT(DISTINCT a.target_id) FILTER (WHERE ro.status = 'PROCESSING') AS still_stuck
+                        FROM audit_log a
+                        JOIN refund_order ro ON ro.id = a.target_id
+                        JOIN payment_order po ON po.id = ro.payment_order_id
+                        WHERE a.action = 'REFUND_REPLAY'
+                          AND a.created_at >= :since"""
+                                + refundScope)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ManualActionStat(
+                        rs.getLong("attempts"), rs.getLong("orders"), rs.getLong("still_stuck")))
+                .single();
+
+        return new ConsoleViews.OverviewManualActions(paymentRecover, chargeRecover, refundReplay);
     }
 
     /** 概览里账本巡检的扫描上限（ADR 0077）：首页只看「最近有没有对不上的」，不做全量。 */
