@@ -27,6 +27,24 @@ export interface ConsolePayment {
   updatedAt: string
 }
 
+/**
+ * 悬置支付单摘要（ADR 0113）：`withinWindow` 是自动任务还会回查的，`parked` 已超窗口、只能人工核对。
+ */
+export interface StalledPaymentSummary {
+  withinWindow: number
+  parked: number
+  afterHours: number
+  windowDays: number
+  stalledBefore: string
+}
+
+/** 手动回查结果（ADR 0113）：`outcome` 与后端任务同一套语义，`status` 为回查后的单状态。 */
+export interface PaymentRecoverResult {
+  orderNo: string
+  outcome: string
+  status: string
+}
+
 export interface ConsoleRefund {
   id: string
   paymentOrderId: string

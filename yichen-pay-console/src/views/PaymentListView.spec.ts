@@ -3,15 +3,25 @@ import ElementPlus, { ElMessageBox, ElRadioGroup, ElTag } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listPaymentsMock, getDailyStatsMock, closePaymentMock, pushMock, replaceMock, routeState } =
-  vi.hoisted(() => ({
-    listPaymentsMock: vi.fn(),
-    getDailyStatsMock: vi.fn(),
-    closePaymentMock: vi.fn(),
-    pushMock: vi.fn(),
-    replaceMock: vi.fn(),
-    routeState: { query: {} as Record<string, string> }
-  }))
+const {
+  listPaymentsMock,
+  getDailyStatsMock,
+  closePaymentMock,
+  getStalledPaymentSummaryMock,
+  recoverPaymentMock,
+  pushMock,
+  replaceMock,
+  routeState
+} = vi.hoisted(() => ({
+  listPaymentsMock: vi.fn(),
+  getDailyStatsMock: vi.fn(),
+  closePaymentMock: vi.fn(),
+  getStalledPaymentSummaryMock: vi.fn(),
+  recoverPaymentMock: vi.fn(),
+  pushMock: vi.fn(),
+  replaceMock: vi.fn(),
+  routeState: { query: {} as Record<string, string> }
+}))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
@@ -22,6 +32,8 @@ vi.mock('@/api/console', () => ({
   listPayments: listPaymentsMock,
   getDailyStats: getDailyStatsMock,
   closePayment: closePaymentMock,
+  getStalledPaymentSummary: getStalledPaymentSummaryMock,
+  recoverPayment: recoverPaymentMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -83,6 +95,18 @@ describe('PaymentListView', () => {
     listPaymentsMock.mockReset().mockResolvedValue(page())
     getDailyStatsMock.mockReset().mockResolvedValue(dailyView(statDays(7)))
     closePaymentMock.mockReset().mockResolvedValue({ ...payment, status: 'CLOSED' })
+    getStalledPaymentSummaryMock.mockReset().mockResolvedValue({
+      withinWindow: 2,
+      parked: 1,
+      afterHours: 24,
+      windowDays: 7,
+      stalledBefore: '2026-12-22T10:00:00Z'
+    })
+    recoverPaymentMock.mockReset().mockResolvedValue({
+      orderNo: 'PO-1',
+      outcome: 'SUCCEEDED',
+      status: 'SUCCEEDED'
+    })
     pushMock.mockReset()
     replaceMock.mockReset()
     routeState.query = {}
@@ -304,6 +328,120 @@ describe('PaymentListView', () => {
 
     expect(closePaymentMock).not.toHaveBeenCalled()
     expect(listPaymentsMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('打开「仅看悬置」：列表带 stalled 参数，摘要给两个数', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 默认关闭时不查摘要：一次 COUNT 没必要每屏都发
+    expect(getStalledPaymentSummaryMock).not.toHaveBeenCalled()
+    expect(wrapper.find('.stalled-panel').exists()).toBe(false)
+
+    await wrapper.find('.el-switch').trigger('click')
+    await flushPromises()
+
+    expect(listPaymentsMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      merchantOrderNo: undefined,
+      from: undefined,
+      to: undefined,
+      stalled: true
+    })
+    expect(getStalledPaymentSummaryMock).toHaveBeenCalledTimes(1)
+    const panel = wrapper.find('.stalled-panel')
+    expect(panel.text()).toContain('2')
+    expect(panel.text()).toContain('1')
+    expect(panel.text()).toContain('24 小时')
+    expect(panel.text()).toContain('7 天窗口内')
+  })
+
+  it('摘要接口失败只清掉摘要条，列表照常展示', async () => {
+    getStalledPaymentSummaryMock.mockRejectedValue(new Error('摘要不可用'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.el-switch').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.stalled-panel').exists()).toBe(false)
+    expect(wrapper.text()).toContain('M-1001')
+  })
+
+  it('关掉「仅看悬置」重查时不带 stalled，摘要条收起', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.el-switch').trigger('click')
+    await flushPromises()
+    await wrapper.find('.el-switch').trigger('click')
+    await flushPromises()
+
+    expect(listPaymentsMock).toHaveBeenLastCalledWith({
+      page: 0,
+      size: 20,
+      status: undefined,
+      merchantOrderNo: undefined,
+      from: undefined,
+      to: undefined
+    })
+    expect(wrapper.find('.stalled-panel').exists()).toBe(false)
+  })
+
+  it('PAYING 且有渠道的单给「立即回查」：确认后调用并刷新', async () => {
+    listPaymentsMock.mockResolvedValue(page([{ ...payment, status: 'PAYING' }]))
+    const confirm = vi
+      .spyOn(ElMessageBox, 'confirm')
+      .mockResolvedValue({ action: 'confirm', value: '' } as never)
+    const wrapper = mountView()
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button').filter((btn) => btn.text() === '立即回查')
+    expect(buttons).toHaveLength(1)
+    await buttons[0].trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(recoverPaymentMock).toHaveBeenCalledWith('PO-1')
+    expect(listPaymentsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('渠道仍无结果时如实提示，并把单据状态照原样说出来', async () => {
+    listPaymentsMock.mockResolvedValue(page([{ ...payment, status: 'PAYING' }]))
+    recoverPaymentMock.mockResolvedValue({
+      orderNo: 'PO-1',
+      outcome: 'STILL_UNKNOWN',
+      status: 'PAYING'
+    })
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue({ action: 'confirm', value: '' } as never)
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .filter((btn) => btn.text() === '立即回查')[0]
+      .trigger('click')
+    await flushPromises()
+
+    expect(recoverPaymentMock).toHaveBeenCalledWith('PO-1')
+    // 未知不能提示成功：结论必须与渠道给的 outcome 一致
+    expect(document.body.textContent).toContain('STILL_UNKNOWN')
+    expect(document.body.textContent).toContain('支付中')
+  })
+
+  it('已收口或没有渠道的单不给「立即回查」', async () => {
+    listPaymentsMock.mockResolvedValue(
+      page([
+        { ...payment, status: 'SUCCEEDED' },
+        { ...payment, id: 'PO-2', status: 'PAYING', provider: null }
+      ])
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('button').filter((btn) => btn.text() === '立即回查')).toHaveLength(0)
   })
 
   it('点单号进支付详情', async () => {

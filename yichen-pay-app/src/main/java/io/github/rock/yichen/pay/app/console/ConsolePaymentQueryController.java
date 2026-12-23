@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -26,20 +27,29 @@ public class ConsolePaymentQueryController {
     private final ConsoleAuditRecorder auditRecorder;
     /** 列表日期区间的日界，与按日趋势、日终对账同一时区（ADR 0069）。 */
     private final ZoneId statsZone;
+    /** 悬置判定阈值，与自动回查任务共用同一配置（ADR 0113）：两边口径必须一致。 */
+    private final long stalledAfterHours;
+
+    private final long stalledWindowDays;
 
     public ConsolePaymentQueryController(
             ConsoleQueryRepository queryRepository,
             PaymentApplicationService payments,
             ConsoleAuditRecorder auditRecorder,
-            @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone) {
+            @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone,
+            @Value("${yichen.payment.recover.after-hours:24}") long stalledAfterHours,
+            @Value("${yichen.payment.recover.window-days:7}") long stalledWindowDays) {
         this.queryRepository = queryRepository;
         this.payments = payments;
         this.auditRecorder = auditRecorder;
         this.statsZone = ZoneId.of(reconciliationZone);
+        this.stalledAfterHours = Math.max(0, stalledAfterHours);
+        this.stalledWindowDays = Math.max(1, stalledWindowDays);
     }
 
     /**
      * 支付列表；`from` / `to`（含端点）按对账时区收窄，与 `status`、商户订单号可组合（ADR 0069）。
+     * `stalled=true` 只看悬置单——普通支付、渠道已受理、安静超过回查阈值（ADR 0113）。
      */
     @GetMapping("/payments")
     public ConsoleViews.PageResponse<ConsoleViews.PaymentRow> listPayments(
@@ -49,7 +59,8 @@ public class ConsolePaymentQueryController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String merchantOrderNo,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Boolean stalled) {
         ConsoleSupport.requireOrderedDays(from, to);
         return queryRepository.listPayments(
                 ConsoleSupport.tenantScope(user),
@@ -57,8 +68,49 @@ public class ConsolePaymentQueryController {
                 ConsoleSupport.blankToNull(merchantOrderNo),
                 startOfDay(from),
                 startOfDay(to == null ? null : to.plusDays(1)),
+                Boolean.TRUE.equals(stalled) ? stalledBefore() : null,
                 ConsoleSupport.page(page),
                 ConsoleSupport.pageSize(size));
+    }
+
+    /**
+     * 悬置支付单摘要（ADR 0113）：窗口内等自动任务，超窗口只能人工核对。阈值与任务共用配置。
+     */
+    @GetMapping("/payments/stalled/summary")
+    public ConsoleViews.StalledPaymentSummary stalledSummary(@AuthenticationPrincipal ConsoleUser user) {
+        Instant now = Instant.now();
+        return queryRepository.countStalled(
+                ConsoleSupport.tenantScope(user),
+                now.minusSeconds(stalledAfterHours * 3600),
+                now.minus(Duration.ofDays(stalledWindowDays)),
+                stalledAfterHours,
+                stalledWindowDays);
+    }
+
+    /**
+     * 手动回查一张悬置支付单（ADR 0113）：只读查渠道，不动钱、不发起新扣款。
+     * 对商户开放（与关单同档，ADR 0083），越权与不存在统一 404；单已不在 {@code PAYING} 时返回 {@code SKIPPED}。
+     */
+    @PostMapping("/payments/{id}/recover")
+    public ConsoleViews.PaymentRecoverResult recoverPayment(
+            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        queryRepository.findPayment(id, scope).orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
+        PaymentApplicationService.SettlementOutcome outcome = payments.recoverUnknownCharge(id);
+        String status = payments.queryPayment(id).status();
+        auditRecorder.record(
+                authentication,
+                "PAYMENT_RECOVER",
+                "PAYMENT_ORDER",
+                id,
+                scope,
+                "控制台手动回查，结果=" + outcome + "，状态=" + status);
+        return new ConsoleViews.PaymentRecoverResult(id, outcome.name(), status);
+    }
+
+    /** 悬置阈值时间点：安静到这一刻之前才算悬置。 */
+    private Instant stalledBefore() {
+        return Instant.now().minusSeconds(stalledAfterHours * 3600);
     }
 
     /** 支付详情带该单的退款记录（ADR 0066），字段向后兼容 {@code ConsolePayment}。 */

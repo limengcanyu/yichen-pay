@@ -74,6 +74,29 @@
       </div>
     </div>
 
+    <div v-if="stalled && stalledSummary" class="panel stalled-panel">
+      <div class="stalled-line">
+        <span class="stalled-title">悬置支付单</span>
+        <span class="stalled-note"
+          >渠道已受理但超过
+          {{ stalledSummary.afterHours }}
+          小时没有结果：窗口内等自动回查，超窗口只能去渠道后台核对</span
+        >
+      </div>
+      <div class="stalled-counts">
+        <span class="stalled-count">
+          <b class="is-wait">{{ stalledSummary.withinWindow }}</b> 张在
+          {{ stalledSummary.windowDays }} 天窗口内
+        </span>
+        <span class="stalled-count">
+          <b :class="stalledSummary.parked > 0 ? 'is-danger' : 'is-wait'">{{
+            stalledSummary.parked
+          }}</b>
+          张已超窗口
+        </span>
+      </div>
+    </div>
+
     <div class="panel">
       <div class="filter-bar">
         <el-tag v-if="range.from || range.to" closable type="warning" @close="clearRange">
@@ -94,6 +117,12 @@
           style="width: 240px"
           :prefix-icon="Search"
           @keyup.enter="search"
+        />
+        <el-switch
+          v-model="stalled"
+          active-text="仅看悬置"
+          inline-prompt
+          @change="onStalledChange"
         />
         <el-button type="primary" @click="search">查询</el-button>
         <el-button @click="reset">重置</el-button>
@@ -145,6 +174,9 @@
         </el-table-column>
         <el-table-column label="" width="140" align="right" fixed="right">
           <template #default="{ row }">
+            <el-button v-if="canRecover(row)" link type="primary" @click="confirmRecover(row)"
+              >立即回查</el-button
+            >
             <el-button v-if="canClose(row)" link type="warning" @click="confirmClose(row)"
               >关单</el-button
             >
@@ -177,9 +209,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Refresh, Search } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { closePayment, getDailyStats, listPayments } from '@/api/console'
+import {
+  closePayment,
+  getDailyStats,
+  getStalledPaymentSummary,
+  listPayments,
+  recoverPayment
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { ConsolePayment, DailyStatRow } from '@/api/types'
+import type { ConsolePayment, DailyStatRow, StalledPaymentSummary } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
@@ -205,6 +243,9 @@ const range = reactive({
   from: typeof route.query.from === 'string' ? route.query.from : '',
   to: typeof route.query.to === 'string' ? route.query.to : ''
 })
+/** 只看悬置（ADR 0113）：默认关闭，打开才拉摘要——摘要是一次 COUNT，不必每屏都查。 */
+const stalled = ref(false)
+const stalledSummary = ref<StalledPaymentSummary | null>(null)
 const rangeDays = ref(7)
 const statsDays = ref<DailyStatRow[]>([])
 const statsLoading = ref(false)
@@ -223,7 +264,8 @@ async function load(): Promise<void> {
       status: filters.status || undefined,
       merchantOrderNo: filters.merchantOrderNo.trim() || undefined,
       from: range.from || undefined,
-      to: range.to || undefined
+      to: range.to || undefined,
+      stalled: stalled.value ? true : undefined
     })
     rows.value = data.items
     total.value = data.total
@@ -232,6 +274,27 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false
   }
+  if (stalled.value) {
+    await loadStalledSummary()
+  }
+}
+
+/** 摘要与列表各自一次请求：一个数读失败不该让列表整片变空。 */
+async function loadStalledSummary(): Promise<void> {
+  try {
+    stalledSummary.value = await getStalledPaymentSummary()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+    stalledSummary.value = null
+  }
+}
+
+function onStalledChange(value: boolean | string | number): void {
+  if (!value) {
+    stalledSummary.value = null
+  }
+  page.value = 0
+  load()
 }
 
 function search(): void {
@@ -242,6 +305,8 @@ function search(): void {
 function reset(): void {
   filters.status = ''
   filters.merchantOrderNo = ''
+  stalled.value = false
+  stalledSummary.value = null
   range.from = ''
   range.to = ''
   page.value = 0
@@ -267,6 +332,40 @@ function openDetail(id: string): void {
 /** 只有未支付的单可关（ADR 0083）：已支付、退款中与终态都不给按钮，避免点了才报 409。 */
 function canClose(row: ConsolePayment): boolean {
   return row.status === 'CREATED' || row.status === 'PAYING'
+}
+
+/**
+ * 回查只对「渠道已受理、本地仍在支付中」的单有意义（ADR 0113）：它只读查渠道，不动钱，
+ * 所以比关单更宽松地开放给商户；已收口或已关单的行不再显示。
+ */
+function canRecover(row: ConsolePayment): boolean {
+  return row.status === 'PAYING' && !!row.provider
+}
+
+/** 回查结果直说渠道给了什么：查不到就仍是未知，不能暗示已经解决。 */
+async function confirmRecover(row: ConsolePayment): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `将向渠道查询支付单 ${shortId(row.id)} 的真实结果。查询只读，不会重新发起扣款。确认回查？`,
+      '立即回查',
+      { type: 'info', confirmButtonText: '回查', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const result = await recoverPayment(row.id)
+    if (result.outcome === 'SUCCEEDED') {
+      ElMessage.success('渠道已收款，支付单与账本已补齐')
+    } else if (result.outcome === 'FAILED') {
+      ElMessage.warning('渠道判定失败，支付单已置为支付失败')
+    } else {
+      ElMessage.info(`渠道仍无确定结果（${result.outcome}），单据保持${statusLabel(result.status)}`)
+    }
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+  load()
 }
 
 /**
@@ -403,6 +502,51 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.stalled-panel {
+  padding: 14px 18px;
+  border-left: 3px solid #f59e0b;
+}
+
+.stalled-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.stalled-title {
+  font-weight: 600;
+  color: #b45309;
+}
+
+.stalled-note {
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.stalled-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.stalled-count b {
+  margin-right: 4px;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stalled-count b.is-wait {
+  color: #0284c7;
+}
+
+.stalled-count b.is-danger {
+  color: #dc2626;
+}
+
 .trend-head {
   padding: 16px 18px 0;
 }

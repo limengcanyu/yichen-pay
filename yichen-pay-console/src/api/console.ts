@@ -11,6 +11,7 @@ import type {
   ConsoleOverview,
   ConsolePayment,
   PaymentDetail,
+  PaymentRecoverResult,
   ConsoleRefund,
   ConsoleUser,
   ConsoleUserRow,
@@ -18,6 +19,7 @@ import type {
   ReconciliationDailyView,
   RerunBatchResult,
   ReconRerunLog,
+  StalledPaymentSummary,
   CreateApiKeyResult,
   Invoice,
   InvoiceDetail,
@@ -96,10 +98,28 @@ export interface PaymentQuery {
   from?: string
   /** 结束业务日 YYYY-MM-DD（含端点）。 */
   to?: string
+  /** 只看悬置单：普通支付、渠道已受理、安静超过回查阈值（ADR 0113）。 */
+  stalled?: boolean
 }
 
 export async function listPayments(query: PaymentQuery): Promise<PageResult<ConsolePayment>> {
   const { data } = await http.get<PageResult<ConsolePayment>>('/payments', { params: query })
+  return data
+}
+
+/** 悬置支付单摘要（ADR 0113）：阈值由服务端回带，界面不自己算。 */
+export async function getStalledPaymentSummary(): Promise<StalledPaymentSummary> {
+  const { data } = await http.get<StalledPaymentSummary>('/payments/stalled/summary')
+  return data
+}
+
+/**
+ * 手动回查一张悬置支付单（ADR 0113）：只读查渠道，不动钱；渠道仍无结果时返回 `STILL_UNKNOWN`。
+ */
+export async function recoverPayment(id: string): Promise<PaymentRecoverResult> {
+  const { data } = await http.post<PaymentRecoverResult>(
+    `/payments/${encodeURIComponent(id)}/recover`
+  )
   return data
 }
 

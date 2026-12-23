@@ -106,7 +106,7 @@
 | M68 | 整月漂移体检 | ✅ 已完成（M68-1、M68-2） |
 | M69 | 工程债：镜像构建韧性与依赖 PR 收尾 | 🟡 M69-0 已完成；M69-1 待人工关闭 5 个依赖 PR |
 | M70 | 体检到补发的动作闭环与版本标识 | ✅ 已完成（M70-1、M70-2） |
-| M71 | 支付悬置收口 | ✅ 已完成（M71-1） |
+| M71 | 支付悬置收口 | ✅ 已完成（M71-1、M71-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -796,6 +796,21 @@ M8-M19 摘要：
   后者是自动扣款抖动，处置动作不同）。测试 `PaymentRecoverJobIntegrationTest` 5 例（回查成功补账本+Outbox、
   太新不入选、渠道无记录保持且不动 `updated_at`、有 invoice 的不入选、超窗口只计 parked，app **482 → 487**）；
   设计取舍见 `docs/adr/0112-payment-parked-recovery.md`
+- M71-2 悬置支付单的控制台可见面与手动回查（ADR 0113）：后端三处——`ConsoleQueryRepository.listPayments`
+  加 `stalledBefore` 重载并把原 7 参签名转委托，`appendStalled` 的四个条件（`status='PAYING'` /
+  `invoice_id IS NULL` / `provider IS NOT NULL` / `updated_at <= :stalledBefore`）与 `PaymentRecoverJob`
+  候选查询**逐字一致**，`countStalled` 两条 COUNT 分「窗口内 / 超窗口」（`withinWindow = total - parked`）；
+  `ConsoleViews` 加 `StalledPaymentSummary` / `PaymentRecoverResult`；`ConsolePaymentQueryController` 的列表加
+  `stalled` 参数、加 `GET /payments/stalled/summary` 与 `POST /payments/{id}/recover`（先 `findPayment` 判 404
+  再 `recoverUnknownCharge` 再 `queryPayment`，审计 `PAYMENT_RECOVER`），两个阈值用 `@Value` 读
+  `yichen.payment.recover.after-hours` / `.window-days`——**与任务共用配置，界面不自己算**。
+  前端 `PaymentListView` 加「仅看悬置」开关（打开才拉摘要，一次 COUNT 不必每屏都发）、摘要条两个数、
+  行内「立即回查」（`PAYING` 且有渠道才给，不动钱所以对商户开放），回查结论按 `outcome` 分别提示，
+  `STILL_UNKNOWN` 明说「渠道仍无结果」。刻意不做批量回查（渠道查询有配额）、不提供「强制关单」。
+  测试：`ConsolePaymentRecoverIntegrationTest` 6 例（摘要分桶与三种排除、列表只出悬置、回查收口 + 审计、
+  仍未知不改状态、跨商户 404、未登录 401）+ `PaymentListView.spec.ts` 19 例（新增 6）。
+  openapi 107 → 109（summary + recover），`stalled` query 参数、两个 schema
+
 - M70-2 多版本月度对账单的版本标识：补发一旦用起来，同商户同月同币种就会有两三份，而列表里它们长得
   一样，运营只能靠生成时间猜哪份是当前口径。版本是**派生**值、不落库：分组键 `(merchant_id, month, currency)`
   （`month` 由 `month_start`/`month_end_exclusive` 唯一决定，且被 `idx_settlement_month_statement_period`

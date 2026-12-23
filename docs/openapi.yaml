@@ -438,6 +438,15 @@ paths:
           schema:
             type: string
             format: date
+        - name: stalled
+          in: query
+          description: |
+            只看悬置单（ADR 0113）：渠道已受理、本地仍是支付中，且安静超过
+            `yichen.payment.recover.after-hours`（默认 24 小时）。筛选条件与自动回查任务
+            `PaymentRecoverJob` 的候选查询逐字一致，刻意不含回查窗口——超窗口的单同样列出来，
+            由摘要区分「等自动」与「只能人工」。
+          schema:
+            type: boolean
       responses:
         '200':
           description: 分页结果
@@ -503,6 +512,53 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '502':
           $ref: '#/components/responses/ChannelError'
+  /api/console/payments/stalled/summary:
+    get:
+      tags: [控制台]
+      summary: 悬置支付单摘要
+      description: |
+        分两个数（ADR 0113）：`withinWindow` 是自动回查任务还会处理的，`parked` 已超回查窗口
+        （`yichen.payment.recover.window-days`，默认 7 天），只能去渠道后台人工核对。
+        阈值随响应回带，界面不自己算，避免与服务端口径漂移。按登录商户切片，商户用户只看本商户。
+      operationId: consoleStalledPaymentSummary
+      security:
+        - ConsoleSession: []
+      responses:
+        '200':
+          description: 悬置支付单分布
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StalledPaymentSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/console/payments/{id}/recover:
+    post:
+      tags: [控制台]
+      summary: 手动回查悬置支付单
+      description: |
+        与自动任务同一条用例（ADR 0112 的 `recoverUnknownCharge`）：只读查询渠道真实结果，
+        不发起新扣款、不换幂等键，因此不会二次下单。查到成功走正常回写（支付单转成功、
+        账本与出站事件同事务补齐），查到失败落 `FAILED`，渠道无记录或仍处理中时返回
+        `STILL_UNKNOWN` 且单据保持支付中。单已不是支付中时返回 `SKIPPED`。
+        商户用户可回查本商户的单（不动钱，与关单同档），越权与不存在统一 404；每次动作写审计
+        `PAYMENT_RECOVER`。
+      operationId: consoleRecoverPayment
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: 回查结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRecoverResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/merchants:
     get:
       tags: [控制台]
@@ -4517,6 +4573,57 @@ components:
       properties:
         token:
           type: string
+    StalledPaymentSummary:
+      type: object
+      description: |
+        悬置支付单分布（ADR 0113）。分两个数是因为两者该采取的动作不同：窗口内等自动回查，
+        超窗口只能人工去渠道后台核对。
+      required: [withinWindow, parked, afterHours, windowDays, stalledBefore]
+      properties:
+        withinWindow:
+          type: integer
+          format: int64
+          description: 安静超过阈值、仍在回查窗口内的单数（自动任务会处理）
+          example: 3
+        parked:
+          type: integer
+          format: int64
+          description: 已超回查窗口的单数（自动任务不再重试，需人工核对）
+          example: 1
+        afterHours:
+          type: integer
+          format: int64
+          description: 安静期阈值，取值自 `yichen.payment.recover.after-hours`
+          example: 24
+        windowDays:
+          type: integer
+          format: int64
+          description: 回查窗口天数，取值自 `yichen.payment.recover.window-days`
+          example: 7
+        stalledBefore:
+          type: string
+          format: date-time
+          description: 阈值时间点，`updatedAt` 早于它的支付单才算悬置
+    PaymentRecoverResult:
+      type: object
+      description: |
+        手动回查结果（ADR 0113）。`outcome` 与自动任务同一套语义：`SUCCEEDED` / `FAILED` 已收口，
+        `STILL_UNKNOWN` 渠道仍无确定结果（单据保持支付中），`SKIPPED` 单已不在支付中，
+        `UNRESOLVABLE` 数据不足以回查。
+      required: [orderNo, outcome, status]
+      properties:
+        orderNo:
+          type: string
+          description: 支付单号
+          example: PO-0123456789abcdef
+        outcome:
+          type: string
+          enum: [SUCCEEDED, FAILED, STILL_UNKNOWN, SKIPPED, UNRESOLVABLE]
+          description: 回查结论
+        status:
+          type: string
+          description: 回查后的支付单状态
+          example: SUCCEEDED
     PaymentPage:
       type: object
       required: [items, total, page, size]

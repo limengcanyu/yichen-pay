@@ -36,6 +36,19 @@ public final class ConsoleViews {
             Instant updatedAt) {}
 
     /**
+     * 悬置支付单摘要（ADR 0113）。刻意分两个数：{@code withinWindow} 等自动任务即可，
+     * {@code parked} 已超窗口、只能人工去渠道后台核对。
+     *
+     * @param afterHours 安静期阈值，与自动任务共用配置
+     * @param windowDays 回查窗口，超过即进 {@code parked}
+     */
+    public record StalledPaymentSummary(
+            long withinWindow, long parked, long afterHours, long windowDays, Instant stalledBefore) {}
+
+    /** 手动回查结果（ADR 0113）：{@code outcome} 取任务同一套语义，{@code status} 为回查后的单状态。 */
+    public record PaymentRecoverResult(String orderNo, String outcome, String status) {}
+
+    /**
      * 支付详情（ADR 0066）：{@link PaymentRow} 的全部字段 + 该支付单的退款记录（倒序，上限 200 条）。
      *
      * <p>契约上是 {@code ConsolePayment} 的兼容扩展，原有字段一个不改。

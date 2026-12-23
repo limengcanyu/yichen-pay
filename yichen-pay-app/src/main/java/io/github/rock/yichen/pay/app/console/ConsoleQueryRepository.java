@@ -111,6 +111,24 @@ public class ConsoleQueryRepository {
             Instant toTs,
             int page,
             int size) {
+        return listPayments(merchantId, status, merchantOrderNo, fromTs, toTs, null, page, size);
+    }
+
+    /**
+     * 支付列表，可选只看悬置单（ADR 0113）。
+     *
+     * <p>{@code stalledBefore} 非空时的筛选条件与 {@code PaymentRecoverJob} 的候选查询逐字一致：
+     * 两处任何一个条件不同，界面就会出现「说有 3 单、任务扫到 0 单」——这种不一致比没有界面更糟。</p>
+     */
+    public ConsoleViews.PageResponse<ConsoleViews.PaymentRow> listPayments(
+            String merchantId,
+            String status,
+            String merchantOrderNo,
+            Instant fromTs,
+            Instant toTs,
+            Instant stalledBefore,
+            int page,
+            int size) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
@@ -133,6 +151,10 @@ public class ConsoleQueryRepository {
             where.append(" AND created_at < :toTs");
             params.put("toTs", Timestamp.from(toTs));
         }
+        if (stalledBefore != null) {
+            appendStalled(where);
+            params.put("stalledBefore", Timestamp.from(stalledBefore));
+        }
 
         long total = jdbc.sql("SELECT COUNT(*) FROM payment_order" + where)
                 .params(params)
@@ -148,6 +170,45 @@ public class ConsoleQueryRepository {
                 .list();
 
         return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /** 悬置判定：普通支付、渠道已受理、安静够久（ADR 0112 / 0113，与自动任务候选查询一致）。 */
+    private static void appendStalled(StringBuilder where) {
+        where.append(" AND status = 'PAYING'")
+                .append(" AND invoice_id IS NULL")
+                .append(" AND provider IS NOT NULL")
+                .append(" AND updated_at <= :stalledBefore");
+    }
+
+    /**
+     * 悬置支付单计数（ADR 0113）：{@code withinWindow} 是任务还会自动回查的，{@code parked} 是已超窗口、
+     * 只能人工核对的。分两个数是因为两者该采取的动作不同，合成一个总数只会引出「现在该干什么」的追问。
+     *
+     * @param windowFloor {@code now - windowDays}；{@code updated_at} 早于它的计入 {@code parked}
+     */
+    public ConsoleViews.StalledPaymentSummary countStalled(
+            String merchantId, Instant stalledBefore, Instant windowFloor, long afterHours, long windowDays) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (merchantId != null) {
+            where.append(" AND merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        appendStalled(where);
+        params.put("stalledBefore", Timestamp.from(stalledBefore));
+
+        long total = jdbc.sql("SELECT COUNT(*) FROM payment_order" + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        params.put("windowFloor", Timestamp.from(windowFloor));
+        long parked = jdbc.sql("SELECT COUNT(*) FROM payment_order" + where + " AND updated_at <= :windowFloor")
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        return new ConsoleViews.StalledPaymentSummary(total - parked, parked, afterHours, windowDays, stalledBefore);
     }
 
     public Optional<ConsoleViews.PaymentRow> findPayment(String id, String merchantId) {
