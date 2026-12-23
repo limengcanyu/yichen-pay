@@ -121,4 +121,31 @@ public record SettlementMonthStatement(
             DriftTotals stored,
             DriftTotals current,
             List<DriftField> fields) {}
+
+    /** 整月体检里的一份单据（ADR 0107）：只承载 {@code DRIFT} / {@code GONE}，{@code MATCH} 只计数。 */
+    public record DriftScanRow(
+            String statementId,
+            String merchantId,
+            String month,
+            String currency,
+            String status,
+            DriftTotals stored,
+            DriftTotals current,
+            List<DriftField> fields) {}
+
+    /**
+     * 整月漂移体检结果（ADR 0107）：扫过几份、几份一致、几份变了、几份没了。
+     *
+     * <p>{@code rows} 只含不一致的（{@code GONE} 在前、{@code DRIFT} 在后），
+     * {@code truncated=true} 表示当月单据数触到上限、还有没扫到的。</p>
+     */
+    public record DriftScan(
+            String month,
+            String currency,
+            int scanned,
+            int matched,
+            int drifted,
+            int gone,
+            boolean truncated,
+            List<DriftScanRow> rows) {}
 }

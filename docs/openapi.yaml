@@ -3361,6 +3361,60 @@ paths:
           description: 显式列表里有不存在的商户（整批拒绝）
         '403':
           description: 商户用户不能批量出单，只能给自己出一份
+  /api/console/settlements/monthly/statements/drift-scan:
+    get:
+      tags:
+        - 控制台
+      summary: 整月漂移体检
+      description: |
+        把这个月该币种已出的单逐份跑一遍漂移自检，只留不一致的那些（ADR 0107）。
+        只扫「已经出了的单」——「该出没出」是出单覆盖的职责；同一商户的多版本单共享一次重算。
+        `rows` 只含 `DRIFT` / `GONE`，元素与单份自检同构；`GONE` 排在 `DRIFT` 前面（整批没了更急）。
+        只给平台管理员；只读，不写审计、不修正快照。达到 `limit` 时 `truncated=true`，不当作错误。
+      operationId: consoleSettlementMonthStatementDriftScan
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            example: 2026-12
+        - name: currency
+          in: query
+          required: true
+          schema:
+            type: string
+            example: CNY
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 只看一家
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 200
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          description: 体检结果：四个计数 + 只含不一致的单据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementMonthStatementDriftScanView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 商户用户不能做整月体检（跨商户的运营动作）
+
   /api/console/settlements/monthly/statements/coverage:
     get:
       tags: [控制台]
@@ -5778,6 +5832,34 @@ components:
         reversedMinor: {type: integer, format: int64}
         netMinor: {type: integer, format: int64}
         eventCount: {type: integer}
+    SettlementMonthStatementDriftScanView:
+      type: object
+      description: 整月漂移体检结果；`rows` 只含不一致的，元素复用单份自检的结构（ADR 0107）。
+      properties:
+        month:
+          type: string
+          example: 2026-12
+        currency:
+          type: string
+          example: CNY
+        scanned:
+          type: integer
+          description: 扫过的单据数
+        matched:
+          type: integer
+          description: 六项全等的份数（不进 `rows`）
+        drifted:
+          type: integer
+        gone:
+          type: integer
+        truncated:
+          type: boolean
+          description: 当月单据数达到 `limit`，还有没扫到的
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementMonthStatementDriftView'
+
     SettlementMonthStatementDriftField:
       type: object
       description: 一项不一致：字段名、快照值与当期值。

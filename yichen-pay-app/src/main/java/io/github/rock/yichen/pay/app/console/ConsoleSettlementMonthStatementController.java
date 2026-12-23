@@ -194,16 +194,85 @@ public class ConsoleSettlementMonthStatementController {
     @GetMapping("/month-statements/{statementId}/drift")
     public ConsoleViews.SettlementMonthStatementDriftView drift(
             @AuthenticationPrincipal ConsoleUser user, @PathVariable String statementId) {
-        SettlementMonthStatement.Drift drift = statements.drift(statementId, ConsoleSupport.tenantScope(user));
-        return new ConsoleViews.SettlementMonthStatementDriftView(
+        return toDriftView(statements.drift(statementId, ConsoleSupport.tenantScope(user)));
+    }
+
+    /**
+     * 整月漂移体检（ADR 0107）：这个月该币种已出的单逐份跑一遍自检，只留不一致的那些。
+     *
+     * <p>与出单覆盖同一道门：跨商户的运营动作，只给平台管理员（安全配置不加新规则，
+     * 路径落在 {@code /api/console/**} 的 {@code authenticated()}，由这里按 403 拒绝）。
+     * 只读、不写审计、不修正快照；{@code truncated} 表示当月单据数触到上限，收窄商户或换币种再看。</p>
+     */
+    @GetMapping("/settlements/monthly/statements/drift-scan")
+    public ConsoleViews.SettlementMonthStatementDriftScanView driftScan(
+            @AuthenticationPrincipal ConsoleUser user,
+            @RequestParam String month,
+            @RequestParam String currency,
+            @RequestParam(required = false) String merchantId,
+            @RequestParam(defaultValue = "200") int limit) {
+        if (ConsoleSupport.tenantScope(user) != null) {
+            throw new AccessDeniedException("整月漂移体检仅平台管理员可用");
+        }
+        SettlementMonthStatement.DriftScan scan =
+                statements.driftScan(currency, parseMonth(month), blankToNull(merchantId), limit);
+        return new ConsoleViews.SettlementMonthStatementDriftScanView(
+                scan.month(),
+                scan.currency(),
+                scan.scanned(),
+                scan.matched(),
+                scan.drifted(),
+                scan.gone(),
+                scan.truncated(),
+                scan.rows().stream()
+                        .map(ConsoleSettlementMonthStatementController::toDriftView)
+                        .toList());
+    }
+
+    /** 单份自检的结论与体检的一行是同一种东西，共用一段映射（ADR 0107）。 */
+    private static ConsoleViews.SettlementMonthStatementDriftView toDriftView(SettlementMonthStatement.Drift drift) {
+        return driftView(
                 drift.statementId(),
                 drift.merchantId(),
                 drift.month(),
                 drift.currency(),
                 drift.status(),
-                toDriftTotals(drift.stored()),
-                drift.current() == null ? null : toDriftTotals(drift.current()),
-                drift.fields().stream()
+                drift.stored(),
+                drift.current(),
+                drift.fields());
+    }
+
+    private static ConsoleViews.SettlementMonthStatementDriftView toDriftView(
+            SettlementMonthStatement.DriftScanRow row) {
+        return driftView(
+                row.statementId(),
+                row.merchantId(),
+                row.month(),
+                row.currency(),
+                row.status(),
+                row.stored(),
+                row.current(),
+                row.fields());
+    }
+
+    private static ConsoleViews.SettlementMonthStatementDriftView driftView(
+            String statementId,
+            String merchantId,
+            String month,
+            String currency,
+            String status,
+            SettlementMonthStatement.DriftTotals stored,
+            SettlementMonthStatement.DriftTotals current,
+            List<SettlementMonthStatement.DriftField> fields) {
+        return new ConsoleViews.SettlementMonthStatementDriftView(
+                statementId,
+                merchantId,
+                month,
+                currency,
+                status,
+                toDriftTotals(stored),
+                current == null ? null : toDriftTotals(current),
+                fields.stream()
                         .map(field -> new ConsoleViews.SettlementMonthStatementDriftField(
                                 field.field(), field.stored(), field.current()))
                         .toList());

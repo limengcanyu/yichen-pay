@@ -305,6 +305,16 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 - 一次一份、不做「全部自检」：每份单都要重算一段归月聚合，几十份就是几十次全表扫描；
   批量体检更适合做成定时任务把 `DRIFT`/`GONE` 计数落成指标，那是后续形态
 
+**整月体检怎么看**（ADR 0107）：`GET /api/console/settlements/monthly/statements/drift-scan?month=&currency=[&merchantId=]&limit=`
+（仅平台管理员）一次回答「这个月已出的单里，有几份和当期月报对不上」：
+
+- 返回四个计数 `scanned` / `matched` / `drifted` / `gone`，`rows` **只放异常的行**——一致的不逐条列出
+- 行内 `status` 与单份自检同构：`GONE` 排在 `DRIFT` 前面（整批没了比数字变了更急），同类按商户与单号排序
+- 只回答「已经出了的单」对不对；「该出没出」看月报里的**出单覆盖**，两者互补
+- 同一商户同一月的多版本单共享一次重算，所以旧版会显示 `DRIFT`、补发的那版通常是 `MATCH`
+- `limit` 默认 200、上限 200，扫到上限 `truncated=true` 而不是报错；只读，不写审计、不改快照、不自动补发
+- 不做定时任务：多久跑一次、`DRIFT` 要不要告警、指标按商户还是按币种切分，都还没有答案
+
 ### 订阅计费
 
 | 指标 | 类型 | 含义 |

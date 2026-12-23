@@ -13,6 +13,12 @@
 
 ### 变更
 
+- M68-1 整月漂移体检（ADR 0107）：新增
+  `GET /api/console/settlements/monthly/statements/drift-scan?month=&currency=[&merchantId=]&limit=`，一次扫完该月
+  该币种**已出的**月度对账单，返回 `scanned`/`matched`/`drifted`/`gone` 四计数与只含异常的行（`GONE` 在
+  `DRIFT` 前）。比对逻辑与单份自检同源（抽出私有 `compare`），同一商户多版本单按「商户 + 区间」共享一次重算；
+  仅平台管理员、限 `200` 份且达上限标 `truncated`、只读不写审计不改快照。契约 paths 106 → 107；测试
+  `SettlementMonthStatementDriftScanIntegrationTest` 5 例
 - M67-2 漂移自检的控制台呈现（ADR 0106）：月报抽屉里每份月度对账单的操作列加「自检」，打开「口径自检」
   对话框——一次一份、打开即查、关闭即清。`MATCH` 只给「与当期月报一致」成功条**不渲染差异表**；
   `DRIFT` 给「项目/单据/当期」三列差异表，只列不一致项、金额按币种格式化、不画方向箭头；

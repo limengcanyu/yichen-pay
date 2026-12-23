@@ -160,6 +160,20 @@ public class SettlementMonthStatementServiceImpl implements SettlementMonthState
     @Override
     public SettlementMonthStatement.Drift drift(String statementId, String scopeMerchantId) {
         SettlementMonthStatement statement = requireStatement(statementId, scopeMerchantId);
+        List<SettlementMonthlyQuery.Bucket> totals = monthlyQuery
+                .report(statement.monthStart(), statement.monthEndExclusive(), zone, statement.merchantId(), 0)
+                .totals();
+        return compare(statement, totals);
+    }
+
+    /**
+     * 单份比对（ADR 0105）：快照的六项与当期重算的同币种一桶逐项对照。
+     *
+     * <p>单份自检与整月体检（ADR 0107）共用这一份实现——同一件事不留第二条口径。
+     * {@code totals} 由调用方提供，体检因此能对同一商户的多版本单只算一次。</p>
+     */
+    private SettlementMonthStatement.Drift compare(
+            SettlementMonthStatement statement, List<SettlementMonthlyQuery.Bucket> totals) {
         SettlementMonthStatement.DriftTotals stored = new SettlementMonthStatement.DriftTotals(
                 statement.settledCount(),
                 statement.settledMinor(),
@@ -168,9 +182,6 @@ public class SettlementMonthStatementServiceImpl implements SettlementMonthState
                 statement.netMinor(),
                 statement.eventCount());
 
-        List<SettlementMonthlyQuery.Bucket> totals = monthlyQuery
-                .report(statement.monthStart(), statement.monthEndExclusive(), zone, statement.merchantId(), 0)
-                .totals();
         SettlementMonthlyQuery.Bucket bucket = totals.stream()
                 .filter(item -> statement.currency().equals(item.currency()))
                 .findFirst()
@@ -215,6 +226,77 @@ public class SettlementMonthStatementServiceImpl implements SettlementMonthState
                 stored,
                 current,
                 fields);
+    }
+
+    @Override
+    public SettlementMonthStatement.DriftScan driftScan(
+            String currency, YearMonth month, String merchantId, int limit) {
+        String targetCurrency = requireText(currency, "币种不能为空").toUpperCase(Locale.ROOT);
+        if (month == null) {
+            throw new IllegalArgumentException("月份不能为空");
+        }
+        if (limit < 1 || limit > MAX_LIST_LIMIT) {
+            throw new IllegalArgumentException("limit 必须在 1.." + MAX_LIST_LIMIT + " 之间");
+        }
+        String only = blankToNull(merchantId);
+
+        // 只扫已出的单：该出没出是 coverage 的事（ADR 0107 决策 2）
+        List<SettlementMonthStatement> issued = statements.list(only, month.toString(), targetCurrency, limit);
+        boolean truncated = issued.size() >= limit;
+
+        // 重算按「商户 + 区间」聚合、与单据版本无关：同一户的多版本单共享一次（ADR 0107 决策 3）
+        Map<List<String>, List<SettlementMonthlyQuery.Bucket>> recalculated = new HashMap<>();
+        int matched = 0;
+        int drifted = 0;
+        int gone = 0;
+        List<SettlementMonthStatement.DriftScanRow> rows = new ArrayList<>();
+        for (SettlementMonthStatement statement : issued) {
+            List<SettlementMonthlyQuery.Bucket> totals = recalculated.computeIfAbsent(
+                    List.of(
+                            statement.merchantId(),
+                            statement.monthStart().toString(),
+                            statement.monthEndExclusive().toString()),
+                    key -> monthlyQuery
+                            .report(
+                                    statement.monthStart(),
+                                    statement.monthEndExclusive(),
+                                    zone,
+                                    statement.merchantId(),
+                                    0)
+                            .totals());
+            SettlementMonthStatement.Drift drift = compare(statement, totals);
+            if ("MATCH".equals(drift.status())) {
+                matched++;
+            } else if ("GONE".equals(drift.status())) {
+                gone++;
+                rows.add(scanRow(drift));
+            } else {
+                drifted++;
+                rows.add(scanRow(drift));
+            }
+        }
+        // 异常优先：整批没了比数字变了更急（ADR 0107 决策 5）
+        rows.sort(Comparator.comparingInt((SettlementMonthStatement.DriftScanRow row) -> scanRank(row.status()))
+                .thenComparing(SettlementMonthStatement.DriftScanRow::merchantId)
+                .thenComparing(SettlementMonthStatement.DriftScanRow::statementId));
+        return new SettlementMonthStatement.DriftScan(
+                month.toString(), targetCurrency, issued.size(), matched, drifted, gone, truncated, rows);
+    }
+
+    private static SettlementMonthStatement.DriftScanRow scanRow(SettlementMonthStatement.Drift drift) {
+        return new SettlementMonthStatement.DriftScanRow(
+                drift.statementId(),
+                drift.merchantId(),
+                drift.month(),
+                drift.currency(),
+                drift.status(),
+                drift.stored(),
+                drift.current(),
+                drift.fields());
+    }
+
+    private static int scanRank(String status) {
+        return "GONE".equals(status) ? 0 : 1;
     }
 
     private static void diff(List<SettlementMonthStatement.DriftField> fields, String name, long stored, long current) {

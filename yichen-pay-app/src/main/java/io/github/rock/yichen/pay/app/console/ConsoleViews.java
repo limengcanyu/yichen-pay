@@ -927,6 +927,23 @@ public final class ConsoleViews {
             List<SettlementMonthStatementDriftField> fields) {}
 
     /**
+     * 整月漂移体检（ADR 0107）：扫过几份、几份一致、几份变了、几份没了。
+     *
+     * <p>{@code rows} 只含不一致的，元素复用 {@link SettlementMonthStatementDriftView}——
+     * 体检的一行与单份自检的结论是同一种东西，前端因此可以共用一套渲染。
+     * {@code truncated=true} 表示当月单据数触到上限。</p>
+     */
+    public record SettlementMonthStatementDriftScanView(
+            String month,
+            String currency,
+            int scanned,
+            int matched,
+            int drifted,
+            int gone,
+            boolean truncated,
+            List<SettlementMonthStatementDriftView> rows) {}
+
+    /**
      * 月报里的一个币种汇总（ADR 0099）。
      *
      * <p>{@code netMinor = settledMinor - reversedMinor}：当月出账减去**当月发生的**冲红。

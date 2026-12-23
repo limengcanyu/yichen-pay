@@ -103,6 +103,7 @@
 | M65 | 月度对账单批量出单与打包下载 | ✅ 已完成（M65-1、M65-2） |
 | M66 | 月度对账单出单覆盖概览与动作闭环 | ✅ 已完成（M66-1、M66-2） |
 | M67 | 月度对账单与当期口径的漂移自检 | ✅ 已完成（M67-1、M67-2） |
+| M68 | 整月漂移体检 | 🚧 进行中（M68-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -742,6 +743,24 @@ M8-M19 摘要：
   `getMonthStatementDrift`；测试 `SettlementListView.spec.ts` 3 例（MATCH 无差异表、DRIFT 四行且金额格式化
   与「出账笔数」不出现、GONE 红色警示无差异表），对话框一律按 `title === '口径自检'` 定位；设计取舍见
   `docs/adr/0106-statement-drift-console.md`
+- M68-1 整月漂移体检：单份自检一次一份，月底出了四十份单、隔两周有人补退款冲红后，「哪几家数变了、
+  有没有整批被冲光」逐份点四十次不现实。新增
+  `GET /api/console/settlements/monthly/statements/drift-scan?month=&currency=[&merchantId=]&limit=`（ADR 0107），
+  响应为四计数 `scanned`/`matched`/`drifted`/`gone` + 只含异常的行 `rows`（复用既有
+  `SettlementMonthStatementDriftView`，体检一行与单份自检同构，前端可共用渲染）。**只扫「已经出了的单」**，
+  不碰「该出没出」（那是 coverage 职责）。**比对逻辑只写一份**：从 `drift(...)` 抽出私有
+  `compare(SettlementMonthStatement, List<Bucket>)`，`drift` 改为 `requireStatement` + 取 totals 再
+  `return compare(...)`，避免两处口径各自演化。**同一商户多版本单共享一次重算**：按
+  `(merchantId, monthStart, monthEndExclusive)` 走 `Map.computeIfAbsent`，一份单一次归月聚合。排序
+  `GONE`(0) 在 `DRIFT`(1) 前、同类按 merchantId 与 statementId。**只给平台管理员**，沿用 coverage 的
+  controller 层门（`tenantScope != null` 抛 `AccessDeniedException` → 403），**安全配置零改动**；只读、
+  不写审计、不改快照、不自动补发；不做定时任务（多久跑、要不要告警、指标怎么切尚无答案）；
+  `limit` 默认 200、上限即 `MAX_LIST_LIMIT=200`，达上限 `truncated=true` 不报错。契约 paths 106 → 107
+  （新增 1 个 schema `SettlementMonthStatementDriftScanView`，`rows` 元素 `$ref` 既有 drift view）。测试
+  `SettlementMonthStatementDriftScanIntegrationTest` 5 例（全等只计数不出行、冲红 DRIFT + 全退 GONE 且
+  GONE 在前并与单份自检逐字段相等、多版本各占一行且旧版 DRIFT 新媒体版 MATCH 而两者当期数字一致、
+  limit 截断标 `truncated`、商户 403 / 匿名 401 / 缺币种与 limit 0 与 201 各 400）；每例各用一个币种隔离
+  （`BVH`…`BVL`），因为体检按「月份 + 币种」全量扫；设计取舍见 `docs/adr/0107-month-statement-drift-scan.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**

@@ -63,4 +63,16 @@ public interface SettlementMonthStatementService {
      * @param scopeMerchantId 登录用户所属商户；{@code null} 表示不限（平台管理员），越权与不存在统一 404
      */
     SettlementMonthStatement.Drift drift(String statementId, String scopeMerchantId);
+
+    /**
+     * 整月漂移体检（ADR 0107）：把这个月该币种已出的单据逐份跑一遍 {@link #drift}，只留不一致的。
+     *
+     * <p>只扫「已经出了的单」，不碰「该出没出」——后者是 {@link #coverage} 的职责。同一商户的多版本单
+     * 共享一次重算（重算按商户与区间聚合，与单据版本无关）。排序 {@code GONE} 在前：整批没了比数字变了
+     * 更急。只读、不写审计、不修正快照。</p>
+     *
+     * @param merchantId 只看一家；{@code null} 表示当月该币种全部
+     * @param limit      扫描上限，同时也是返回行的上限（达到即 {@code truncated}）
+     */
+    SettlementMonthStatement.DriftScan driftScan(String currency, YearMonth month, String merchantId, int limit);
 }
