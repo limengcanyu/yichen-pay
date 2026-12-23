@@ -18,6 +18,9 @@ import type {
   ConsoleUser,
   ConsoleUserRow,
   DailyStatsView,
+  ManualReviewLogOverview,
+  ManualReviewLogQuery,
+  ManualReviewLogRow,
   ManualReviewSummary,
   MarkManualReviewInput,
   ReconciliationDailyView,
@@ -193,6 +196,26 @@ export async function markRefundReviewed(
     `/refunds/${encodeURIComponent(id)}/manual-review`,
     payload
   )
+  return data
+}
+
+/** 结案台账（ADR 0120）：按结案记录组织，一行带出单据当前状态与撤销信息。 */
+export async function listManualReviewLog(
+  query: ManualReviewLogQuery
+): Promise<PageResult<ManualReviewLogRow>> {
+  const { data } = await http.get<PageResult<ManualReviewLogRow>>('/manual-reviews', {
+    params: query
+  })
+  return data
+}
+
+/** 台账汇总（ADR 0120）：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛。 */
+export async function getManualReviewLogSummary(
+  merchantId?: string
+): Promise<ManualReviewLogOverview> {
+  const { data } = await http.get<ManualReviewLogOverview>('/manual-reviews/summary', {
+    params: merchantId ? { merchantId } : {}
+  })
   return data
 }
 

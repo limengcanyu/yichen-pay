@@ -66,6 +66,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/payments/{paymentId}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/refunds/{refundId}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
+| `GET` | `/api/console/manual-reviews?targetType=&status=&conclusion=&from=&to=` | 人工结案台账：按结案记录分页，一行带出单据当前状态与撤销信息（`status` 指结案是否生效，不是单据状态） |
+| `GET` | `/api/console/manual-reviews/summary` | 台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛 |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
 | `GET` | `/api/console/reconciliation/batches?bizDate=&provider=` | 批次按单个业务日 / 渠道收窄（趋势柱下钻、定位单渠道批次） |
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
@@ -170,6 +172,14 @@ Swagger Editor、Postman 或 Apifox 调试。
   0–512 字；撤销原因必填 1–512 字，撤销只写 `revoked_at` / `revoked_by` / `revoke_reason` 三列。商户可给本商户
   的单结案（不动钱），越权与不存在统一 404。结案标记随支付行、退款行、扣款尝试行一起返回（`manualReview`），
   悬置摘要与总览另给「未结案/已结案」两个数，见下条
+- 人工结案台账（ADR 0120）：`GET /api/console/manual-reviews` 按**结案记录**组织而不是按单据，
+  一行 = 一条记录 + 单据的当前状态（`orderStatus`、`stillStuck`、`amountMinor`、`merchantId`）。
+  `stillStuck` 由服务端按状态算（支付 `PAYING`、退款 `PROCESSING`）——「什么算还没完成」是领域知识，
+  不让前端各自解释。过滤 `status` 专指结案还有没有效（`ACTIVE` / `REVOKED`），与单据状态无关；给其他值按不筛
+  处理，避免前端拼错整页 400。汇总给四个数（`GET .../summary`）：`active` / `revoked` /
+  `activeStuck`（生效但单据仍未收敛）/ `activeSettled`（生效且已走出未完成状态）。后两个数是
+  「结案有没有用」：`activeStuck` 高说明渠道确实没结果，该去推对账侧平账；`activeSettled` 高说明结案按得太早。
+  单据行缺失时后几个字段为空但行照常返回（历史视图不因清理而报错）；只读不写审计，撤销复用 M77 的端点
 - 客观量与动作量分开（ADR 0119）：三个悬置 Gauge 都保留了原来的客观量（`yichen_payments_recover_parked`、
   `yichen_billing_charge_unknown_parked`、`yichen_refund_processing_oldest_seconds`），另增
   `yichen_payments_recover_unreviewed`、`yichen_billing_charge_unknown_unreviewed`、

@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M78 人工结案台账（ADR 0120）：M77 写的结案记录只有三处列表行内可见，回答不了「上周谁把哪些单结掉了、
+  结论分布如何」「结完之后单据到底收敛了没有」「撤销过的还能不能查到」。新增 `GET /api/console/manual-reviews`
+  按**结案记录**分页（`targetType` / `conclusion` / `status` / `from`–`to` / `merchantId` 过滤），一行把结案本体、
+  撤销三列与单据现状（`orderStatus` / `stillStuck` / 金额 / 商户）并排给出；`stillStuck` 服务端算
+  （支付 `PAYING`、退款 `PROCESSING`）。新增 `GET .../summary` 四数汇总：`active` / `revoked` /
+  `activeStuck`（生效但单据仍悬置）/ `activeSettled`（生效且已收敛）——后两个数才是「结案有没有用」。
+  `status` 专指结案是否生效（`ACTIVE` / `REVOKED`），不是单据状态；其他值按不筛处理。商户归属沿单据
+  （`payment_order` / `refund_order → payment_order`），不往 `manual_review` 冗余 `merchant_id`。表结构零改动
+  （V34 已有索引够用），只读不写审计；前端新增 `/manual-reviews` 页（汇总四格 + 台账表 + 行内撤销 +
+  单号跳详情）
 - M77 悬置单的人工结案标记（ADR 0119）：M71–M76 让三类悬置「看得见、点得动、能回看」，但 `stillStuck` 长期
   等于 `orders` 时运营没有出口。新增 `manual_review` 表（V34）与三个端点：
   `POST /api/console/payments/{id}/manual-review`、`POST /api/console/refunds/{id}/manual-review`、

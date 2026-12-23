@@ -5,7 +5,9 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -131,6 +133,162 @@ public class ManualReviewRepository {
                 .update();
         return rows > 0;
     }
+
+    /**
+     * 台账的主体 join（ADR 0120）：结案记录左连两类单据，退款再往上一层取商户。
+     *
+     * <p>必须 {@code LEFT JOIN}：台账是历史视图，单据行缺失时行本身照常显示（后几个字段为空），
+     * 不能因为某张单被清理就整页报错。</p>
+     */
+    private static final String LOG_FROM =
+            """
+            FROM manual_review mr
+            LEFT JOIN payment_order po ON mr.target_type = 'PAYMENT' AND po.id = mr.target_id
+            LEFT JOIN refund_order ro ON mr.target_type = 'REFUND' AND ro.id = mr.target_id
+            LEFT JOIN payment_order rp ON rp.id = ro.payment_order_id
+            """;
+
+    /** 单据是否仍停在对应跑道的未完成状态；支付 {@code PAYING}、退款 {@code PROCESSING}。 */
+    private static final String STILL_STUCK = "COALESCE(po.status = 'PAYING', ro.status = 'PROCESSING', false)";
+
+    private static final String LOG_COLUMNS =
+            """
+            SELECT mr.id, mr.target_type, mr.target_id, mr.conclusion, mr.note, mr.actor, mr.created_at,
+                   mr.revoked_at, mr.revoked_by, mr.revoke_reason,
+                   COALESCE(po.status, ro.status) AS order_status,
+                   """
+                    + STILL_STUCK
+                    + """
+                     AS still_stuck,
+                   COALESCE(po.amount_minor, ro.amount_minor) AS amount_minor,
+                   COALESCE(po.currency, ro.currency) AS currency,
+                   COALESCE(po.merchant_id, rp.merchant_id) AS merchant_id
+            """;
+
+    /**
+     * 结案台账分页（ADR 0120）：按结案记录组织，一行 = 一条记录 + 单据当前状态。
+     *
+     * @param query 过滤条件，全部可为 null（不筛）
+     */
+    public ConsoleViews.PageResponse<ConsoleViews.ManualReviewLogRow> list(LogQuery query, int page, int size) {
+        Map<String, Object> params = new HashMap<>();
+        String where = logWhere(query, params);
+        long total = jdbc.sql("SELECT COUNT(*) FROM manual_review mr"
+                        + " LEFT JOIN payment_order po ON mr.target_type = 'PAYMENT' AND po.id = mr.target_id"
+                        + " LEFT JOIN refund_order ro ON mr.target_type = 'REFUND' AND ro.id = mr.target_id"
+                        + " LEFT JOIN payment_order rp ON rp.id = ro.payment_order_id"
+                        + where)
+                .params(params)
+                .query(Long.class)
+                .single();
+        params.put("limit", size);
+        params.put("offset", (long) page * size);
+        List<ConsoleViews.ManualReviewLogRow> items = jdbc.sql(LOG_COLUMNS
+                        + LOG_FROM
+                        + where
+                        + " ORDER BY mr.created_at DESC, mr.id DESC LIMIT :limit OFFSET :offset")
+                .params(params)
+                .query((rs, rowNum) -> mapLog(rs))
+                .list();
+        return new ConsoleViews.PageResponse<>(items, total, page, size);
+    }
+
+    /**
+     * 台账汇总（ADR 0120）：一次聚合给四个数，不拆成四个请求。
+     *
+     * <p>{@code activeStuck} / {@code activeSettled} 只统计生效结案，且都要求单据行存在——
+     * 单据缺失（极端情况）不算「已收敛」，否则会把清洗掉的历史记成结案兑现。</p>
+     */
+    public ConsoleViews.ManualReviewLogOverview overview(String merchantId) {
+        Map<String, Object> params = new HashMap<>();
+        LogQuery query = new LogQuery(null, null, null, null, null, merchantId);
+        String where = logWhere(query, params);
+        // 拼接处用普通字符串显式带空格：文本块会吃掉行尾空白，`AND ` + 表达式 会粘成 `ANDCAST(...)`
+        String present = "(po.status IS NOT NULL OR ro.status IS NOT NULL)";
+        String sql = "SELECT COUNT(*) FILTER (WHERE mr.revoked_at IS NULL) AS active,"
+                + " COUNT(*) FILTER (WHERE mr.revoked_at IS NOT NULL) AS revoked,"
+                + " COUNT(*) FILTER (WHERE mr.revoked_at IS NULL AND "
+                + present
+                + " AND "
+                + STILL_STUCK
+                + ") AS active_stuck,"
+                + " COUNT(*) FILTER (WHERE mr.revoked_at IS NULL AND "
+                + present
+                + " AND NOT "
+                + STILL_STUCK
+                + ") AS active_settled"
+                + "\n"
+                + LOG_FROM
+                + where;
+        return jdbc.sql(sql)
+                .params(params)
+                .query((rs, rowNum) -> new ConsoleViews.ManualReviewLogOverview(
+                        rs.getLong("active"),
+                        rs.getLong("revoked"),
+                        rs.getLong("active_stuck"),
+                        rs.getLong("active_settled")))
+                .single();
+    }
+
+    private String logWhere(LogQuery query, Map<String, Object> params) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (query.targetType() != null) {
+            where.append(" AND mr.target_type = :targetType");
+            params.put("targetType", query.targetType());
+        }
+        if (query.conclusion() != null) {
+            where.append(" AND mr.conclusion = :conclusion");
+            params.put("conclusion", query.conclusion());
+        }
+        if ("ACTIVE".equals(query.reviewStatus())) {
+            where.append(" AND mr.revoked_at IS NULL");
+        } else if ("REVOKED".equals(query.reviewStatus())) {
+            where.append(" AND mr.revoked_at IS NOT NULL");
+        }
+        if (query.from() != null) {
+            where.append(" AND mr.created_at >= :fromTs");
+            params.put("fromTs", Timestamp.from(query.from()));
+        }
+        if (query.to() != null) {
+            where.append(" AND mr.created_at < :toTs");
+            params.put("toTs", Timestamp.from(query.to()));
+        }
+        if (query.merchantId() != null) {
+            where.append(" AND COALESCE(po.merchant_id, rp.merchant_id) = :merchantId");
+            params.put("merchantId", query.merchantId());
+        }
+        return where.toString();
+    }
+
+    private ConsoleViews.ManualReviewLogRow mapLog(ResultSet rs) throws SQLException {
+        Timestamp revokedAt = rs.getTimestamp("revoked_at");
+        Timestamp createdAt = rs.getTimestamp("created_at");
+        Long amountMinor = rs.getObject("amount_minor", Long.class);
+        return new ConsoleViews.ManualReviewLogRow(
+                rs.getString("id"),
+                rs.getString("target_type"),
+                rs.getString("target_id"),
+                rs.getString("conclusion"),
+                rs.getString("note"),
+                rs.getString("actor"),
+                createdAt == null ? null : createdAt.toInstant(),
+                revokedAt != null,
+                revokedAt == null ? null : revokedAt.toInstant(),
+                rs.getString("revoked_by"),
+                rs.getString("revoke_reason"),
+                rs.getString("order_status"),
+                rs.getBoolean("still_stuck"),
+                amountMinor,
+                rs.getString("currency"),
+                rs.getString("merchant_id"));
+    }
+
+    /**
+     * 台账过滤条件（ADR 0120）。{@code reviewStatus} 只接受 {@code ACTIVE} / {@code REVOKED}，
+     * 与单据状态无关——这个词在台账语境里专指「结案还有没有效」。
+     */
+    public record LogQuery(
+            String targetType, String conclusion, String reviewStatus, Instant from, Instant to, String merchantId) {}
 
     /** 台账读模型：比列表投影多带撤销信息，供撤销端点回显。 */
     public record Row(

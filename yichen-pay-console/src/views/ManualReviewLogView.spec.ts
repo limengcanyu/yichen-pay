@@ -1,0 +1,142 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { listMock, summaryMock, revokeMock, pushMock } = vi.hoisted(() => ({
+  listMock: vi.fn(),
+  summaryMock: vi.fn(),
+  revokeMock: vi.fn(),
+  pushMock: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: pushMock, replace: vi.fn() }),
+  useRoute: () => ({ query: {} })
+}))
+
+vi.mock('@/api/console', () => ({
+  listManualReviewLog: listMock,
+  getManualReviewLogSummary: summaryMock,
+  revokeManualReview: revokeMock,
+  login: vi.fn(),
+  logout: vi.fn(),
+  fetchMe: vi.fn()
+}))
+
+import ManualReviewLogView from './ManualReviewLogView.vue'
+
+const stuckRow = {
+  id: '7',
+  targetType: 'PAYMENT',
+  targetId: 'PO-STUCK-1',
+  conclusion: 'CHANNEL_CONFIRMED',
+  note: '渠道已收，等对账',
+  actor: 'admin',
+  createdAt: '2026-12-20T10:00:00Z',
+  revoked: false,
+  revokedAt: null,
+  revokedBy: null,
+  revokeReason: null,
+  orderStatus: 'PAYING',
+  stillStuck: true,
+  amountMinor: 19900,
+  currency: 'CNY',
+  merchantId: 'MRC-A'
+}
+
+const settledRow = {
+  ...stuckRow,
+  id: '8',
+  targetType: 'REFUND',
+  targetId: 'RF-1',
+  conclusion: 'MANUAL_SETTLED',
+  note: '线下已退',
+  orderStatus: 'SUCCEEDED',
+  stillStuck: false,
+  amountMinor: 4500
+}
+
+function page(items: unknown[] = [stuckRow]) {
+  return { items, total: items.length, page: 0, size: 20 }
+}
+
+function mountView() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  return mount(ManualReviewLogView, { global: { plugins: [pinia, ElementPlus] } })
+}
+
+describe('ManualReviewLogView', () => {
+  beforeEach(() => {
+    listMock.mockReset().mockResolvedValue(page())
+    summaryMock.mockReset().mockResolvedValue({
+      active: 2,
+      revoked: 1,
+      activeStuck: 1,
+      activeSettled: 1
+    })
+    revokeMock.mockReset()
+    pushMock.mockReset()
+    vi.restoreAllMocks()
+  })
+
+  it('首屏拉台账与汇总，区分仍悬置与已收敛', async () => {
+    listMock.mockResolvedValue(page([stuckRow, settledRow]))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listMock).toHaveBeenCalledWith({ page: 0, size: 20 })
+    const text = wrapper.text()
+    expect(text).toContain('生效结案')
+    expect(text).toContain('结案后仍悬置')
+    expect(text).toContain('仍悬置')
+    expect(text).toContain('已收敛')
+    expect(text).toContain('渠道已处理')
+    expect(text).toContain('线下已结')
+    expect(text).toContain('渠道已收，等对账')
+  })
+
+  it('按结案状态筛选后带 status 重新查询，并回到第一页', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as { filters: { status: string }; search: () => void }
+    vm.filters.status = 'REVOKED'
+    vm.search()
+    await flushPromises()
+
+    expect(listMock).toHaveBeenLastCalledWith({ page: 0, size: 20, status: 'REVOKED' })
+  })
+
+  it('撤销生效行要填原因，提交后调用接口并刷新', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: ' 核错了 ' } as never)
+    // 首次加载是 [stuckRow]，撤销后刷新返回已撤销的行
+    listMock
+      .mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(page([{ ...stuckRow, revoked: true, revokeReason: '核错了' }]))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      revokeRow: (row: typeof stuckRow) => Promise<void>
+    }
+    await vm.revokeRow(stuckRow)
+    await flushPromises()
+
+    expect(revokeMock).toHaveBeenCalledWith('7', '核错了')
+    expect(listMock).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('核错了')
+  })
+
+  it('点击单号跳到支付单详情', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      openTarget: (type: string, id: string) => void
+    }
+    vm.openTarget('PAYMENT', 'PO-STUCK-1')
+    expect(pushMock).toHaveBeenCalledWith({ name: 'payment-detail', params: { id: 'PO-STUCK-1' } })
+  })
+})

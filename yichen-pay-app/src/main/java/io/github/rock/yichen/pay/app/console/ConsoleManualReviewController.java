@@ -1,28 +1,38 @@
 package io.github.rock.yichen.pay.app.console;
 
+import java.time.Instant;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 人工结案标记的撤销（ADR 0119）。
+ * 人工结案标记：台账读模型与撤销（ADR 0119 / 0120）。
  *
  * <p>结案挂在单据上（{@code /payments/{id}/manual-review}、{@code /refunds/{id}/manual-review}），
  * 撤销只能挂在标记记录上——标记的主键才是撤销的对象。撤销后这张单重回未结案计数，告警随之恢复。</p>
+ *
+ * <p>台账 {@code GET /manual-reviews} 按**结案记录**组织（不是按单据），把「人的判断」与「单据现状」
+ * 并排摆出来；三处列表按单据看，这里按时间看，回答的是「谁在什么时候结了什么、结完到底收敛了没有」。</p>
  */
 @RestController
 @RequestMapping("/api/console")
 public class ConsoleManualReviewController {
 
     private final ManualReviewService manualReviews;
+    private final ManualReviewRepository reviewLog;
     private final ConsoleAuditRecorder auditRecorder;
 
-    public ConsoleManualReviewController(ManualReviewService manualReviews, ConsoleAuditRecorder auditRecorder) {
+    public ConsoleManualReviewController(
+            ManualReviewService manualReviews, ManualReviewRepository reviewLog, ConsoleAuditRecorder auditRecorder) {
         this.manualReviews = manualReviews;
+        this.reviewLog = reviewLog;
         this.auditRecorder = auditRecorder;
     }
 
@@ -44,5 +54,57 @@ public class ConsoleManualReviewController {
                 scope,
                 "控制台撤销人工结案（标记 " + revoked.id() + "），原因=" + request.reason());
         return revoked;
+    }
+
+    /** 结案台账：按结案时间倒序分页，一行 = 一条记录 + 单据当前状态（ADR 0120）。 */
+    @GetMapping("/manual-reviews")
+    public ConsoleViews.PageResponse<ConsoleViews.ManualReviewLogRow> list(
+            @RequestParam(required = false) String targetType,
+            @RequestParam(required = false) String conclusion,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(required = false) String merchantId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal ConsoleUser user) {
+        String scope = ConsoleSupport.tenantScope(user);
+        // 商户用户只能看本商户；管理员默认全平台，可传 merchantId 收窄
+        String effectiveMerchant = scope != null ? scope : merchantId;
+        String reviewStatus = normalizeReviewStatus(status);
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        int safePage = Math.max(page, 0);
+        return reviewLog.list(
+                new ManualReviewRepository.LogQuery(
+                        blankToNull(targetType),
+                        blankToNull(conclusion),
+                        reviewStatus,
+                        from,
+                        to,
+                        blankToNull(effectiveMerchant)),
+                safePage,
+                safeSize);
+    }
+
+    /** 结案台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛（ADR 0120）。 */
+    @GetMapping("/manual-reviews/summary")
+    public ConsoleViews.ManualReviewLogOverview summary(
+            @RequestParam(required = false) String merchantId, @AuthenticationPrincipal ConsoleUser user) {
+        String scope = ConsoleSupport.tenantScope(user);
+        return reviewLog.overview(blankToNull(scope != null ? scope : merchantId));
+    }
+
+    /** 台账的状态词只认 ACTIVE / REVOKED，其他值当「不筛」——避免前端拼错整页 400。 */
+    private static String normalizeReviewStatus(String status) {
+        String normalized = blankToNull(status);
+        if (normalized == null) {
+            return null;
+        }
+        String upper = normalized.toUpperCase(java.util.Locale.ROOT);
+        return "ACTIVE".equals(upper) || "REVOKED".equals(upper) ? upper : null;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

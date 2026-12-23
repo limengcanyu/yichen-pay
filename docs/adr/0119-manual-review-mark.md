@@ -29,7 +29,7 @@ M76 的回看数字恰好暴露了下一步的缺口：当 `stillStuck` 长期�
 CREATE TABLE manual_review (
     id BIGSERIAL PRIMARY KEY,
     target_type VARCHAR(16) NOT NULL,   -- PAYMENT / REFUND
-    target_id BIGINT NOT NULL,          -- 单据主键
+    target_id VARCHAR(64) NOT NULL,     -- 单据主键（payment_order.id / refund_order.id 都是 VARCHAR(64)）
     conclusion VARCHAR(32) NOT NULL,    -- 结论枚举，见第 6 条
     note VARCHAR(512) NOT NULL DEFAULT '',
     actor VARCHAR(128) NOT NULL,

@@ -364,6 +364,54 @@ export interface MarkManualReviewInput {
   note?: string
 }
 
+/**
+ * 人工结案台账的一行（ADR 0120）：结案本体 + 撤销三列 + 单据当前状态。
+ *
+ * `stillStuck` 由服务端算好（支付 PAYING、退款 PROCESSING）：三条跑道的「未完成状态」是领域知识，
+ * 不让前端各自解释。单据行缺失时后几个字段为空，行本身照常显示。
+ */
+export interface ManualReviewLogRow {
+  id: string
+  targetType: 'PAYMENT' | 'REFUND'
+  targetId: string
+  conclusion: string
+  note?: string | null
+  actor: string
+  createdAt: string
+  revoked: boolean
+  revokedAt?: string | null
+  revokedBy?: string | null
+  revokeReason?: string | null
+  orderStatus?: string | null
+  stillStuck: boolean
+  amountMinor?: number | null
+  currency?: string | null
+  merchantId?: string | null
+}
+
+/**
+ * 台账汇总（ADR 0120）：后两个数是「结案有没有用」。
+ * `activeStuck` 高说明渠道确实没结果，该去平账；`activeSettled` 高说明结案按得太早。
+ */
+export interface ManualReviewLogOverview {
+  active: number
+  revoked: number
+  activeStuck: number
+  activeSettled: number
+}
+
+/** 台账查询：`status` 专指结案还有没有效（ACTIVE / REVOKED），不是单据状态。 */
+export interface ManualReviewLogQuery {
+  targetType?: string
+  conclusion?: string
+  status?: string
+  from?: string
+  to?: string
+  merchantId?: string
+  page?: number
+  size?: number
+}
+
 /** 一次订阅扣款尝试，即一条关联账单的支付单。 */
 export interface ChargeAttempt {
   paymentOrderId: string

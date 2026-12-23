@@ -2323,6 +2323,104 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/console/manual-reviews:
+    get:
+      tags: [控制台]
+      summary: 人工结案台账
+      description: |
+        按**结案记录**组织的只读台账（ADR 0120）：一行 = 一条结案记录 + 单据的当前状态，
+        把「人的判断」与「单据现状」并排摆出来。三处列表按单据看，这里按时间看。
+        `status` 专指结案还有没有效（`ACTIVE` / `REVOKED`），与单据状态无关；给其他值按不筛处理。
+        日期按 `createdAt` 闭开区间过滤；商户用户的切片强制为自身，越权不可见。
+      operationId: consoleListManualReviews
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: targetType
+          in: query
+          description: 只看支付单或退款单的结案
+          schema:
+            type: string
+            enum: [PAYMENT, REFUND]
+        - name: conclusion
+          in: query
+          description: 按核对结论过滤
+          schema:
+            type: string
+            enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
+        - name: status
+          in: query
+          description: |
+            结案状态：`ACTIVE` 只列生效结案，`REVOKED` 只列已撤销；不传查全部历史。
+            这个 `status` 不指单据状态——单据状态在每行的 `orderStatus` 里。
+          schema:
+            type: string
+            enum: [ACTIVE, REVOKED]
+        - name: from
+          in: query
+          description: 结案时间下界（含端点），ISO-8601
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: 结案时间上界（不含端点），ISO-8601
+          schema:
+            type: string
+            format: date-time
+        - name: merchantId
+          in: query
+          description: 仅平台管理员可用；商户用户传了也仍限本商户
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: 页码，从 0 开始
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          description: 每页条数（1–200，默认 20）
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: 分页台账，按结案时间倒序
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualReviewLogPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/console/manual-reviews/summary:
+    get:
+      tags: [控制台]
+      summary: 人工结案台账汇总
+      description: |
+        一次聚合给四个数（ADR 0120）：`active` 生效结案、`revoked` 已撤销、
+        `activeStuck` 生效但单据仍未完成、`activeSettled` 生效且单据已走出未完成状态。
+        后两个数是「结案有没有用」：`activeStuck` 高说明渠道确实没结果，该去平账；
+        `activeSettled` 高说明结案按得太早。只统计单据行存在的记录，单据缺失不算「已收敛」。
+      operationId: consoleManualReviewSummary
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: query
+          description: 仅平台管理员可用；商户用户固定本商户
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 四个计数的聚合
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualReviewLogOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/console/manual-reviews/{id}/revoke:
     post:
       tags: [控制台]
@@ -5194,6 +5292,102 @@ components:
           type: string
           format: date-time
           nullable: true
+    ManualReviewLogRow:
+      type: object
+      description: |
+        结案台账的一行（ADR 0120）：结案本体 + 撤销三列 + 单据当前状态。
+        `stillStuck` 由服务端按单据状态算（支付 `PAYING`、退款 `PROCESSING`）；
+        单据行缺失时 `orderStatus` / `amountMinor` / `currency` / `merchantId` 为 null，行本身照常返回。
+      required: [id, targetType, targetId, conclusion, actor, createdAt, revoked, stillStuck]
+      properties:
+        id:
+          type: string
+          description: 结案标记主键
+        targetType:
+          type: string
+          enum: [PAYMENT, REFUND]
+        targetId:
+          type: string
+          description: 支付单主键或退款单主键
+        conclusion:
+          type: string
+          enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
+        note:
+          type: string
+          nullable: true
+        actor:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        revoked:
+          type: boolean
+          description: 是否已撤销；撤销后该行仍保留，供追溯
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedBy:
+          type: string
+          nullable: true
+        revokeReason:
+          type: string
+          nullable: true
+        orderStatus:
+          type: string
+          nullable: true
+          description: 单据当前状态；单据行缺失时为 null
+          example: PAYING
+        stillStuck:
+          type: boolean
+          description: 单据是否仍停在对应跑道的未完成状态
+        amountMinor:
+          type: integer
+          format: int64
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        merchantId:
+          type: string
+          nullable: true
+          description: 沿单据归属（退款走 `refund_order → payment_order`）
+    ManualReviewLogOverview:
+      type: object
+      description: 结案台账汇总（ADR 0120）
+      required: [active, revoked, activeStuck, activeSettled]
+      properties:
+        active:
+          type: integer
+          format: int64
+          description: 生效结案数
+        revoked:
+          type: integer
+          format: int64
+          description: 已撤销数
+        activeStuck:
+          type: integer
+          format: int64
+          description: 生效结案且单据仍停在未完成状态
+        activeSettled:
+          type: integer
+          format: int64
+          description: 生效结案且单据已走出未完成状态（结案兑现）
+    ManualReviewLogPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManualReviewLogRow'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        size:
+          type: integer
     ManualReviewSummary:
       type: object
       description: |

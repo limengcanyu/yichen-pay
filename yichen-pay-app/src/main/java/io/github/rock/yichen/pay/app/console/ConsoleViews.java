@@ -698,6 +698,38 @@ public final class ConsoleViews {
             Instant createdAt) {}
 
     /**
+     * 人工结案台账的一行（ADR 0120）：结案记录本体 + 撤销三列 + 单据当前状态。
+     *
+     * <p>{@code stillStuck} 由服务端按单据状态算好（支付 {@code PAYING}、退款 {@code PROCESSING}）：
+     * 「什么算还没完成」是领域知识，散到前端迟早漂移。单据行缺失时后五个字段为 null，行本身照常显示。</p>
+     */
+    public record ManualReviewLogRow(
+            String id,
+            String targetType,
+            String targetId,
+            String conclusion,
+            String note,
+            String actor,
+            Instant createdAt,
+            boolean revoked,
+            Instant revokedAt,
+            String revokedBy,
+            String revokeReason,
+            String orderStatus,
+            boolean stillStuck,
+            Long amountMinor,
+            String currency,
+            String merchantId) {}
+
+    /**
+     * 结案台账汇总（ADR 0120）：后两个数是「结案有没有用」。
+     *
+     * <p>{@code activeStuck} 高说明渠道确实没结果，该去推对账侧人工平账；{@code activeSettled} 高说明
+     * 结案用得太早。两数都只统计生效结案，已撤销的不参与。</p>
+     */
+    public record ManualReviewLogOverview(long active, long revoked, long activeStuck, long activeSettled) {}
+
+    /**
      * 订阅详情：本体 + 当前支付方式 + 账单统计 + 最近账单与扣款尝试（各 5 条，ADR 0045）。
      * 支付方式为空表示尚未绑定，永不返回渠道 token。
      */

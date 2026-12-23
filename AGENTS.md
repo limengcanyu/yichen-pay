@@ -113,6 +113,7 @@
 | M75 | 退款卡单的手动重放 | ✅ 已完成（M75） |
 | M76 | 人工介入的效果回看 | ✅ 已完成（M76） |
 | M77 | 悬置单的人工结案标记 | ✅ 已完成（M77） |
+| M78 | 人工结案台账 | ✅ 已完成（M78） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -878,6 +879,27 @@ M8-M19 摘要：
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
 
+- M78 人工结案台账（ADR 0120）：M77 把结案做成了「写得进去」的记号，但三处列表都按单据组织，
+  只显示当前生效那条，于是三个问题无人能答——上周谁把哪些单结掉了（跨跑道跨时间检索）、结完之后单据
+  到底收敛了没有、撤销过的还能不能看到。新增 `GET /api/console/manual-reviews` 按**结案记录**分页：
+  `manual_review mr` 左连 `payment_order po`（PAYMENT）、`refund_order ro`（REFUND）、再左连
+  `payment_order rp`（退款取商户），一行把结案本体 + 撤销三列 + 单据现状（`orderStatus` / `stillStuck` /
+  `amountMinor` / `currency` / `merchantId`）并排给出。**必须 LEFT JOIN**：台账是历史视图，单据行缺失时
+  后几列为空但行照常返回。`stillStuck` 服务端算（支付 `PAYING`、退款 `PROCESSING`），与三条跑道的
+  计数 SQL 同源，不让前端各自解释状态。`GET .../summary` 一次 `COUNT(*) FILTER` 给四数：
+  `active` / `revoked` / `activeStuck`（生效且单据仍悬置）/ `activeSettled`（生效且已收敛）——
+  后两个数才是「结案有没有用」：`activeStuck` 高说明渠道确实没结果、该推对账平账；`activeSettled` 高
+  说明结案按得太早。`activeStuck`/`activeSettled` 都要求单据行存在，缺失不算「已收敛」，否则清洗掉的
+  历史会被记成兑现。过滤 `status` 只认 `ACTIVE` / `REVOKED`（专指结案有效性，不指单据状态），
+  其他值 `normalizeReviewStatus` 归 null 当不筛，避免前端拼错整页 400；`from`/`to` 按 `created_at`
+  闭开；`merchantId` 仅管理员可用，商户用户强制本商户。表结构零改动（V34 的
+  `idx_manual_review_created` / `idx_manual_review_target` 够用），**不往 `manual_review` 冗余
+  `merchant_id`**（同 ADR 0037 不冗余 `customer_id` 的取舍：宁可 join，也别让归属有两处口径）；只读不写
+  审计（结案/撤销本身 M77 已记），不做导出与批量。前端新增 `/manual-reviews`（菜单「人工结案」）：
+  汇总四格 + 台账表（结案时间带「已 N 天」、结论徽标、单据现状 `仍悬置`/`已收敛`、撤销列显示时间/人/原因）+
+  行内「撤销」复用 M77 端点、单号跳支付详情或退款详情。测试 `ConsoleManualReviewLogIntegrationTest` 4 例
+  （台账字段与倒序、过滤与非法状态词、汇总区分 stuck/settled、商户切片与未登录 401），
+  前端 `ManualReviewLogView.spec.ts` 4 例；openapi paths 114 → 116
 - M77 悬置单的人工结案标记（ADR 0119）：M71–M76 把三类悬置做到了「可见 → 可动 → 可回看」，但
   `stillStuck` 长期等于 `orders` 时运营**没有出口**——这类单往往核对清楚了也必须留在原地（钱在渠道、等对账）。
   补「可收口」记号：新表 `manual_review`（V34，`target_type` 只 `PAYMENT` / `REFUND`、`target_id` VARCHAR(64)

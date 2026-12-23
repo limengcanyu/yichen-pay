@@ -395,6 +395,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M76 总览「悬置未收口」多一行近 24h 人工介入统计：三类动作各给次数与仍未收敛数，
     数据取自审计表，回答「点了按钮有没有用」（ADR 0118）
 
+- [x] M78 人工结案台账
+  - [x] M78 `GET /api/console/manual-reviews` 按结案记录分页：一行带出单据现状（`stillStuck` 服务端算）、
+    撤销信息与商户归属，支持类型/结论/结案状态/时间区间过滤（ADR 0120）
+  - [x] M78 `GET /api/console/manual-reviews/summary` 四数汇总：`activeStuck` 与 `activeSettled`
+    回答「结案到底有没有用」
+  - [x] M78 前端 `/manual-reviews`：汇总四格 + 台账表 + 行内撤销，单号跳支付/退款详情
+
 - [x] M77 悬置单的人工结案标记
   - [x] M77 `manual_review`（V34）+ 三个端点：支付单与卡单退款可「标记已核对」，**不改单据状态**
     （改状态会释放账单在途名额与退款额度）；四值结论 + 备注、撤销留痕不物理删，审计

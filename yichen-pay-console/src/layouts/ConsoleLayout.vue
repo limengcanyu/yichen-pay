@@ -107,6 +107,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   ArrowDown,
   Bell,
+  CircleCheck,
   CreditCard,
   DataLine,
   Document,
@@ -138,6 +139,7 @@ const tradeNav = [
   { path: '/billing/subscriptions', label: '订阅', icon: Tickets },
   { path: '/billing/invoices', label: '账单', icon: Document },
   { path: '/billing/charge-attempts', label: '扣款尝试', icon: CreditCard },
+  { path: '/manual-reviews', label: '人工结案', icon: CircleCheck },
   { path: '/settlements', label: '结算', icon: Money },
   { path: '/reconciliation', label: '对账批次', icon: DataLine },
   { path: '/reconciliation/tickets', label: '差异工单', icon: Warning }
@@ -155,6 +157,7 @@ const adminNav = [
 
 const pageTitle = computed(() => {
   const path = route.path
+  if (path.startsWith('/manual-reviews')) return '人工结案台账'
   if (path.startsWith('/overview')) return '运营总览'
   if (path.startsWith('/payments/')) return '支付单详情'
   if (path.startsWith('/payments')) return '支付单'
