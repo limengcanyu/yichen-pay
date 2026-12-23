@@ -41,6 +41,7 @@ const stuckRow = {
   orderStatus: 'PAYING',
   stillStuck: true,
   stopsRetry: false,
+  hasLedgerEntry: false,
   amountMinor: 19900,
   currency: 'CNY',
   merchantId: 'MRC-A'
@@ -56,6 +57,7 @@ const settledRow = {
   orderStatus: 'SUCCEEDED',
   stillStuck: false,
   stopsRetry: true,
+  hasLedgerEntry: false,
   amountMinor: 4500
 }
 
@@ -76,7 +78,8 @@ describe('ManualReviewLogView', () => {
       active: 2,
       revoked: 1,
       activeStuck: 1,
-      activeSettled: 1
+      activeSettled: 1,
+      settledUnbooked: 1
     })
     revokeMock.mockReset()
     pushMock.mockReset()
@@ -141,6 +144,43 @@ describe('ManualReviewLogView', () => {
     expect(revokeMock).toHaveBeenCalledWith('7', '核错了')
     expect(listMock).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('核错了')
+  })
+
+  it('汇总第五格给出手工结案里账上无凭证的单数', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已了结但账上无凭证')
+    const gap = wrapper.find('.summary-action')
+    expect(gap.find('.summary-value').text()).toBe('1')
+  })
+
+  it('点缺口格切到只看未入账，再点一次退出', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.summary-action').trigger('click')
+    await flushPromises()
+    expect(listMock).toHaveBeenLastCalledWith({ page: 0, size: 20, unbooked: true })
+    expect(wrapper.find('.summary-action').classes()).toContain('selected')
+
+    await wrapper.find('.summary-action').trigger('click')
+    await flushPromises()
+    expect(listMock).toHaveBeenLastCalledWith({ page: 0, size: 20 })
+  })
+
+  it('只有「线下已结」且查不到凭证的行才标未入账', async () => {
+    listMock.mockResolvedValue(
+      page([
+        { ...settledRow, hasLedgerEntry: false },
+        { ...settledRow, id: '9', targetId: 'RF-2', hasLedgerEntry: true }
+      ])
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const badges = wrapper.findAll('.el-tag').map((tag) => tag.text())
+    expect(badges.filter((text) => text === '未入账')).toHaveLength(1)
   })
 
   it('点击单号跳到支付单详情', async () => {

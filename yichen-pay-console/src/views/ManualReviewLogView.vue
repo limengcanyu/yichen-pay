@@ -26,6 +26,17 @@
         <span class="summary-label">结案后已收敛</span>
         <span class="summary-value ok">{{ summary.activeSettled }}</span>
       </div>
+      <!-- 缺口格可点：线下说处理完了、账上没这笔，点一下只看这批（ADR 0122） -->
+      <button
+        type="button"
+        class="summary-item summary-action"
+        :class="{ selected: filters.unbooked }"
+        @click="toggleUnbooked"
+      >
+        <span class="summary-label">已了结但账上无凭证</span>
+        <span class="summary-value danger">{{ summary.settledUnbooked }}</span>
+        <span class="summary-hint">{{ filters.unbooked ? '正在只看这批' : '点击只看这批' }}</span>
+      </button>
     </div>
 
     <div class="panel">
@@ -61,6 +72,7 @@
             :value="item.value"
           />
         </el-select>
+        <el-checkbox v-model="filters.unbooked">只看未入账</el-checkbox>
         <el-button type="primary" @click="search">查询</el-button>
         <el-button @click="reset">重置</el-button>
       </div>
@@ -96,6 +108,9 @@
             </div>
             <div v-else class="cell-sub">
               <el-tag size="small" type="info" effect="plain">参与自动重放</el-tag>
+            </div>
+            <div v-if="showUnbooked(row)" class="cell-sub">
+              <el-tag size="small" type="danger">未入账</el-tag>
             </div>
           </template>
         </el-table-column>
@@ -193,7 +208,9 @@ const router = useRouter()
 const filters = reactive({
   targetType: '',
   status: '',
-  conclusion: ''
+  conclusion: '',
+  /** 只看「线下已了结但账上无凭证」（ADR 0122）。 */
+  unbooked: false
 })
 const page = ref(0)
 const size = ref(20)
@@ -204,12 +221,18 @@ const summary = ref<ManualReviewLogOverview>({
   active: 0,
   revoked: 0,
   activeStuck: 0,
-  activeSettled: 0
+  activeSettled: 0,
+  settledUnbooked: 0
 })
 const revokingId = ref('')
 
 function conclusionLabel(value: string): string {
   return CONCLUSION_LABELS[value] ?? value
+}
+
+/** 「线下已结」却没有凭证才是缺口：只有这个结论声称资金已在系统外动过（ADR 0122）。 */
+function showUnbooked(row: ManualReviewLogRow): boolean {
+  return row.conclusion === 'MANUAL_SETTLED' && !row.hasLedgerEntry
 }
 
 /** 「已 N 天」是台账唯一的时间观感：结案 5 分钟仍悬置属正常，5 天就该回头看。 */
@@ -231,7 +254,8 @@ async function load(): Promise<void> {
       size: size.value,
       targetType: filters.targetType || undefined,
       status: filters.status || undefined,
-      conclusion: filters.conclusion || undefined
+      conclusion: filters.conclusion || undefined,
+      unbooked: filters.unbooked || undefined
     })
     rows.value = data.items
     total.value = data.total
@@ -264,6 +288,13 @@ function reset(): void {
   filters.targetType = ''
   filters.status = ''
   filters.conclusion = ''
+  filters.unbooked = false
+  page.value = 0
+  load()
+}
+
+function toggleUnbooked(): void {
+  filters.unbooked = !filters.unbooked
   page.value = 0
   load()
 }
@@ -327,9 +358,33 @@ onMounted(reload)
 <style scoped>
 .summary-bar {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
+}
+
+.summary-action {
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.summary-action:hover {
+  border-color: var(--el-color-danger-light-5);
+}
+
+.summary-action.selected {
+  border-color: var(--el-color-danger);
+  background: var(--el-color-danger-light-9);
+}
+
+.summary-hint {
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
+}
+
+.summary-value.danger {
+  color: var(--el-color-danger);
 }
 
 .summary-item {

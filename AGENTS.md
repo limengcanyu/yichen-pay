@@ -115,6 +115,7 @@
 | M77 | 悬置单的人工结案标记 | ✅ 已完成（M77） |
 | M78 | 人工结案台账 | ✅ 已完成（M78） |
 | M79 | 终局结案退出自动重放 | ✅ 已完成（M79） |
+| M80 | 线下已了结的账本留痕核对 | ✅ 已完成（M80） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -879,6 +880,31 @@ M8-M19 摘要：
   重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
+
+- M80 线下已了结的账本留痕核对（ADR 0122）：M49 账本巡检只扫**成功**单据（支付 `SUCCEEDED` /
+  `PARTIALLY_REFUNDED` / `REFUNDED`、退款 `SUCCEEDED`），而 M77 结案的单都停在 `PAYING` / `PROCESSING`——
+  巡检天然看不见；M79 之后这批单又退出全部自动重放，于是「人说资金已在系统外处理完、账上一个分录都没有」
+  可以完全静默。**只核 `MANUAL_SETTLED`**：四个结论里只有它声称资金动过，`CHANNEL_ABSENT` 天然无凭证
+  （算进来就是天天报警），`CHANNEL_CONFIRMED` / `OTHER` 不是终局、收敛靠回写。实现全在既有台账上：
+  `ManualReviewRepository.LOG_FROM` 补两个 `LEFT JOIN journal_entry jp/jr`（按 `mr.target_type` 分别挂
+  `jp.entry_no = :payPrefix || mr.target_id` / `jr.entry_no = :refundPrefix || mr.target_id`，
+  前缀取 `PaymentPosting.PAYMENT_ENTRY_PREFIX` / `REFUND_ENTRY_PREFIX`——与 M49 巡检同源，不写第二套规则），
+  `HAS_LEDGER_ENTRY = COALESCE(jp.entry_no, jr.entry_no) IS NOT NULL` 同时供 `LOG_COLUMNS` 与 `logWhere` 用；
+  count 语句改成 `"SELECT COUNT(*) " + LOG_FROM + where`（unbooked 过滤依赖 join），`list` / `overview` 都补
+  `params.put("payPrefix"/"refundPrefix", ...)`。`LogQuery` 加 `unbooked`（保留 6 参便捷构造，老调用点不动），
+  `unbooked=true` 时 where 追加 `mr.revoked_at IS NULL AND mr.conclusion = 'MANUAL_SETTLED' AND NOT
+  HAS_LEDGER_ENTRY`；`ManualReviewLogRow` 加 `hasLedgerEntry`、`ManualReviewLogOverview` 加
+  `settledUnbooked`（`COUNT(*) FILTER (... AND NOT HAS_LEDGER_ENTRY)`）。`ConsoleManualReviewController.list`
+  加 `@RequestParam(required = false) Boolean unbooked` 透传（`Boolean.TRUE.equals`）。前端台账汇总从 4 格扩到
+  5 格，第五格是 `<button>`（红色数字 + 「点击只看这批」），点击切 `filters.unbooked` 并回第一页；
+  过滤栏加「只看未入账」`el-checkbox`；`MANUAL_SETTLED` 且 `!hasLedgerEntry` 的行在结论列加红色「未入账」
+  徽标（`showUnbooked`）。**只回答「有没有」**：不生成调整凭证、不自动平账（同 ADR 0070 / M54 的取舍），
+  缺口数不会自己降，只有补账或撤销结案能让它降。测试
+  `ConsoleManualReviewUnbookedIntegrationTest` 4 例（`MANUAL_SETTLED` 无凭证命中且汇总计一、补
+  `JE-PAY-<单号>` 后缺口闭合而结论不变、`CHANNEL_ABSENT` 无凭证不算缺口、退款走 `JE-REFUND-` 前缀且撤销后
+  缺口消失）；`ManualReviewLogView.spec.ts` 8 例（+3：第五格数字、点格切换过滤并可再点退出、只有已结无凭证
+  才标「未入账」）。表结构零改动，openapi `ManualReviewLogRow` 加 `hasLedgerEntry`、`ManualReviewLogOverview`
+  加 `settledUnbooked`、list 加 `unbooked` 参数（`paths` 仍 116）
 
 - M79 终局结案退出自动重放（ADR 0121）：M77/M78 把「人怎么想」记全了，但后台不知道人做过判断——
   四条自动重放/回查的候选 SQL 只认单据状态，于是人标完 `CHANNEL_ABSENT` / `MANUAL_SETTLED` 后 Job 仍会把

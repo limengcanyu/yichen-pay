@@ -719,6 +719,8 @@ public final class ConsoleViews {
             boolean stillStuck,
             /** 这条结案是否让单据退出了后台自动重放（生效 + 终局结论，ADR 0121）。 */
             boolean stopsRetry,
+            /** 账上有没有落点（`JE-PAY-<单号>` / `JE-REFUND-<单号>`，ADR 0122）。 */
+            boolean hasLedgerEntry,
             Long amountMinor,
             String currency,
             String merchantId) {}
@@ -729,7 +731,13 @@ public final class ConsoleViews {
      * <p>{@code activeStuck} 高说明渠道确实没结果，该去推对账侧人工平账；{@code activeSettled} 高说明
      * 结案用得太早。两数都只统计生效结案，已撤销的不参与。</p>
      */
-    public record ManualReviewLogOverview(long active, long revoked, long activeStuck, long activeSettled) {}
+    public record ManualReviewLogOverview(
+            long active,
+            long revoked,
+            long activeStuck,
+            long activeSettled,
+            /** 生效 `MANUAL_SETTLED` 但账上无凭证的单数：人说了结、账上没有这笔（ADR 0122）。 */
+            long settledUnbooked) {}
 
     /**
      * 订阅详情：本体 + 当前支付方式 + 账单统计 + 最近账单与扣款尝试（各 5 条，ADR 0045）。

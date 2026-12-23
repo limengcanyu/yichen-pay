@@ -2373,6 +2373,14 @@ paths:
           description: 仅平台管理员可用；商户用户传了也仍限本商户
           schema:
             type: string
+        - name: unbooked
+          in: query
+          description: |
+            `true` 时只列「线下已了结但账上无凭证」的行（ADR 0122）：生效 + `MANUAL_SETTLED`
+            且查不到 `JE-PAY-<单号>` / `JE-REFUND-<单号>`。只有 `MANUAL_SETTLED` 声称资金已在
+            系统外动过，`CHANNEL_ABSENT` 天然无凭证不算缺口。可与其余过滤叠加。
+          schema:
+            type: boolean
         - name: page
           in: query
           description: 页码，从 0 开始
@@ -2399,8 +2407,9 @@ paths:
       tags: [控制台]
       summary: 人工结案台账汇总
       description: |
-        一次聚合给四个数（ADR 0120）：`active` 生效结案、`revoked` 已撤销、
-        `activeStuck` 生效但单据仍未完成、`activeSettled` 生效且单据已走出未完成状态。
+        一次聚合给五个数（ADR 0120 / 0122）：`active` 生效结案、`revoked` 已撤销、
+        `activeStuck` 生效但单据仍未完成、`activeSettled` 生效且单据已走出未完成状态、
+        `settledUnbooked` 生效 `MANUAL_SETTLED` 但账上无凭证。
         后两个数是「结案有没有用」：`activeStuck` 高说明渠道确实没结果，该去平账；
         `activeSettled` 高说明结案按得太早。只统计单据行存在的记录，单据缺失不算「已收敛」。
       operationId: consoleManualReviewSummary
@@ -2414,7 +2423,7 @@ paths:
             type: string
       responses:
         '200':
-          description: 四个计数的聚合
+          description: 五个计数的聚合
           content:
             application/json:
               schema:
@@ -5298,7 +5307,8 @@ components:
         结案台账的一行（ADR 0120）：结案本体 + 撤销三列 + 单据当前状态。
         `stillStuck` 由服务端按单据状态算（支付 `PAYING`、退款 `PROCESSING`）；
         单据行缺失时 `orderStatus` / `amountMinor` / `currency` / `merchantId` 为 null，行本身照常返回。
-      required: [id, targetType, targetId, conclusion, actor, createdAt, revoked, stillStuck, stopsRetry]
+      required:
+        [id, targetType, targetId, conclusion, actor, createdAt, revoked, stillStuck, stopsRetry, hasLedgerEntry]
       properties:
         id:
           type: string
@@ -5346,6 +5356,11 @@ components:
           description: |
             这条结案是否让单据退出了后台自动重放（ADR 0121）：生效 + 终局结论
             （`CHANNEL_ABSENT` / `MANUAL_SETTLED`）。撤销后同一行变回 false，撤销即恢复重放。
+        hasLedgerEntry:
+          type: boolean
+          description: |
+            账上有没有落点（ADR 0122）：支付看 `JE-PAY-<单号>`、退款看 `JE-REFUND-<单号>`，
+            凭证号前缀引用记账端常量，与 M49 巡检同源。`MANUAL_SETTLED` 且为 false 就是缺口。
         amountMinor:
           type: integer
           format: int64
@@ -5359,8 +5374,8 @@ components:
           description: 沿单据归属（退款走 `refund_order → payment_order`）
     ManualReviewLogOverview:
       type: object
-      description: 结案台账汇总（ADR 0120）
-      required: [active, revoked, activeStuck, activeSettled]
+      description: 结案台账汇总（ADR 0120 / 0122）
+      required: [active, revoked, activeStuck, activeSettled, settledUnbooked]
       properties:
         active:
           type: integer
@@ -5378,6 +5393,12 @@ components:
           type: integer
           format: int64
           description: 生效结案且单据已走出未完成状态（结案兑现）
+        settledUnbooked:
+          type: integer
+          format: int64
+          description: |
+            生效 `MANUAL_SETTLED` 但账上无凭证的单数（ADR 0122）：人说了结、账上没有这笔。
+            补上凭证或撤销结案才会降，是工作清单不是健康度分数。
     ManualReviewLogPage:
       type: object
       required: [items, total, page, size]

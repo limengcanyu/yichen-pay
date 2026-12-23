@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.ManualReviewConclusions;
+import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -147,7 +148,14 @@ public class ManualReviewRepository {
             LEFT JOIN payment_order po ON mr.target_type = 'PAYMENT' AND po.id = mr.target_id
             LEFT JOIN refund_order ro ON mr.target_type = 'REFUND' AND ro.id = mr.target_id
             LEFT JOIN payment_order rp ON rp.id = ro.payment_order_id
+            LEFT JOIN journal_entry jp ON mr.target_type = 'PAYMENT'
+                                      AND jp.entry_no = :payPrefix || mr.target_id
+            LEFT JOIN journal_entry jr ON mr.target_type = 'REFUND'
+                                      AND jr.entry_no = :refundPrefix || mr.target_id
             """;
+
+    /** 这条结案在账上有没有落点（ADR 0122）：支付链 `JE-PAY-<单号>`、退款链 `JE-REFUND-<单号>`。 */
+    private static final String HAS_LEDGER_ENTRY = "COALESCE(jp.entry_no, jr.entry_no) IS NOT NULL";
 
     /** 单据是否仍停在对应跑道的未完成状态；支付 {@code PAYING}、退款 {@code PROCESSING}。 */
     private static final String STILL_STUCK = "COALESCE(po.status = 'PAYING', ro.status = 'PROCESSING', false)";
@@ -170,7 +178,11 @@ public class ManualReviewRepository {
                    """
                     + STOPS_RETRY
                     + """
-                     AS stops_retry
+                     AS stops_retry,
+                   """
+                    + HAS_LEDGER_ENTRY
+                    + """
+                     AS has_ledger_entry
             """;
 
     /**
@@ -181,11 +193,10 @@ public class ManualReviewRepository {
     public ConsoleViews.PageResponse<ConsoleViews.ManualReviewLogRow> list(LogQuery query, int page, int size) {
         Map<String, Object> params = new HashMap<>();
         String where = logWhere(query, params);
-        long total = jdbc.sql("SELECT COUNT(*) FROM manual_review mr"
-                        + " LEFT JOIN payment_order po ON mr.target_type = 'PAYMENT' AND po.id = mr.target_id"
-                        + " LEFT JOIN refund_order ro ON mr.target_type = 'REFUND' AND ro.id = mr.target_id"
-                        + " LEFT JOIN payment_order rp ON rp.id = ro.payment_order_id"
-                        + where)
+        // 计数也要走同一套 join：unbooked 过滤依赖 journal_entry 的左连
+        params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
+        params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
+        long total = jdbc.sql("SELECT COUNT(*) " + LOG_FROM + where)
                 .params(params)
                 .query(Long.class)
                 .single();
@@ -215,6 +226,9 @@ public class ManualReviewRepository {
         String where = logWhere(query, params);
         // 拼接处用普通字符串显式带空格：文本块会吃掉行尾空白，`AND ` + 表达式 会粘成 `ANDCAST(...)`
         String present = "(po.status IS NOT NULL OR ro.status IS NOT NULL)";
+        // 同一套 join 里带两个凭证号前缀参数（ADR 0122）：汇总第五格要判断账上有没落点
+        params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
+        params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
         String sql = "SELECT COUNT(*) FILTER (WHERE mr.revoked_at IS NULL) AS active,"
                 + " COUNT(*) FILTER (WHERE mr.revoked_at IS NOT NULL) AS revoked,"
                 + " COUNT(*) FILTER (WHERE mr.revoked_at IS NULL AND "
@@ -226,7 +240,10 @@ public class ManualReviewRepository {
                 + present
                 + " AND NOT "
                 + STILL_STUCK
-                + ") AS active_settled"
+                + ") AS active_settled,"
+                + " COUNT(*) FILTER (WHERE mr.revoked_at IS NULL AND mr.conclusion = 'MANUAL_SETTLED' AND NOT "
+                + HAS_LEDGER_ENTRY
+                + ") AS settled_unbooked"
                 + "\n"
                 + LOG_FROM
                 + where;
@@ -236,12 +253,18 @@ public class ManualReviewRepository {
                         rs.getLong("active"),
                         rs.getLong("revoked"),
                         rs.getLong("active_stuck"),
-                        rs.getLong("active_settled")))
+                        rs.getLong("active_settled"),
+                        rs.getLong("settled_unbooked")))
                 .single();
     }
 
     private String logWhere(LogQuery query, Map<String, Object> params) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (query.unbooked()) {
+            // 只有 MANUAL_SETTLED 声称资金在系统外动过，只有它对「账上没有」敏感（ADR 0122）
+            where.append(" AND mr.revoked_at IS NULL AND mr.conclusion = 'MANUAL_SETTLED'");
+            where.append(" AND NOT ").append(HAS_LEDGER_ENTRY);
+        }
         if (query.targetType() != null) {
             where.append(" AND mr.target_type = :targetType");
             params.put("targetType", query.targetType());
@@ -289,6 +312,7 @@ public class ManualReviewRepository {
                 rs.getString("order_status"),
                 rs.getBoolean("still_stuck"),
                 rs.getBoolean("stops_retry"),
+                rs.getBoolean("has_ledger_entry"),
                 amountMinor,
                 rs.getString("currency"),
                 rs.getString("merchant_id"));
@@ -299,7 +323,26 @@ public class ManualReviewRepository {
      * 与单据状态无关——这个词在台账语境里专指「结案还有没有效」。
      */
     public record LogQuery(
-            String targetType, String conclusion, String reviewStatus, Instant from, Instant to, String merchantId) {}
+            String targetType,
+            String conclusion,
+            String reviewStatus,
+            Instant from,
+            Instant to,
+            String merchantId,
+            /** 只看「线下已了结但账上无凭证」的行（ADR 0122）；本仓库其余构造点传 false。 */
+            boolean unbooked) {
+
+        /** 老调用方（不过滤账本留痕）的便捷构造。 */
+        public LogQuery(
+                String targetType,
+                String conclusion,
+                String reviewStatus,
+                Instant from,
+                Instant to,
+                String merchantId) {
+            this(targetType, conclusion, reviewStatus, from, to, merchantId, false);
+        }
+    }
 
     /** 台账读模型：比列表投影多带撤销信息，供撤销端点回显。 */
     public record Row(

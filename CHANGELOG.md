@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M80 线下已了结的账本留痕核对（ADR 0122）：M49 账本巡检只扫成功单（支付 `SUCCEEDED` /
+  `PARTIALLY_REFUNDED` / `REFUNDED`、退款 `SUCCEEDED`），而 M77 结案的单都停在 `PAYING` / `PROCESSING`，
+  巡检看不见；M79 之后这批单又退出全部自动重放，于是「运营说 `MANUAL_SETTLED`（资金已在系统外处理完）、
+  账上却查不到 `JE-PAY-<单号>` / `JE-REFUND-<单号>`」可以完全静默。现在台账每行多 `hasLedgerEntry`
+  （两个 `LEFT JOIN journal_entry` 按 `mr.target_type` 挂上，凭证号前缀引用 `PaymentPosting` 常量、
+  与 M49 巡检同源），列表多 `unbooked=true` 过滤，汇总多一格 `settledUnbooked`。**只核 `MANUAL_SETTLED`**：
+  四个结论里只有它声称资金动过；`CHANNEL_ABSENT` 天然无凭证（算进来就是天天报警），
+  `CHANNEL_CONFIRMED` / `OTHER` 不是终局。接口只回答「有没有」，不生成调整凭证——补账是人的决定。
+  控制台台账页汇总多一格红色「已了结但账上无凭证」（可点击切换过滤），行内 `MANUAL_SETTLED` 无凭证时
+  加「未入账」徽标。
+
 - M79 终局结案退出自动重放（ADR 0121）：M77/M78 让「人怎么想」记全了，但后台不知道人做过判断——
   四条自动重放/回查的候选 SQL 只认单据状态，标完 `CHANNEL_ABSENT` / `MANUAL_SETTLED` 后 Job 仍会把同一张单
   拾起来：轻则白折腾渠道，重则 `MANUAL_SETTLED` 被用原单号再发一次扣款/退款（幂等键 24 小时窗口外

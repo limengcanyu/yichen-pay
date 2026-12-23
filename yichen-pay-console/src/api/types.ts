@@ -386,6 +386,8 @@ export interface ManualReviewLogRow {
   stillStuck: boolean
   /** 这条结案是否让单据退出后台自动重放（生效 + 终局结论，ADR 0121）。 */
   stopsRetry: boolean
+  /** 账上有没有落点（`JE-PAY-<单号>` / `JE-REFUND-<单号>`，ADR 0122）。 */
+  hasLedgerEntry: boolean
   amountMinor?: number | null
   currency?: string | null
   merchantId?: string | null
@@ -400,6 +402,8 @@ export interface ManualReviewLogOverview {
   revoked: number
   activeStuck: number
   activeSettled: number
+  /** 生效 `MANUAL_SETTLED` 但账上无凭证：人说了结、账上没这笔（ADR 0122）。 */
+  settledUnbooked: number
 }
 
 /** 台账查询：`status` 专指结案还有没有效（ACTIVE / REVOKED），不是单据状态。 */
@@ -410,6 +414,8 @@ export interface ManualReviewLogQuery {
   from?: string
   to?: string
   merchantId?: string
+  /** 只看「线下已了结但账上无凭证」（ADR 0122）。 */
+  unbooked?: boolean
   page?: number
   size?: number
 }

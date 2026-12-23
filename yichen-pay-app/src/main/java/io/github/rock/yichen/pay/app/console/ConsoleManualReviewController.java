@@ -65,6 +65,8 @@ public class ConsoleManualReviewController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(required = false) String merchantId,
+            // 只看「线下已了结但账上无凭证」（ADR 0122）；不传 = 不按账本筛
+            @RequestParam(required = false) Boolean unbooked,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @AuthenticationPrincipal ConsoleUser user) {
@@ -81,12 +83,13 @@ public class ConsoleManualReviewController {
                         reviewStatus,
                         from,
                         to,
-                        blankToNull(effectiveMerchant)),
+                        blankToNull(effectiveMerchant),
+                        Boolean.TRUE.equals(unbooked)),
                 safePage,
                 safeSize);
     }
 
-    /** 结案台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛（ADR 0120）。 */
+    /** 结案台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛 / 生效已了结但账上无凭证（ADR 0122）。 */
     @GetMapping("/manual-reviews/summary")
     public ConsoleViews.ManualReviewLogOverview summary(
             @RequestParam(required = false) String merchantId, @AuthenticationPrincipal ConsoleUser user) {
