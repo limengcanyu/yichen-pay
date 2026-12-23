@@ -1523,6 +1523,107 @@ describe('SettlementListView', () => {
     expect(drift.text()).toContain('与当期月报一致')
   })
 
+  it('漂移体检：漂移行就地补发，新单号与旧不同时如实报出并重拉体检', async () => {
+    monthStatementDriftScanMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      scanned: 1,
+      matched: 0,
+      drifted: 1,
+      gone: 0,
+      truncated: false,
+      rows: [driftScanRow({})]
+    })
+    monthStatementGenerateMock.mockResolvedValue({
+      statement: { id: 'MS-9', merchantId: 'MRC-A', month: '2026-12', currency: 'CNY' },
+      items: []
+    })
+    const confirmBox = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const success = vi.spyOn(ElMessage, 'success')
+    const wrapper = mountView()
+    await flushPromises()
+
+    const dialog = await openScanDialog(wrapper)
+    await dialog
+      .findAll('button')
+      .find((item) => item.text() === '补发')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(confirmBox.mock.calls[0][1]).toBe('补发月度对账单')
+    // 复用单户出单端点：商户号、月份、币种都取自这一行，不需要人再填一遍
+    expect(monthStatementGenerateMock).toHaveBeenCalledWith({
+      merchantId: 'MRC-A',
+      currency: 'CNY',
+      month: '2026-12'
+    })
+    expect(success.mock.calls[0][0]).toContain('MS-9')
+    expect(success.mock.calls[0][0]).toContain('MS-1')
+    // 体检结论只在那次扫描成立，动作后要重拉，不能拿本地行改状态糊过去
+    expect(monthStatementDriftScanMock).toHaveBeenCalledTimes(2)
+    expect(monthStatementListMock.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('漂移体检：补发拿到同一单号时只给提示，不谎报成功', async () => {
+    monthStatementDriftScanMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      scanned: 1,
+      matched: 0,
+      drifted: 1,
+      gone: 0,
+      truncated: false,
+      rows: [driftScanRow({})]
+    })
+    monthStatementGenerateMock.mockResolvedValue({
+      statement: { id: 'MS-1', merchantId: 'MRC-A', month: '2026-12', currency: 'CNY' },
+      items: []
+    })
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const success = vi.spyOn(ElMessage, 'success')
+    const warning = vi.spyOn(ElMessage, 'warning')
+    const wrapper = mountView()
+    await flushPromises()
+
+    const dialog = await openScanDialog(wrapper)
+    await dialog
+      .findAll('button')
+      .find((item) => item.text() === '补发')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(success).not.toHaveBeenCalled()
+    expect(warning.mock.calls[0][0]).toContain('先重新体检')
+  })
+
+  it('漂移体检：已消失的单不给补发（当期已无事件，重新生成必然被拒）', async () => {
+    monthStatementDriftScanMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      scanned: 1,
+      matched: 0,
+      drifted: 0,
+      gone: 1,
+      truncated: false,
+      rows: [
+        driftScanRow({
+          statementId: 'MS-2',
+          merchantId: 'MRC-B',
+          status: 'GONE',
+          current: null,
+          fields: []
+        })
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const dialog = await openScanDialog(wrapper)
+
+    expect(dialog.findAll('button').some((item) => item.text() === '补发')).toBe(false)
+    expect(dialog.findAll('button').some((item) => item.text() === '自检')).toBe(true)
+  })
+
   it('漂移体检：商户用户看不到入口', async () => {
     monthlyMock.mockResolvedValue(monthlyView)
     monthStatementListMock.mockResolvedValue([monthStatement])

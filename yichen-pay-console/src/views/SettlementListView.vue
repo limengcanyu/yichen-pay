@@ -657,8 +657,18 @@
             <el-table-column label="差异" min-width="220">
               <template #default="{ row }">{{ scanSummary(row) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="80" align="right">
+            <el-table-column label="操作" width="130" align="right">
               <template #default="{ row }">
+                <el-button
+                  v-if="row.status === 'DRIFT'"
+                  link
+                  type="primary"
+                  size="small"
+                  :loading="repairingStatementId === row.statementId"
+                  @click="repairScanRow(row)"
+                >
+                  补发
+                </el-button>
                 <el-button link type="primary" size="small" @click="openDriftFromScan(row)">
                   自检
                 </el-button>
@@ -669,7 +679,8 @@
       </div>
       <div class="hint">
         体检是「此刻」的整月视图：冲红、补退款、补发都会让它跟着变，重新点一次就重算。
-        要看某一单到底差哪几项，点那一行的「自检」。
+        要看某一单到底差哪几项，点那一行的「自检」；数字变了的可以就地「补发」——
+        按当期口径追加一份新的，旧单保持原样，发给商户只发新的那份。
       </div>
       <template #footer>
         <el-button @click="scanVisible = false">关闭</el-button>
@@ -1339,6 +1350,9 @@ const scanVisible = ref(false)
 const scanLoading = ref(false)
 const scan = ref<SettlementMonthStatementDriftScan | null>(null)
 
+/** 补发中的单号：按钮只在这一行转圈，也阻止并发点第二行。 */
+const repairingStatementId = ref('')
+
 const SCAN_STATUS_LABELS: Record<string, string> = {
   DRIFT: '漂移',
   GONE: '已消失'
@@ -1389,11 +1403,7 @@ async function openScan(): Promise<void> {
   scanVisible.value = true
   scanLoading.value = true
   try {
-    scan.value = await getMonthStatementDriftScan({
-      month: monthly.month,
-      currency: statementCurrency.value,
-      merchantId: monthly.merchantId ? monthly.merchantId.trim() : undefined
-    })
+    await refreshScan()
   } catch (error) {
     scanVisible.value = false
     ElMessage.error(errorMessage(error))
@@ -1402,15 +1412,69 @@ async function openScan(): Promise<void> {
   }
 }
 
+/** 体检是「此刻」的视图，补发之后必须重拉，不能拿旧行改状态糊过去。 */
+async function refreshScan(): Promise<void> {
+  scan.value = await getMonthStatementDriftScan({
+    month: monthly.month,
+    currency: statementCurrency.value,
+    merchantId: monthly.merchantId ? monthly.merchantId.trim() : undefined
+  })
+}
+
 /** 关闭即清：下一次打开不闪上一次的计数。 */
 function resetScan(): void {
   scan.value = null
+  repairingStatementId.value = ''
 }
 
 /** 体检行进单份自检：先关体检再开自检，不叠两层遮罩。 */
 function openDriftFromScan(row: SettlementMonthStatementDriftView): void {
   scanVisible.value = false
   openDriftById(row.statementId)
+}
+
+/**
+ * 补发（ADR 0110）：复用单户出单端点——内容变了追加一份新快照、没变返回既有那份，
+ * 旧单按 ADR 0100 只增不改。用「返回的单号是否与当前行相同」区分两种结果，不谎报成功。
+ */
+async function repairScanRow(row: SettlementMonthStatementDriftView): Promise<void> {
+  if (!scan.value || repairingStatementId.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `按当期口径为 ${row.merchantId} 追加一份 ${row.month} · ${row.currency} 的新单据。` +
+        '旧单保持原样（不改不删），之前发给商户的那份请自行决定是否撤回。',
+      '补发月度对账单',
+      { type: 'warning', confirmButtonText: '补发', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  repairingStatementId.value = row.statementId
+  try {
+    const detail = await generateMonthStatement({
+      merchantId: row.merchantId,
+      currency: row.currency,
+      month: row.month
+    })
+    const created = detail.statement.id
+    if (created === row.statementId) {
+      ElMessage.warning('内容与既有单据一致，返回的是同一份——先重新体检再看')
+    } else {
+      ElMessage.success(`已补发 ${created}：旧单 ${row.statementId} 保持原样`)
+    }
+    // 体检结论只在那次扫描成立，动作后重拉，不在本地改行
+    try {
+      await Promise.all([refreshScan(), loadMonthStatements()])
+    } catch (error) {
+      ElMessage.warning(`已补发，但刷新失败：${errorMessage(error)}，请手动重跑体检`)
+    }
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    repairingStatementId.value = ''
+  }
 }
 
 /* ---- 口径自检（ADR 0106）：一次一份，打开即查、关闭即清 ---- */
