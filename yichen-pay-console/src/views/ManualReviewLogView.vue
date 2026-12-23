@@ -148,8 +148,17 @@
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" align="right">
+        <el-table-column label="操作" width="130" align="right">
           <template #default="{ row }">
+            <el-button
+              v-if="canPostEntry(row)"
+              link
+              type="danger"
+              :loading="postingId === row.id"
+              @click="postEntry(row)"
+            >
+              补账
+            </el-button>
             <el-button
               v-if="!row.revoked"
               link
@@ -159,7 +168,7 @@
             >
               撤销
             </el-button>
-            <span v-else class="muted">-</span>
+            <span v-if="row.revoked && !canPostEntry(row)" class="muted">-</span>
           </template>
         </el-table-column>
       </el-table>
@@ -182,15 +191,21 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { getManualReviewLogSummary, listManualReviewLog, revokeManualReview } from '@/api/console'
+import {
+  getManualReviewLogSummary,
+  listManualReviewLog,
+  postManualLedgerEntry,
+  revokeManualReview
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { ManualReviewLogOverview, ManualReviewLogRow } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import { formatAmount, formatTime, shortId, statusClass, statusLabel } from '@/utils/format'
 
 const CONCLUSION_OPTIONS = [
@@ -205,6 +220,9 @@ const CONCLUSION_LABELS: Record<string, string> = Object.fromEntries(
 )
 
 const router = useRouter()
+const auth = useAuthStore()
+/** 补账会真实写入账本凭证，按钮只给平台管理员（ADR 0123）；服务端同样按角色拒绝。 */
+const isAdmin = computed(() => auth.isAdmin)
 const filters = reactive({
   targetType: '',
   status: '',
@@ -225,6 +243,7 @@ const summary = ref<ManualReviewLogOverview>({
   settledUnbooked: 0
 })
 const revokingId = ref('')
+const postingId = ref('')
 
 function conclusionLabel(value: string): string {
   return CONCLUSION_LABELS[value] ?? value
@@ -233,6 +252,11 @@ function conclusionLabel(value: string): string {
 /** 「线下已结」却没有凭证才是缺口：只有这个结论声称资金已在系统外动过（ADR 0122）。 */
 function showUnbooked(row: ManualReviewLogRow): boolean {
   return row.conclusion === 'MANUAL_SETTLED' && !row.hasLedgerEntry
+}
+
+/** 只有「线下已结 + 未撤销 + 账上无凭证」才有可补的账；补完缺口消失，按钮自然不见。 */
+function canPostEntry(row: ManualReviewLogRow): boolean {
+  return isAdmin.value && !row.revoked && showUnbooked(row)
 }
 
 /** 「已 N 天」是台账唯一的时间观感：结案 5 分钟仍悬置属正常，5 天就该回头看。 */
@@ -316,6 +340,34 @@ function openTarget(targetType: string, targetId: string): void {
       ? { name: 'payment-detail', params: { id: targetId } }
       : { name: 'refund-detail', params: { id: targetId } }
   )
+}
+
+/** 补账：确认框把「要写什么凭证」讲清楚，用户点之前就知道会落到哪两个科目。 */
+async function postEntry(row: ManualReviewLogRow): Promise<void> {
+  const side =
+    row.targetType === 'PAYMENT'
+      ? '借 1101 渠道应收 / 贷 2201 商户待结算'
+      : '借 2201 商户待结算 / 贷 1101 渠道应收'
+  const amount = formatAmount(row.amountMinor ?? 0, row.currency || 'CNY')
+  try {
+    await ElMessageBox.confirm(
+      `将为这张单据补记凭证「JE-MANUAL-${row.targetId}」：${amount}，${side}。金额与科目照抄单据，不可修改。`,
+      '补记账凭证',
+      { confirmButtonText: '补账', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  postingId.value = row.id
+  try {
+    const result = await postManualLedgerEntry(row.id)
+    ElMessage.success(`已补账：${result.entryNo}`)
+    reload()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    postingId.value = ''
+  }
 }
 
 async function revokeRow(row: ManualReviewLogRow): Promise<void> {

@@ -116,6 +116,7 @@
 | M78 | 人工结案台账 | ✅ 已完成（M78） |
 | M79 | 终局结案退出自动重放 | ✅ 已完成（M79） |
 | M80 | 线下已了结的账本留痕核对 | ✅ 已完成（M80） |
+| M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -880,6 +881,30 @@ M8-M19 摘要：
   重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
+
+- M81 线下已结的补账凭证（ADR 0123）：M80 只让缺口**可见**，没有出口——撤销结案语义反了
+  （运营明明处理过），补账原来只能直接写库、绕过校验与审计。约束刻意收紧到不能再紧：只接受
+  `MANUAL_SETTLED`；**金额、科目、方向全部照抄单据、请求体无参数**，人能决定的只有「补不补」。
+  `PaymentPosting` 加 `MANUAL_ENTRY_PREFIX = "JE-MANUAL-"` 与 `manualSettledPayment` /
+  `manualSettledRefund` 两个工厂方法（方向分别同 `paymentSucceeded` / `refundSucceeded`，
+  借贷平衡由 `LedgerPort.JournalEntry` 构造器兜底）。`ManualLedgerEntryService.post(reviewId)` 的
+  前置条件逐条 409：已撤销 / 结论不是 `MANUAL_SETTLED` / `reviews.hasAnyEntry(targetId)` 为真
+  （三前缀 `JE-PAY-` + `JE-REFUND-` + `JE-MANUAL-` 任一存在——渠道后来回调成功会写 `JE-PAY-`，
+  那时补账就是重复记账）/ 金额为 0；金额与币种从 `query.findPayment` / `query.findRefundDetail`
+  取，**不接受请求体**。`LedgerPort.post` 本身 `ON CONFLICT DO NOTHING`，前置检查给明确 409，
+  唯一主键只做兜底。端点 `POST /api/console/manual-reviews/{id}/ledger-entry`（返回
+  `ConsoleViews.ManualLedgerEntryView`），审计 `MANUAL_ENTRY_POST`（`target_type = MANUAL_LEDGER_ENTRY`、
+  `target_id = 凭证号`）。**安全配置关键**：该 POST 必须排在 `manual-reviews/*/revoke` 所在的
+  `authenticated()` 组**之前**声明 `hasRole("PLATFORM_ADMIN")`——Spring 按声明顺序匹配，晚一行商户
+  就能给自己补账。M80 的 `LOG_FROM` 再加一个无条件 `LEFT JOIN journal_entry jm ON jm.entry_no =
+  :manualPrefix || mr.target_id`，`HAS_LEDGER_ENTRY` 变三前缀 `COALESCE`，`list` / `overview` 的
+  参数同步补 `manualPrefix`；补账后 `hasLedgerEntry` 转 true、`settledUnbooked` 减一，不需要任何
+  状态列（凭证本身就是完成标记）。前端台账操作列对「已结 + 未撤销 + 无凭证」的行给「补账」按钮
+  （`canPostEntry`，含 `isAdmin`），确认框写明凭证号与两个科目，成功后 `reload()`。测试
+  `ManualLedgerEntryIntegrationTest` 5 例（支付补账两条分录借贷平衡且缺口消失并留审计、退款方向
+  相反且重复补 409 仍只有一张凭证、`CHANNEL_ABSENT` 与撤销后均 409、已有 `JE-PAY-` 时 409、
+  商户 403 且不动账本 + 未登录 401 需先取 CSRF）；`ManualReviewLogView.spec.ts` 10 例（+2：按钮
+  只对管理员与符合条件行出现、确认框文案与提交后刷新）。**不做红冲**：补错不能撤销这张凭证。
 
 - M80 线下已了结的账本留痕核对（ADR 0122）：M49 账本巡检只扫**成功**单据（支付 `SUCCEEDED` /
   `PARTIALLY_REFUNDED` / `REFUNDED`、退款 `SUCCEEDED`），而 M77 结案的单都停在 `PAYING` / `PROCESSING`——

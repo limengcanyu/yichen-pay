@@ -152,10 +152,14 @@ public class ManualReviewRepository {
                                       AND jp.entry_no = :payPrefix || mr.target_id
             LEFT JOIN journal_entry jr ON mr.target_type = 'REFUND'
                                       AND jr.entry_no = :refundPrefix || mr.target_id
+            LEFT JOIN journal_entry jm ON jm.entry_no = :manualPrefix || mr.target_id
             """;
 
-    /** 这条结案在账上有没有落点（ADR 0122）：支付链 `JE-PAY-<单号>`、退款链 `JE-REFUND-<单号>`。 */
-    private static final String HAS_LEDGER_ENTRY = "COALESCE(jp.entry_no, jr.entry_no) IS NOT NULL";
+    /**
+     * 这条结案在账上有没有落点（ADR 0122 / 0123）：支付链 `JE-PAY-<单号>`、退款链 `JE-REFUND-<单号>`，
+     * 以及人工补账的 `JE-MANUAL-<单号>`——补账之后缺口就该消失。
+     */
+    private static final String HAS_LEDGER_ENTRY = "COALESCE(jp.entry_no, jr.entry_no, jm.entry_no) IS NOT NULL";
 
     /** 单据是否仍停在对应跑道的未完成状态；支付 {@code PAYING}、退款 {@code PROCESSING}。 */
     private static final String STILL_STUCK = "COALESCE(po.status = 'PAYING', ro.status = 'PROCESSING', false)";
@@ -196,6 +200,7 @@ public class ManualReviewRepository {
         // 计数也要走同一套 join：unbooked 过滤依赖 journal_entry 的左连
         params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
         params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
+        params.put("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX);
         long total = jdbc.sql("SELECT COUNT(*) " + LOG_FROM + where)
                 .params(params)
                 .query(Long.class)
@@ -229,6 +234,7 @@ public class ManualReviewRepository {
         // 同一套 join 里带两个凭证号前缀参数（ADR 0122）：汇总第五格要判断账上有没落点
         params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
         params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
+        params.put("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX);
         String sql = "SELECT COUNT(*) FILTER (WHERE mr.revoked_at IS NULL) AS active,"
                 + " COUNT(*) FILTER (WHERE mr.revoked_at IS NOT NULL) AS revoked,"
                 + " COUNT(*) FILTER (WHERE mr.revoked_at IS NULL AND "
@@ -256,6 +262,22 @@ public class ManualReviewRepository {
                         rs.getLong("active_settled"),
                         rs.getLong("settled_unbooked")))
                 .single();
+    }
+
+    /**
+     * 这条单据在三套凭证号下有没有任何凭证（ADR 0123 的前置条件）。
+     *
+     * <p>三套前缀都与同一个单号拼接（支付单号 `PO-`、退款单号 `RF-` 天然不同），所以不需要 targetType。
+     * 渠道后来回调成功了会写 `JE-PAY-`，那时再补账就是重复记账。</p>
+     */
+    public boolean hasAnyEntry(String targetId) {
+        return Boolean.TRUE.equals(
+                jdbc.sql("SELECT EXISTS (SELECT 1 FROM journal_entry je WHERE je.entry_no IN (:pay, :refund, :manual))")
+                        .param("pay", PaymentPosting.PAYMENT_ENTRY_PREFIX + targetId)
+                        .param("refund", PaymentPosting.REFUND_ENTRY_PREFIX + targetId)
+                        .param("manual", PaymentPosting.MANUAL_ENTRY_PREFIX + targetId)
+                        .query(Boolean.class)
+                        .single());
     }
 
     private String logWhere(LogQuery query, Map<String, Object> params) {

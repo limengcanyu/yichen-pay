@@ -3,10 +3,11 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listMock, summaryMock, revokeMock, pushMock } = vi.hoisted(() => ({
+const { listMock, summaryMock, revokeMock, postEntryMock, pushMock } = vi.hoisted(() => ({
   listMock: vi.fn(),
   summaryMock: vi.fn(),
   revokeMock: vi.fn(),
+  postEntryMock: vi.fn(),
   pushMock: vi.fn()
 }))
 
@@ -19,11 +20,13 @@ vi.mock('@/api/console', () => ({
   listManualReviewLog: listMock,
   getManualReviewLogSummary: summaryMock,
   revokeManualReview: revokeMock,
+  postManualLedgerEntry: postEntryMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
 }))
 
+import { useAuthStore } from '@/stores/auth'
 import ManualReviewLogView from './ManualReviewLogView.vue'
 
 const stuckRow = {
@@ -65,9 +68,17 @@ function page(items: unknown[] = [stuckRow]) {
   return { items, total: items.length, page: 0, size: 20 }
 }
 
-function mountView() {
+function mountView(admin = true) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  const auth = useAuthStore()
+  auth.user = {
+    id: admin ? 'USR-ADMIN' : 'USR-MERCHANT',
+    username: admin ? 'admin' : 'merchant',
+    role: admin ? 'PLATFORM_ADMIN' : 'MERCHANT_USER',
+    merchantId: admin ? null : 'MRC-A',
+    platformAdmin: admin
+  }
   return mount(ManualReviewLogView, { global: { plugins: [pinia, ElementPlus] } })
 }
 
@@ -82,6 +93,7 @@ describe('ManualReviewLogView', () => {
       settledUnbooked: 1
     })
     revokeMock.mockReset()
+    postEntryMock.mockReset()
     pushMock.mockReset()
     vi.restoreAllMocks()
   })
@@ -181,6 +193,43 @@ describe('ManualReviewLogView', () => {
 
     const badges = wrapper.findAll('.el-tag').map((tag) => tag.text())
     expect(badges.filter((text) => text === '未入账')).toHaveLength(1)
+  })
+
+  it('只有「已结 + 未撤销 + 无凭证」且是管理员才给「补账」按钮', async () => {
+    listMock.mockResolvedValue(
+      page([
+        { ...settledRow, hasLedgerEntry: false },
+        { ...settledRow, id: '9', targetId: 'RF-2', hasLedgerEntry: true },
+        { ...settledRow, id: '10', targetId: 'RF-3', hasLedgerEntry: false, revoked: true },
+        { ...stuckRow, id: '11', hasLedgerEntry: false }
+      ])
+    )
+    const wrapper = mountView(true)
+    await flushPromises()
+    expect(wrapper.findAll('button').filter((btn) => btn.text() === '补账')).toHaveLength(1)
+
+    const merchant = mountView(false)
+    await flushPromises()
+    expect(merchant.findAll('button').filter((btn) => btn.text() === '补账')).toHaveLength(0)
+  })
+
+  it('补账前确认框讲清凭证号与科目，提交后调用接口并刷新', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    postEntryMock.mockResolvedValue({ entryNo: 'JE-MANUAL-RF-1' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as { postEntry: (row: typeof settledRow) => Promise<void> }
+    await vm.postEntry(settledRow)
+    await flushPromises()
+
+    expect(ElMessageBox.confirm).toHaveBeenCalledWith(
+      expect.stringContaining('JE-MANUAL-RF-1'),
+      '补记账凭证',
+      expect.anything()
+    )
+    expect(postEntryMock).toHaveBeenCalledWith('8')
+    expect(listMock).toHaveBeenCalledTimes(2)
   })
 
   it('点击单号跳到支付单详情', async () => {

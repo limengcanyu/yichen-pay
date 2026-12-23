@@ -731,6 +731,20 @@ public final class ConsoleViews {
      * <p>{@code activeStuck} 高说明渠道确实没结果，该去推对账侧人工平账；{@code activeSettled} 高说明
      * 结案用得太早。两数都只统计生效结案，已撤销的不参与。</p>
      */
+    /**
+     * 人工补账的结果（ADR 0123）：凭证号本身就是完成标记，前端拿它显示「已入账」。
+     *
+     * @param amountMinor 照抄单据金额，不是人填的
+     */
+    public record ManualLedgerEntryView(
+            String entryNo,
+            String targetType,
+            String targetId,
+            long amountMinor,
+            String currency,
+            String merchantId,
+            Instant occurredAt) {}
+
     public record ManualReviewLogOverview(
             long active,
             long revoked,

@@ -18,6 +18,7 @@ import type {
   ConsoleUser,
   ConsoleUserRow,
   DailyStatsView,
+  ManualLedgerEntryResult,
   ManualReviewLogOverview,
   ManualReviewLogQuery,
   ManualReviewLogRow,
@@ -216,6 +217,18 @@ export async function getManualReviewLogSummary(
   const { data } = await http.get<ManualReviewLogOverview>('/manual-reviews/summary', {
     params: merchantId ? { merchantId } : {}
   })
+  return data
+}
+
+/**
+ * 给「线下已结」的结案补一张记账凭证（ADR 0123）。
+ *
+ * <p>无请求体：金额、科目、方向由服务端照抄单据，人能决定的只有补不补。仅平台管理员。</p>
+ */
+export async function postManualLedgerEntry(reviewId: string): Promise<ManualLedgerEntryResult> {
+  const { data } = await http.post<ManualLedgerEntryResult>(
+    `/manual-reviews/${reviewId}/ledger-entry`
+  )
   return data
 }
 

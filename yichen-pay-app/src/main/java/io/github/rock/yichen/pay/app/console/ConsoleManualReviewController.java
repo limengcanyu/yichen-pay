@@ -26,12 +26,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class ConsoleManualReviewController {
 
     private final ManualReviewService manualReviews;
+    private final ManualLedgerEntryService ledgerEntries;
     private final ManualReviewRepository reviewLog;
     private final ConsoleAuditRecorder auditRecorder;
 
     public ConsoleManualReviewController(
-            ManualReviewService manualReviews, ManualReviewRepository reviewLog, ConsoleAuditRecorder auditRecorder) {
+            ManualReviewService manualReviews,
+            ManualLedgerEntryService ledgerEntries,
+            ManualReviewRepository reviewLog,
+            ConsoleAuditRecorder auditRecorder) {
         this.manualReviews = manualReviews;
+        this.ledgerEntries = ledgerEntries;
         this.reviewLog = reviewLog;
         this.auditRecorder = auditRecorder;
     }
@@ -54,6 +59,32 @@ public class ConsoleManualReviewController {
                 scope,
                 "控制台撤销人工结案（标记 " + revoked.id() + "），原因=" + request.reason());
         return revoked;
+    }
+
+    /**
+     * 给「线下已结」的结案补一张记账凭证（ADR 0123）。
+     *
+     * <p>金额、科目、方向全部照抄单据，请求体无参数——人能决定的只有「补不补」。仅平台管理员可调用
+     * （补账动账本，比结案严一档），审计 `MANUAL_ENTRY_POST`。</p>
+     */
+    @PostMapping("/manual-reviews/{id}/ledger-entry")
+    public ConsoleViews.ManualLedgerEntryView postLedgerEntry(@PathVariable String id, Authentication authentication) {
+        ConsoleViews.ManualLedgerEntryView view = ledgerEntries.post(id);
+        auditRecorder.record(
+                authentication,
+                "MANUAL_ENTRY_POST",
+                "MANUAL_LEDGER_ENTRY",
+                view.entryNo(),
+                view.merchantId(),
+                "控制台为线下已结的单补记账凭证："
+                        + view.targetType()
+                        + " "
+                        + view.targetId()
+                        + "，金额 "
+                        + view.amountMinor()
+                        + " "
+                        + view.currency());
+        return view;
     }
 
     /** 结案台账：按结案时间倒序分页，一行 = 一条记录 + 单据当前状态（ADR 0120）。 */

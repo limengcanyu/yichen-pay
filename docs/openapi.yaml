@@ -2430,6 +2430,48 @@ paths:
                 $ref: '#/components/schemas/ManualReviewLogOverview'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/console/manual-reviews/{id}/ledger-entry:
+    post:
+      tags: [控制台]
+      summary: 为线下已结的结案补一张记账凭证
+      description: |
+        M80 让「线下已了结但账上没有这笔」看得见，这里给出口（ADR 0123）。约束刻意收紧：
+
+        - 只接受 `MANUAL_SETTLED`（唯一声称资金已在系统外动过的结论）；
+        - 金额、科目、方向全部照抄单据，**请求体无参数**——人能决定的只有「补不补」：
+          支付记 `借 1101 渠道应收 / 贷 2201 商户待结算`，退款方向相反，与自动记账同一套规则；
+        - 凭证号 `JE-MANUAL-<单号>`，与 `JE-PAY-` / `JE-REFUND-` 分开前缀，事后能看出是人补的；
+        - 该单在任何前缀下已有凭证则 409（渠道后来回调成功会写 `JE-PAY-`，那时补账就是重复记账）；
+        - 结案已撤销、结论不是 `MANUAL_SETTLED`、单据不存在或金额为 0 均 409 / 404；
+        - **仅平台管理员**：补账动账本，比结案（商户自助）严一档。
+
+        补账后台账行 `hasLedgerEntry` 转 true、汇总 `settledUnbooked` 减一，被「未入账」标记自然消失。
+        写审计 `MANUAL_ENTRY_POST`。没有红冲：补错不能撤销这张凭证（ADR 0123 已知限制）。
+      operationId: consoleManualReviewLedgerEntry
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 结案标记主键（不是单据号）
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 已写入的凭证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualLedgerEntryView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 商户用户无权补账（动账本的操作只给平台管理员）
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 结案已撤销 / 结论不是 `MANUAL_SETTLED` / 账上已有凭证 / 单据金额为 0
   /api/console/manual-reviews/{id}/revoke:
     post:
       tags: [控制台]
@@ -5372,6 +5414,34 @@ components:
           type: string
           nullable: true
           description: 沿单据归属（退款走 `refund_order → payment_order`）
+    ManualLedgerEntryView:
+      type: object
+      description: 人工补账的结果（ADR 0123）；凭证号本身就是完成标记。
+      required: [entryNo, targetType, targetId, amountMinor, currency, occurredAt]
+      properties:
+        entryNo:
+          type: string
+          description: 凭证号 `JE-MANUAL-<单号>`
+          example: JE-MANUAL-PO-20261223-001
+        targetType:
+          type: string
+          enum: [PAYMENT, REFUND]
+        targetId:
+          type: string
+        amountMinor:
+          type: integer
+          format: int64
+          description: 照抄单据金额（分），不是人填的
+        currency:
+          type: string
+          example: CNY
+        merchantId:
+          type: string
+          nullable: true
+        occurredAt:
+          type: string
+          format: date-time
+          description: 补账时间（当前时间），与自动记账用回调到达时间的口径一致
     ManualReviewLogOverview:
       type: object
       description: 结案台账汇总（ADR 0120 / 0122）

@@ -16,6 +16,14 @@ public final class PaymentPosting {
     /** 凭证号前缀：退款凭证 {@code JE-REFUND-<退款单号>}。 */
     public static final String REFUND_ENTRY_PREFIX = "JE-REFUND-";
 
+    /**
+     * 凭证号前缀：人工补账凭证 {@code JE-MANUAL-<单号>}（ADR 0123）。
+     *
+     * <p>与两条自动链分开前缀，是为了事后能一眼看出这张凭证是人补的还是渠道回调写的——
+     * 对账、审计与追责都要这个区分。</p>
+     */
+    public static final String MANUAL_ENTRY_PREFIX = "JE-MANUAL-";
+
     public static LedgerPort.JournalEntry paymentSucceeded(String paymentOrderId, Money amount, Instant occurredAt) {
         return new LedgerPort.JournalEntry(
                 PAYMENT_ENTRY_PREFIX + paymentOrderId,
@@ -30,6 +38,34 @@ public final class PaymentPosting {
     public static LedgerPort.JournalEntry refundSucceeded(String refundOrderId, Money amount, Instant occurredAt) {
         return new LedgerPort.JournalEntry(
                 REFUND_ENTRY_PREFIX + refundOrderId,
+                List.of(
+                        new LedgerPort.LedgerLine(
+                                ChartOfAccounts.MERCHANT_PAYABLE.code(), LedgerPort.Direction.DEBIT, amount),
+                        new LedgerPort.LedgerLine(
+                                ChartOfAccounts.CHANNEL_RECEIVABLE.code(), LedgerPort.Direction.CREDIT, amount)),
+                occurredAt);
+    }
+
+    /**
+     * 线下已结的支付单补账（ADR 0123）：与 {@link #paymentSucceeded} 同一笔经济事实、同一套科目与方向，
+     * 只是触发方式从「渠道回调」换成「人的判断」。金额必须照抄单据，调用方不做二次加工。
+     */
+    public static LedgerPort.JournalEntry manualSettledPayment(
+            String paymentOrderId, Money amount, Instant occurredAt) {
+        return new LedgerPort.JournalEntry(
+                MANUAL_ENTRY_PREFIX + paymentOrderId,
+                List.of(
+                        new LedgerPort.LedgerLine(
+                                ChartOfAccounts.CHANNEL_RECEIVABLE.code(), LedgerPort.Direction.DEBIT, amount),
+                        new LedgerPort.LedgerLine(
+                                ChartOfAccounts.MERCHANT_PAYABLE.code(), LedgerPort.Direction.CREDIT, amount)),
+                occurredAt);
+    }
+
+    /** 线下已结的退款单补账（ADR 0123）：方向与 {@link #refundSucceeded} 一致。 */
+    public static LedgerPort.JournalEntry manualSettledRefund(String refundOrderId, Money amount, Instant occurredAt) {
+        return new LedgerPort.JournalEntry(
+                MANUAL_ENTRY_PREFIX + refundOrderId,
                 List.of(
                         new LedgerPort.LedgerLine(
                                 ChartOfAccounts.MERCHANT_PAYABLE.code(), LedgerPort.Direction.DEBIT, amount),

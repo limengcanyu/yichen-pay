@@ -66,6 +66,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/payments/{paymentId}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/refunds/{refundId}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
+| `POST` | `/api/console/manual-reviews/{id}/ledger-entry` | 为「线下已结」的结案补一张凭证 `JE-MANUAL-<单号>`（无请求体，仅平台管理员，写 `MANUAL_ENTRY_POST`） |
 | `GET` | `/api/console/manual-reviews?targetType=&status=&conclusion=&from=&to=&unbooked=` | 人工结案台账：按结案记录分页，一行带出单据当前状态、撤销信息、`stopsRetry` 与 `hasLedgerEntry`（`status` 指结案是否生效，不是单据状态；`unbooked=true` 只看线下已了结但账上无凭证） |
 | `GET` | `/api/console/manual-reviews/summary` | 台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛 / 已了结但账上无凭证 |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
@@ -190,6 +191,14 @@ Swagger Editor、Postman 或 Apifox 调试。
   它是四个结论里唯一声称资金动过的，`CHANNEL_ABSENT` 天然无凭证（算进来就是天天报警），
   `CHANNEL_CONFIRMED` / `OTHER` 不是终局、收敛靠回写。接口只回答「有没有」，不生成调整凭证——
   补账是人的决定，自动平账等于把一句备注写进账本。
+- 线下已结的补账凭证（ADR 0123）：M80 只让缺口**可见**，撤销结案又语义反了（运营明明处理过），于是
+  补账只能直接写库、绕过所有校验。`POST /api/console/manual-reviews/{id}/ledger-entry` 给出口，
+  但约束收紧到不能再紧：只接受 `MANUAL_SETTLED`；**金额、科目、方向全部照抄单据、请求体无参数**
+  （支付记借 `1101` / 贷 `2201`，退款相反，与自动记账同一套规则，规则集中在 `PaymentPosting`）；
+  凭证号 `JE-MANUAL-<单号>`，与 `JE-PAY-` / `JE-REFUND-` 分开前缀，事后能看出是人补的还是渠道回调写的；
+  该单在任何前缀下已有凭证则 409（渠道后来回调成功已写 `JE-PAY-`，再补就是重复记账）。
+  仅平台管理员——补账动账本，比结案（商户自助）严一档。补账后 `hasLedgerEntry` 转 true、
+  `settledUnbooked` 减一，「未入账」标记自然消失。**没有红冲**：补错了不能撤销这张凭证。
 - 终局结案退出自动重放（ADR 0121）：结案原先只是记号，四条自动重放/回查的候选 SQL 只认单据状态，
   于是人标完 `CHANNEL_ABSENT` / `MANUAL_SETTLED` 后 Job 仍会把同一张单拾起来——白折腾渠道，更糟的是
   `MANUAL_SETTLED` 会被用原单号再发一次扣款/退款（幂等键有 24 小时窗口，窗口外就是一次真实请求）。

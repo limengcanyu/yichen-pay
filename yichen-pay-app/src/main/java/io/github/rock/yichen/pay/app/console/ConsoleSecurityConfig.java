@@ -123,6 +123,10 @@ public class ConsoleSecurityConfig {
                         // 后台补偿任务本来每分钟就做同一件事（ADR 0117）
                         .requestMatchers(HttpMethod.POST, "/api/console/refunds/*/replay")
                         .authenticated()
+                        // 补账会真实写入账本凭证，比结案严一档，只给平台管理员（ADR 0123）。
+                        // 必须排在下一条 manual-reviews/*/revoke 的 authenticated 组之前：Spring 按声明顺序匹配
+                        .requestMatchers(HttpMethod.POST, "/api/console/manual-reviews/*/ledger-entry")
+                        .hasRole("PLATFORM_ADMIN")
                         // 人工结案只记「人核过了」，不动单据状态、不动钱，商户自助；
                         // 撤销同理，撤销后告警自动恢复（ADR 0119）
                         .requestMatchers(

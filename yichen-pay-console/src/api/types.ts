@@ -393,6 +393,17 @@ export interface ManualReviewLogRow {
   merchantId?: string | null
 }
 
+/** 人工补账的结果（ADR 0123）：金额照抄单据，凭证号即完成标记。 */
+export interface ManualLedgerEntryResult {
+  entryNo: string
+  targetType: 'PAYMENT' | 'REFUND'
+  targetId: string
+  amountMinor: number
+  currency: string
+  merchantId?: string | null
+  occurredAt: string
+}
+
 /**
  * 台账汇总（ADR 0120）：后两个数是「结案有没有用」。
  * `activeStuck` 高说明渠道确实没结果，该去平账；`activeSettled` 高说明结案按得太早。

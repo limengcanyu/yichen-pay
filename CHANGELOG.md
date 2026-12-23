@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M81 线下已结的补账凭证（ADR 0123）：M80 让「线下已了结但账上没有这笔」看得见，但只是看得见——
+  撤销结案语义反了（运营明明处理过），补账原来只能直接写库跳过所有校验与审计。新增
+  `POST /api/console/manual-reviews/{id}/ledger-entry`，约束刻意收紧：只接受 `MANUAL_SETTLED`；
+  **金额、科目、方向全部照抄单据、请求体无参数**（支付借 `1101` / 贷 `2201`，退款方向相反，
+  规则放进 `PaymentPosting.manualSettledPayment` / `manualSettledRefund`，借贷平衡由
+  `LedgerPort.JournalEntry` 构造器兜底）；凭证号 `JE-MANUAL-<单号>` 与 `JE-PAY-` / `JE-REFUND-`
+  分开前缀，事后能分出人补的和自动写的；该单在任何前缀下已有凭证即 409（渠道后来回调成功已写
+  `JE-PAY-`，再补就是重复记账）；仅平台管理员（补账动账本，比结案严一档），审计 `MANUAL_ENTRY_POST`。
+  M80 的缺口判定扩成三个前缀的 `COALESCE`，补账后 `hasLedgerEntry` 转 true、`settledUnbooked` 减一，
+  「未入账」标记自然消失。台账操作列对「已结 + 未撤销 + 无凭证」的行给「补账」按钮，确认框写明
+  凭证号与两个科目。**没有红冲**：补错不能撤销这张凭证（已知限制）。
+
 - M80 线下已了结的账本留痕核对（ADR 0122）：M49 账本巡检只扫成功单（支付 `SUCCEEDED` /
   `PARTIALLY_REFUNDED` / `REFUNDED`、退款 `SUCCEEDED`），而 M77 结案的单都停在 `PAYING` / `PROCESSING`，
   巡检看不见；M79 之后这批单又退出全部自动重放，于是「运营说 `MANUAL_SETTLED`（资金已在系统外处理完）、
