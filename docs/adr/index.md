@@ -103,6 +103,7 @@
 | [0097](0097-settlement-diff-gate.md) | 出账前对账差异闸门：只拦 settle、按商户+币种+业务日区间数 OPEN 工单、默认硬拦可配告警、差异数暴露在批次详情（M63-2） | 已采纳 |
 | [0098](0098-settled-with-diffs-audit.md) | 结算对账差异事后复核：进账本一致性巡检新增 `SETTLED_WITH_DIFFS`、只报已出账批次、口径与闸门一致、finding 加可选 `detail`（M63-3） | 已采纳 |
 | [0099](0099-settlement-monthly-report.md) | 结算月报：跨批次按资金发生时间归月、查询不落快照、净额>0 才统计、月份边界取 `yichen.reconciliation.zone`、币种不折算（M64-1） | 已采纳 |
+| [0100](0100-settlement-month-statement.md) | 月度对账单：商户 × 币种 × 月份的快照，口径复用月报查询、事件指纹幂等、空月份不出单、管理员必须指名商户（M64-2） | 已采纳 |
 
 ## 约定
 

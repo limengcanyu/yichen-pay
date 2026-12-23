@@ -54,6 +54,9 @@ import type {
   SettlementDetailView,
   SettlementQuery,
   SettlementMonthlyView,
+  SettlementMonthStatementDetailView,
+  SettlementMonthStatementView,
+  GenerateMonthStatementInput,
   SettlementStatement,
   SettlementStatementDetailView,
   GenerateSettlementInput,
@@ -758,6 +761,61 @@ export async function downloadSettlementMonthlyCsv(
   const link = document.createElement('a')
   link.href = url
   link.download = `settlement-monthly-${month ?? 'current'}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+/**
+ * 生成月度对账单（ADR 0100）：把该月月报口径冻结成快照，只增不改。
+ * 内容没变（事件数、出账合计、冲红合计都一样）时返回既有那一份；该月该币种没有结算资金时服务端 409。
+ */
+export async function generateMonthStatement(
+  input: GenerateMonthStatementInput
+): Promise<SettlementMonthStatementDetailView> {
+  const { data } = await http.post<SettlementMonthStatementDetailView>(
+    '/settlements/monthly/statements',
+    input
+  )
+  return data
+}
+
+/** 月度对账单历史：最新一份是当前口径，更早的是当时口径。 */
+export async function listMonthStatements(
+  query: {
+    merchantId?: string
+    month?: string
+    currency?: string
+    limit?: number
+  } = {}
+): Promise<SettlementMonthStatementView[]> {
+  const { data } = await http.get<SettlementMonthStatementView[]>(
+    '/settlements/monthly/statements',
+    { params: query }
+  )
+  return data
+}
+
+export async function getMonthStatement(
+  statementId: string
+): Promise<SettlementMonthStatementDetailView> {
+  const { data } = await http.get<SettlementMonthStatementDetailView>(
+    `/month-statements/${encodeURIComponent(statementId)}`
+  )
+  return data
+}
+
+/** 下载月度对账单 CSV：一行一条事件，元信息逐行冗余，带 BOM。 */
+export async function downloadMonthStatementCsv(statementId: string): Promise<void> {
+  const { data } = await http.get<Blob>(
+    `/month-statements/${encodeURIComponent(statementId)}/export.csv`,
+    { responseType: 'blob' }
+  )
+  const url = URL.createObjectURL(data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `settlement-month-statement-${statementId}.csv`
   document.body.appendChild(link)
   link.click()
   link.remove()

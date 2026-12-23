@@ -794,6 +794,54 @@ public final class ConsoleViews {
             SettlementStatementView statement, List<SettlementStatementItemRow> items) {}
 
     /**
+     * 月度对账单（ADR 0100）：发给商户的"这个月结了多少"的快照。
+     *
+     * <p>粒度是商户 + 币种 + 月份，生成后只增不改；{@code netMinor = settledMinor - reversedMinor}。</p>
+     */
+    public record SettlementMonthStatementView(
+            String id,
+            String merchantId,
+            String merchantName,
+            String currency,
+            String month,
+            LocalDate monthStart,
+            LocalDate monthEndExclusive,
+            int settledCount,
+            long settledMinor,
+            int reversedCount,
+            long reversedMinor,
+            long netMinor,
+            int eventCount,
+            Instant generatedAt,
+            String generatedBy) {}
+
+    /** 月度对账单的一行事件：出账或冲红，金额恒为正，方向由 {@code direction} 表达。 */
+    public record SettlementMonthStatementItemRow(
+            int lineNo,
+            String direction,
+            String batchId,
+            String batchStatus,
+            String currency,
+            LocalDate periodStart,
+            LocalDate periodEnd,
+            long netMinor,
+            String journalEntryNo,
+            String reversalEntryNo,
+            Instant occurredAt) {}
+
+    /** 月度对账单详情：快照头 + 事件行。 */
+    public record SettlementMonthStatementDetailView(
+            SettlementMonthStatementView statement, List<SettlementMonthStatementItemRow> items) {}
+
+    /**
+     * 生成月度对账单的请求（ADR 0100）。
+     *
+     * <p>{@code merchantId} 只对平台管理员有意义：商户用户的归属取自登录态，请求体里的值会被忽略。
+     * {@code month} 必填（{@code YYYY-MM}），不默认当前月——对账单是对某个已结束月份的定稿，猜月份容易发错。</p>
+     */
+    public record GenerateMonthStatementRequest(String merchantId, String currency, String month) {}
+
+    /**
      * 月报里的一个币种汇总（ADR 0099）。
      *
      * <p>{@code netMinor = settledMinor - reversedMinor}：当月出账减去**当月发生的**冲红。

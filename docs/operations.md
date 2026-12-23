@@ -211,6 +211,23 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 - **谁能看**：登录即可，按 `tenantScope` 切片，商户用户只看自己；管理员可传 `merchantId` 收窄，
   传了不存在的商户 404；只读不写审计
 
+**月度对账单**：`POST /api/console/settlements/monthly/statements` 把某月某币种的口径冻结成一张发给商户的
+定稿，`GET /api/console/settlements/monthly/statements` 看历史，`GET /api/console/month-statements/{id}`
+与 `GET /api/console/month-statements/{id}/export.csv` 取详情与 CSV（ADR 0100）。月报是查询，月底发出去的
+单据不能变，所以这里落快照——与批次对账单（ADR 0096）同一条思路，粒度从「一批」扩到「一个月」：
+
+- **只增不改**：`settlement_month_statement` + 明细两张表，生成后没有任何改/删入口；批次事后被冲红，
+  已发出的那份保持原样，数字变了再补发新的一份
+- **口径复用月报**：归月、净额、只统计净额大于 0、月份边界取 `yichen.reconciliation.zone`——全部走
+  `SettlementMonthlyQuery` 同一段 SQL，月报与对账单不会各算一套
+- **幂等靠事件指纹**：指纹 =（事件数, 出账合计, 冲红合计）。同月同币种内容没变时重复生成返回既有那一份，
+  运营连点两次不会发出两张一样的单；只想改备注、不想发新单的场景不存在，改了就说明数变了
+- **没有资金流的月份直接拒绝**（409）：不出全零空单——一张全是 0 的对账单发给商户只会引来「是不是漏了」的追问
+- **月份必填**：`month=YYYY-MM`，不默认当前月。对账单是对某个已结束月份的定稿，猜月份容易发错
+- **谁能用**：登录即可并写审计 `SETTLEMENT_MONTH_STATEMENT`；商户用户归属取登录态（请求体里的
+  `merchantId` 被忽略），管理员必须显式传，越权与不存在统一 404
+- **不做结账锁月**：生成对账单不阻止后续冲红或补跑对账，只保证「已发出的那份不变」
+
 ### 订阅计费
 
 | 指标 | 类型 | 含义 |

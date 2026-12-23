@@ -99,7 +99,7 @@
 | M61 | 账本巡检：定时化、告警、孤儿凭证、全账试算平衡、商户净额 | ✅ 已完成（M61-1 … M61-4） |
 | M62 | 结算单：批次建模、生成、确认、出账、冲红、作废、结算链巡检 | ✅ 已完成（M62-1 … M62-4） |
 | M63 | 结算交付物：对账快照、CSV 导出、出账前对账差异闸门、差异事后复核 | ✅ 已完成（M63-1 … M63-3） |
-| M64 | 结算月报：跨批次月度汇总与事件流 | 🔄 进行中（M64-1 已完成） |
+| M64 | 结算月报与月度对账单 | ✅ 已完成（M64-1、M64-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1072,6 +1072,33 @@ ORDER BY` 看似没事，
   归属不落到默认商户、未登录 401）、`LedgerIntegrityView.spec.ts` 12 例；后端 401 → 407 例、前端 177 → 179 例。
   **踩坑**：`fk_payment_merchant` 让「商户被删除」造不出来，原本想测的「名称为空」用例改成了
   「退款归属原商户」——`merchantName` 仍按可空建模（只读投影不该依赖另一张表的约束保证自己非空）。
+- M64-2 月度对账单（ADR 0100）：月报是查询，商户月底发给财务的单据不能变，所以把该月口径冻结成快照。
+  一张单据 = 商户 + 币种 + 月份，`settlement_month_statement` + `_item` 两张只增不改表（V33，含
+  `ck_settlement_month_statement_net/_range/_counts` 三条约束与两条 `(merchant_id, generated_at DESC)` 索引）。
+  **口径不复制**：把 M64-1 写在 `ConsoleQueryRepository` 的 `settlementMonthly` / `monthlyUnion` / `monthlyWhere`
+  （108 行）整体抽成 `app.settlement.SettlementMonthlyQuery`（`@Repository`，`report(...)` 返回
+  `Report`/`Bucket`/`Event` 领域 record），月报控制器改为注入它 + 新增 `toView(...)` 映射——月报与对账单
+  共用一段 SQL，不会各算一套。七条决策：①**事件指纹幂等** =（事件数, 出账合计, 冲红合计），`findByFingerprint`
+  命中则返回既有那份，数字变了才补发；②该月该币种没有净额 > 0 的批次时 409（`SettlementRejectedException`），
+  不出全零空单；③明细一行一条事件（方向、批次、批次状态、期间、净额、出账/冲红凭证号、发生时间），
+  排序按发生时间；④CSV 逐行冗余 + BOM，与批次对账单同规矩；⑤`authenticated` + `tenantScope`，商户用户请求体里的
+  `merchantId` 被忽略、管理员**必须显式传否则 400**，`merchantExists` 不存在 404，越权与不存在统一 404，
+  生成写审计 `SETTLEMENT_MONTH_STATEMENT`（历史与详情只读不写）；⑥`month` 必填（`YearMonth.parse` 失败 400），
+  不默认当前月；⑦**不做结账锁月**，只保证已发出的那份不变。端点：`POST`/`GET
+  /api/console/settlements/monthly/statements`、`GET /api/console/month-statements/{id}`、
+  `GET /api/console/month-statements/{id}/export.csv`——`month-statements` 前缀刻意避开批次对账单的
+  `/statements/{id}`。`ConsoleSecurityConfig` **无需改动**（`/api/console/**` 已是 `authenticated`，
+  且 POST `/settlements/monthly/statements` 不匹配 `/settlements/*/settle` 等单段通配）。前端在结算页月报抽屉
+  底部加「月度对账单」小节：币种下拉（选项来自当月桶，`allow-create` 兜底）、生成按钮、历史表（单据号/月份/
+  币种/净额/事件/商户/生成时间/CSV），`loadMonthly` 里顺带拉历史并把币种默认成当月第一个桶。
+  **踩坑**：①`SettlementMonthStatementIntegrationTest` 的 CSV 断言最初对全部行 `allMatch`，被表头命中，
+  改 `.skip(1)`；②`unique(String)` 不能在子类再私有定义（父类 `SettlementDiffGateSupport` 已有 package-private
+  同名方法，编译报「正在尝试分配更低的访问权限」）；③前端 `downloadStatement` 与批次对账单的同名函数冲突
+  （`Identifier has already been declared`），月度那份改名 `downloadMonthStatement`；④openapi 手工改完必须
+  `yaml.safe_load` 验证，`paths` 从 99 → 102（`monthly/statements` 的 POST 与 GET 共用一条路径）。
+  测试：`SettlementMonthStatementIntegrationTest` 6 例（按商户+币种出单与 CSV、出单即冻结+补发、指纹幂等、
+  空月份 409、商户切片/400/401、跨月冲红各归各月）+ `SettlementListView.spec.ts` 3 例；后端 451 → 457 例、
+  前端 200 → 203 例
 - M64-1 结算月报（ADR 0099）：结算一直是「一批一单」，商户月底要的却是「这个月总共结了多少、含哪几批、
   有没有退回来的」，以前只能一批一批下 CSV 手工加。做法是**纯查询**，不新增表、不落快照、不改结算链：
   `GET /api/console/settlements/monthly?month=YYYY-MM` 与 `/monthly/export.csv` 两条路径，月份缺省取

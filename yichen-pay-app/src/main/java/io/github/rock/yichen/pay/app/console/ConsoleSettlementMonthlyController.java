@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.settlement.SettlementMonthlyQuery;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -34,15 +35,15 @@ public class ConsoleSettlementMonthlyController {
     private static final int DEFAULT_LIMIT = 200;
     private static final int MAX_LIMIT = 1000;
 
-    private final ConsoleQueryRepository queryRepository;
+    private final SettlementMonthlyQuery monthlyQuery;
     private final ConsoleAdminRepository adminRepository;
     private final ZoneId zone;
 
     public ConsoleSettlementMonthlyController(
-            ConsoleQueryRepository queryRepository,
+            SettlementMonthlyQuery monthlyQuery,
             ConsoleAdminRepository adminRepository,
             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone) {
-        this.queryRepository = queryRepository;
+        this.monthlyQuery = monthlyQuery;
         this.adminRepository = adminRepository;
         this.zone = ZoneId.of(zone);
     }
@@ -92,7 +93,39 @@ public class ConsoleSettlementMonthlyController {
     private ConsoleViews.SettlementMonthlyView report(YearMonth target, String merchantId, int limit) {
         LocalDate from = target.atDay(1);
         LocalDate to = target.plusMonths(1).atDay(1);
-        return queryRepository.settlementMonthly(from, to, zone, merchantId, limit);
+        return toView(monthlyQuery.report(from, to, zone, merchantId, limit));
+    }
+
+    /** 领域查询结果映射成控制台视图：字段一一对应，不做二次计算。 */
+    private static ConsoleViews.SettlementMonthlyView toView(SettlementMonthlyQuery.Report report) {
+        return new ConsoleViews.SettlementMonthlyView(
+                report.month(),
+                report.monthStart(),
+                report.monthEndExclusive(),
+                report.totals().stream()
+                        .map(bucket -> new ConsoleViews.SettlementMonthlyBucket(
+                                bucket.currency(),
+                                bucket.settledCount(),
+                                bucket.settledMinor(),
+                                bucket.reversedCount(),
+                                bucket.reversedMinor(),
+                                bucket.netMinor()))
+                        .toList(),
+                report.events().stream()
+                        .map(event -> new ConsoleViews.SettlementMonthlyEvent(
+                                event.batchId(),
+                                event.merchantId(),
+                                event.merchantName(),
+                                event.currency(),
+                                event.periodStart(),
+                                event.periodEnd(),
+                                event.netMinor(),
+                                event.direction(),
+                                event.batchStatus(),
+                                event.journalEntryNo(),
+                                event.reversalEntryNo(),
+                                event.occurredAt()))
+                        .toList());
     }
 
     /**

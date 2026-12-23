@@ -1061,6 +1061,57 @@ export interface SettlementMonthlyView {
   events: SettlementMonthlyEvent[]
 }
 
+/**
+ * 月度对账单快照头（ADR 0100）：一张单据 = 商户 + 币种 + 月份，只增不改。
+ * 与月报的区别：月报是查询，批次事后冲红会让历史月份的数字变化；对账单是冻结的定稿。
+ */
+export interface SettlementMonthStatementView {
+  id: string
+  merchantId: string
+  merchantName: string | null
+  currency: string
+  month: string
+  monthStart: string
+  monthEndExclusive: string
+  settledCount: number
+  settledMinor: number
+  reversedCount: number
+  reversedMinor: number
+  /** `settledMinor - reversedMinor`；只有冲红事件的月份为负。 */
+  netMinor: number
+  eventCount: number
+  generatedAt: string
+  generatedBy: string
+}
+
+/** 月度对账单的一行事件：出账或冲红，金额恒为正，方向由 `direction` 表达。 */
+export interface SettlementMonthStatementItemRow {
+  lineNo: number
+  direction: 'SETTLE' | 'REVERSE'
+  batchId: string
+  batchStatus: 'SETTLED' | 'REVERSED'
+  currency: string
+  periodStart: string
+  periodEnd: string
+  netMinor: number
+  journalEntryNo: string | null
+  reversalEntryNo: string | null
+  occurredAt: string
+}
+
+export interface SettlementMonthStatementDetailView {
+  statement: SettlementMonthStatementView
+  items: SettlementMonthStatementItemRow[]
+}
+
+export interface GenerateMonthStatementInput {
+  /** 商户用户忽略此字段（归属取登录态），管理员必填。 */
+  merchantId?: string
+  currency: string
+  /** `YYYY-MM`，必填：对账单是对某个已结束月份的定稿，不猜当前月。 */
+  month: string
+}
+
 export interface SettlementQuery {
   merchantId?: string
   status?: string

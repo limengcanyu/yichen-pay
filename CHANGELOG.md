@@ -13,6 +13,15 @@
 
 ### 变更
 
+- M64-2 月度对账单（ADR 0100）：月报是查询，批次事后冲红会让历史月份的数字变化，而商户月底发给财务的单据
+  不能变。新增 `POST`/`GET /api/console/settlements/monthly/statements`、
+  `GET /api/console/month-statements/{id}` 与 `/export.csv`，把某月某币种的口径冻结成一张只增不改的快照
+  （一张单据 = 商户 + 币种 + 月份）。**口径不复制**：月报的归月 SQL 抽成共享的 `SettlementMonthlyQuery`，
+  月报与对账单走同一段 SQL。幂等靠事件指纹（事件数、出账合计、冲红合计），内容没变时返回既有那份、
+  数字变了才补发；该月该币种没有净额大于 0 的批次时 409，不出全零空单；`month` 必填不猜当前月；
+  明细一行一条事件、CSV 带 BOM；登录即用并按租户切片，商户用户归属取登录态，管理员必须显式传商户，
+  生成写审计 `SETTLEMENT_MONTH_STATEMENT`。控制台结算页的月报抽屉底部新增「月度对账单」小节
+  （币种选择、生成、历史列表、下载 CSV）。不做结账锁月
 - M64-1 结算月报（ADR 0099）：新增 `GET /api/console/settlements/monthly?month=YYYY-MM` 与
   `GET /api/console/settlements/monthly/export.csv`，把跨批次的资金流按月汇总，回答商户月底那句
   「这个月总共结了多少、含哪几批、有没有退回来的」。**查询不是凭证**：月报随批次状态变化，要发给商户的

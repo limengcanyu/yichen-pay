@@ -384,6 +384,81 @@
         跨月冲红会让同一批次出现两次：出账算在出账那个月，冲红算在冲红那个月。净额为 0
         的批次不产生凭证，不进月报。
       </div>
+
+      <div class="section-head monthly-statement-head">
+        <span>月度对账单（把上面这个月冻结成发给商户的定稿）</span>
+        <div class="monthly-statement-bar">
+          <el-select
+            v-model="statementCurrency"
+            placeholder="币种"
+            style="width: 120px"
+            filterable
+            allow-create
+          >
+            <el-option
+              v-for="bucket in monthlyView?.totals ?? []"
+              :key="bucket.currency"
+              :label="bucket.currency"
+              :value="bucket.currency"
+            />
+          </el-select>
+          <el-button
+            type="primary"
+            size="small"
+            :loading="generatingStatement"
+            @click="generateStatement"
+          >
+            生成对账单
+          </el-button>
+        </div>
+      </div>
+      <el-table :data="monthStatements" empty-text="这个月还没出过对账单" size="small">
+        <el-table-column label="对账单号" min-width="170">
+          <template #default="{ row }">
+            <span class="mono">{{ row.id }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="月份" width="100">
+          <template #default="{ row }">{{ row.month }}</template>
+        </el-table-column>
+        <el-table-column label="币种" width="80">
+          <template #default="{ row }">{{ row.currency }}</template>
+        </el-table-column>
+        <el-table-column label="净额" width="150" align="right">
+          <template #default="{ row }">
+            <span class="mono" :class="{ negative: row.netMinor < 0 }">
+              {{ formatAmount(row.netMinor, row.currency) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="事件" width="90" align="right">
+          <template #default="{ row }">
+            <span class="cell-sub">出账 {{ row.settledCount }} / 冲红 {{ row.reversedCount }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="商户" min-width="160">
+          <template #default="{ row }">
+            <div>{{ row.merchantName || '-' }}</div>
+            <div class="cell-sub mono muted">{{ row.merchantId }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="生成时间" min-width="170">
+          <template #default="{ row }">
+            <span class="time">{{ formatTime(row.generatedAt) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="110" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="downloadMonthStatement(row.id)"
+              >下载 CSV</el-button
+            >
+          </template>
+        </el-table-column>
+      </el-table>
+      <div class="hint">
+        对账单只增不改：内容没变时重复点「生成」拿回的是同一份；该批次事后冲红、数字变了才会补发新的一份，
+        历史那份保持原样——商户拿到的数不会在月底被改掉。该月该币种没有结算资金时后端直接拒绝。
+      </div>
     </el-drawer>
 
     <el-dialog v-model="generateVisible" title="生成结算批次" width="520px">
@@ -443,6 +518,9 @@ import {
   getSettlementMonthly,
   listSettlementStatements,
   downloadSettlementMonthlyCsv,
+  generateMonthStatement,
+  listMonthStatements,
+  downloadMonthStatementCsv,
   reverseSettlement,
   settleSettlement,
   voidSettlement
@@ -452,6 +530,7 @@ import type {
   Settlement,
   SettlementDetailView,
   SettlementMonthlyView,
+  SettlementMonthStatementView,
   SettlementStatement,
   GenerateSettlementInput
 } from '@/api/types'
@@ -589,6 +668,9 @@ async function loadMonthly(): Promise<void> {
       monthly.month,
       isAdmin.value && monthly.merchantId ? monthly.merchantId.trim() : undefined
     )
+    // 月报和它对账单历史总是一起看：换月份/商户时两边同时刷新，避免看到别的月的单据。
+    statementCurrency.value = monthlyView.value.totals[0]?.currency ?? 'CNY'
+    await loadMonthStatements()
   } catch (error) {
     monthlyView.value = null
     ElMessage.error(errorMessage(error))
@@ -603,6 +685,60 @@ async function downloadMonthly(): Promise<void> {
       monthly.month,
       isAdmin.value && monthly.merchantId ? monthly.merchantId.trim() : undefined
     )
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+/**
+ * 月度对账单（ADR 0100）：月报是查询，对账单是快照。生成后只增不改，
+ * 所以徽标的月份和币种必须由运营显式选定，不跟着月报筛选器漂。
+ */
+const statementCurrency = ref('CNY')
+const monthStatements = ref<SettlementMonthStatementView[]>([])
+const generatingStatement = ref(false)
+
+async function loadMonthStatements(): Promise<void> {
+  try {
+    monthStatements.value = await listMonthStatements({
+      month: monthly.month,
+      merchantId: isAdmin.value && monthly.merchantId ? monthly.merchantId.trim() : undefined,
+      limit: 20
+    })
+  } catch (error) {
+    monthStatements.value = []
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+async function generateStatement(): Promise<void> {
+  if (!monthly.month) {
+    ElMessage.warning('先选月份')
+    return
+  }
+  if (!statementCurrency.value) {
+    ElMessage.warning('先选币种')
+    return
+  }
+  generatingStatement.value = true
+  try {
+    const detail = await generateMonthStatement({
+      merchantId: isAdmin.value && monthly.merchantId ? monthly.merchantId.trim() : undefined,
+      currency: statementCurrency.value,
+      month: monthly.month
+    })
+    ElMessage.success(`对账单 ${detail.statement.id} 已就绪（${detail.items.length} 条事件）`)
+    await loadMonthStatements()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    generatingStatement.value = false
+  }
+}
+
+async function downloadMonthStatement(statementId: string): Promise<void> {
+  try {
+    await downloadMonthStatementCsv(statementId)
   } catch (error) {
     ElMessage.error(errorMessage(error))
   }
@@ -818,6 +954,17 @@ onMounted(load)
   justify-content: space-between;
   margin: 20px 0 8px;
   font-weight: 600;
+}
+
+.monthly-statement-head {
+  margin-top: 28px;
+}
+
+.monthly-statement-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
 }
 
 .monthly-bar {

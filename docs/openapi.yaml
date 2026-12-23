@@ -3253,6 +3253,129 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/settlements/monthly/statements:
+    post:
+      tags: [控制台]
+      summary: 生成月度对账单
+      description: '把月报在该月的口径冻结成一张快照（ADR 0100）：一张单据 = 商户 + 币种 + 月份，
+        生成后只增不改，之后批次冲红不会改动已发出的那份。取数口径与月报共用同一段 SQL。
+        内容没变时按事件指纹（事件数、出账合计、冲红合计）返回既有那一份，数字变了才补发新的一份。
+        该月该币种没有净额大于 0 的批次时 409，不产出全零空单。商户用户的 merchantId 取登录态
+        （请求体里的值被忽略），管理员必须显式指定。写审计 `SETTLEMENT_MONTH_STATEMENT`。'
+      operationId: consoleGenerateSettlementMonthStatement
+      security:
+        - ConsoleSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateMonthStatementRequest'
+      responses:
+        '201':
+          description: 新生成或幂等返回的既有单据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementMonthStatementDetailView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 该月该币种没有可出单的结算资金
+    get:
+      tags: [控制台]
+      summary: 月度对账单历史
+      description: '同商户、同月、同币种的历史单据，生成时间倒序：最新一份是当前口径，更早的是当时口径。
+        登录即可调用，按租户切片；管理员可传 merchantId 收窄，商户不存在 404。只读，不写审计。'
+      operationId: consoleListSettlementMonthStatements
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: merchantId
+          in: query
+          required: false
+          schema: {type: string}
+          description: 商户号；商户用户忽略此参数，只看本商户
+        - name: month
+          in: query
+          required: false
+          schema: {type: string, example: '2026-12'}
+          description: '月份 `YYYY-MM`，省略则不按月过滤'
+        - name: currency
+          in: query
+          required: false
+          schema: {type: string, example: CNY}
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, default: 20, minimum: 1, maximum: 200}
+      responses:
+        '200':
+          description: 单据列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettlementMonthStatementView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/month-statements/{statementId}:
+    get:
+      tags: [控制台]
+      summary: 月度对账单详情
+      description: '快照头 + 事件行。越权与不存在统一 404（对账单是商户自己的账）。'
+      operationId: consoleSettlementMonthStatementDetail
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: statementId
+          in: path
+          required: true
+          schema: {type: string, example: MS-1A2B3C4D}
+      responses:
+        '200':
+          description: 单据详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementMonthStatementDetailView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/console/month-statements/{statementId}/export.csv:
+    get:
+      tags: [控制台]
+      summary: 导出月度对账单 CSV
+      description: 一行一条事件，元信息（单据号、商户、月份、币种、期间、方向、批次状态、凭证号）逐行冗余，
+        金额保持最小货币单位，带 UTF-8 BOM；任何一行脱离上下文也能自己解释（ADR 0100 决策 5）。
+      operationId: consoleExportSettlementMonthStatementCsv
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: statementId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: CSV 文件
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/settlements/{batchId}:
     get:
       tags: [控制台]
@@ -5439,6 +5562,73 @@ components:
           description: 当月事件流，发生时间倒序；同一批次可能出现两次（出账 + 跨月冲红）
           items:
             $ref: '#/components/schemas/SettlementMonthlyEvent'
+    GenerateMonthStatementRequest:
+      type: object
+      required: [currency, month]
+      properties:
+        merchantId:
+          type: string
+          description: 商户号；商户用户忽略此字段（归属取登录态），管理员必填
+        currency: {type: string, example: CNY}
+        month:
+          type: string
+          example: '2026-12'
+          description: '月份 `YYYY-MM`，必填：对账单是对某个已结束月份的定稿，不猜当前月'
+    SettlementMonthStatementView:
+      type: object
+      description: 月度对账单快照头（ADR 0100）：一张单据 = 商户 + 币种 + 月份，只增不改。
+      required:
+        [id, merchantId, currency, month, monthStart, monthEndExclusive, settledCount, settledMinor,
+         reversedCount, reversedMinor, netMinor, eventCount, generatedAt, generatedBy]
+      properties:
+        id: {type: string, example: MS-1A2B3C4D}
+        merchantId: {type: string}
+        merchantName: {type: string, description: 实时取商户名，仅用于展示，不进快照}
+        currency: {type: string}
+        month: {type: string, description: '`YYYY-MM`'}
+        monthStart: {type: string, format: date}
+        monthEndExclusive: {type: string, format: date}
+        settledCount: {type: integer}
+        settledMinor: {type: integer, format: int64}
+        reversedCount: {type: integer}
+        reversedMinor: {type: integer, format: int64}
+        netMinor:
+          type: integer
+          format: int64
+          description: 'settledMinor - reversedMinor；只有冲红事件的月份为负'
+        eventCount: {type: integer, description: 事件行数，等于 settledCount + reversedCount}
+        generatedAt: {type: string, format: date-time}
+        generatedBy: {type: string}
+    SettlementMonthStatementItemRow:
+      type: object
+      description: 月度对账单的一行事件：出账或冲红，金额恒为正，方向由 direction 表达。
+      required: [lineNo, direction, batchId, batchStatus, currency, periodStart, periodEnd, netMinor, occurredAt]
+      properties:
+        lineNo: {type: integer, description: 行号，从 1 连续递增}
+        direction:
+          type: string
+          enum: [SETTLE, REVERSE]
+        batchId: {type: string}
+        batchStatus:
+          type: string
+          enum: [SETTLED, REVERSED]
+        currency: {type: string}
+        periodStart: {type: string, format: date}
+        periodEnd: {type: string, format: date}
+        netMinor: {type: integer, format: int64}
+        journalEntryNo: {type: string, nullable: true}
+        reversalEntryNo: {type: string, nullable: true}
+        occurredAt: {type: string, format: date-time}
+    SettlementMonthStatementDetailView:
+      type: object
+      required: [statement, items]
+      properties:
+        statement:
+          $ref: '#/components/schemas/SettlementMonthStatementView'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementMonthStatementItemRow'
     SettlementStatementItemRow:
       type: object
       description: 对账单明细行：一条账本凭证，金额恒为正，方向由 kind 表达。

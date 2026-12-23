@@ -16,7 +16,10 @@ const {
   statementGenerateMock,
   statementDownloadMock,
   monthlyMock,
-  monthlyCsvMock
+  monthlyCsvMock,
+  monthStatementListMock,
+  monthStatementGenerateMock,
+  monthStatementCsvMock
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   detailMock: vi.fn(),
@@ -29,7 +32,10 @@ const {
   statementGenerateMock: vi.fn(),
   statementDownloadMock: vi.fn(),
   monthlyMock: vi.fn(),
-  monthlyCsvMock: vi.fn()
+  monthlyCsvMock: vi.fn(),
+  monthStatementListMock: vi.fn(),
+  monthStatementGenerateMock: vi.fn(),
+  monthStatementCsvMock: vi.fn()
 }))
 
 vi.mock('vue-router', () => ({
@@ -50,6 +56,9 @@ vi.mock('@/api/console', () => ({
   downloadSettlementStatementCsv: statementDownloadMock,
   getSettlementMonthly: monthlyMock,
   downloadSettlementMonthlyCsv: monthlyCsvMock,
+  listMonthStatements: monthStatementListMock,
+  generateMonthStatement: monthStatementGenerateMock,
+  downloadMonthStatementCsv: monthStatementCsvMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -161,6 +170,24 @@ function monthlyDrawer(wrapper: ReturnType<typeof mountView>) {
     .find((item) => item.props('title') === '结算月报')!
 }
 
+const monthStatement = {
+  id: 'MS-1',
+  merchantId: 'MRC-A',
+  merchantName: '甲商户',
+  currency: 'CNY',
+  month: '2026-12',
+  monthStart: '2026-12-01',
+  monthEndExclusive: '2027-01-01',
+  settledCount: 2,
+  settledMinor: 50000,
+  reversedCount: 1,
+  reversedMinor: 12000,
+  netMinor: 38000,
+  eventCount: 3,
+  generatedAt: '2026-12-31T10:00:00Z',
+  generatedBy: 'admin'
+}
+
 describe('SettlementListView', () => {
   beforeEach(() => {
     listMock.mockReset().mockResolvedValue([draft, negative])
@@ -175,6 +202,9 @@ describe('SettlementListView', () => {
     statementDownloadMock.mockReset()
     monthlyMock.mockReset()
     monthlyCsvMock.mockReset()
+    monthStatementListMock.mockReset().mockResolvedValue([])
+    monthStatementGenerateMock.mockReset()
+    monthStatementCsvMock.mockReset()
   })
 
   it('首屏拉取批次并展示期间、净额、凭证数与状态', async () => {
@@ -676,5 +706,77 @@ describe('SettlementListView', () => {
 
     expect(detailMock).toHaveBeenCalledWith('STL-1')
     expect(statementListMock).toHaveBeenCalledWith('STL-1')
+  })
+  it('打开月报时顺带拉当月对账单历史：查询与定稿在同一个抽屉里', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementListMock.mockResolvedValue([monthStatement])
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementListMock).toHaveBeenCalledWith({
+      month: new Date().toISOString().slice(0, 7),
+      merchantId: undefined,
+      limit: 20
+    })
+    const drawer = monthlyDrawer(wrapper)
+    expect(drawer.text()).toContain('MS-1')
+    // 币种默认跟当月第一个币种走，避免运营在高亮 USD 的情况下给 CNY 出单
+    expect(drawer.text()).toContain('月度对账单')
+  })
+
+  it('生成对账单带上月份与币种，成功后刷新历史', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementGenerateMock.mockResolvedValue({ statement: monthStatement, items: [] })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const drawer = monthlyDrawer(wrapper)
+    const calls = monthStatementListMock.mock.calls.length
+    await drawer
+      .findAll('button')
+      .find((item) => item.text() === '生成对账单')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementGenerateMock).toHaveBeenCalledWith({
+      merchantId: undefined,
+      currency: 'CNY',
+      month: new Date().toISOString().slice(0, 7)
+    })
+    expect(monthStatementListMock.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('下载对账单 CSV 用单据号，不用当前筛选条件', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementListMock.mockResolvedValue([monthStatement])
+    monthStatementCsvMock.mockResolvedValue(undefined)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const drawer = monthlyDrawer(wrapper)
+    const tables = drawer.findAllComponents({ name: 'ElTable' })
+    const historyTable = tables[tables.length - 1]
+    await historyTable
+      .findAll('button')
+      .find((item) => item.text() === '下载 CSV')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementCsvMock).toHaveBeenCalledWith('MS-1')
   })
 })
