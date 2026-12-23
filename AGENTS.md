@@ -102,7 +102,7 @@
 | M64 | 结算月报与月度对账单 | ✅ 已完成（M64-1、M64-2） |
 | M65 | 月度对账单批量出单与打包下载 | ✅ 已完成（M65-1、M65-2） |
 | M66 | 月度对账单出单覆盖概览与动作闭环 | ✅ 已完成（M66-1、M66-2） |
-| M67 | 月度对账单与当期口径的漂移自检 | ✅ 已完成（M67-1） |
+| M67 | 月度对账单与当期口径的漂移自检 | ✅ 已完成（M67-1、M67-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -728,6 +728,20 @@ M8-M19 摘要：
   `SettlementMonthStatementDriftIntegrationTest` 4 例（MATCH 且两次查询一致、冲红后 DRIFT 且差异集恰为
   `reversedCount`/`reversedMinor`/`netMinor`/`eventCount`、全额退款归零后 GONE、权限切片 200/404/401/404），
   连跑两次同断言确认只读；设计取舍见 `docs/adr/0105-month-statement-drift.md`
+- M67-2 漂移自检的控制台呈现：纯前端，**后端与契约零改动**（复用 M67-1 的 drift 端点）。入口挂在月报抽屉
+  月度对账单表格的操作列（与「下载 CSV」并列），**一次一份、不做「全部自检」**——每份单都要重算一段归月
+  聚合，几十份就是几十次全表扫描，而运营真正要处理的是「我发现这一份不对」。用**对话框**（标题「口径自检」）
+  而非抽屉或行内展开：抽屉在本页已承载月报，行内展开会让表格高度随结论反复跳动，而结论本身是「三态之一
+  + 至多六行差异」。三态呈现：`MATCH` 只给成功条**不渲染差异表**（同等数字并排两遍没有信息量）；`DRIFT`
+  给警示 + 三列表（`项目` / `单据` / `当期`），只列 `fields` 里出现的项，金额走 `formatAmount(minor, currency)`、
+  笔数出整数，字段名映中文（`DRIFT_FIELD_LABELS`，未知字段回退原名，后端加项前端不崩），**不画方向箭头**；
+  `GONE` 给红色警示 + 「单据本身仍然有效」的说明。**不放写按钮**：补发与否取决于商户是否已收到旧单，
+  处置走月报里的重新生成。打开即查、`@closed` 清空（防下次打开闪上一份的结论）；`driftStatementId` 记当前单号
+  让按钮只在该行转圈，`driftLoading` 为真时直接 return，防连点并发。`api/types.ts` 加
+  `SettlementMonthStatementDriftTotals` / `...DriftField` / `...DriftView`，`api/console.ts` 加
+  `getMonthStatementDrift`；测试 `SettlementListView.spec.ts` 3 例（MATCH 无差异表、DRIFT 四行且金额格式化
+  与「出账笔数」不出现、GONE 红色警示无差异表），对话框一律按 `title === '口径自检'` 定位；设计取舍见
+  `docs/adr/0106-statement-drift-console.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**

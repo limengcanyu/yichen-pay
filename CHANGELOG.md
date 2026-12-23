@@ -13,6 +13,11 @@
 
 ### 变更
 
+- M67-2 漂移自检的控制台呈现（ADR 0106）：月报抽屉里每份月度对账单的操作列加「自检」，打开「口径自检」
+  对话框——一次一份、打开即查、关闭即清。`MATCH` 只给「与当期月报一致」成功条**不渲染差异表**；
+  `DRIFT` 给「项目/单据/当期」三列差异表，只列不一致项、金额按币种格式化、不画方向箭头；
+  `GONE` 给红色警示并说明单据仍然有效。不放写按钮，补发走月报里的重新生成。后端与契约零改动（复用 ADR 0105
+  的端点）；测试 `SettlementListView.spec.ts` 3 例
 - M67-1 月度对账单与当期口径的漂移自检（ADR 0105）：新增
   `GET /api/console/month-statements/{statementId}/drift`，按快照里的 `monthStart`/`monthEndExclusive` 与当前
   时区重算当期同口径现值，与快照比 `settledCount`/`settledMinor`/`reversedCount`/`reversedMinor`/`netMinor`/

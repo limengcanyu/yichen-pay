@@ -108,7 +108,8 @@
 | [0102](0102-settlement-month-statement-export-bundle.md) | 月度对账单批量打包：一个 zip 一份索引 + 每单一 CSV、每商户只打最新一份、币种必填不混币、空集 404 超量 400、只读但记审计（M65-2） | 已采纳 |
 | [0103](0103-settlement-month-statement-coverage.md) | 出单覆盖概览：应当出的单与已出的单并列比对、四态（缺失/多版本/额外/已覆盖）、异常优先排序、复用月报归月 SQL、空集 200 不 404、只读不审计（M66-1） | 已采纳 |
 | [0104](0104-coverage-actions.md) | 覆盖表动作闭环：不新增端点复用 batch 与 list、补出单按 `statementCount=0` 分配、SKIPPED 当口径漂移告警、看版本行内展开不跳页、不给冲红作废（M66-2） | 已采纳 |
-| [0105](0105-month-statement-drift.md) | 月度对账单漂移自检：三态 MATCH/DRIFT/GONE、五项逐项报表、复用归月 SQL、月份边界取快照时区取当前配置、不提供修正快照（M67-1） | 已采纳 |
+| [0105](0105-month-statement-drift.md) | 月度对账单漂移自检：三态 MATCH/DRIFT/GONE、六项逐项比对只列不一致、复用归月 SQL、月份边界取快照时区取当前配置、只读不修正快照（M67-1） | 已采纳 |
+| [0106](0106-statement-drift-console.md) | 漂移自检的控制台呈现：入口挂单据行、一次一份不做批量、用对话框、三态各自呈现、差异两列并排不判方向、不给重新出单（M67-2） | 已采纳 |
 
 ## 约定
 

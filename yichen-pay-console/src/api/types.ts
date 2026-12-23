@@ -1164,6 +1164,38 @@ export interface SettlementMonthStatementCoverage {
   rows: SettlementMonthStatementCoverageRow[]
 }
 
+/** 漂移自检的一侧数字（ADR 0105）：字段与单据同名。 */
+export interface SettlementMonthStatementDriftTotals {
+  settledCount: number
+  settledMinor: number
+  reversedCount: number
+  reversedMinor: number
+  netMinor: number
+  eventCount: number
+}
+
+/** 一项不一致：字段名 + 快照值 + 当期值；`MATCH` 时清单为空。 */
+export interface SettlementMonthStatementDriftField {
+  field: string
+  stored: number
+  current: number
+}
+
+/**
+ * 单据与当期口径的漂移（ADR 0105）：`MATCH` 六项全等 / `DRIFT` 数字变了 / `GONE` 当期已无事件。
+ * `GONE` 时 `current` 为 null。
+ */
+export interface SettlementMonthStatementDriftView {
+  statementId: string
+  merchantId: string
+  month: string
+  currency: string
+  status: 'MATCH' | 'DRIFT' | 'GONE'
+  stored: SettlementMonthStatementDriftTotals
+  current: SettlementMonthStatementDriftTotals | null
+  fields: SettlementMonthStatementDriftField[]
+}
+
 export interface GenerateMonthStatementBatchInput {
   currency: string
   /** `YYYY-MM`，必填。 */

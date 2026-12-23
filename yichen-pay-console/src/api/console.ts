@@ -56,6 +56,7 @@ import type {
   SettlementMonthlyView,
   SettlementMonthStatementDetailView,
   SettlementMonthStatementCoverage,
+  SettlementMonthStatementDriftView,
   SettlementMonthStatementView,
   SettlementMonthStatementBatchView,
   GenerateMonthStatementInput,
@@ -836,6 +837,16 @@ export async function getMonthStatement(
 ): Promise<SettlementMonthStatementDetailView> {
   const { data } = await http.get<SettlementMonthStatementDetailView>(
     `/month-statements/${encodeURIComponent(statementId)}`
+  )
+  return data
+}
+
+/** 单据漂移自检（ADR 0105）：只读，重算当期口径与快照比，三态 MATCH / DRIFT / GONE。 */
+export async function getMonthStatementDrift(
+  statementId: string
+): Promise<SettlementMonthStatementDriftView> {
+  const { data } = await http.get<SettlementMonthStatementDriftView>(
+    `/month-statements/${encodeURIComponent(statementId)}/drift`
   )
   return data
 }

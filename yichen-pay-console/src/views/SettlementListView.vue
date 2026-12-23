@@ -456,10 +456,17 @@
             <span class="time">{{ formatTime(row.generatedAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column label="操作" width="160" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="downloadMonthStatement(row.id)"
               >下载 CSV</el-button
+            >
+            <el-button
+              link
+              type="primary"
+              :loading="driftLoading && driftStatementId === row.id"
+              @click="openDrift(row)"
+              >自检</el-button
             >
           </template>
         </el-table-column>
@@ -469,6 +476,7 @@
         历史那份保持原样——商户拿到的数不会在月底被改掉。该月该币种没有结算资金时后端直接拒绝。
         「打包下载」一次取走这个月该币种的全部对账单：一个 zip 里一份索引 + 每单一 CSV，
         同一商户只放最新那一份，月末发给几十家商户不用一个个点。
+        「自检」比这一份与当期月报：快照出单之后批次又冲红过，两边就会不一样——单据本身不用改。
       </div>
     </el-drawer>
 
@@ -583,6 +591,66 @@
         异常排在最前面，打开第一屏就是待办；它只读不落库，出单、冲红、补发都会让它跟着变。
         缺失行可直接补出单（单户提交，结论会报四个计数，跳过即口径不一致），有单的行可看版本。
       </div>
+    </el-dialog>
+
+    <el-dialog v-model="driftVisible" title="口径自检" width="620px" @closed="resetDrift">
+      <div v-loading="driftLoading" class="drift-body">
+        <template v-if="drift">
+          <div class="drift-head">
+            <span class="mono">{{ drift.statementId }}</span>
+            <span class="cell-sub mono">{{ drift.merchantId }}</span>
+            <span class="cell-sub">{{ drift.month }} · {{ drift.currency }}</span>
+          </div>
+          <el-alert
+            v-if="drift.status === 'MATCH'"
+            type="success"
+            :closable="false"
+            show-icon
+            title="这份单与当期月报一致（六项全等）"
+          />
+          <template v-else-if="drift.status === 'GONE'">
+            <el-alert
+              type="error"
+              :closable="false"
+              show-icon
+              title="当期这个商户这个月这个币种已经没有任何事件"
+            />
+            <div class="hint">
+              单据是出单那一刻的快照，不跟着后面发生的事改；这一份仍然有效，只是当月已无资金流可对。
+            </div>
+          </template>
+          <template v-else>
+            <el-alert
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="`快照之后有 ${drift.fields.length} 项与当期月报不同`"
+            />
+            <el-table :data="drift.fields" size="small" class="drift-table">
+              <el-table-column label="项目" min-width="120">
+                <template #default="{ row }">{{ driftFieldLabel(row.field) }}</template>
+              </el-table-column>
+              <el-table-column label="单据" width="150" align="right">
+                <template #default="{ row }">
+                  <span class="mono">{{ driftFieldValue(row.field, row.stored) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="当期" width="150" align="right">
+                <template #default="{ row }">
+                  <span class="mono">{{ driftFieldValue(row.field, row.current) }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+            <div class="hint">
+              差异不是错误：单据只增不改，冲红、补退款、补录都会让当期数字变。要不要补发新的一份，
+              取决于商户是否已经收到旧单——这一步交给月报里的重新生成。
+            </div>
+          </template>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="driftVisible = false">关闭</el-button>
+      </template>
     </el-dialog>
 
     <el-dialog v-model="batchVisible" title="批量生成月度对账单" width="760px">
@@ -719,6 +787,7 @@ import {
   listMonthStatements,
   downloadMonthStatementBundle,
   getMonthStatementCoverage,
+  getMonthStatementDrift,
   downloadMonthStatementCsv,
   reverseSettlement,
   settleSettlement,
@@ -732,6 +801,7 @@ import type {
   SettlementMonthStatementView,
   SettlementMonthStatementBatchView,
   SettlementMonthStatementCoverage,
+  SettlementMonthStatementDriftView,
   SettlementStatement,
   GenerateSettlementInput
 } from '@/api/types'
@@ -1179,6 +1249,61 @@ async function downloadStatementBundle(): Promise<void> {
   }
 }
 
+/* ---- 口径自检（ADR 0106）：一次一份，打开即查、关闭即清 ---- */
+const driftVisible = ref(false)
+const driftLoading = ref(false)
+const drift = ref<SettlementMonthStatementDriftView | null>(null)
+/** 正在自检的单号：按钮只在这一行转圈，也防止连点同一行并发发请求。 */
+const driftStatementId = ref('')
+
+/** 字段名到中文列名；后端加了新项就回退原样显示，前端不崩。 */
+const DRIFT_FIELD_LABELS: Record<string, string> = {
+  settledCount: '出账笔数',
+  settledMinor: '出账金额',
+  reversedCount: '冲红笔数',
+  reversedMinor: '冲红金额',
+  netMinor: '净额',
+  eventCount: '事件总数'
+}
+
+/** 金额字段要按币种格式化，笔数字段直接出整数。 */
+const DRIFT_AMOUNT_FIELDS = new Set(['settledMinor', 'reversedMinor', 'netMinor'])
+
+function driftFieldLabel(field: string): string {
+  return DRIFT_FIELD_LABELS[field] ?? field
+}
+
+function driftFieldValue(field: string, value: number): string {
+  if (!drift.value) {
+    return String(value)
+  }
+  return DRIFT_AMOUNT_FIELDS.has(field) ? formatAmount(value, drift.value.currency) : String(value)
+}
+
+async function openDrift(row: SettlementMonthStatementView): Promise<void> {
+  if (driftLoading.value) {
+    return
+  }
+  driftStatementId.value = row.id
+  drift.value = null
+  driftVisible.value = true
+  driftLoading.value = true
+  try {
+    drift.value = await getMonthStatementDrift(row.id)
+  } catch (error) {
+    driftVisible.value = false
+    ElMessage.error(errorMessage(error))
+  } finally {
+    driftLoading.value = false
+  }
+}
+
+/** 关闭即清：下一次打开不闪上一份单的结论。 */
+function resetDrift(): void {
+  drift.value = null
+  driftStatementId.value = ''
+}
+
 async function downloadMonthStatement(statementId: string): Promise<void> {
   try {
     await downloadMonthStatementCsv(statementId)
@@ -1433,6 +1558,22 @@ onMounted(load)
   margin-top: 12px;
   padding-top: 8px;
   border-top: 1px dashed var(--el-border-color);
+}
+
+.drift-body {
+  min-height: 96px;
+}
+
+.drift-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+
+.drift-table {
+  margin-top: 10px;
 }
 
 .batch-skipped {

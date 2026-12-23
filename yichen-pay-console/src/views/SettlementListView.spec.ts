@@ -22,7 +22,8 @@ const {
   monthStatementBatchMock,
   monthStatementCsvMock,
   monthStatementBundleMock,
-  monthStatementCoverageMock
+  monthStatementCoverageMock,
+  monthStatementDriftMock
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   detailMock: vi.fn(),
@@ -41,7 +42,8 @@ const {
   monthStatementBatchMock: vi.fn(),
   monthStatementCsvMock: vi.fn(),
   monthStatementBundleMock: vi.fn(),
-  monthStatementCoverageMock: vi.fn()
+  monthStatementCoverageMock: vi.fn(),
+  monthStatementDriftMock: vi.fn()
 }))
 
 vi.mock('vue-router', () => ({
@@ -67,6 +69,7 @@ vi.mock('@/api/console', () => ({
   generateMonthStatementBatch: monthStatementBatchMock,
   downloadMonthStatementBundle: monthStatementBundleMock,
   getMonthStatementCoverage: monthStatementCoverageMock,
+  getMonthStatementDrift: monthStatementDriftMock,
   downloadMonthStatementCsv: monthStatementCsvMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -1222,5 +1225,134 @@ describe('SettlementListView', () => {
       merchantIds: ['MRC-A', 'MRC-B', 'MRC-A']
     })
     expect(dialog.text()).toContain('复用 2')
+  })
+
+  /*
+   * 口径自检（ADR 0106）：入口挂在单据行、一次一份、三态各自呈现。
+   * 对话框按标题「口径自检」定位——同页并存批量出单、出单覆盖等多个 ElDialog。
+   */
+  const driftTotals = {
+    settledCount: 2,
+    settledMinor: 50000,
+    reversedCount: 1,
+    reversedMinor: 12000,
+    netMinor: 38000,
+    eventCount: 3
+  }
+
+  async function openDriftDialog(wrapper: ReturnType<typeof mountView>) {
+    const drawer = monthlyDrawer(wrapper)
+    await drawer
+      .findAll('button')
+      .find((item) => item.text() === '自检')!
+      .trigger('click')
+    await flushPromises()
+    return wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((item) => item.props('title') === '口径自检')!
+  }
+
+  it('自检一致时只给成功提示，不渲染差异表', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementListMock.mockResolvedValue([monthStatement])
+    monthStatementDriftMock.mockResolvedValue({
+      statementId: 'MS-1',
+      merchantId: 'MRC-A',
+      month: '2026-12',
+      currency: 'CNY',
+      status: 'MATCH',
+      stored: driftTotals,
+      current: driftTotals,
+      fields: []
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const dialog = await openDriftDialog(wrapper)
+
+    expect(monthStatementDriftMock).toHaveBeenCalledWith('MS-1')
+    expect(dialog.text()).toContain('MS-1')
+    expect(dialog.text()).toContain('与当期月报一致')
+    // 一致时不该冒出差异表（表头「项目」）
+    expect(dialog.text()).not.toContain('项目')
+  })
+
+  it('自检漂移时逐项列出，金额按币种格式化、笔数出整数', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementListMock.mockResolvedValue([monthStatement])
+    monthStatementDriftMock.mockResolvedValue({
+      statementId: 'MS-1',
+      merchantId: 'MRC-A',
+      month: '2026-12',
+      currency: 'CNY',
+      status: 'DRIFT',
+      stored: driftTotals,
+      current: {
+        ...driftTotals,
+        reversedCount: 2,
+        reversedMinor: 20000,
+        netMinor: 30000,
+        eventCount: 4
+      },
+      fields: [
+        { field: 'reversedCount', stored: 1, current: 2 },
+        { field: 'reversedMinor', stored: 12000, current: 20000 },
+        { field: 'netMinor', stored: 38000, current: 30000 },
+        { field: 'eventCount', stored: 3, current: 4 }
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const dialog = await openDriftDialog(wrapper)
+    const text = dialog.text()
+
+    expect(text).toContain('4 项与当期月报不同')
+    expect(text).toContain('冲红笔数')
+    expect(text).toContain('冲红金额')
+    expect(text).toContain('净额')
+    // 金额走 formatAmount：元 + 两位小数 + 币种；笔数保持原值
+    expect(text).toContain('120.00 CNY')
+    expect(text).toContain('200.00 CNY')
+    expect(text).toContain('300.00 CNY')
+    // 只在差异里的项目，相等的（出账笔数）不出现
+    expect(text).not.toContain('出账笔数')
+  })
+
+  it('当期已无事件时给红色警示，不给差异表', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementListMock.mockResolvedValue([monthStatement])
+    monthStatementDriftMock.mockResolvedValue({
+      statementId: 'MS-1',
+      merchantId: 'MRC-A',
+      month: '2026-12',
+      currency: 'CNY',
+      status: 'GONE',
+      stored: driftTotals,
+      current: null,
+      fields: []
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const dialog = await openDriftDialog(wrapper)
+
+    expect(dialog.text()).toContain('已经没有任何事件')
+    expect(dialog.text()).not.toContain('项目')
   })
 })
