@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### 新增
+
+- M71-1 普通支付单悬置的渠道回查（ADR 0112）：`PaymentRecoverJob` 扫 `invoice_id IS NULL` 且
+  `status='PAYING'` 且 `provider` 非空的单，安静 24 小时后按订单号只读回查渠道（`queryCharge`），
+  成功走 `applyNotification` 补账本与 Outbox、失败走 `markFailed` 关单；超 7 天窗口只计入
+  Gauge `yichen.payments.recover.parked` 交人工核对。**只回查不重放**——普通支付的渠道创建没带
+  幂等键，重放等于二次下单。独立开关 `yichen.payment.recover.enabled`（默认关闭）与独立 cron，
+  不挂在订阅计费调度上；与扣款收口按 `invoice_id` 严格互斥
+
 ### 修复
 
 - 镜像构建的依赖下载韧性（ADR 0109）：`Dockerfile` 去掉 `/root/.npm` 缓存挂载——它寄生在 CI 的 gha

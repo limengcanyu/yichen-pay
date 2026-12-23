@@ -417,6 +417,37 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 - 超过 24 小时或缺支付方式的单不再重放，改走渠道只读回查（Stripe `metadata.orderNo` 反查
   PaymentIntent），既不重复扣款也不按金额猜；回查收敛的单不计入 `parked`
 
+### 普通支付单悬置回查
+
+与上面的「结果未知收口」互补但**不复用**同一个开关：独立 `yichen.payment.recover.enabled`
+（默认 `false`）与独立 cron `yichen.payment.recover.cron`（默认每两小时第 20 分，时区
+`yichen.payment.zone`）。参数：`recover.after-hours`（安静期，默认 24）、`recover.window-days`
+（回查窗口，默认 7）、`recover.batch-size`（单批条数，默认 20）。
+
+它只扫 `invoice_id IS NULL` 且 `status='PAYING'` 且 `provider` 非空的单，**只回查、绝不重放**——
+普通支付的渠道创建没带幂等键，重放等于二次下单。因此这个任务的价值全在「webhook 丢了但钱已经收了」
+这一类：渠道侧成功、本地永远 `PAYING`，账上没有这笔钱。
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_payments_recover_succeeded_total` | Counter | 回查渠道确认为成功的普通支付单数 |
+| `yichen_payments_recover_failed_total` | Counter | 回查渠道确认为失败的普通支付单数 |
+| `yichen_payments_recover_still_unknown_total` | Counter | 渠道侧仍无定论、保留 `PAYING` 的单数 |
+| `yichen_payments_recover_failures_total` | Counter | 回查渠道抛异常的单数 |
+| `yichen_payments_recover_parked` | Gauge | 超出回查窗口仍停在 `PAYING` 的普通支付单数 |
+
+排障要点：
+
+- `recover.succeeded` 大于 0 就是 webhook 正在丢的信号：先查 `yichen.outbox.events{status="DEAD"}`、
+  端点可达性与验签密钥是否轮换过，而不是把它当正常收敛
+- `recover.failed` 收口的是用户在渠道侧放弃、意图过期的单，属于自动关单，不需要人工介入
+- `recover.still_unknown` 反复涨而 `scanned` 不降：渠道回查接口不可用，或渠道不支持按订单号反查
+  （`queryCharge` 默认返回空），此时该任务对此渠道实际无收益
+- Gauge `recover.parked` 大于 0：超 7 天仍查无定论，只能人工在渠道后台核对。加大窗口只是把问题延后，
+  不解决渠道侧根本没有记录这件事
+- 这个任务**不改写 `updated_at`**，所以仍未知的单会在窗口内每轮被查一次；这是有意为之，
+  touch 一次会让它永远停在下界附近反复入选
+
 ### 限流与审计
 
 | 指标 | 类型 | 含义 |

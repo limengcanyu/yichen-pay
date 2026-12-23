@@ -62,6 +62,18 @@ public interface PaymentOrderRepository {
     /** 统计已超过重放窗口、仍停在 {@code PAYING} 的扣款单数量，用于告警与人工核对。 */
     long countUnknownChargesBefore(Instant updatedAtBefore);
 
+    /**
+     * 查询需要回查渠道确认的普通支付单（ADR 0112）：不关联账单、状态 {@code PAYING}、
+     * 已有渠道归属，更新时间落在 {@code (updatedAtOrAfter, updatedAtOrBefore]} 内，按更新时间升序。
+     * <p>
+     * 区间上界用于保证单已「安静」够久，下界用于放弃超过回查窗口的历史单；普通支付单没有幂等键，
+     * 只能只读回查，绝不重放。
+     */
+    List<PaymentOrder> findRecoverablePayments(Instant updatedAtOrBefore, Instant updatedAtOrAfter, int limit);
+
+    /** 统计已超出回查窗口、仍停在 {@code PAYING} 的普通支付单数量，需人工在渠道后台核对。 */
+    long countRecoverableParked(Instant updatedAtBefore);
+
     /** 查询账单的在途支付单（{@code CREATED} / {@code PAYING}）。 */
     Optional<PaymentOrder> findActiveByInvoiceId(String invoiceId);
 

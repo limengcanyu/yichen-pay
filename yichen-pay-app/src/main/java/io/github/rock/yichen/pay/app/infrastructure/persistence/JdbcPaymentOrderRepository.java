@@ -161,6 +161,41 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
+    public List<PaymentOrder> findRecoverablePayments(Instant updatedAtOrBefore, Instant updatedAtOrAfter, int limit) {
+        return jdbc.sql(
+                        """
+                        SELECT * FROM payment_order
+                        WHERE invoice_id IS NULL
+                          AND status = 'PAYING'
+                          AND provider IS NOT NULL
+                          AND updated_at <= :before
+                          AND updated_at > :after
+                        ORDER BY updated_at
+                        LIMIT :limit
+                        """)
+                .param("before", Timestamp.from(updatedAtOrBefore))
+                .param("after", Timestamp.from(updatedAtOrAfter))
+                .param("limit", limit)
+                .query((rs, rowNum) -> map(rs))
+                .list();
+    }
+
+    @Override
+    public long countRecoverableParked(Instant updatedAtBefore) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM payment_order
+                        WHERE invoice_id IS NULL
+                          AND status = 'PAYING'
+                          AND provider IS NOT NULL
+                          AND updated_at <= :before
+                        """)
+                .param("before", Timestamp.from(updatedAtBefore))
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
     public Optional<String> findInvoiceId(String paymentOrderId) {
         return jdbc.sql("SELECT invoice_id FROM payment_order WHERE id = :id")
                 .param("id", paymentOrderId)

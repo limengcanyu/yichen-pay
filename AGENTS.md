@@ -106,6 +106,7 @@
 | M68 | 整月漂移体检 | ✅ 已完成（M68-1、M68-2） |
 | M69 | 工程债：镜像构建韧性与依赖 PR 收尾 | 🟡 M69-0 已完成；M69-1 待人工关闭 5 个依赖 PR |
 | M70 | 体检到补发的动作闭环与版本标识 | ✅ 已完成（M70-1、M70-2） |
+| M71 | 支付悬置收口 | ✅ 已完成（M71-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -779,6 +780,22 @@ M8-M19 摘要：
   测试 `SettlementListView.spec.ts` 5 例（四块计数 + GONE 在前 + 摘要文案、全部一致只给成功条不出表、
   `truncated` 提示、点行进自检且体检 `modelValue=false` 与自检 `true`、商户用户看不到入口），
   前端 216 → **221**；设计取舍见 `docs/adr/0108-drift-scan-console.md`
+- M71-1 普通支付单悬置的渠道回查：ADR 0035/0036 的收口只扫 `invoice_id IS NOT NULL`（订阅扣款，有幂等键可重放），
+  普通支付（开放 API 创建、自带收银台）停在 `PAYING` 之后没人管——渠道已收款但出站 webhook 丢了，本地永远
+  `PAYING`、账上没有这笔钱、退款也无从发起；对账救不了，因为工单 `resolve` 只改工单状态、不动支付单。
+  新增 `PaymentRecoverJob` + `PaymentRecoverScheduler`（独立 `yichen.payment.recover.enabled` 默认关、
+  独立 cron，**刻意不挂 `SubscriptionBillingScheduler`**——关掉计费不该连带关掉支付兜底）：扫
+  `invoice_id IS NULL AND status='PAYING' AND provider IS NOT NULL`，与扣款收口按 `invoice_id` 严格互斥，
+  安静 `recover.after-hours`（默认 24）后调 `payments.recoverUnknownCharge` **只读回查、绝不重放**——
+  普通支付的渠道创建是 `CreateRequest(orderNo, amount, subject, null, null)`，**幂等键为空**，重放等于二次下单；
+  超过 `recover.window-days`（默认 7）只计 Gauge `yichen.payments.recover.parked` + WARN 交人工。
+  收口复用 `applyNotification`（账本 + Outbox + 指标；`invoice_id` 为空时账单回写自动跳过，渠道回调路径早已证明安全）。
+  **不回写 `updated_at`**——它是「安静多久」的判据，touch 一次会让单永远停在下界附近反复入选。
+  仓储加 `findRecoverablePayments(updatedAtOrBefore, updatedAtOrAfter, limit)` 与 `countRecoverableParked(before)`。
+  指标单独一组 `yichen.payments.recover.*`，不与 `billing.charge.unknown.*` 混用（前者是 webhook 丢了，
+  后者是自动扣款抖动，处置动作不同）。测试 `PaymentRecoverJobIntegrationTest` 5 例（回查成功补账本+Outbox、
+  太新不入选、渠道无记录保持且不动 `updated_at`、有 invoice 的不入选、超窗口只计 parked，app **482 → 487**）；
+  设计取舍见 `docs/adr/0112-payment-parked-recovery.md`
 - M70-2 多版本月度对账单的版本标识：补发一旦用起来，同商户同月同币种就会有两三份，而列表里它们长得
   一样，运营只能靠生成时间猜哪份是当前口径。版本是**派生**值、不落库：分组键 `(merchant_id, month, currency)`
   （`month` 由 `month_start`/`month_end_exclusive` 唯一决定，且被 `idx_settlement_month_statement_period`

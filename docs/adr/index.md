@@ -115,6 +115,7 @@
 | [0109](0109-image-build-download-resilience.md) | 镜像构建里依赖下载的韧性：去掉 npm 缓存挂载（gha 缓存里的 tarball 损坏只能重跑）、npm 放宽重试并关掉 audit/fund、Maven 显式重试参数、CI 缓存策略不动（M69-0） | 已采纳 |
 | [0110](0110-drift-scan-repair.md) | 体检到补发的动作闭环：只在 `DRIFT` 行给「补发」、复用单户生成端点、用返回单号是否变化区分新建与复用、二次确认说明旧单原样保留、动作后重拉体检（M70-1） | 已采纳 |
 | [0111](0111-month-statement-versions.md) | 多版本月度对账单的版本标识：版本是派生值不落库、分组键 `(merchant_id, month, currency)`、相关子查询替代窗口函数、列表与详情同口径、`versionCount==1` 不出徽标（M70-2） | 已采纳 |
+| [0112](0112-payment-parked-recovery.md) | 普通支付单悬置的渠道回查收口：只回查不重放（普通支付渠道创建无幂等键）、与扣款收口按 `invoice_id` 互斥、24 小时安静期 + 7 天窗口、不回写 `updated_at`、独立开关不挂计费调度（M71-1） | 已采纳 |
 
 ## 约定
 
