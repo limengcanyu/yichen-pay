@@ -71,6 +71,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/reconciliation/batches/{batchId}/rerun` | 重跑批次并返回重跑前后差异对比（仅平台管理员） |
 | `GET` | `/api/console/reconciliation/rerun-logs?bizDate=&limit=` | 该业务日的重跑历史（只存计数，倒序，仅平台管理员） |
 | `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
+| `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/recover` | 手动回查结果未知的扣款单（只读查渠道，商户自助） |
 
 ## 订阅与账单
 
@@ -131,6 +132,11 @@ Swagger Editor、Postman 或 Apifox 调试。
   「恢复订阅」（复用 `POST .../subscriptions/{id}/resume`，商户自助，只影响账期）、`NO_PAYMENT_METHOD` 给
   「去绑卡」（跳订阅详情并带 `?rebind=1` 自动打开换卡对话框，token 仍人工输入）、`EXHAUSTED` 保留「重扣」；
   `RETRY_WAIT` / `IN_FLIGHT` 只给灰字提示，不提供绕过任务节奏的入口。开放 API 无变化
+- 扣款未知单的手动回查（ADR 0116）：`POST /api/console/billing/charge-attempts/{paymentOrderId}/recover`
+  复用 `PaymentApplicationService.recoverUnknownCharge`——按原单号只读查渠道，查到成功才补账本与出账事件，
+  **绝不重新发起扣款**，返回 `outcome`（`SUCCEEDED` / `FAILED` / `STILL_UNKNOWN` / `SKIPPED` / `UNRESOLVABLE`）
+  与回查后的状态。普通支付单与越权单号统一 404（投影走 `JOIN invoice`，天然不含普通支付），
+  对商户开放（不动钱），写审计 `CHARGE_RECOVER`。它与「重扣」权限不同是刻意的：重扣会真实扣钱，仍只给平台管理员
 - 停滞概览（ADR 0062）：`GET /api/console/billing/charge-attempts/summary` 只统计待支付且有扣款尝试的账单，
   **一张账单只落一个桶**（同一账单的多条失败单不会把「耗尽」放大数倍），按 `stallReason` 返回各原因的账单数
   与金额合计；五个原因固定全量返回、顺序固定，`null` 归因的账单不计入。原因折叠复用

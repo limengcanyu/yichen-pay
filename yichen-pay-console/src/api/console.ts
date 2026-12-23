@@ -6,6 +6,7 @@ import type {
   BatchResolveResult,
   ChannelStatement,
   ChargeAttempt,
+  ChargeRecoverResult,
   ChargeRetryResult,
   ChargeStallSummary,
   ConsoleOverview,
@@ -492,6 +493,14 @@ export async function getLedgerTrialBalance(limit = 200): Promise<LedgerTrialBal
 export async function retryChargeAttempt(paymentOrderId: string): Promise<ChargeRetryResult> {
   const { data } = await http.post<ChargeRetryResult>(
     `/billing/charge-attempts/${encodeURIComponent(paymentOrderId)}/retry`
+  )
+  return data
+}
+
+/** 手动回查一张结果未知的扣款单：只读查渠道，绝不发起扣款（ADR 0116）。 */
+export async function recoverChargeAttempt(paymentOrderId: string): Promise<ChargeRecoverResult> {
+  const { data } = await http.post<ChargeRecoverResult>(
+    `/billing/charge-attempts/${encodeURIComponent(paymentOrderId)}/recover`
   )
   return data
 }

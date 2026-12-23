@@ -7,6 +7,13 @@
 
 ### 新增
 
+- M74 扣款未知单的手动回查（ADR 0116）：扣款尝试页给 `PAYING` 的行加「立即回查」，
+  `POST /api/console/billing/charge-attempts/{paymentOrderId}/recover` 复用
+  `PaymentApplicationService.recoverUnknownCharge`——按原单号只读查渠道，查到成功才补账本与出账事件，
+  绝不重新发起扣款。之前运营面对未知扣款单只有「重扣」，而重扣在结果未知时被禁止，等于没有安全动作。
+  存在性校验与列表共用扣款尝试投影（`JOIN invoice`），普通支付单与越权统一 404；对商户开放（不动钱），
+  写审计 `CHARGE_RECOVER`（与 `PAYMENT_RECOVER` 分开，两个页面各自可追溯）。返回 `outcome` +
+  回查后状态，前端按 `SUCCEEDED` / `FAILED` / `STILL_UNKNOWN` / `SKIPPED` / `UNRESOLVABLE` 分别提示
 - M71-1 普通支付单悬置的渠道回查（ADR 0112）：`PaymentRecoverJob` 扫 `invoice_id IS NULL` 且
   `status='PAYING'` 且 `provider` 非空的单，安静 24 小时后按订单号只读回查渠道（`queryCharge`），
   成功走 `applyNotification` 补账本与 Outbox、失败走 `markFailed` 关单；超 7 天窗口只计入

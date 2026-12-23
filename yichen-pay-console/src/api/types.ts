@@ -366,6 +366,16 @@ export interface ChargeRetryResult {
   status: string
 }
 
+/**
+ * 扣款未知单的手动回查结果（ADR 0116）。
+ * `outcome` 与后端 `SettlementOutcome` 同名：SUCCEEDED / FAILED / STILL_UNKNOWN / SKIPPED / UNRESOLVABLE。
+ */
+export interface ChargeRecoverResult {
+  paymentOrderId: string
+  outcome: string
+  status: string
+}
+
 /** 订阅只读投影：金额为最小货币单位的整数。 */
 export interface Subscription {
   id: string

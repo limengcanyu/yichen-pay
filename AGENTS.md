@@ -109,6 +109,7 @@
 | M71 | 支付悬置收口 | ✅ 已完成（M71-1、M71-2） |
 | M72 | 悬置量告警闭环 | ✅ 已完成（M72） |
 | M73 | 悬置并进运营总览 | ✅ 已完成（M73） |
+| M74 | 扣款未知单的手动回查 | ✅ 已完成（M74） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -837,6 +838,22 @@ M8-M19 摘要：
   `charge-attempts?status=PAYING`、`refunds?status=PROCESSING`），`RefundListView` 补 `?status=` 初值
   （范式同 `ChargeAttemptView`）。测试：`ConsoleOverviewIntegrationTest` +2（超窗口/窗口内对照、商户切片
   扩展），`OverviewView.spec.ts` +2（警告色、三处下钻），`RefundListView.spec.ts` +1（status 初值）
+
+- M74 扣款未知单的手动回查（ADR 0116）：扣款尝试页此前只有「重扣」，而重扣在结果未知时是禁止的
+  （会二次扣款，ADR 0035），运营面对 `PAYING` 的扣款单**没有任何安全动作**。补
+  `POST /api/console/billing/charge-attempts/{paymentOrderId}/recover`：用例层零改动，直接复用
+  `PaymentApplicationService.recoverUnknownCharge`（只读 `queryCharge`、不动钱、不改 `updated_at`），
+  返回 `outcome` + 回查后状态。存在性校验新增 `ConsoleQueryRepository.findChargeAttempt(id, merchantId)`，
+  与列表共用 `CHARGE_ATTEMPT_COLUMNS` + `CHARGE_ATTEMPT_FROM`（`JOIN invoice` + `JOIN subscription`），
+  **普通支付单天然落在集合外 → 404**，不新增 `invoice_id` 判空分支，也不泄露「它其实是支付单」。
+  `ConsoleSecurityConfig` 把这个 POST 并入商户自助那组 `authenticated()`（不动钱；重扣仍 `PLATFORM_ADMIN`，
+  两个按钮同列、权限不同是刻意的）。审计 `CHARGE_RECOVER` 与 `PAYMENT_RECOVER` 分开——合并会让
+  「哪些支付悬置被查过」从审计里消失。前端 `ChargeAttemptView` 只给 `PAYING` 行「立即回查」，操作列宽度
+  100→160；`RECOVER_HINTS` 把五个 outcome 翻成结果提示，`SKIPPED` / `UNRESOLVABLE` 分开口径。
+  测试：`ChargeAttemptConsoleIntegrationTest` +5（`unknown_` 前缀造未知单后商户自助回查成功且账单转 `PAID`、
+  渠道无记录保持 `PAYING`、普通支付单 404、他商户 404 无审计、未登录 401 需先取 CSRF），
+  `ChargeAttemptView.spec.ts` +2 并修正「在途行无按钮」那条（在途现在有一个只读按钮）。
+  openapi 加 path + `ChargeRecoverResult` schema，path 109 → **110**
 
 - M70-2 多版本月度对账单的版本标识：补发一旦用起来，同商户同月同币种就会有两三份，而列表里它们长得
   一样，运营只能靠生成时间猜哪份是当前口径。版本是**派生**值、不落库：分组键 `(merchant_id, month, currency)`

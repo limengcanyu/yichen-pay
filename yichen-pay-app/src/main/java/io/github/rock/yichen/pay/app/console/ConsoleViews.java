@@ -622,6 +622,12 @@ public final class ConsoleViews {
     public record ChargeRetryResponse(String paymentOrderId, String status) {}
 
     /**
+     * 扣款未知单的手动回查结果（ADR 0116）：`outcome` 直接取 {@code SettlementOutcome} 的枚举名，
+     * `status` 是回查后的当前状态——两者都要给，前端才能区分「渠道确认成功」与「单据本来就不是 PAYING」。
+     */
+    public record ChargeRecoverResult(String paymentOrderId, String outcome, String status) {}
+
+    /**
      * 订阅详情：本体 + 当前支付方式 + 账单统计 + 最近账单与扣款尝试（各 5 条，ADR 0045）。
      * 支付方式为空表示尚未绑定，永不返回渠道 token。
      */

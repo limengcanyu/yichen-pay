@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const {
   listChargeAttemptsMock,
   retryChargeAttemptMock,
+  recoverChargeAttemptMock,
   resumeSubscriptionMock,
   getChargeAttemptSummaryMock,
   pushMock,
@@ -13,6 +14,7 @@ const {
 } = vi.hoisted(() => ({
   listChargeAttemptsMock: vi.fn(),
   retryChargeAttemptMock: vi.fn(),
+  recoverChargeAttemptMock: vi.fn(),
   resumeSubscriptionMock: vi.fn(),
   getChargeAttemptSummaryMock: vi.fn(),
   pushMock: vi.fn(),
@@ -27,6 +29,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/console', () => ({
   listChargeAttempts: listChargeAttemptsMock,
   retryChargeAttempt: retryChargeAttemptMock,
+  recoverChargeAttempt: recoverChargeAttemptMock,
   resumeSubscription: resumeSubscriptionMock,
   getChargeAttemptSummary: getChargeAttemptSummaryMock,
   login: vi.fn(),
@@ -92,6 +95,7 @@ describe('ChargeAttemptView', () => {
       .mockReset()
       .mockResolvedValue({ items: attempts, total: 2, page: 0, size: 20 })
     retryChargeAttemptMock.mockReset()
+    recoverChargeAttemptMock.mockReset()
     resumeSubscriptionMock.mockReset()
     getChargeAttemptSummaryMock.mockReset().mockResolvedValue({
       stalledInvoices: 0,
@@ -336,9 +340,56 @@ describe('ChargeAttemptView', () => {
 
     expect(wrapper.text()).toContain('等待重试')
     expect(wrapper.text()).toContain('扣款在途')
-    const actionButtons = wrapper
+    const blockingButtons = wrapper
       .findAll('button')
       .filter((button) => ['重扣', '恢复订阅', '去绑卡'].includes(button.text()))
-    expect(actionButtons).toHaveLength(0)
+    expect(blockingButtons).toHaveLength(0)
+    // 在途单只给「立即回查」：它只读渠道，不打断任务节奏（ADR 0116）
+    const recoverButtons = wrapper
+      .findAll('button')
+      .filter((button) => button.text() === '立即回查')
+    expect(recoverButtons).toHaveLength(1)
+  })
+
+  it('结果未知的行给「立即回查」，点击后调接口、按成功提示并刷新列表', async () => {
+    listChargeAttemptsMock.mockResolvedValue({
+      items: [
+        {
+          ...attempts[0],
+          status: 'PAYING',
+          stallReason: 'IN_FLIGHT',
+          subscriptionStatus: 'ACTIVE',
+          failureReason: null
+        }
+      ],
+      total: 1,
+      page: 0,
+      size: 20
+    })
+    recoverChargeAttemptMock.mockResolvedValue({
+      paymentOrderId: 'PO-FAILED-1',
+      outcome: 'SUCCEEDED',
+      status: 'SUCCEEDED'
+    })
+    const wrapper = mountView(false)
+    await flushPromises()
+
+    const recover = wrapper.findAll('button').find((button) => button.text() === '立即回查')
+    await recover!.trigger('click')
+    await flushPromises()
+
+    expect(recoverChargeAttemptMock).toHaveBeenCalledWith('PO-FAILED-1')
+    expect(listChargeAttemptsMock).toHaveBeenCalledTimes(2)
+    // 商户用户也能用：回查不动钱
+    expect(wrapper.findAll('button').filter((button) => button.text() === '重扣')).toHaveLength(0)
+  })
+
+  it('失败与成功的行都不给「立即回查」', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('button').filter((button) => button.text() === '立即回查')).toHaveLength(
+      0
+    )
   })
 })

@@ -457,10 +457,17 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 同一口径的列表页。**每天只看一个页面**的场景下，这里是唯一保证被看见的位置；告警（ADR 0114）与它读的是
 同一批判定条件，不会互相打脸。
 
+扣款侧的手动回查（ADR 0116）：扣款尝试页对 `PAYING` 的行给「立即回查」，调
+`POST /api/console/billing/charge-attempts/{paymentOrderId}/recover`，走的是与自动任务同一条只读回查用例
+（`recoverUnknownCharge`），不动钱、不改账单在途名额。`outcome` 为 `SUCCEEDED` / `FAILED` 时账单与账本同事务补齐；
+`STILL_UNKNOWN` 表示渠道仍无定论，单子保持 `PAYING`。没有这个入口之前，运营面对未知扣款单只有「重扣」可选，
+而重扣在结果未知时是禁止的（会二次扣款），等于没有任何安全动作。
+
 | 动作 | 端点 | 说明 |
 |---|---|---|
 | 摘要 | `GET /api/console/payments/stalled/summary` | `withinWindow` / `parked` 两个数，阈值随响应回带 |
 | 手动回查 | `POST /api/console/payments/{id}/recover` | 只读查渠道，不动钱；写审计 `PAYMENT_RECOVER` |
+| 扣款回查 | `POST /api/console/billing/charge-attempts/{paymentOrderId}/recover` | 只读查渠道，不动钱；写审计 `CHARGE_RECOVER`（ADR 0116） |
 
 手工回查的边界：
 
@@ -503,7 +510,7 @@ Gauge 会停在上一轮的值——不带这个条件就是一条永不熄灭�
 | `YichenLedgerIntegrityFindings` | 巡检启用且差异数 > 0（持续 30 分钟） | 打开 `/billing/ledger-integrity` 看单号与类型：`MISSING_ENTRY` 走补账，`AMOUNT_MISMATCH` 先查谁改了数。**不要直接改 `journal_entry` 抹平**——巡检比对的就是它 |
 | `YichenLedgerIntegrityBlind` | 巡检启用且扫描数为 0（持续 26 小时） | `scanned=0` 不是健康信号。查 cron 是否被跳过、数据库是否可写、库里是否确实没有成功单据（新环境可静音） |
 | `YichenPaymentRecoverParked` | 回查启用且超窗口悬置 > 0（持续 30 分钟） | 控制台支付单页打开「仅看悬置」，看「已超窗口」那几张：去渠道后台核对，查到结果用行内「立即回查」收口。这批单的钱可能已在渠道侧、账上没记 |
-| `YichenChargeUnknownParked` | 计费调度启用且超窗口悬置 > 0（持续 30 分钟） | 控制台「扣款尝试」页按停滞原因定位：`NO_PAYMENT_METHOD` 去绑卡，`EXHAUSTED` 核对后人工重扣。幂等键已过期，不能再靠自动重放 |
+| `YichenChargeUnknownParked` | 计费调度启用且超窗口悬置 > 0（持续 30 分钟） | 控制台「扣款尝试」页按停滞原因定位：`NO_PAYMENT_METHOD` 去绑卡，`EXHAUSTED` 核对后人工重扣；`PAYING` 的行先用「立即回查」确认渠道到底扣没扣（ADR 0116）。幂等键已过期，不能再靠自动重放 |
 
 阈值是默认起点，不是契约。业务量变化后直接改 `alerts.yml`，不要为了「不告警」把阈值调到失效。
 

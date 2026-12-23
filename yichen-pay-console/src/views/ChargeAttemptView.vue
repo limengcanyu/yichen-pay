@@ -94,10 +94,19 @@
             <span class="time">{{ formatTime(row.createdAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" align="right">
+        <el-table-column label="操作" width="160" align="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.status === 'FAILED' && isAdmin && canRetry(row)"
+              v-if="row.status === 'PAYING'"
+              link
+              type="primary"
+              :loading="recoveringId === row.paymentOrderId"
+              @click="recoverRow(row)"
+            >
+              立即回查
+            </el-button>
+            <el-button
+              v-else-if="row.status === 'FAILED' && isAdmin && canRetry(row)"
               link
               type="primary"
               :loading="retryingId === row.paymentOrderId"
@@ -164,7 +173,7 @@
 
 <script setup lang="ts">
 // 扣款尝试按登录商户切片，商户用户只读；手动重扣仅平台管理员可见，订阅暂停或缺支付方式时不给入口
-// （ADR 0038 / 0059 / 0060）。
+// （ADR 0038 / 0059 / 0060）。结果未知的单给「立即回查」：只读查渠道、不动钱，商户自助（ADR 0116）。
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -174,6 +183,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import {
   getChargeAttemptSummary,
   listChargeAttempts,
+  recoverChargeAttempt,
   resumeSubscription,
   retryChargeAttempt
 } from '@/api/console'
@@ -216,6 +226,7 @@ const total = ref(0)
 const rows = ref<ChargeAttempt[]>([])
 const loading = ref(false)
 const retryingId = ref('')
+const recoveringId = ref('')
 const resumingId = ref('')
 const summary = ref<ChargeStallSummary | null>(null)
 
@@ -396,6 +407,44 @@ async function retryRow(row: ChargeAttempt): Promise<void> {
     ElMessage.error(errorMessage(e))
   } finally {
     retryingId.value = ''
+  }
+}
+
+/** 回查结果文案：后端只给枚举，口径解释放展示层（ADR 0116 决策 5）。 */
+const RECOVER_HINTS: Record<
+  string,
+  { text: string; tone: 'success' | 'warning' | 'error' | 'info' }
+> = {
+  SUCCEEDED: { text: '渠道已确认扣款成功，账单已收妥', tone: 'success' },
+  FAILED: { text: '渠道已确认扣款失败，可用重扣再试', tone: 'warning' },
+  STILL_UNKNOWN: { text: '渠道侧暂无定论，单子仍为支付中，稍后再查或等自动任务', tone: 'info' },
+  SKIPPED: { text: '该单已不是支付中状态，刷新看看最新结果', tone: 'info' },
+  UNRESOLVABLE: { text: '缺支付方式，无法继续回查；先去绑卡再重扣', tone: 'error' }
+}
+
+/** 立即回查：只读查渠道，绝不发起扣款，所有登录用户都可用。 */
+async function recoverRow(row: ChargeAttempt): Promise<void> {
+  recoveringId.value = row.paymentOrderId
+  try {
+    const result = await recoverChargeAttempt(row.paymentOrderId)
+    const hint = RECOVER_HINTS[result.outcome] ?? {
+      text: `回查结果：${result.outcome}`,
+      tone: 'info' as const
+    }
+    if (hint.tone === 'success') {
+      ElMessage.success(hint.text)
+    } else if (hint.tone === 'warning') {
+      ElMessage.warning(hint.text)
+    } else if (hint.tone === 'error') {
+      ElMessage.error(hint.text)
+    } else {
+      ElMessage.info(hint.text)
+    }
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    recoveringId.value = ''
   }
 }
 

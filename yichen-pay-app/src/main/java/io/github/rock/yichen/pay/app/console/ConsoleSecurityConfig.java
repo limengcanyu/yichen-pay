@@ -99,8 +99,8 @@ public class ConsoleSecurityConfig {
                                 "/api/console/billing/charge-attempts",
                                 "/api/console/billing/charge-attempts/summary")
                         .authenticated()
-                        // 取消、结束试用、暂停/恢复、手动出账、换卡、换套餐与账单作废是商户自助动作，不扣钱；
-                        // 越权由用例层按 404 拒绝
+                        // 取消、结束试用、暂停/恢复、手动出账、换卡、换套餐、账单作废与扣款回查是商户自助动作，
+                        // 不扣钱；越权由用例层按 404 拒绝
                         .requestMatchers(HttpMethod.DELETE, "/api/console/billing/subscriptions/*/plan-change")
                         .authenticated()
                         .requestMatchers(
@@ -112,7 +112,9 @@ public class ConsoleSecurityConfig {
                                 "/api/console/billing/subscriptions/*/invoices",
                                 "/api/console/billing/subscriptions/*/payment-method",
                                 "/api/console/billing/subscriptions/*/plan",
-                                "/api/console/billing/invoices/*/void")
+                                "/api/console/billing/invoices/*/void",
+                                // 回查只读渠道、绝不再扣一次，与「立即回查」同档对商户开放（ADR 0116）
+                                "/api/console/billing/charge-attempts/*/recover")
                         .authenticated()
                         // 关单是撤回未支付的单、不动钱，商户自助；越权由用例层按 404 拒绝（ADR 0083）
                         .requestMatchers(HttpMethod.POST, "/api/console/payments/*/close")

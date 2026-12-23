@@ -2080,6 +2080,34 @@ paths:
           $ref: '#/components/responses/Conflict'
         '502':
           $ref: '#/components/responses/ChannelError'
+  /api/console/billing/charge-attempts/{paymentOrderId}/recover:
+    post:
+      tags: [控制台]
+      summary: 手动回查一笔结果未知的扣款单
+      description: 按支付单号只读查渠道，查到结果才回写账本与账单，绝不重新发起扣款；
+        只对订阅扣款单有效，普通支付单与越权单号一律 404。商户用户可自助调用（ADR 0116）。
+      operationId: consoleRecoverChargeAttempt
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: paymentOrderId
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 回查结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeRecoverResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/users:
     get:
       tags: [控制台]
@@ -6353,6 +6381,19 @@ components:
         status:
           type: string
           description: 支付单落库后的状态，SUCCEEDED 表示本次扣款成功
+    ChargeRecoverResult:
+      type: object
+      required: [paymentOrderId, outcome, status]
+      properties:
+        paymentOrderId:
+          type: string
+        outcome:
+          type: string
+          description: 回查结论，取 SettlementOutcome 的枚举名：SUCCEEDED / FAILED / STILL_UNKNOWN /
+            SKIPPED（单据已不是 PAYING） / UNRESOLVABLE（缺支付方式或渠道拒绝）
+        status:
+          type: string
+          description: 回查后的支付单状态
     WebhookDeliveryPage:
       type: object
       required: [items, total, page, size]

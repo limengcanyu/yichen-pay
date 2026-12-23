@@ -7,12 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
+import io.github.rock.yichen.pay.app.PaymentApplicationService.CreatePaymentCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionChargeJob;
+import io.github.rock.yichen.pay.core.money.Money;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Currency;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -197,6 +200,121 @@ class ChargeAttemptConsoleIntegrationTest extends AbstractPostgresIntegrationTes
     }
 
     @Test
+    @DisplayName("商户可对自己结果未知的扣款单手动回查，渠道确认成功后账单转已支付并留审计")
+    void merchantRecoversUnknownCharge() {
+        String merchantId = "MRC-RECOVER-" + UUID.randomUUID();
+        String username = "recoverUser" + merchantId.substring(12, 18);
+        seedMerchantUser(merchantId, username);
+
+        String subscriptionId = newSubscription(merchantId);
+        String invoiceId = issueInvoice(subscriptionId);
+        bindPaymentMethod(subscriptionId, "unknown_card");
+        chargeJob.runAt(BASE);
+
+        String orderId = latestAttemptId(invoiceId);
+        assertEquals("PAYING", payments.queryPayment(orderId).status(), "unknown_ 前缀会把单留在支付中");
+        assertEquals("OPEN", subscriptions.queryInvoice(invoiceId).status());
+
+        Session merchant = login(username, PASSWORD);
+        ResponseEntity<String> response =
+                postRetry("/api/console/billing/charge-attempts/" + orderId + "/recover", merchant);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("SUCCEEDED", jsonField(response.getBody(), "outcome"));
+        assertEquals("SUCCEEDED", jsonField(response.getBody(), "status"));
+        assertEquals("SUCCEEDED", payments.queryPayment(orderId).status());
+        assertEquals("PAID", subscriptions.queryInvoice(invoiceId).status(), "回查成功必须回写账单");
+        assertEquals(1, audits("CHARGE_RECOVER", orderId), "回查必须留痕");
+    }
+
+    @Test
+    @DisplayName("渠道侧查无记录时回查不改状态，扣款单与账单都保持原样")
+    void keepsUnknownWhenChannelHasNoRecord() {
+        String merchantId = "MRC-RECOVER-" + UUID.randomUUID();
+        seedMerchant(merchantId);
+        String subscriptionId = newSubscription(merchantId);
+        String invoiceId = issueInvoice(subscriptionId);
+        String orderId = insertUnknownCharge(invoiceId, merchantId);
+
+        Session admin = login("admin", "admin-pass");
+        ResponseEntity<String> response =
+                postRetry("/api/console/billing/charge-attempts/" + orderId + "/recover", admin);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("STILL_UNKNOWN", jsonField(response.getBody(), "outcome"));
+        assertEquals("PAYING", jsonField(response.getBody(), "status"));
+        assertEquals("PAYING", payments.queryPayment(orderId).status());
+        assertEquals("OPEN", subscriptions.queryInvoice(invoiceId).status());
+    }
+
+    @Test
+    @DisplayName("普通支付单打到扣款回查端点按不存在返回 404，且不改这张单")
+    void rejectsPlainPaymentOrder() {
+        String merchantId = "MRC-RECOVER-" + UUID.randomUUID();
+        seedMerchant(merchantId);
+        String orderNo = payments.createPayment(
+                new CreatePaymentCommand(
+                        merchantId,
+                        "MO-" + UUID.randomUUID(),
+                        Money.ofMinor(19900, Currency.getInstance("CNY")),
+                        "普通支付单",
+                        "IDEM-" + UUID.randomUUID()),
+                null);
+        assertEquals("PAYING", payments.queryPayment(orderNo).status());
+
+        Session admin = login("admin", "admin-pass");
+        ResponseEntity<String> response =
+                postRetry("/api/console/billing/charge-attempts/" + orderNo + "/recover", admin);
+
+        assertEquals(404, response.getStatusCode().value(), "扣款尝试集合不含普通支付单");
+        assertEquals("PAYING", payments.queryPayment(orderNo).status());
+        assertEquals(0, audits("CHARGE_RECOVER", orderNo), "被拒的请求不该留下审计");
+    }
+
+    @Test
+    @DisplayName("商户账号回查别的商户的扣款单按不存在处理，404 且不动那笔单")
+    void rejectsOtherMerchantCharge() {
+        String otherMerchantId = "MRC-RECOVER-OTHER-" + UUID.randomUUID();
+        seedMerchant(otherMerchantId);
+        String subscriptionId = newSubscription(otherMerchantId);
+        String invoiceId = issueInvoice(subscriptionId);
+        String orderId = insertUnknownCharge(invoiceId, otherMerchantId);
+
+        String merchantId = "MRC-RECOVER-" + UUID.randomUUID();
+        String username = "recoverUser" + merchantId.substring(12, 18);
+        seedMerchantUser(merchantId, username);
+        Session merchant = login(username, PASSWORD);
+
+        ResponseEntity<String> response =
+                postRetry("/api/console/billing/charge-attempts/" + orderId + "/recover", merchant);
+
+        assertEquals(404, response.getStatusCode().value());
+        assertEquals("PAYING", payments.queryPayment(orderId).status());
+        assertEquals(0, audits("CHARGE_RECOVER", orderId), "越权请求不应留下审计");
+    }
+
+    @Test
+    @DisplayName("未登录调用扣款回查返回 401")
+    void rejectsAnonymousRecover() {
+        // 先取 CSRF，否则会被 CSRF 过滤器拦成 403
+        ResponseEntity<String> csrf = rest.getForEntity("/api/console/auth/csrf", String.class);
+        Map<String, String> cookies = new HashMap<>();
+        collectCookies(csrf, cookies);
+
+        HttpHeaders headers = headers(cookieHeader(cookies));
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.add("X-XSRF-TOKEN", jsonField(csrf.getBody(), "token"));
+
+        ResponseEntity<String> response = rest.exchange(
+                "/api/console/billing/charge-attempts/PO-ANY/recover",
+                HttpMethod.POST,
+                new HttpEntity<>("{}", headers),
+                String.class);
+
+        assertEquals(401, response.getStatusCode().value());
+    }
+
+    @Test
     @DisplayName("平台管理员按客户查看订阅与账单列表，账单商户与客户沿订阅继承")
     void adminListsSubscriptionsAndInvoices() {
         String customerId = "C-LIST-" + UUID.randomUUID();
@@ -322,6 +440,60 @@ class ChargeAttemptConsoleIntegrationTest extends AbstractPostgresIntegrationTes
                 .param("id", paymentOrderId)
                 .query(String.class)
                 .single();
+    }
+
+    /** 直插一张结果未知的扣款单：假渠道侧没有记录，回查必然仍未知。 */
+    private String insertUnknownCharge(String invoiceId, String merchantId) {
+        String orderId = "PO-UNKNOWN-" + UUID.randomUUID();
+        jdbc.sql("INSERT INTO payment_order (id, merchant_id, merchant_order_no, idempotency_key,"
+                        + " amount_minor, currency, status, provider, channel_trade_no,"
+                        + " refunded_minor, failure_reason, created_at, updated_at, invoice_id, payment_method_id)"
+                        + " VALUES (:id, :merchantId, :orderNo, :idem, 19900, 'CNY', 'PAYING', 'fake', NULL,"
+                        + " 0, NULL, now(), now(), :invoiceId, NULL)")
+                .param("id", orderId)
+                .param("merchantId", merchantId)
+                .param("orderNo", orderId)
+                .param("idem", "IDEM-" + UUID.randomUUID())
+                .param("invoiceId", invoiceId)
+                .update();
+        return orderId;
+    }
+
+    private int audits(String action, String targetId) {
+        return jdbc.sql("SELECT COUNT(*) FROM audit_log WHERE action = :action AND target_id = :id")
+                .param("action", action)
+                .param("id", targetId)
+                .query(Integer.class)
+                .single();
+    }
+
+    private void seedMerchant(String merchantId) {
+        jdbc.sql(
+                        """
+                        INSERT INTO merchant (id, code, name, status, created_at, updated_at)
+                        VALUES (:id, :code, :name, 'ACTIVE', now(), now())
+                        ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE'
+                        """)
+                .param("id", merchantId)
+                .param("code", merchantId.substring(4).toLowerCase().replace('-', 'x'))
+                .param("name", "回查商户")
+                .update();
+    }
+
+    private void seedMerchantUser(String merchantId, String username) {
+        seedMerchant(merchantId);
+        jdbc.sql(
+                        """
+                        INSERT INTO app_user (id, merchant_id, username, password_hash, role, enabled,
+                                              created_at, updated_at)
+                        VALUES (:id, :merchantId, :username, :passwordHash, 'MERCHANT_USER', true, now(), now())
+                        ON CONFLICT (username) DO NOTHING
+                        """)
+                .param("id", "USR-" + merchantId)
+                .param("merchantId", merchantId)
+                .param("username", username)
+                .param("passwordHash", passwordEncoder.encode(PASSWORD))
+                .update();
     }
 
     private void seedMerchantUser() {

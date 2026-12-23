@@ -1046,6 +1046,24 @@ public class ConsoleQueryRepository {
     }
 
     /**
+     * 单条扣款尝试（ADR 0116）：与 {@link #listChargeAttempts} 共用投影与映射，
+     * 商户切片按订阅归属，查不到即不存在（普通支付单不在集合内）。
+     */
+    public Optional<ConsoleViews.ChargeAttemptRow> findChargeAttempt(String paymentOrderId, String merchantId) {
+        StringBuilder where = new StringBuilder(" WHERE po.id = :paymentOrderId");
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("paymentOrderId", paymentOrderId);
+        if (merchantId != null) {
+            where.append(" AND s.merchant_id = :merchantId");
+            params.put("merchantId", merchantId);
+        }
+        return jdbc.sql(CHARGE_ATTEMPT_COLUMNS + CHARGE_ATTEMPT_FROM + where)
+                .params(params)
+                .query((rs, rowNum) -> mapChargeAttempt(rs))
+                .optional();
+    }
+
+    /**
      * 扣款停滞概览（ADR 0062）：只统计 {@code OPEN} 且至少有一条扣款尝试的账单，一张账单一个桶。
      * 原因折叠交给 {@link ChargeStallReasonResolver}，SQL 只取五个标量——优先级与阶梯长度不能有第二份实现。
      * 金额是账单金额原始求和，不拆币种（同 ADR 0056）。

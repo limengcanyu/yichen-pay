@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.PaymentApplicationService;
 import io.github.rock.yichen.pay.app.billing.ChargeAttemptRetryService;
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService;
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService.BindCommand;
@@ -11,6 +12,7 @@ import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.Issu
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.VoidInvoiceCommand;
 import io.github.rock.yichen.pay.core.billing.InvoiceKind;
+import java.util.NoSuchElementException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -38,6 +40,7 @@ public class ConsoleBillingController {
     private final ChargeAttemptRetryService retryService;
     private final SubscriptionApplicationService subscriptions;
     private final PaymentMethodApplicationService paymentMethods;
+    private final PaymentApplicationService payments;
     private final ConsoleAuditRecorder auditRecorder;
 
     public ConsoleBillingController(
@@ -45,11 +48,13 @@ public class ConsoleBillingController {
             ChargeAttemptRetryService retryService,
             SubscriptionApplicationService subscriptions,
             PaymentMethodApplicationService paymentMethods,
+            PaymentApplicationService payments,
             ConsoleAuditRecorder auditRecorder) {
         this.queryRepository = queryRepository;
         this.retryService = retryService;
         this.subscriptions = subscriptions;
         this.paymentMethods = paymentMethods;
+        this.payments = payments;
         this.auditRecorder = auditRecorder;
     }
 
@@ -378,6 +383,34 @@ public class ConsoleBillingController {
         auditRecorder.record(
                 authentication, "INVOICE_VOID", "INVOICE", invoiceId, scope, "控制台账单作废，原因=" + detail.voidReason());
         return detail;
+    }
+
+    /**
+     * 手动回查一张结果未知的扣款单（ADR 0116）：只读查渠道，查到才回写，绝不发起扣款。
+     *
+     * <p>与「重扣」权限不同是刻意的：这里不动钱，商户自助（越权按 404）；重扣会真实扣款，只给平台管理员。</p>
+     */
+    @PostMapping("/billing/charge-attempts/{paymentOrderId}/recover")
+    public ConsoleViews.ChargeRecoverResult recoverChargeAttempt(
+            @PathVariable String paymentOrderId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        // 存在性与归属一次查完：投影走 JOIN invoice，普通支付单天然落在集合外，
+        // 与越权同一出口（404），不额外泄露「这张支付单存在、只是不是扣款单」（ADR 0116 决策 2）
+        queryRepository
+                .findChargeAttempt(paymentOrderId, scope)
+                .orElseThrow(() -> new NoSuchElementException("扣款单不存在: " + paymentOrderId));
+        PaymentApplicationService.SettlementOutcome outcome = payments.recoverUnknownCharge(paymentOrderId);
+        String status = payments.queryPayment(paymentOrderId).status();
+        auditRecorder.record(
+                authentication,
+                "CHARGE_RECOVER",
+                "PAYMENT_ORDER",
+                paymentOrderId,
+                scope,
+                "控制台手动回查扣款结果，结果=" + outcome + "，状态=" + status);
+        return new ConsoleViews.ChargeRecoverResult(paymentOrderId, outcome.name(), status);
     }
 
     /** 对失败的扣款尝试立即重扣一次，返回新支付单号与状态。 */
