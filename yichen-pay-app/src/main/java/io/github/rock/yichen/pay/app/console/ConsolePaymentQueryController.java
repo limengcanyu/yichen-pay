@@ -13,6 +13,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,6 +25,7 @@ public class ConsolePaymentQueryController {
 
     private final ConsoleQueryRepository queryRepository;
     private final PaymentApplicationService payments;
+    private final ManualReviewService manualReviews;
     private final ConsoleAuditRecorder auditRecorder;
     /** 列表日期区间的日界，与按日趋势、日终对账同一时区（ADR 0069）。 */
     private final ZoneId statsZone;
@@ -35,12 +37,14 @@ public class ConsolePaymentQueryController {
     public ConsolePaymentQueryController(
             ConsoleQueryRepository queryRepository,
             PaymentApplicationService payments,
+            ManualReviewService manualReviews,
             ConsoleAuditRecorder auditRecorder,
             @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String reconciliationZone,
             @Value("${yichen.payment.recover.after-hours:24}") long stalledAfterHours,
             @Value("${yichen.payment.recover.window-days:7}") long stalledWindowDays) {
         this.queryRepository = queryRepository;
         this.payments = payments;
+        this.manualReviews = manualReviews;
         this.auditRecorder = auditRecorder;
         this.statsZone = ZoneId.of(reconciliationZone);
         this.stalledAfterHours = Math.max(0, stalledAfterHours);
@@ -169,6 +173,51 @@ public class ConsolePaymentQueryController {
     /** 业务日零点；{@code null} 保持 {@code null}（表示该端不设边界）。 */
     private Instant startOfDay(LocalDate day) {
         return day == null ? null : day.atStartOfDay(statsZone).toInstant();
+    }
+
+    /**
+     * 给一张停在 {@code PAYING} 的支付单标记人工结案（ADR 0119）。
+     *
+     * <p>不动单据状态、不动账本，只是记下「人已经核对过渠道」。标记之后这张单从悬置的未结案口径里退出，
+     * 告警与总览不再催；撤销后自动回来。商户自助，越权 404。</p>
+     */
+    @PostMapping("/payments/{id}/manual-review")
+    public ConsoleViews.ManualReviewSummary markPaymentReviewed(
+            @PathVariable String id,
+            @RequestBody ConsoleViews.MarkManualReviewRequest request,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        ConsoleViews.ManualReviewSummary marked =
+                manualReviews.markPayment(id, request.conclusion(), request.note(), authentication.getName(), scope);
+        auditRecorder.record(
+                authentication,
+                "MANUAL_REVIEW_MARK",
+                "PAYMENT_ORDER",
+                id,
+                scope,
+                "控制台标记人工结案，结论=" + marked.conclusion() + "，备注=" + marked.note());
+        return marked;
+    }
+
+    /** 给一张停在 {@code PROCESSING} 的退款单标记人工结案（ADR 0119），语义同上。 */
+    @PostMapping("/refunds/{id}/manual-review")
+    public ConsoleViews.ManualReviewSummary markRefundReviewed(
+            @PathVariable String id,
+            @RequestBody ConsoleViews.MarkManualReviewRequest request,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        ConsoleViews.ManualReviewSummary marked =
+                manualReviews.markRefund(id, request.conclusion(), request.note(), authentication.getName(), scope);
+        auditRecorder.record(
+                authentication,
+                "MANUAL_REVIEW_MARK",
+                "REFUND_ORDER",
+                id,
+                scope,
+                "控制台标记人工结案，结论=" + marked.conclusion() + "，备注=" + marked.note());
+        return marked;
     }
 
     /**

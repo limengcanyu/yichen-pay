@@ -2236,6 +2236,140 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/payments/{id}/manual-review:
+    post:
+      tags: [控制台]
+      summary: 给悬置支付单盖「已核对」
+      description: |
+        人工结案（ADR 0119）：只记「人已经核对过渠道」，**不改单据状态**——支付单仍停在 `PAYING`。
+        直接改状态属于「解决」，会释放账单在途名额（ADR 0035 禁止盲判失败），所以结案只做记号。
+        单据必须仍在 `PAYING`，否则 409；重复结案 409（唯一索引兜底）。
+        商户可给本商户的单结案（不动钱），越权与不存在统一 404；每次动作写审计 `MANUAL_REVIEW_MARK`。
+      operationId: consoleMarkPaymentReviewed
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkManualReviewRequest'
+      responses:
+        '200':
+          description: 结案标记
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualReviewSummary'
+        '400':
+          description: 结论不在枚举内，或备注超过 512 字
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 单据不在悬置中，或已经结案过
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/console/refunds/{id}/manual-review:
+    post:
+      tags: [控制台]
+      summary: 给卡在处理中的退款盖「已核对」
+      description: |
+        语义与支付单一致（ADR 0119）：退款单仍停在 `PROCESSING`，结案只让未结案计数与告警收口，
+        不释放支付单的退款额度（置失败属于「解决」，会释放额度，见 ADR 0117 的重放取舍）。
+        归属沿来源支付单继承，越权与不存在统一 404；审计 `MANUAL_REVIEW_MARK`。
+      operationId: consoleMarkRefundReviewed
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/RefundId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkManualReviewRequest'
+      responses:
+        '200':
+          description: 结案标记
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualReviewSummary'
+        '400':
+          description: 结论不在枚举内，或备注超过 512 字
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 单据不在处理中，或已经结案过
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/console/manual-reviews/{id}/revoke:
+    post:
+      tags: [控制台]
+      summary: 撤销一条人工结案标记
+      description: |
+        撤销只写 `revoked_at` / `revoked_by` / `revoke_reason` 三列，不物理删行（ADR 0119），
+        所以「核过、又撤销、再核」的轨迹留在表里。撤销后该单重新算进未结案计数与告警。
+        业已撤销的再撤销返回 409；原因必填 1–512 字；审计 `MANUAL_REVIEW_REVOKE`。
+      operationId: consoleRevokeManualReview
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 结案标记主键（结案响应里的 `id`）
+          schema: {type: string}
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeManualReviewRequest'
+      responses:
+        '200':
+          description: 撤销后的标记（含撤销信息前的原始结论）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualReviewSummary'
+        '400':
+          description: 原因缺失或超过 512 字
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 该标记已撤销
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/refunds/{id}/replay:
     post:
       tags: [控制台]
@@ -4633,7 +4767,7 @@ components:
       description: |
         悬置支付单分布（ADR 0113）。分两个数是因为两者该采取的动作不同：窗口内等自动回查，
         超窗口只能人工去渠道后台核对。
-      required: [withinWindow, parked, afterHours, windowDays, stalledBefore]
+      required: [withinWindow, parked, unreviewed, afterHours, windowDays, stalledBefore]
       properties:
         withinWindow:
           type: integer
@@ -4643,7 +4777,14 @@ components:
         parked:
           type: integer
           format: int64
-          description: 已超回查窗口的单数（自动任务不再重试，需人工核对）
+          description: 已超回查窗口的单数（客观量，人工结案后不消失）
+          example: 1
+        unreviewed:
+          type: integer
+          format: int64
+          description: |
+            其中还没人工结案的单数（ADR 0119）。告警与运营动作都看这个数：
+            `parked - unreviewed` 才是已经核对过的部分。
           example: 1
         afterHours:
           type: integer
@@ -4737,6 +4878,11 @@ components:
         updatedAt:
           type: string
           format: date-time
+        manualReview:
+          allOf:
+            - $ref: '#/components/schemas/ManualReviewSummary'
+          nullable: true
+          description: 人工结案标记（ADR 0119）；null 表示还没人核对过
     ConsoleDailyStatRow:
       type: object
       description: 按业务日的一行统计，只给原始计数（ADR 0068）
@@ -5048,6 +5194,54 @@ components:
           type: string
           format: date-time
           nullable: true
+    ManualReviewSummary:
+      type: object
+      description: |
+        人工结案标记（ADR 0119）。结案不动单据状态，只是把「这笔人已经看过」记下来，
+        让未结案计数与告警收口；撤销留痕不物理删，撤销后该单回到未结案口径。
+      required: [id, targetType, targetId, conclusion, actor, createdAt]
+      properties:
+        id:
+          type: string
+          description: 结案标记主键，撤销时用它
+        targetType:
+          type: string
+          enum: [PAYMENT, REFUND]
+        targetId:
+          type: string
+          description: 支付单主键或退款单主键
+        conclusion:
+          type: string
+          enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
+          description: 核对结论；四值与迁移脚本的 CHECK 约束同源
+        note:
+          type: string
+          nullable: true
+          description: 备注（0–512 字），可为空
+        actor:
+          type: string
+          description: 结案人（登录用户名）
+        createdAt:
+          type: string
+          format: date-time
+    MarkManualReviewRequest:
+      type: object
+      required: [conclusion]
+      properties:
+        conclusion:
+          type: string
+          enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
+        note:
+          type: string
+          nullable: true
+          description: 备注，0–512 字
+    RevokeManualReviewRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: 撤销原因，1–512 字，必填
     ChargeAttempt:
       type: object
       description: 一次订阅扣款尝试，即一条关联账单的支付单。
@@ -5102,6 +5296,11 @@ components:
         updatedAt:
           type: string
           format: date-time
+        manualReview:
+          allOf:
+            - $ref: '#/components/schemas/ManualReviewSummary'
+          nullable: true
+          description: 人工结案标记（ADR 0119）；null 表示还没人核对过
     Subscription:
       type: object
       description: 订阅只读投影，金额为最小货币单位的整数。
@@ -6289,9 +6488,10 @@ components:
           description: 上述单据中当前仍处于悬置状态的张数（当下快照，不判因果）
     OverviewParkedStats:
       type: object
-      required: [payments, charges, refunds]
+      required: [payments, charges, refunds, reviewedPayments, reviewedCharges, reviewedRefunds]
       description: 三类悬置（ADR 0115）。只统计自动机制已经交不动的那部分：普通支付与扣款未知取「超过回查/重放窗口」，
         退款取「发起超过退款处理超时」。三个数不合并，因为处置动作不同。窗口内的一律不计。
+        另给三个 `reviewed*`（ADR 0119）：人工结案后客观量不变，相减才是还得人处理几张。
       properties:
         payments:
           type: integer
@@ -6305,6 +6505,19 @@ components:
           type: integer
           format: int64
           description: 退款仍为 PROCESSING 且发起已超过 `yichen.refund.processing-timeout-seconds` 的单数
+        reviewedPayments:
+          type: integer
+          format: int64
+          description: 其中已人工结案的普通支付悬置数（ADR 0119）；`payments - reviewedPayments` 才是待处理
+        reviewedCharges:
+          type: integer
+          format: int64
+          description: 其中已人工结案的扣款未知数
+        reviewedRefunds:
+          type: integer
+          format: int64
+          description: 其中已人工结案的退款卡单数
+
     OverviewOrderStats:
       type: object
       required: [total, succeeded, failed, succeededAmountMinor]
@@ -6569,6 +6782,11 @@ components:
         updatedAt:
           type: string
           format: date-time
+        manualReview:
+          allOf:
+            - $ref: '#/components/schemas/ManualReviewSummary'
+          nullable: true
+          description: 人工结案标记（ADR 0119）；null 表示还没人核对过
     PaymentBrief:
       type: object
       required: [id, merchantOrderNo, amountMinor, refundedMinor, currency, status, createdAt]
@@ -6653,6 +6871,11 @@ components:
             - $ref: '#/components/schemas/LedgerBrief'
           nullable: true
           description: 未入账时为 null；退款处理中或失败时本来没有凭证，不代表账本异常
+        manualReview:
+          allOf:
+            - $ref: '#/components/schemas/ManualReviewSummary'
+          nullable: true
+          description: 人工结案标记（ADR 0119）；null 表示还没人核对过
     RefundPage:
       type: object
       required: [items, total, page, size]

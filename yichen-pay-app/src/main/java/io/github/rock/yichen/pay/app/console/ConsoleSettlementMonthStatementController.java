@@ -371,7 +371,8 @@ public class ConsoleSettlementMonthStatementController {
         auditRecorder.record(
                 authentication,
                 "SETTLEMENT_MONTH_STATEMENT_EXPORT",
-                "SETTLEMENT_MONTH_STATEMENT_EXPORT",
+                // target_type 列是 VARCHAR(32)，这里放短类型；动作全名在 action 列，别两列都塞长串
+                "MONTH_STATEMENT",
                 targetMonth + "/" + targetCurrency,
                 effectiveMerchant,
                 "打包下载月度对账单 " + targetMonth + " " + targetCurrency + "：共 " + details.size() + " 份，范围 "

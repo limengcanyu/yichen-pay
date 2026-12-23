@@ -123,6 +123,14 @@ public class ConsoleSecurityConfig {
                         // 后台补偿任务本来每分钟就做同一件事（ADR 0117）
                         .requestMatchers(HttpMethod.POST, "/api/console/refunds/*/replay")
                         .authenticated()
+                        // 人工结案只记「人核过了」，不动单据状态、不动钱，商户自助；
+                        // 撤销同理，撤销后告警自动恢复（ADR 0119）
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/console/payments/*/manual-review",
+                                "/api/console/refunds/*/manual-review",
+                                "/api/console/manual-reviews/*/revoke")
+                        .authenticated()
                         // 结算批次的生成、出账与作废是运营动作；列表、详情与确认对商户开放
                         // （确认只是「这批数我认了」，不扣钱、不动账本，越权由用例层按 404 拒绝，ADR 0092）
                         // 出账会真实改动账本余额，必须比确认严一档（ADR 0093）

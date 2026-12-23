@@ -40,6 +40,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_refunds_total{result="failed"}` | Counter | 退款失败次数 |
 | `yichen_refund_processing` | Gauge | `PROCESSING` 状态退款单数量 |
 | `yichen_refund_processing_oldest_seconds` | Gauge | 最老 `PROCESSING` 退款单已等待秒数 |
+| `yichen_refund_processing_unreviewed` | Gauge | 其中还没人工结案的退款单数（ADR 0119） |
+| `yichen_refund_processing_unreviewed_oldest_seconds` | Gauge | 其中还没人工结案的最老等待秒数；卡单告警读这个 |
 | `yichen_refund_manual_replay_total{outcome}` | Counter | 控制台手动重放退款的次数，按结论分桶（ADR 0117） |
 
 `PROCESSING` 超过 `yichen.refund.processing-timeout-seconds`（默认 60 秒）视为卡单，后台补偿任务
@@ -363,7 +365,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_billing_charge_unknown_failed_total` | Counter | 结果未知单重放后确认被拒的笔数 |
 | `yichen_billing_charge_unknown_unresolvable_total` | Counter | 缺支付方式引用、无法重放的未知单笔数 |
 | `yichen_billing_charge_unknown_failures_total` | Counter | 收口任务处理异常的未知单笔数 |
-| `yichen_billing_charge_unknown_parked` | Gauge | 超出重放窗口、只能人工处理的悬置单数 |
+| `yichen_billing_charge_unknown_parked` | Gauge | 超出重放窗口、只能人工处理的悬置单数（客观量） |
+| `yichen_billing_charge_unknown_unreviewed` | Gauge | 其中还没人工结案的单数；悬置告警读这个（ADR 0119） |
 | `yichen_billing_trial_invoiced_total` | Counter | 试用到期时确保账单存在的次数 |
 | `yichen_billing_trial_grace_total` | Counter | 试用到期无支付方式、仍在宽限期的订阅数 |
 | `yichen_billing_trial_past_due_total` | Counter | 试用到期超过宽限期转入 `PAST_DUE` 的订阅数 |
@@ -437,7 +440,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_payments_recover_failed_total` | Counter | 回查渠道确认为失败的普通支付单数 |
 | `yichen_payments_recover_still_unknown_total` | Counter | 渠道侧仍无定论、保留 `PAYING` 的单数 |
 | `yichen_payments_recover_failures_total` | Counter | 回查渠道抛异常的单数 |
-| `yichen_payments_recover_parked` | Gauge | 超出回查窗口仍停在 `PAYING` 的普通支付单数 |
+| `yichen_payments_recover_parked` | Gauge | 超出回查窗口仍停在 `PAYING` 的普通支付单数（客观量） |
+| `yichen_payments_recover_unreviewed` | Gauge | 其中还没人工结案的单数；悬置告警读这个（ADR 0119） |
 
 排障要点：
 
@@ -479,6 +483,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | 手动回查 | `POST /api/console/payments/{id}/recover` | 只读查渠道，不动钱；写审计 `PAYMENT_RECOVER` |
 | 扣款回查 | `POST /api/console/billing/charge-attempts/{paymentOrderId}/recover` | 只读查渠道，不动钱；写审计 `CHARGE_RECOVER`（ADR 0116） |
 | 退款重放 | `POST /api/console/refunds/{refundId}/replay` | 按退款单号幂等重调渠道；写审计 `REFUND_REPLAY`（ADR 0117） |
+| 人工结案 | `POST /api/console/payments/{id}/manual-review`、`POST /api/console/refunds/{id}/manual-review` | 只记「核过了」，**不改单据状态**；写审计 `MANUAL_REVIEW_MARK`（ADR 0119） |
+| 撤销结案 | `POST /api/console/manual-reviews/{id}/revoke` | 留痕不删行，撤销后回到未结案口径；写审计 `MANUAL_REVIEW_REVOKE` |
 
 手工回查的边界：
 
@@ -494,6 +500,23 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 读法就三句：**次数涨而单据数不涨** → 有人在反复点同一张，停下来去渠道后台；
 **仍悬置数长期等于动过的单据数** → 这类单按钮救不了，只能人工核对渠道；**仍悬置数回落** → 动作有效。
 它和上面的悬置数是两个口径（前者只数超阈值的，后者数动过且仍悬置的），不要相减。
+
+悬置单的人工结案（ADR 0119）：M71–M76 把三类悬置做到了「可见 → 可动 → 可回看」，但 `stillStuck` 长期等于
+`orders` 时运营没有出口——这类单往往**核对清楚了也仍然要留在原地**（钱在渠道、等对账）。所以 M77 补一个
+「可收口」的记号：三张列表（支付、退款、扣款尝试）的行内「标记已核对」，写 `manual_review`，**单据状态一个字
+不动**。为什么不动状态：支付单置失败会释放账单在途名额（ADR 0035 禁盲判失败），退款单置失败会释放支付单的退款
+额度，这两件事都属于「解决」而不是「结案」，会把账面与渠道的事实差藏起来。结案只是「这笔人看过了」，
+所以撤销零成本。
+
+三个 Gauge 的口径因此分成两层：
+
+- 客观量 `yichen_*_parked` / `yichen_refund_processing_oldest_seconds` 语义不变，**人工结案后不降**——
+  钱与账的差异还在，面板与趋势要能看见它
+- 动作量 `yichen_*_unreviewed` 只数还没结案的，**告警读这个**；结案后告警停，撤销后立刻回来
+
+读法：「客观量不降、动作量下降」说明有人在真的收口；两个数都降说明单据本身走出去了；
+客观量涨而动作量不涨说明新来的单还没人看。控制台不批量结案、也没有「结案台账页」——结案是逐单的决定，
+批量只会把「没看」盖成「看过」。
 
 告警联动（ADR 0114）：`YichenPaymentRecoverParked` 与扣款侧的 `YichenChargeUnknownParked` 都在
 「超窗口悬置 > 0」且任务开关打开时响。两条规则都带 `enabled` 前置，因为关掉开关只停调度、

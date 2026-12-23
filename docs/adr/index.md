@@ -122,6 +122,7 @@
 | [0116](0116-charge-manual-recover.md) | 扣款未知单的手动回查：端点挂在扣款尝试上并复用 `recoverUnknownCharge`、存在性校验借用扣款投影（普通支付单天然 404）、对商户开放因为不动钱、审计 `CHARGE_RECOVER` 与 `PAYMENT_RECOVER` 分开、前端只给 `PAYING` 行按钮、不做批量回查（M74） | 已采纳 |
 | [0117](0117-refund-manual-replay.md) | 退款卡单的手动重放：新 `replayRefund` 而不复用按超时过滤的 `recoverStaleRefunds`、会写钱但对商户开放（渠道按退款单号幂等）、复用 `doCompleteRefund` 的终态守卫收敛重复点击、四态 outcome（`STILL_PROCESSING` 不等于失败）、审计 `REFUND_REPLAY` 与 `yichen.refund.manual_replay`、前端只给 `PROCESSING` 行按钮、不做批量重放（M75） | 已采纳 |
 | [0118](0118-manual-action-effect.md) | 人工介入的效果回看：数据取审计表而非新建表/计数器、三类各返回次数/单据数/仍未收敛三数、未收敛按当前状态判定不套时间阈值、并进悬置区块不加第八区块、窗口可配且商户切片沿单据归属而非审计的 `merchant_id`、只读不下钻（M76） | 已采纳 |
+| [0119](0119-manual-review-mark.md) | 人工结案标记：结案不改单据状态（改状态会释放账单在途名额与退款额度）、新增 `manual_review` 表只进 app 层不进 core 端口、客观量 Gauge 保留而告警与总览切到 `unreviewed`、前置条件为仍在未完成状态否则 409、撤销留痕不物理删、四值结论与 512 字备注、商户自助不动钱（M77） | 已采纳 |
 
 ## 约定
 

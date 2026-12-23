@@ -63,6 +63,9 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
 | `POST` | `/api/console/refunds/{refundId}/replay` | 手动重放卡在处理中的退款（按退款单号幂等，商户自助） |
+| `POST` | `/api/console/payments/{paymentId}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
+| `POST` | `/api/console/refunds/{refundId}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
+| `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
 | `GET` | `/api/console/reconciliation/batches?bizDate=&provider=` | 批次按单个业务日 / 渠道收窄（趋势柱下钻、定位单渠道批次） |
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
@@ -158,6 +161,21 @@ Swagger Editor、Postman 或 Apifox 调试。
   那层阈值是「自动机制该不该接手」的界限，这里问的是「动过之后有没有走出去」，所以会掺入刚点完、
   渠道还没回话的单，这是当下快照的固有代价。商户切片沿**单据归属**而不是 `audit_log.merchant_id`
   （管理员操作时后者是空串），平台代商户动过的手在商户视角里也可见
+- 悬置单的人工结案（ADR 0119）：`POST /api/console/payments/{id}/manual-review` 与
+  `POST /api/console/refunds/{refundId}/manual-review` 给单据盖一条结案标记，**不改单据状态**——支付单仍
+  `PAYING`、退款单仍 `PROCESSING`。这不是保守而是必须：把支付单置失败会释放账单在途名额、把退款单置失败会释放
+  支付单的退款额度，两者都会让「本地结论」与渠道事实脱节（ADR 0035 / 0117）。结案只是运营视角的收口记号，
+  撤销零成本。前置条件是单据仍在对应跑道的未完成状态，否则 409；重复结案同样 409（`uk_manual_review_active`
+  部分唯一索引兜底）。结论四值 `CHANNEL_CONFIRMED` / `CHANNEL_ABSENT` / `MANUAL_SETTLED` / `OTHER`，备注
+  0–512 字；撤销原因必填 1–512 字，撤销只写 `revoked_at` / `revoked_by` / `revoke_reason` 三列。商户可给本商户
+  的单结案（不动钱），越权与不存在统一 404。结案标记随支付行、退款行、扣款尝试行一起返回（`manualReview`），
+  悬置摘要与总览另给「未结案/已结案」两个数，见下条
+- 客观量与动作量分开（ADR 0119）：三个悬置 Gauge 都保留了原来的客观量（`yichen_payments_recover_parked`、
+  `yichen_billing_charge_unknown_parked`、`yichen_refund_processing_oldest_seconds`），另增
+  `yichen_payments_recover_unreviewed`、`yichen_billing_charge_unknown_unreviewed`、
+  `yichen_refund_processing_unreviewed` / `.unreviewed.oldest.seconds`——**告警切到 unreviewed 系列**，
+  客观量留给面板与趋势。悬置摘要 `GET /api/console/payments/stalled/summary` 的 `parked` 仍是客观量，
+  新增 `unreviewed`；总览 `parked` 每类给出 `reviewed*`，界面用它做减法显示「还要人管几张」
 - 账本一致性巡检（ADR 0063）：`GET /api/console/billing/ledger-integrity` 取最近 `limit` 条（默认 200、
   上限 1000，支付链与退款链各算）成功的支付单与退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>`
   左连 `journal_entry` / `journal_line`，比对借方合计与单据金额，报三类差异：`MISSING_ENTRY`（没有凭证）、

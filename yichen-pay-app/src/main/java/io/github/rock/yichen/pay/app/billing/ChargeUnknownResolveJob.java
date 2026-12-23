@@ -44,6 +44,7 @@ public class ChargeUnknownResolveJob {
     private final int batchSize;
 
     private final AtomicLong parkedCount = new AtomicLong();
+    private final AtomicLong unreviewedCount = new AtomicLong();
     private final Counter succeededCounter;
     private final Counter failedCounter;
     private final Counter unresolvableCounter;
@@ -78,6 +79,9 @@ public class ChargeUnknownResolveJob {
                 .register(registry);
         Gauge.builder("yichen.billing.charge.unknown.parked", parkedCount::get)
                 .description("超过重放窗口仍停在 PAYING 的扣款单数")
+                .register(registry);
+        Gauge.builder("yichen.billing.charge.unknown.unreviewed", unreviewedCount::get)
+                .description("超过重放窗口仍停在 PAYING、且没有人工结案标记的扣款单数")
                 .register(registry);
         // 任务挂在 SubscriptionBillingScheduler 上，按它真实的开关报；关掉后 parked 会停在旧值（ADR 0114）
         Gauge.builder("yichen.billing.charge.unknown.enabled", () -> enabled ? 1 : 0)
@@ -114,6 +118,8 @@ public class ChargeUnknownResolveJob {
 
         long parked = paymentOrders.countUnknownChargesBefore(windowFloor);
         parkedCount.set(parked);
+        // 告警看的是「还需要人处理几张」（ADR 0119），客观量 parked 保留给面板与排查
+        unreviewedCount.set(paymentOrders.countUnreviewedUnknownChargesBefore(windowFloor));
         if (parked > 0) {
             log.warn("扣款结果未知且已超过重放窗口，需人工在渠道后台核对: count={}", parked);
         }

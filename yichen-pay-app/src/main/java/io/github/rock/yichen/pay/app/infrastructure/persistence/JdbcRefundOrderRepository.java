@@ -119,6 +119,40 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
         return count == null ? 0 : count;
     }
 
+    /** 指定状态里还没有人工结案标记的数量（ADR 0119）；退款单沿 payment_order 反查归属。 */
+    public long countUnreviewedByStatus(RefundStatus status) {
+        Long count = jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM refund_order ro
+                        WHERE ro.status = :status
+                          AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                                          WHERE mr.target_type = 'REFUND' AND mr.target_id = ro.id
+                                            AND mr.revoked_at IS NULL)
+                        """)
+                .param("status", status.name())
+                .query(Long.class)
+                .single();
+        return count == null ? 0 : count;
+    }
+
+    /** 指定状态里还没有人工结案标记的最早创建时间；无记录时为空。 */
+    public Optional<Instant> oldestUnreviewedCreatedAtByStatus(RefundStatus status) {
+        List<Timestamp> rows = jdbc.sql(
+                        """
+                        SELECT MIN(ro.created_at) FROM refund_order ro
+                        WHERE ro.status = :status
+                          AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                                          WHERE mr.target_type = 'REFUND' AND mr.target_id = ro.id
+                                            AND mr.revoked_at IS NULL)
+                        """)
+                .param("status", status.name())
+                .query((rs, rowNum) -> rs.getTimestamp(1))
+                .list();
+        return rows.isEmpty()
+                ? Optional.empty()
+                : Optional.ofNullable(rows.get(0)).map(Timestamp::toInstant);
+    }
+
     /** 指定状态中最早创建的时间；无记录时为空。 */
     public Optional<Instant> oldestCreatedAtByStatus(RefundStatus status) {
         List<Timestamp> rows = jdbc.sql("SELECT MIN(created_at) FROM refund_order WHERE status = :status")

@@ -18,6 +18,8 @@ import type {
   ConsoleUser,
   ConsoleUserRow,
   DailyStatsView,
+  ManualReviewSummary,
+  MarkManualReviewInput,
   ReconciliationDailyView,
   RerunBatchResult,
   ReconRerunLog,
@@ -164,6 +166,42 @@ export async function getRefundDetail(id: string): Promise<RefundOverview> {
  */
 export async function replayRefund(id: string): Promise<RefundReplayResult> {
   const { data } = await http.post<RefundReplayResult>(`/refunds/${encodeURIComponent(id)}/replay`)
+  return data
+}
+
+/**
+ * 给一张悬置支付单盖「已核对」（ADR 0119）：不动单据状态，只收运营视角的口径。
+ * 单据不在未完成状态、或已结案时后端返回 409。
+ */
+export async function markPaymentReviewed(
+  id: string,
+  payload: MarkManualReviewInput
+): Promise<ManualReviewSummary> {
+  const { data } = await http.post<ManualReviewSummary>(
+    `/payments/${encodeURIComponent(id)}/manual-review`,
+    payload
+  )
+  return data
+}
+
+/** 给一张卡在处理中的退款单盖「已核对」（ADR 0119）：语义同支付单，不动退款状态。 */
+export async function markRefundReviewed(
+  id: string,
+  payload: MarkManualReviewInput
+): Promise<ManualReviewSummary> {
+  const { data } = await http.post<ManualReviewSummary>(
+    `/refunds/${encodeURIComponent(id)}/manual-review`,
+    payload
+  )
+  return data
+}
+
+/** 撤销一条结案标记（ADR 0119）：留痕不物理删，撤销后该单回到未结案口径与告警。 */
+export async function revokeManualReview(id: string, reason: string): Promise<ManualReviewSummary> {
+  const { data } = await http.post<ManualReviewSummary>(
+    `/manual-reviews/${encodeURIComponent(id)}/revoke`,
+    { reason }
+  )
   return data
 }
 

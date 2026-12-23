@@ -196,6 +196,41 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
+    public long countUnreviewedRecoverableParked(Instant updatedAtBefore) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM payment_order po
+                        WHERE po.invoice_id IS NULL
+                          AND po.status = 'PAYING'
+                          AND po.provider IS NOT NULL
+                          AND po.updated_at <= :before
+                          AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                                          WHERE mr.target_type = 'PAYMENT' AND mr.target_id = po.id
+                                            AND mr.revoked_at IS NULL)
+                        """)
+                .param("before", Timestamp.from(updatedAtBefore))
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
+    public long countUnreviewedUnknownChargesBefore(Instant updatedAtBefore) {
+        return jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM payment_order po
+                        WHERE po.invoice_id IS NOT NULL
+                          AND po.status = 'PAYING'
+                          AND po.updated_at <= :before
+                          AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                                          WHERE mr.target_type = 'PAYMENT' AND mr.target_id = po.id
+                                            AND mr.revoked_at IS NULL)
+                        """)
+                .param("before", Timestamp.from(updatedAtBefore))
+                .query(Long.class)
+                .single();
+    }
+
+    @Override
     public Optional<String> findInvoiceId(String paymentOrderId) {
         return jdbc.sql("SELECT invoice_id FROM payment_order WHERE id = :id")
                 .param("id", paymentOrderId)

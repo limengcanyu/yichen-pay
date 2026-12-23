@@ -25,6 +25,7 @@ export interface ConsolePayment {
   refundedMinor: number
   createdAt: string
   updatedAt: string
+  manualReview?: ManualReviewSummary | null
 }
 
 /**
@@ -33,6 +34,8 @@ export interface ConsolePayment {
 export interface StalledPaymentSummary {
   withinWindow: number
   parked: number
+  /** 尚未人工结案的张数（ADR 0119）：告警与运营动作都看这个数。 */
+  unreviewed: number
   afterHours: number
   windowDays: number
   stalledBefore: string
@@ -57,6 +60,7 @@ export interface ConsoleRefund {
   failureReason?: string | null
   createdAt: string
   updatedAt: string
+  manualReview?: ManualReviewSummary | null
 }
 
 /** 支付详情（ADR 0066）：ConsolePayment 的兼容扩展，多一段本单退款记录。 */
@@ -339,6 +343,27 @@ export interface AuditLogRow {
   createdAt: string
 }
 
+/**
+ * 人工结案标记（ADR 0119）：`PROCESSING` 退款单与超窗口悬置支付单可以「标记已核对」，
+ * 但单据状态不动——结案只是运营视角的收口，不释放账单在途名额与退款额度。
+ */
+export interface ManualReviewSummary {
+  id: string
+  targetType: 'PAYMENT' | 'REFUND'
+  targetId: string
+  /** CHANNEL_CONFIRMED / CHANNEL_ABSENT / MANUAL_SETTLED / OTHER */
+  conclusion: string
+  note?: string | null
+  actor: string
+  createdAt: string
+}
+
+/** 人工结案与撤销的入参：结论四值枚举，撤销原因必填 1–512 字。 */
+export interface MarkManualReviewInput {
+  conclusion: string
+  note?: string
+}
+
 /** 一次订阅扣款尝试，即一条关联账单的支付单。 */
 export interface ChargeAttempt {
   paymentOrderId: string
@@ -358,6 +383,7 @@ export interface ChargeAttempt {
   failureReason?: string | null
   createdAt: string
   updatedAt: string
+  manualReview?: ManualReviewSummary | null
 }
 
 /** 手动重扣结果：新支付单号与落库后的状态。 */
@@ -698,6 +724,10 @@ export interface OverviewParkedStats {
   payments: number
   charges: number
   refunds: number
+  /** 已人工结案的张数（ADR 0119）：客观量与动作量分开，`payments - reviewedPayments` 才是待处理。 */
+  reviewedPayments: number
+  reviewedCharges: number
+  reviewedRefunds: number
 }
 
 export interface ChargeStallSummary {
@@ -951,6 +981,7 @@ export interface RefundOverview {
   updatedAt: string
   payment: PaymentBrief
   ledger?: LedgerBrief | null
+  manualReview?: ManualReviewSummary | null
 }
 
 /** 按日趋势的一天（ADR 0068）：只给原始计数，比率留在展示层。 */

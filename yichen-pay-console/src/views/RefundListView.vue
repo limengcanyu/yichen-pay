@@ -47,6 +47,18 @@
             </span>
           </template>
         </el-table-column>
+        <el-table-column label="人工结案" width="170">
+          <template #default="{ row }">
+            <ManualReviewAction
+              v-if="row.status === 'PROCESSING' || row.manualReview"
+              :review="row.manualReview"
+              target-type="REFUND"
+              :target-id="row.id"
+              @changed="load"
+            />
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="退款金额" min-width="120" align="right">
           <template #default="{ row }">
             <span class="amount">{{ formatAmount(row.amountMinor, row.currency) }}</span>
@@ -121,6 +133,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Refresh } from '@element-plus/icons-vue'
 
+import ManualReviewAction from '@/components/ManualReviewAction.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { listRefunds, replayRefund } from '@/api/console'
 import { errorMessage } from '@/api/http'

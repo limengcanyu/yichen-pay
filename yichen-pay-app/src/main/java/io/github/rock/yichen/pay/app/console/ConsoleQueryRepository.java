@@ -29,6 +29,20 @@ public class ConsoleQueryRepository {
      * 扣款尝试共用列（ADR 0060）：列表与订阅/账单详情的两处尝试链必须用同一份，
      * 否则新增投影字段时漏改其中一处会让 {@code mapChargeAttempt} 直接抛异常（M47-1 踩过）。
      */
+    /** 人工结案标记的联表列（ADR 0119）：四个查询共用一份，加字段时不会漏改。 */
+    private static final String REVIEW_COLUMNS =
+            """
+            , mr.id AS review_id, mr.target_type AS review_target_type, mr.target_id AS review_target_id,
+              mr.conclusion AS review_conclusion, mr.note AS review_note, mr.actor AS review_actor,
+              mr.created_at AS review_created_at
+            """;
+
+    private static final String PAYMENT_REVIEW_JOIN = "\nLEFT JOIN manual_review mr"
+            + "\n       ON mr.target_type = 'PAYMENT' AND mr.target_id = po.id AND mr.revoked_at IS NULL";
+
+    private static final String REFUND_REVIEW_JOIN = "\nLEFT JOIN manual_review mr"
+            + "\n       ON mr.target_type = 'REFUND' AND mr.target_id = r.id AND mr.revoked_at IS NULL";
+
     private static final String CHARGE_ATTEMPT_COLUMNS =
             """
             SELECT po.id, po.invoice_id, i.subscription_id, s.status AS subscription_status,
@@ -40,14 +54,16 @@ public class ConsoleQueryRepository {
                    ROW_NUMBER() OVER (PARTITION BY po.invoice_id ORDER BY po.created_at, po.id) AS attempt_no,
                    po.amount_minor, po.currency, po.provider, po.status, po.channel_trade_no,
                    po.failure_reason, po.created_at, po.updated_at
-            """;
+            """
+                    + REVIEW_COLUMNS;
 
     private static final String CHARGE_ATTEMPT_FROM =
             """
             FROM payment_order po
             JOIN invoice i ON i.id = po.invoice_id
             JOIN subscription s ON s.id = i.subscription_id
-            """;
+            """
+                    + PAYMENT_REVIEW_JOIN;
 
     /**
      * 退款行共用投影（ADR 0066）：退款列表与支付详情的退款记录必须用同一份，
@@ -58,13 +74,15 @@ public class ConsoleQueryRepository {
             SELECT r.id, r.payment_order_id, p.merchant_id, p.merchant_order_no,
                    r.amount_minor, r.currency, r.status, r.channel_refund_no,
                    r.failure_reason, r.created_at, r.updated_at
-            """;
+            """
+                    + REVIEW_COLUMNS;
 
     private static final String REFUND_FROM =
             """
             FROM refund_order r
             JOIN payment_order p ON p.id = r.payment_order_id
-            """;
+            """
+                    + REFUND_REVIEW_JOIN;
 
     /**
      * 月度对账单的组内版本号（ADR 0111）：同商户 + 同月 + 同币种按生成时间升序的第几版、共几版。
@@ -129,42 +147,46 @@ public class ConsoleQueryRepository {
             Instant stalledBefore,
             int page,
             int size) {
+        // 列名一律带 po. 前缀：查询联了 manual_review（ADR 0119），created_at / id 会重名
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new LinkedHashMap<>();
         if (merchantId != null) {
-            where.append(" AND merchant_id = :merchantId");
+            where.append(" AND po.merchant_id = :merchantId");
             params.put("merchantId", merchantId);
         }
         if (status != null) {
-            where.append(" AND status = :status");
+            where.append(" AND po.status = :status");
             params.put("status", status);
         }
         if (merchantOrderNo != null) {
-            where.append(" AND merchant_order_no = :merchantOrderNo");
+            where.append(" AND po.merchant_order_no = :merchantOrderNo");
             params.put("merchantOrderNo", merchantOrderNo);
         }
         if (fromTs != null) {
-            where.append(" AND created_at >= :fromTs");
+            where.append(" AND po.created_at >= :fromTs");
             params.put("fromTs", Timestamp.from(fromTs));
         }
         if (toTs != null) {
-            where.append(" AND created_at < :toTs");
+            where.append(" AND po.created_at < :toTs");
             params.put("toTs", Timestamp.from(toTs));
         }
         if (stalledBefore != null) {
-            appendStalled(where);
+            appendStalled(where, "po.");
             params.put("stalledBefore", Timestamp.from(stalledBefore));
         }
 
-        long total = jdbc.sql("SELECT COUNT(*) FROM payment_order" + where)
+        // where 里的谓词都带 po. 前缀（REVIEW_COLUMNS 的 join 需要别名），计数也必须给别名
+        long total = jdbc.sql("SELECT COUNT(*) FROM payment_order po" + where)
                 .params(params)
                 .query(Long.class)
                 .single();
 
         params.put("limit", size);
         params.put("offset", (long) page * size);
-        List<ConsoleViews.PaymentRow> items = jdbc.sql("SELECT * FROM payment_order" + where
-                        + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset")
+        List<ConsoleViews.PaymentRow> items = jdbc.sql("SELECT po.*" + REVIEW_COLUMNS + " FROM payment_order po"
+                        + PAYMENT_REVIEW_JOIN
+                        + where
+                        + " ORDER BY po.created_at DESC, po.id DESC LIMIT :limit OFFSET :offset")
                 .params(params)
                 .query((rs, rowNum) -> mapPayment(rs))
                 .list();
@@ -173,11 +195,47 @@ public class ConsoleQueryRepository {
     }
 
     /** 悬置判定：普通支付、渠道已受理、安静够久（ADR 0112 / 0113，与自动任务候选查询一致）。 */
-    private static void appendStalled(StringBuilder where) {
-        where.append(" AND status = 'PAYING'")
-                .append(" AND invoice_id IS NULL")
-                .append(" AND provider IS NOT NULL")
-                .append(" AND updated_at <= :stalledBefore");
+    /** 没有生效人工结案标记（ADR 0119）；支付单侧要求主表别名为 {@code po}。 */
+    private static final String UNREVIEWED_PAYMENT =
+            """
+             AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                             WHERE mr.target_type = 'PAYMENT' AND mr.target_id = po.id AND mr.revoked_at IS NULL)
+            """;
+
+    /** 同上，退款单侧要求主表别名为 {@code ro}。 */
+    private static final String UNREVIEWED_REFUND =
+            """
+             AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                             WHERE mr.target_type = 'REFUND' AND mr.target_id = ro.id AND mr.revoked_at IS NULL)
+            """;
+
+    /** 同上，存在生效结案（用于「其中已结案」的计数）；支付侧别名 {@code po}。 */
+    private static final String REVIEWED_PAYMENT =
+            """
+             AND EXISTS (SELECT 1 FROM manual_review mr
+                         WHERE mr.target_type = 'PAYMENT' AND mr.target_id = po.id AND mr.revoked_at IS NULL)
+            """;
+
+    /** 同上，存在生效结案；退款侧别名 {@code ro}。 */
+    private static final String REVIEWED_REFUND =
+            """
+             AND EXISTS (SELECT 1 FROM manual_review mr
+                         WHERE mr.target_type = 'REFUND' AND mr.target_id = ro.id AND mr.revoked_at IS NULL)
+            """;
+
+    private static void appendStalled(StringBuilder where, String prefix) {
+        where.append(" AND ")
+                .append(prefix)
+                .append("status = 'PAYING'")
+                .append(" AND ")
+                .append(prefix)
+                .append("invoice_id IS NULL")
+                .append(" AND ")
+                .append(prefix)
+                .append("provider IS NOT NULL")
+                .append(" AND ")
+                .append(prefix)
+                .append("updated_at <= :stalledBefore");
     }
 
     /**
@@ -194,7 +252,7 @@ public class ConsoleQueryRepository {
             where.append(" AND merchant_id = :merchantId");
             params.put("merchantId", merchantId);
         }
-        appendStalled(where);
+        appendStalled(where, "");
         params.put("stalledBefore", Timestamp.from(stalledBefore));
 
         long total = jdbc.sql("SELECT COUNT(*) FROM payment_order" + where)
@@ -203,26 +261,31 @@ public class ConsoleQueryRepository {
                 .single();
 
         params.put("windowFloor", Timestamp.from(windowFloor));
-        long parked = jdbc.sql("SELECT COUNT(*) FROM payment_order" + where + " AND updated_at <= :windowFloor")
+        long parked = jdbc.sql("SELECT COUNT(*) FROM payment_order po" + where + " AND po.updated_at <= :windowFloor")
+                .params(params)
+                .query(Long.class)
+                .single();
+        // 未结案口径（ADR 0119）：告警与运营要处理的是这个数；parked 保留为客观量
+        long unreviewed = jdbc.sql("SELECT COUNT(*) FROM payment_order po"
+                        + where
+                        + " AND po.updated_at <= :windowFloor"
+                        + UNREVIEWED_PAYMENT)
                 .params(params)
                 .query(Long.class)
                 .single();
 
-        return new ConsoleViews.StalledPaymentSummary(total - parked, parked, afterHours, windowDays, stalledBefore);
+        return new ConsoleViews.StalledPaymentSummary(
+                total - parked, parked, unreviewed, afterHours, windowDays, stalledBefore);
     }
 
     public Optional<ConsoleViews.PaymentRow> findPayment(String id, String merchantId) {
-        if (merchantId == null) {
-            return jdbc.sql("SELECT * FROM payment_order WHERE id = :id")
-                    .param("id", id)
-                    .query((rs, rowNum) -> mapPayment(rs))
-                    .optional();
+        String sql = "SELECT po.*" + REVIEW_COLUMNS + " FROM payment_order po" + PAYMENT_REVIEW_JOIN
+                + " WHERE po.id = :id" + (merchantId == null ? "" : " AND po.merchant_id = :merchantId");
+        var spec = jdbc.sql(sql).param("id", id);
+        if (merchantId != null) {
+            spec = spec.param("merchantId", merchantId);
         }
-        return jdbc.sql("SELECT * FROM payment_order WHERE id = :id AND merchant_id = :merchantId")
-                .param("id", id)
-                .param("merchantId", merchantId)
-                .query((rs, rowNum) -> mapPayment(rs))
-                .optional();
+        return spec.query((rs, rowNum) -> mapPayment(rs)).optional();
     }
 
     /**
@@ -492,9 +555,12 @@ public class ConsoleQueryRepository {
                                r.failure_reason, r.created_at, r.updated_at,
                                p.amount_minor AS pay_amount_minor, p.refunded_minor AS pay_refunded_minor,
                                p.currency AS pay_currency, p.status AS pay_status, p.provider AS pay_provider,
-                               p.channel_trade_no AS pay_channel_trade_no, p.created_at AS pay_created_at
+                               p.channel_trade_no AS pay_channel_trade_no, p.created_at AS pay_created_at"""
+                                + REVIEW_COLUMNS
+                                + """
                         FROM refund_order r
                         JOIN payment_order p ON p.id = r.payment_order_id"""
+                                + REFUND_REVIEW_JOIN
                                 + where)
                 .params(params)
                 .query((rs, rowNum) -> new ConsoleViews.RefundDetailView(
@@ -519,7 +585,8 @@ public class ConsoleQueryRepository {
                                 rs.getString("pay_provider"),
                                 rs.getString("pay_channel_trade_no"),
                                 rs.getTimestamp("pay_created_at").toInstant()),
-                        null))
+                        null,
+                        mapReview(rs)))
                 .optional();
         if (found.isEmpty()) {
             return Optional.empty();
@@ -2102,7 +2169,8 @@ public class ConsoleQueryRepository {
                 rs.getString("failure_reason"),
                 stallReason(rs),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                mapReview(rs));
     }
 
     /** 订阅分页列表：merchantId 为 null 表示全平台，status / customerId 为 null 表示不过滤。 */
@@ -2503,45 +2571,48 @@ public class ConsoleQueryRepository {
         if (merchantId != null) {
             params.put("merchantId", merchantId);
         }
-        String paymentScope = merchantId == null ? "" : " AND merchant_id = :merchantId";
+        String paymentScope = merchantId == null ? "" : " AND po.merchant_id = :merchantId";
 
         StringBuilder paymentWhere = new StringBuilder(" WHERE 1 = 1" + paymentScope);
-        appendStalled(paymentWhere);
-        long payments = jdbc.sql(
-                        "SELECT COUNT(*) FROM payment_order" + paymentWhere + " AND updated_at <= :windowFloor")
+        appendStalled(paymentWhere, "po.");
+        String paymentBase = " FROM payment_order po" + paymentWhere + " AND po.updated_at <= :windowFloor";
+        long payments = countOf(paymentBase + UNREVIEWED_PAYMENT, params);
+        long reviewedPayments = countOf(paymentBase + REVIEWED_PAYMENT, params);
+
+        String chargeBase = " FROM payment_order po"
+                + " WHERE po.invoice_id IS NOT NULL"
+                + " AND po.status = 'PAYING'"
+                + " AND po.updated_at <= :chargeParkedBefore"
+                + paymentScope;
+        long charges = countOf(chargeBase + UNREVIEWED_PAYMENT, params);
+        long reviewedCharges = countOf(chargeBase + REVIEWED_PAYMENT, params);
+
+        // 退款单没有 merchant_id，归属沿来源支付单继承；按 created_at 而非 updated_at（补偿任务会刷新后者）
+        String refundBase = " FROM refund_order ro"
+                + " JOIN payment_order po ON po.id = ro.payment_order_id"
+                + " WHERE ro.status = 'PROCESSING'"
+                + " AND ro.created_at <= :refundStuckBefore"
+                + paymentScope;
+        long refunds = countOf(refundBase + UNREVIEWED_REFUND, params);
+        long reviewedRefunds = countOf(refundBase + REVIEWED_REFUND, params);
+
+        return new ConsoleViews.OverviewParkedStats(
+                payments, charges, refunds, reviewedPayments, reviewedCharges, reviewedRefunds);
+    }
+
+    /** 概览里用到的单值计数；{@code fromWhere} 以 {@code FROM} 开头，谓词由调用方拼好。 */
+    private long countOf(String fromWhere, Map<String, Object> params) {
+        return jdbc.sql("SELECT COUNT(*)" + fromWhere)
                 .params(params)
                 .query(Long.class)
                 .single();
-
-        long charges = jdbc.sql(
-                        """
-                        SELECT COUNT(*) FROM payment_order
-                        WHERE invoice_id IS NOT NULL
-                          AND status = 'PAYING'
-                          AND updated_at <= :chargeParkedBefore"""
-                                + paymentScope)
-                .params(params)
-                .query(Long.class)
-                .single();
-
-        long refunds = jdbc.sql(
-                        """
-                        SELECT COUNT(*) FROM refund_order ro
-                        JOIN payment_order po ON po.id = ro.payment_order_id
-                        WHERE ro.status = 'PROCESSING'
-                          AND ro.created_at <= :refundStuckBefore"""
-                                + (merchantId == null ? "" : " AND po.merchant_id = :merchantId"))
-                .params(params)
-                .query(Long.class)
-                .single();
-
-        return new ConsoleViews.OverviewParkedStats(payments, charges, refunds);
     }
 
     /**
      * 三类手动介入的窗口内统计（ADR 0118）：数据来自审计表，不另建表也不加计数器。
      *
-     * <p>「仍未收敛」按**当前状态**判定，不叠时间阈值——那层阈值是「自动机制该不该接手」的界限，
+     * <p>「仍未收敛」按**当前状态**判定（已人工结案的单不算，ADR 0119），不叠时间阈值——那层阈值是
+     * 「自动机制该不该接手」的界限，
      * 这里问的是「动过之后有没有从原状态走出去」。代价是掺入刚点完、渠道还没回话的单，这是刻意接受的：
      * 总览是当下快照，不判因果。</p>
      *
@@ -2561,7 +2632,10 @@ public class ConsoleQueryRepository {
                         """
                         SELECT COUNT(*) AS attempts,
                                COUNT(DISTINCT a.target_id) AS orders,
-                               COUNT(DISTINCT a.target_id) FILTER (WHERE po.status = 'PAYING') AS still_stuck
+                               COUNT(DISTINCT a.target_id) FILTER (WHERE po.status = 'PAYING'
+                                   AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                                                   WHERE mr.target_type = 'PAYMENT' AND mr.target_id = po.id
+                                                     AND mr.revoked_at IS NULL)) AS still_stuck
                         FROM audit_log a
                         JOIN payment_order po ON po.id = a.target_id
                         WHERE a.action = 'PAYMENT_RECOVER'
@@ -2577,7 +2651,10 @@ public class ConsoleQueryRepository {
                         """
                         SELECT COUNT(*) AS attempts,
                                COUNT(DISTINCT a.target_id) AS orders,
-                               COUNT(DISTINCT a.target_id) FILTER (WHERE po.status = 'PAYING') AS still_stuck
+                               COUNT(DISTINCT a.target_id) FILTER (WHERE po.status = 'PAYING'
+                                   AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                                                   WHERE mr.target_type = 'PAYMENT' AND mr.target_id = po.id
+                                                     AND mr.revoked_at IS NULL)) AS still_stuck
                         FROM audit_log a
                         JOIN payment_order po ON po.id = a.target_id
                         WHERE a.action = 'CHARGE_RECOVER'
@@ -2593,7 +2670,10 @@ public class ConsoleQueryRepository {
                         """
                         SELECT COUNT(*) AS attempts,
                                COUNT(DISTINCT a.target_id) AS orders,
-                               COUNT(DISTINCT a.target_id) FILTER (WHERE ro.status = 'PROCESSING') AS still_stuck
+                               COUNT(DISTINCT a.target_id) FILTER (WHERE ro.status = 'PROCESSING'
+                                   AND NOT EXISTS (SELECT 1 FROM manual_review mr
+                                                   WHERE mr.target_type = 'REFUND' AND mr.target_id = ro.id
+                                                     AND mr.revoked_at IS NULL)) AS still_stuck
                         FROM audit_log a
                         JOIN refund_order ro ON ro.id = a.target_id
                         JOIN payment_order po ON po.id = ro.payment_order_id
@@ -2664,6 +2744,27 @@ public class ConsoleQueryRepository {
                 completedAt == null ? null : completedAt.toInstant());
     }
 
+    /**
+     * 联表带出的结案标记（ADR 0119）；没有生效标记时为 {@code null}。
+     *
+     * <p>所有带 {@link #REVIEW_COLUMNS} 的查询都走这里，列名以 {@code review_} 前缀区分，
+     * 不与单据本体的 {@code note} / {@code actor} 之类撞名。</p>
+     */
+    private ConsoleViews.ManualReviewSummary mapReview(ResultSet rs) throws SQLException {
+        String id = rs.getString("review_id");
+        if (id == null) {
+            return null;
+        }
+        return new ConsoleViews.ManualReviewSummary(
+                id,
+                rs.getString("review_target_type"),
+                rs.getString("review_target_id"),
+                rs.getString("review_conclusion"),
+                rs.getString("review_note"),
+                rs.getString("review_actor"),
+                rs.getTimestamp("review_created_at").toInstant());
+    }
+
     private ConsoleViews.PaymentRow mapPayment(ResultSet rs) throws SQLException {
         return new ConsoleViews.PaymentRow(
                 rs.getString("id"),
@@ -2676,7 +2777,8 @@ public class ConsoleQueryRepository {
                 rs.getString("channel_trade_no"),
                 rs.getLong("refunded_minor"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                mapReview(rs));
     }
 
     /** 退款行映射：与 {@link #REFUND_COLUMNS} 一一对应，列表与支付详情共用（ADR 0066）。 */
@@ -2692,7 +2794,8 @@ public class ConsoleQueryRepository {
                 rs.getString("channel_refund_no"),
                 rs.getString("failure_reason"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant());
+                rs.getTimestamp("updated_at").toInstant(),
+                mapReview(rs));
     }
     /**
      * 列表页每一行的组内版本（ADR 0111）。

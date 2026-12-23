@@ -33,17 +33,22 @@ public final class ConsoleViews {
             String channelTradeNo,
             long refundedMinor,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            /** 人工结案标记（ADR 0119）；null 表示还没人核对过这张单。 */
+            ManualReviewSummary manualReview) {}
 
     /**
      * 悬置支付单摘要（ADR 0113）。刻意分两个数：{@code withinWindow} 等自动任务即可，
      * {@code parked} 已超窗口、只能人工去渠道后台核对。
      *
+     * <p>{@code unreviewed} 是 {@code parked} 里**还没有人工结案标记**的（ADR 0119）：告警和运营要处理的是
+     * 这个数，{@code parked} 保留为客观量。</p>
+     *
      * @param afterHours 安静期阈值，与自动任务共用配置
      * @param windowDays 回查窗口，超过即进 {@code parked}
      */
     public record StalledPaymentSummary(
-            long withinWindow, long parked, long afterHours, long windowDays, Instant stalledBefore) {}
+            long withinWindow, long parked, long unreviewed, long afterHours, long windowDays, Instant stalledBefore) {}
 
     /** 手动回查结果（ADR 0113）：{@code outcome} 取任务同一套语义，{@code status} 为回查后的单状态。 */
     public record PaymentRecoverResult(String orderNo, String outcome, String status) {}
@@ -160,7 +165,9 @@ public final class ConsoleViews {
             String channelRefundNo,
             String failureReason,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            /** 人工结案标记（ADR 0119）；null 表示还没人核对过这张单。 */
+            ManualReviewSummary manualReview) {}
 
     /** 退款详情里的来源支付单摘要：完整信息点单号去支付详情，这里只回答「从哪笔钱里退的」。 */
     public record PaymentBrief(
@@ -195,7 +202,9 @@ public final class ConsoleViews {
             Instant createdAt,
             Instant updatedAt,
             PaymentBrief payment,
-            LedgerBrief ledger) {
+            LedgerBrief ledger,
+            /** 人工结案标记（ADR 0119）；null 表示还没人核对过这张单。 */
+            ManualReviewSummary manualReview) {
 
         /** 主查询先建出不带凭证的详情，再补上该退款的凭证摘要。 */
         public RefundDetailView withLedger(LedgerBrief ledger) {
@@ -212,7 +221,8 @@ public final class ConsoleViews {
                     createdAt,
                     updatedAt,
                     payment,
-                    ledger);
+                    ledger,
+                    manualReview);
         }
     }
 
@@ -309,7 +319,19 @@ public final class ConsoleViews {
      * 三类悬置（ADR 0115）：只数自动机制已经放弃的那部分——支付与扣款都取「超窗口」，
      * 退款取「发起超过处理超时」。三个数不合并，因为处置动作完全不同。
      */
-    public record OverviewParkedStats(long payments, long charges, long refunds) {}
+    /**
+     * 三类悬置的「还未处理」量（ADR 0115 / 0119）。
+     *
+     * <p>前三个是**未结案**口径（已剔除人工结案标记的单），后三个是其中**已人工结案**的客观数——
+     * 一按结案就把数字抹掉会让事实消失，所以两个口径一起给。</p>
+     */
+    public record OverviewParkedStats(
+            long payments,
+            long charges,
+            long refunds,
+            long reviewedPayments,
+            long reviewedCharges,
+            long reviewedRefunds) {}
 
     /**
      * 一类手动介入的窗口内统计（ADR 0118）。
@@ -422,7 +444,9 @@ public final class ConsoleViews {
             /** 扣款停滞原因，见 ADR 0060；null 表示无需归因（账单已收口或从未失败）。 */
             String stallReason,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            /** 人工结案标记（ADR 0119）；null 表示还没人核对过这张单。 */
+            ManualReviewSummary manualReview) {}
 
     /** 停滞概览的一个分桶：原因枚举名 + 涉及待收账单数 + 金额合计（ADR 0062）。 */
     public record ChargeStallBucket(String reason, long invoices, long amountMinor) {}
@@ -652,6 +676,26 @@ public final class ConsoleViews {
      * `SKIPPED` 时前端才有依据说「它已经不是处理中了」。
      */
     public record RefundReplayResult(String refundId, String outcome, String status) {}
+
+    /**
+     * 一条生效的人工结案标记（ADR 0119）。挂到列表行上，运营一眼能看出「这张核过了」。
+     *
+     * @param conclusion 结论枚举：`CHANNEL_CONFIRMED` / `CHANNEL_ABSENT` / `MANUAL_SETTLED` / `OTHER`
+     */
+    /** 结案请求体（ADR 0119）：{@code conclusion} 取四值枚举，{@code note} 0–512 字。 */
+    public record MarkManualReviewRequest(String conclusion, String note) {}
+
+    /** 撤销请求体（ADR 0119）：原因必填，1–512 字。 */
+    public record RevokeManualReviewRequest(String reason) {}
+
+    public record ManualReviewSummary(
+            String id,
+            String targetType,
+            String targetId,
+            String conclusion,
+            String note,
+            String actor,
+            Instant createdAt) {}
 
     /**
      * 订阅详情：本体 + 当前支付方式 + 账单统计 + 最近账单与扣款尝试（各 5 条，ADR 0045）。

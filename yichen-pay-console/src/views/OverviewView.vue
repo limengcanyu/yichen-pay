@@ -94,7 +94,7 @@
           <span>
             支付
             <el-link type="primary" :underline="false" @click="go('payments', { stalled: '1' })">{{
-              data?.parked.payments ?? 0
+              unreviewed.payments
             }}</el-link>
           </span>
           <span>
@@ -103,7 +103,7 @@
               type="primary"
               :underline="false"
               @click="go('charge-attempts', { status: 'PAYING' })"
-              >{{ data?.parked.charges ?? 0 }}</el-link
+              >{{ unreviewed.charges }}</el-link
             >
           </span>
           <span>
@@ -112,11 +112,17 @@
               type="primary"
               :underline="false"
               @click="go('refunds', { status: 'PROCESSING' })"
-              >{{ data?.parked.refunds ?? 0 }}</el-link
+              >{{ unreviewed.refunds }}</el-link
             >
           </span>
         </div>
-        <div class="stat-line">已超自动回查窗口，只能人工核对渠道</div>
+        <div class="stat-line">
+          已超自动回查窗口、还没人工结案；其中已人工结案
+          <span :class="unreviewed.reviewed > 0 ? 'text-success' : 'muted'">{{
+            unreviewed.reviewed
+          }}</span>
+          张（结案不动单据状态，可在列表行撤销）
+        </div>
         <!-- 人工介入的效果回看（ADR 0118）：次数涨而单据数不涨说明在反复点同一张，
              仍悬置数长期等于单据数说明这类单靠按钮救不了，只能去渠道后台 -->
         <div class="stat-line manual-line">
@@ -167,14 +173,28 @@ const loading = ref(false)
 
 const reconTone = computed(() => ((data.value?.recon.openTickets ?? 0) > 0 ? 'text-warning' : ''))
 
-/** 三类悬置的总数（ADR 0115）：三个数不合并成一格，但总览要一个「现在有多少张要人管」的量。 */
-const parkedTotal = computed(() => {
+/**
+ * 三类悬置里「还没人结案」的部分（ADR 0119）：后端给客观量与已结案量两个数，
+ * 相减才是还要人处理几张——结案后数字会降，但客观量不消失，撤销也能立刻回来。
+ */
+const unreviewed = computed(() => {
   const parked = data.value?.parked
   if (!parked) {
-    return 0
+    return { payments: 0, charges: 0, refunds: 0, reviewed: 0 }
   }
-  return parked.payments + parked.charges + parked.refunds
+  return {
+    payments: Math.max(0, parked.payments - (parked.reviewedPayments ?? 0)),
+    charges: Math.max(0, parked.charges - (parked.reviewedCharges ?? 0)),
+    refunds: Math.max(0, parked.refunds - (parked.reviewedRefunds ?? 0)),
+    reviewed:
+      (parked.reviewedPayments ?? 0) + (parked.reviewedCharges ?? 0) + (parked.reviewedRefunds ?? 0)
+  }
 })
+
+/** 「现在还有多少张要人管」：三类未结案之和，三个数本身仍分列展示（ADR 0115）。 */
+const parkedTotal = computed(
+  () => unreviewed.value.payments + unreviewed.value.charges + unreviewed.value.refunds
+)
 
 const parkedTone = computed(() => (parkedTotal.value > 0 ? 'text-warning' : ''))
 

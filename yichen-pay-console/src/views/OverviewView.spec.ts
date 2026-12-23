@@ -33,7 +33,14 @@ function overview(overrides: Record<string, unknown> = {}) {
     ledger: { checkedPayments: 10, checkedRefunds: 2, findings: 1 },
     webhook: { pending: 4, dead: 1 },
     charge: { stalledInvoices: 3, stalledAmountMinor: 59700 },
-    parked: { payments: 1, charges: 2, refunds: 0 },
+    parked: {
+      payments: 1,
+      charges: 2,
+      refunds: 0,
+      reviewedPayments: 0,
+      reviewedCharges: 0,
+      reviewedRefunds: 0
+    },
     manualActions: {
       paymentRecover: { attempts: 2, orders: 1, stillStuck: 1 },
       chargeRecover: { attempts: 0, orders: 0, stillStuck: 0 },
@@ -245,5 +252,27 @@ describe('OverviewView', () => {
     expect(wrapper.text()).toContain('账本巡检')
     const link = wrapper.findAll('.el-link').find((item) => item.text() === '账本巡检')
     expect(link).toBeUndefined()
+  })
+
+  it('已人工结案的部分从待处理里扣掉，并单列结案数（ADR 0119）', async () => {
+    getOverviewMock.mockResolvedValue(
+      overview({
+        parked: {
+          payments: 3,
+          charges: 2,
+          refunds: 1,
+          reviewedPayments: 1,
+          reviewedCharges: 2,
+          reviewedRefunds: 0
+        }
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 客观量 6 张，已结案 3 张，还要人管的是 3 张
+    expect(wrapper.text()).toContain('3 张')
+    expect(wrapper.text()).toContain('其中已人工结案')
+    expect(wrapper.text()).toContain('3')
   })
 })

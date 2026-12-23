@@ -74,6 +74,18 @@ public interface PaymentOrderRepository {
     /** 统计已超出回查窗口、仍停在 {@code PAYING} 的普通支付单数量，需人工在渠道后台核对。 */
     long countRecoverableParked(Instant updatedAtBefore);
 
+    /**
+     * 上一条口径里**还没有人工结案标记**的数量（ADR 0119）。
+     *
+     * <p>告警和总览问的是「还需要人处理几张」，不是「库里还停着几张」——运营在控制台标记已核对之后，
+     * 这张单不该继续催。客观量仍由 {@link #countRecoverableParked} 与
+     * {@link #countUnknownChargesBefore} 提供，两个口径并存，不互相取代。</p>
+     */
+    long countUnreviewedRecoverableParked(Instant updatedAtBefore);
+
+    /** 扣款未知单里还没有人工结案标记的数量（ADR 0119），口径同上。 */
+    long countUnreviewedUnknownChargesBefore(Instant updatedAtBefore);
+
     /** 查询账单的在途支付单（{@code CREATED} / {@code PAYING}）。 */
     Optional<PaymentOrder> findActiveByInvoiceId(String invoiceId);
 

@@ -9,6 +9,8 @@ const {
   closePaymentMock,
   getStalledPaymentSummaryMock,
   recoverPaymentMock,
+  markPaymentReviewedMock,
+  revokeManualReviewMock,
   pushMock,
   replaceMock,
   routeState
@@ -18,6 +20,8 @@ const {
   closePaymentMock: vi.fn(),
   getStalledPaymentSummaryMock: vi.fn(),
   recoverPaymentMock: vi.fn(),
+  markPaymentReviewedMock: vi.fn(),
+  revokeManualReviewMock: vi.fn(),
   pushMock: vi.fn(),
   replaceMock: vi.fn(),
   routeState: { query: {} as Record<string, string> }
@@ -34,6 +38,8 @@ vi.mock('@/api/console', () => ({
   closePayment: closePaymentMock,
   getStalledPaymentSummary: getStalledPaymentSummaryMock,
   recoverPayment: recoverPaymentMock,
+  markPaymentReviewed: markPaymentReviewedMock,
+  revokeManualReview: revokeManualReviewMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -95,9 +101,12 @@ describe('PaymentListView', () => {
     listPaymentsMock.mockReset().mockResolvedValue(page())
     getDailyStatsMock.mockReset().mockResolvedValue(dailyView(statDays(7)))
     closePaymentMock.mockReset().mockResolvedValue({ ...payment, status: 'CLOSED' })
+    markPaymentReviewedMock.mockReset()
+    revokeManualReviewMock.mockReset()
     getStalledPaymentSummaryMock.mockReset().mockResolvedValue({
       withinWindow: 2,
       parked: 1,
+      unreviewed: 1,
       afterHours: 24,
       windowDays: 7,
       stalledBefore: '2026-12-22T10:00:00Z'
@@ -450,5 +459,36 @@ describe('PaymentListView', () => {
 
     await wrapper.find('.id-cell .el-link').trigger('click')
     expect(pushMock).toHaveBeenCalledWith({ name: 'payment-detail', params: { id: 'PO-1' } })
+  })
+
+  it('只有支付中的单给「标记已核对」，已成功的行不给（ADR 0119）', async () => {
+    listPaymentsMock.mockResolvedValue(
+      page([payment, { ...payment, id: 'PO-2', status: 'PAYING' }])
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const marks = wrapper.findAll('button').filter((item) => item.text() === '标记已核对')
+    expect(marks).toHaveLength(1)
+  })
+
+  it('结案按支付单号调用接口并刷新列表，单据状态不动', async () => {
+    listPaymentsMock.mockResolvedValue(page([{ ...payment, id: 'PO-2', status: 'PAYING' }]))
+    markPaymentReviewedMock.mockResolvedValue({ id: '1' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const open = wrapper.findAll('button').find((item) => item.text() === '标记已核对')
+    await open!.trigger('click')
+    await flushPromises()
+    const submit = wrapper.findAll('button').filter((item) => item.text() === '结案')
+    await submit[0].trigger('click')
+    await flushPromises()
+
+    expect(markPaymentReviewedMock).toHaveBeenCalledWith('PO-2', {
+      conclusion: 'CHANNEL_CONFIRMED',
+      note: undefined
+    })
+    expect(listPaymentsMock).toHaveBeenCalledTimes(2)
   })
 })

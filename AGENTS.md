@@ -112,6 +112,7 @@
 | M74 | 扣款未知单的手动回查 | ✅ 已完成（M74） |
 | M75 | 退款卡单的手动重放 | ✅ 已完成（M75） |
 | M76 | 人工介入的效果回看 | ✅ 已完成（M76） |
+| M77 | 悬置单的人工结案标记 | ✅ 已完成（M77） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -876,6 +877,34 @@ M8-M19 摘要：
   重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
+
+- M77 悬置单的人工结案标记（ADR 0119）：M71–M76 把三类悬置做到了「可见 → 可动 → 可回看」，但
+  `stillStuck` 长期等于 `orders` 时运营**没有出口**——这类单往往核对清楚了也必须留在原地（钱在渠道、等对账）。
+  补「可收口」记号：新表 `manual_review`（V34，`target_type` 只 `PAYMENT` / `REFUND`、`target_id` VARCHAR(64)
+  对单据主键、`conclusion` 四值 CHECK、`note` 0–512、撤销三列 `revoked_at/revoked_by/revoke_reason`、
+  部分唯一索引 `uk_manual_review_active` 保证同单最多一条生效标记）。**表只进 `app.console`，不进 `core.port`**
+  ——它是运营记号不是领域状态。**结案不动单据状态**：支付单仍 `PAYING`、退款单仍 `PROCESSING`；直接改状态
+  属于「解决」，会释放账单在途名额（ADR 0035 禁盲判失败）或支付单的退款额度（ADR 0117 同理），把账实差异藏起来。
+  口径分两层：客观量 Gauge（`yichen.payments.recover.parked`、`yichen.billing.charge.unknown.parked`、
+  `yichen.refund.processing[.oldest.seconds]`）**语义不变、结案后不降**；新增动作量
+  `…recover.unreviewed`、`…charge.unknown.unreviewed`、`yichen.refund.processing.unreviewed[.oldest.seconds]`，
+  **`alerts.yml` 三条告警切到 unreviewed**，客观量留给面板。前置条件：单据仍在对应跑道未完成状态否则 409，
+  重复结案 409（服务层先查 + 唯一索引兜底）；撤销只写三列不物理删，撤销后单重回未结案计数与告警。
+  `ManualReviewService` 的 `markPayment` 走 `findPayment`、`markRefund` 走 `findRefundDetail` 先做归属与取状态；
+  `DataIntegrityViolationException` 转 409。`ConsoleQueryRepository` 抽 `REVIEW_COLUMNS` 与 `PAYMENT_REVIEW_JOIN` /
+  `REFUND_REVIEW_JOIN`（**JOIN 常量必须以 `\n` 开头**：文本块末行不带换行，拼出 `r.payment_order_idLEFT JOIN`
+  会直接 500，M77 踩过），`UNREVIEWED_*` / `REVIEWED_*` 用 `EXISTS` / `NOT EXISTS` 子句后置拼接，
+  `countParked` 一次算六个计数、`countStalled` 多算 `unreviewed`、`countManualActions` 的 `still_stuck` 也排除已结案。
+  `listPayments` / `findPayment` 改 `SELECT po.*` 并给 where/order by 全部加 `po.` 前缀（否则 `created_at`/`id`
+  歧义），`appendStalled` 改成带前缀。端点三个：`POST /api/console/payments/{id}/manual-review`、
+  `/refunds/{id}/manual-review`（body `MarkManualReviewRequest`）、`POST /api/console/manual-reviews/{id}/revoke`；
+  商户自助（不动钱），越权与不存在统一 404，审计 `MANUAL_REVIEW_MARK` / `MANUAL_REVIEW_REVOKE`。
+  前端抽 `ManualReviewAction.vue`（结论下拉 + 备注 textarea 的对话框、撤销用 prompt 收原因），三张列表
+  （支付、退款、扣款尝试）各加「人工结案」列；总览 `parked` 每类给 `reviewed*`，界面做减法显示「还要人管几张」。
+  测试：`ConsoleManualReviewIntegrationTest` 6 例（结案后状态不变且未结案数归零、悬置摘要 `parked` 不变而
+  `unreviewed` 归零、非悬置 409 / 重复 409、撤销回到 1 且再撤销 409 + 两条审计 + `revoke_reason` 落库、
+  结论与备注 400、越权 404 且不落标记 / 未登录 401）；前端 +6（三个列表各 1–2 例、总览 1 例），
+  前端 **247** 例。openapi 加 3 个 path 与 3 个 schema、5 处属性，path 111 → **114**
 
 - M76 人工介入的效果回看（ADR 0118）：M71–M75 让三类悬置「看得见、点得动」，但**动作之后的结果没人看**——
   运营点完只剩那一次 outcome 与刷新后的行，「昨天点了十几次有没有用」「这类单是不是点了也没救」只能翻审计页。

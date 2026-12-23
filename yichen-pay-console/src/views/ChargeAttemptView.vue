@@ -82,6 +82,18 @@
             <span :class="stallTone(row.stallReason)">{{ stallLabel(row.stallReason) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="人工结案" width="170">
+          <template #default="{ row }">
+            <ManualReviewAction
+              v-if="row.status === 'PAYING' || row.manualReview"
+              :review="row.manualReview"
+              target-type="PAYMENT"
+              :target-id="row.paymentOrderId"
+              @changed="load"
+            />
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="失败原因" min-width="220">
           <template #default="{ row }">
             <span :class="row.failureReason ? 'text-danger' : 'muted'">
@@ -179,6 +191,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
+import ManualReviewAction from '@/components/ManualReviewAction.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import {
   getChargeAttemptSummary,

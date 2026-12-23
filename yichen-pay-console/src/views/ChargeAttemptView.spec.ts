@@ -9,6 +9,8 @@ const {
   recoverChargeAttemptMock,
   resumeSubscriptionMock,
   getChargeAttemptSummaryMock,
+  markPaymentReviewedMock,
+  revokeManualReviewMock,
   pushMock,
   routeState
 } = vi.hoisted(() => ({
@@ -17,6 +19,8 @@ const {
   recoverChargeAttemptMock: vi.fn(),
   resumeSubscriptionMock: vi.fn(),
   getChargeAttemptSummaryMock: vi.fn(),
+  markPaymentReviewedMock: vi.fn(),
+  revokeManualReviewMock: vi.fn(),
   pushMock: vi.fn(),
   routeState: { query: {} as Record<string, string> }
 }))
@@ -32,6 +36,8 @@ vi.mock('@/api/console', () => ({
   recoverChargeAttempt: recoverChargeAttemptMock,
   resumeSubscription: resumeSubscriptionMock,
   getChargeAttemptSummary: getChargeAttemptSummaryMock,
+  markPaymentReviewed: markPaymentReviewedMock,
+  revokeManualReview: revokeManualReviewMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -97,6 +103,8 @@ describe('ChargeAttemptView', () => {
     retryChargeAttemptMock.mockReset()
     recoverChargeAttemptMock.mockReset()
     resumeSubscriptionMock.mockReset()
+    markPaymentReviewedMock.mockReset()
+    revokeManualReviewMock.mockReset()
     getChargeAttemptSummaryMock.mockReset().mockResolvedValue({
       stalledInvoices: 0,
       stalledAmountMinor: 0,
@@ -391,5 +399,19 @@ describe('ChargeAttemptView', () => {
     expect(wrapper.findAll('button').filter((button) => button.text() === '立即回查')).toHaveLength(
       0
     )
+  })
+
+  it('扣款在途的尝试也能盖「已核对」（ADR 0119）', async () => {
+    listChargeAttemptsMock.mockReset().mockResolvedValue({
+      items: [{ ...attempts[0], status: 'PAYING', failureReason: null }, attempts[1]],
+      total: 2,
+      page: 0,
+      size: 20
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const marks = wrapper.findAll('button').filter((item) => item.text() === '标记已核对')
+    expect(marks).toHaveLength(1)
   })
 })

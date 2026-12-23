@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M77 悬置单的人工结案标记（ADR 0119）：M71–M76 让三类悬置「看得见、点得动、能回看」，但 `stillStuck` 长期
+  等于 `orders` 时运营没有出口。新增 `manual_review` 表（V34）与三个端点：
+  `POST /api/console/payments/{id}/manual-review`、`POST /api/console/refunds/{id}/manual-review`、
+  `POST /api/console/manual-reviews/{id}/revoke`。**结案不改单据状态**（支付单仍 `PAYING`、退款单仍
+  `PROCESSING`）：直接改状态属于「解决」，会释放账单在途名额（ADR 0035）或退款额度（ADR 0117），
+  把账实差异藏起来。前置条件为单据仍在未完成状态，否则 409；重复结案 409（唯一索引兜底）；撤销只写
+  `revoked_at` 三列不物理删。结论四值 `CHANNEL_CONFIRMED` / `CHANNEL_ABSENT` / `MANUAL_SETTLED` / `OTHER`，
+  备注 0–512 字；商户自助（不动钱），越权与不存在统一 404，审计 `MANUAL_REVIEW_MARK` / `MANUAL_REVIEW_REVOKE`
+- M77 客观量与动作量分层：原三个悬置 Gauge（`yichen_payments_recover_parked`、
+  `yichen_billing_charge_unknown_parked`、`yichen_refund_processing_oldest_seconds`）语义不变、结案后不降，
+  另增 `…unreviewed` 系列，`deploy/observability/alerts.yml` 的三条悬置告警切到 unreviewed；悬置摘要多
+  `unreviewed`，总览 `parked` 每类多 `reviewed*`，前端做减法显示「还要人管几张」
 - M76 人工介入的效果回看（ADR 0118）：运营总览的 `GET /api/console/overview` 多一个 `manualActions`，
   由审计表统计三类手动动作（`PAYMENT_RECOVER` / `CHARGE_RECOVER` / `REFUND_REPLAY`），每类给
   `attempts`（审计条数）、`orders`（按单号去重的张数）、`stillStuck`（其中当前仍在悬置的张数）。
@@ -52,6 +64,13 @@
 
 ### 修复
 
+- 支付单列表的计数语句缺表别名：`listPayments` 的 total 用 `SELECT COUNT(*) FROM payment_order`
+  直接拼 `where`，而 M77 给谓词加了 `po.` 前缀（`REVIEW_COLUMNS` 的 join 需要别名），带 `stalledBefore`
+  或日期区间时整页 500（`missing FROM-clause entry for table "po"`）。计数语句同步改成
+  `FROM payment_order po`
+- 月度对账单打包下载的审计 `target_type` 超长：该列是 `VARCHAR(32)`，原值
+  `SETTLEMENT_MONTH_STATEMENT_EXPORT`（33 字）写不进去，`ConsoleAuditRecorder` 只 WARN 不抛，
+  下载成功但审计静默丢失。`target_type` 改成 `MONTH_STATEMENT`，动作全名仍留在 `action` 列
 - 镜像构建的依赖下载韧性（ADR 0109）：`Dockerfile` 去掉 `/root/.npm` 缓存挂载——它寄生在 CI 的 gha
   构建缓存里，tarball 条目一旦损坏，`npm ci` 会在几十秒内稳定失败，只能靠空提交重跑；npm 放宽到
   `fetch-retries=5` 与 2 分钟退避上限并关掉 audit/fund，Maven 显式 `retryHandler.count=3`

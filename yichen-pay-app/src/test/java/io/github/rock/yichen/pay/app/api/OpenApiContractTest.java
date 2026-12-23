@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.rock.yichen.pay.app.console.ConsoleAuditLogController;
 import io.github.rock.yichen.pay.app.console.ConsoleAuthController;
 import io.github.rock.yichen.pay.app.console.ConsoleBillingController;
+import io.github.rock.yichen.pay.app.console.ConsoleManualReviewController;
 import io.github.rock.yichen.pay.app.console.ConsoleMerchantController;
 import io.github.rock.yichen.pay.app.console.ConsoleOverviewController;
 import io.github.rock.yichen.pay.app.console.ConsolePaymentQueryController;
@@ -87,6 +88,7 @@ class OpenApiContractTest {
                 ConsolePlanController.class,
                 ConsoleAuthController.class,
                 ConsolePaymentQueryController.class,
+                ConsoleManualReviewController.class,
                 ConsoleReconciliationController.class,
                 ConsoleStatsController.class,
                 ConsoleMerchantController.class,

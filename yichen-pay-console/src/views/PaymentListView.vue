@@ -94,6 +94,12 @@
           }}</b>
           张已超窗口
         </span>
+        <span class="stalled-count">
+          <b :class="stalledSummary.unreviewed > 0 ? 'is-danger' : 'is-wait'">{{
+            stalledSummary.unreviewed
+          }}</b>
+          张还没人核对（{{ stalledSummary.parked - stalledSummary.unreviewed }} 张已结案）
+        </span>
       </div>
     </div>
 
@@ -147,6 +153,18 @@
             <span class="status-pill" :class="statusClass(row.status)">
               {{ statusLabel(row.status) }}
             </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="人工结案" width="170">
+          <template #default="{ row }">
+            <ManualReviewAction
+              v-if="canReview(row)"
+              :review="row.manualReview"
+              target-type="PAYMENT"
+              :target-id="row.id"
+              @changed="load"
+            />
+            <span v-else class="muted">-</span>
           </template>
         </el-table-column>
         <el-table-column label="金额" min-width="120" align="right">
@@ -208,6 +226,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Refresh, Search } from '@element-plus/icons-vue'
 
+import ManualReviewAction from '@/components/ManualReviewAction.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import {
   closePayment,
@@ -340,6 +359,17 @@ function canClose(row: ConsolePayment): boolean {
  */
 function canRecover(row: ConsolePayment): boolean {
   return row.status === 'PAYING' && !!row.provider
+}
+
+/**
+ * 人工结案只对仍停在支付中的行走（ADR 0119）：已有标记的行要给「撤销」入口，
+ * 所以即便状态后续变了也保留；已成功的单盖「已核对」没有意义，后端会 409。
+ *
+ * <p>账单扣款的未知单也在这条跑道上（靠 {@code invoice_id} 与普通悬置互斥），
+ * 结案同样不动单据状态，所以不在这里额外区分。</p>
+ */
+function canReview(row: ConsolePayment): boolean {
+  return !!row.manualReview || row.status === 'PAYING'
 }
 
 /** 回查结果直说渠道给了什么：查不到就仍是未知，不能暗示已经解决。 */

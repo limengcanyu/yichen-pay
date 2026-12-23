@@ -43,6 +43,15 @@ public class BacklogMetrics {
         Gauge.builder("yichen.refund.processing.oldest.seconds", this, BacklogMetrics::oldestProcessingSeconds)
                 .description("最老 PROCESSING 退款单已等待秒数")
                 .register(registry);
+        Gauge.builder("yichen.refund.processing.unreviewed", this, BacklogMetrics::processingUnreviewedCount)
+                .description("PROCESSING 且没有人工结案标记的退款单数量")
+                .register(registry);
+        Gauge.builder(
+                        "yichen.refund.processing.unreviewed.oldest.seconds",
+                        this,
+                        BacklogMetrics::oldestProcessingUnreviewedSeconds)
+                .description("最老未结案 PROCESSING 退款单已等待秒数")
+                .register(registry);
         for (String status : TICKET_STATUSES) {
             Gauge.builder("yichen.reconciliation.tickets", this, metrics -> metrics.ticketCount(status))
                     .description("差错工单数量（按状态）")
@@ -71,6 +80,24 @@ public class BacklogMetrics {
             return ageSeconds(refunds.oldestCreatedAtByStatus(RefundStatus.PROCESSING));
         } catch (RuntimeException ex) {
             log.debug("查询最老 PROCESSING 退款单失败", ex);
+            return 0;
+        }
+    }
+
+    private double processingUnreviewedCount() {
+        try {
+            return refunds.countUnreviewedByStatus(RefundStatus.PROCESSING);
+        } catch (RuntimeException ex) {
+            log.debug("查询未结案退款卡单数量失败", ex);
+            return 0;
+        }
+    }
+
+    private double oldestProcessingUnreviewedSeconds() {
+        try {
+            return ageSeconds(refunds.oldestUnreviewedCreatedAtByStatus(RefundStatus.PROCESSING));
+        } catch (RuntimeException ex) {
+            log.debug("查询最老未结案 PROCESSING 退款单失败", ex);
             return 0;
         }
     }

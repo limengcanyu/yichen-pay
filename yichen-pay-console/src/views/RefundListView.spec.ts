@@ -3,9 +3,19 @@ import ElementPlus, { ElMessageBox, ElTag } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listRefundsMock, replayRefundMock, pushMock, replaceMock, routeState } = vi.hoisted(() => ({
+const {
+  listRefundsMock,
+  replayRefundMock,
+  markRefundReviewedMock,
+  revokeManualReviewMock,
+  pushMock,
+  replaceMock,
+  routeState
+} = vi.hoisted(() => ({
   listRefundsMock: vi.fn(),
   replayRefundMock: vi.fn(),
+  markRefundReviewedMock: vi.fn(),
+  revokeManualReviewMock: vi.fn(),
   pushMock: vi.fn(),
   replaceMock: vi.fn(),
   routeState: { query: {} as Record<string, string> }
@@ -19,6 +29,8 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/console', () => ({
   listRefunds: listRefundsMock,
   replayRefund: replayRefundMock,
+  markRefundReviewed: markRefundReviewedMock,
+  revokeManualReview: revokeManualReviewMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -56,6 +68,8 @@ describe('RefundListView', () => {
   beforeEach(() => {
     listRefundsMock.mockReset().mockResolvedValue(page())
     replayRefundMock.mockReset()
+    markRefundReviewedMock.mockReset()
+    revokeManualReviewMock.mockReset()
     pushMock.mockReset()
     replaceMock.mockReset()
     routeState.query = {}
@@ -253,5 +267,60 @@ describe('RefundListView', () => {
       from: undefined,
       to: undefined
     })
+  })
+
+  it('处理中的退款可标记结案，已结案的行显示结论徽标与撤销（ADR 0119）', async () => {
+    listRefundsMock.mockResolvedValue(
+      page([
+        { ...row, id: 'RF-2', status: 'PROCESSING', channelRefundNo: null },
+        {
+          ...row,
+          id: 'RF-3',
+          status: 'PROCESSING',
+          manualReview: {
+            id: '1',
+            targetType: 'REFUND',
+            targetId: 'RF-3',
+            conclusion: 'CHANNEL_ABSENT',
+            note: '渠道查无此笔',
+            actor: 'manualReviewUser',
+            createdAt: '2026-12-22T10:00:00Z'
+          }
+        }
+      ])
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 未结案的处理中单给「标记已核对」；已结案的不再给按钮，改成结论徽标 + 撤销
+    expect(wrapper.text()).toContain('标记已核对')
+    expect(wrapper.text()).not.toContain('标记已核对标记已核对')
+    expect(wrapper.text()).toContain('渠道查无此笔')
+    const revoke = wrapper.findAll('button').filter((item) => item.text() === '撤销')
+    expect(revoke).toHaveLength(1)
+  })
+
+  it('结案提交后调用接口并重新拉列表', async () => {
+    listRefundsMock.mockResolvedValue(
+      page([{ ...row, id: 'RF-2', status: 'PROCESSING', channelRefundNo: null }])
+    )
+    markRefundReviewedMock.mockResolvedValue({ id: '1' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const open = wrapper.findAll('button').find((item) => item.text() === '标记已核对')
+    await open!.trigger('click')
+    await flushPromises()
+
+    // 对话框里的「结案」是唯一带 primary 的那颗
+    const submit = wrapper.findAll('button').filter((item) => item.text() === '结案')
+    await submit[0].trigger('click')
+    await flushPromises()
+
+    expect(markRefundReviewedMock).toHaveBeenCalledWith('RF-2', {
+      conclusion: 'CHANNEL_CONFIRMED',
+      note: undefined
+    })
+    expect(listRefundsMock).toHaveBeenCalledTimes(2)
   })
 })

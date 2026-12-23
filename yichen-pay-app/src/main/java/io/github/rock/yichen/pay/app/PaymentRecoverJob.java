@@ -46,6 +46,7 @@ public class PaymentRecoverJob {
     private final int batchSize;
 
     private final AtomicLong parkedCount = new AtomicLong();
+    private final AtomicLong unreviewedCount = new AtomicLong();
     private final Counter succeededCounter;
     private final Counter failedCounter;
     private final Counter stillUnknownCounter;
@@ -81,6 +82,9 @@ public class PaymentRecoverJob {
         Gauge.builder("yichen.payments.recover.parked", parkedCount::get)
                 .description("超出回查窗口仍停在 PAYING 的普通支付单数")
                 .register(registry);
+        Gauge.builder("yichen.payments.recover.unreviewed", unreviewedCount::get)
+                .description("超出回查窗口仍停在 PAYING、且没有人工结案标记的普通支付单数")
+                .register(registry);
         // 关掉开关只停调度，parked 会停在上一轮的值；告警靠这个 Gauge 判断「现在是否还在回查」（ADR 0114）
         Gauge.builder("yichen.payments.recover.enabled", () -> enabled ? 1 : 0)
                 .description("普通支付单回查任务是否启用")
@@ -111,6 +115,8 @@ public class PaymentRecoverJob {
 
         long parked = paymentOrders.countRecoverableParked(windowFloor);
         parkedCount.set(parked);
+        // 告警看的是「还需要人处理几张」（ADR 0119），客观量 parked 保留给面板与排查
+        unreviewedCount.set(paymentOrders.countUnreviewedRecoverableParked(windowFloor));
         if (parked > 0) {
             log.warn("普通支付单超出回查窗口仍停在 PAYING，需人工在渠道后台核对: count={}", parked);
         }
