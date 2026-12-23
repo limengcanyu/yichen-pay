@@ -75,6 +75,22 @@ describe('RefundListView', () => {
     expect(text).toContain('共 1 笔')
   })
 
+  it('URL 带 status 时按该状态首查（ADR 0115 从总览下钻退款卡单）', async () => {
+    routeState.query = { status: 'PROCESSING' }
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listRefundsMock).toHaveBeenCalledWith({
+      page: 0,
+      size: 20,
+      status: 'PROCESSING',
+      paymentId: undefined,
+      from: undefined,
+      to: undefined
+    })
+    expect(wrapper.findComponent({ name: 'ElSelect' }).props('modelValue')).toBe('PROCESSING')
+  })
+
   it('URL 带 paymentId 时请求收窄并显示锁定标签', async () => {
     routeState.query = { paymentId: 'PO-1' }
     const wrapper = mountView()

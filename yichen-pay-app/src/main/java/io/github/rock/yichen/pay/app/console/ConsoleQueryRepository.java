@@ -2360,12 +2360,15 @@ public class ConsoleQueryRepository {
     }
 
     /**
-     * 运营总览（ADR 0077）：六个区块复用一个入口，全部是既有口径的复用，不定义第二套统计。
+     * 运营总览（ADR 0077 / 0115）：七个区块复用一个入口，全部是既有口径的复用，不定义第二套统计。
      *
      * <p>「今日」按 {@code zone} 的本地日算半开区间 {@code [from, to)}，由调用方传注入 Clock 推出的时间点；
      * 支付按 {@code created_at}、退款按 {@code refund_order.created_at}，金额只累加成功。
+     *
+     * @param parked 三类悬置的截止时间（ADR 0115），由调用方按配置算出，仓储不读配置
      */
-    public ConsoleViews.ConsoleOverviewView overview(String merchantId, Instant asOf, ZoneId zone) {
+    public ConsoleViews.ConsoleOverviewView overview(
+            String merchantId, Instant asOf, ZoneId zone, ParkedWindows parked) {
         LocalDate bizDate = asOf.atZone(zone).toLocalDate();
         Instant from = bizDate.atStartOfDay(zone).toInstant();
         Instant to = bizDate.plusDays(1).atStartOfDay(zone).toInstant();
@@ -2430,6 +2433,7 @@ public class ConsoleQueryRepository {
         ConsoleViews.LedgerIntegrityView ledgerView = ledgerIntegrity(merchantId, OVERVIEW_LEDGER_LIMIT);
         ConsoleViews.WebhookDeliverySummary webhookView = webhookDeliverySummary(merchantId);
         ConsoleViews.ChargeStallSummaryView chargeView = summarizeChargeStalls(merchantId);
+        ConsoleViews.OverviewParkedStats parkedStats = countParked(merchantId, parked);
 
         return new ConsoleViews.ConsoleOverviewView(
                 asOf,
@@ -2440,7 +2444,78 @@ public class ConsoleQueryRepository {
                 new ConsoleViews.OverviewLedgerStats(
                         ledgerView.checkedPayments(), ledgerView.checkedRefunds(), ledgerView.totalFindings()),
                 new ConsoleViews.OverviewWebhookStats(webhookView.pending(), webhookView.dead()),
-                new ConsoleViews.OverviewChargeStats(chargeView.stalledInvoices(), chargeView.stalledAmountMinor()));
+                new ConsoleViews.OverviewChargeStats(chargeView.stalledInvoices(), chargeView.stalledAmountMinor()),
+                parkedStats);
+    }
+
+    /**
+     * 三类悬置的截止时间（ADR 0115）：由控制器按配置算出，仓储只当输入用。
+     *
+     * @param paymentStalledBefore 普通支付「安静够久」的界限（`now - recover.after-hours`）
+     * @param paymentWindowFloor   普通支付「自动机制已放弃」的界限（`now - recover.window-days`）
+     * @param chargeParkedBefore   扣款未知「重放窗口已过」的界限（`now - charge.resolve-window-seconds`）
+     * @param refundStuckBefore    退款「等太久」的界限（`now - refund.processing-timeout-seconds`）
+     */
+    public record ParkedWindows(
+            Instant paymentStalledBefore,
+            Instant paymentWindowFloor,
+            Instant chargeParkedBefore,
+            Instant refundStuckBefore) {}
+
+    /**
+     * 三类悬置计数（ADR 0115）：只数自动机制已经交不动的那部分，窗口内的一律不计。
+     *
+     * <p>支付侧复用 {@link #appendStalled}，与 {@code PaymentRecoverJob} 候选查询、
+     * 支付列表 {@code stalled=true} 三处逐字一致——否则总览与列表会互相打脸。</p>
+     *
+     * <p>扣款侧不复用 {@code PaymentOrderRepository.countUnknownChargesBefore}：那个方法给 job 用、
+     * 没有商户维度，为控制台加切片参数会污染它的调用面，所以这里写同条件的独立计数。</p>
+     *
+     * <p>退款侧按 {@code created_at} 而非 {@code updated_at}：补偿任务会不断刷新后者，
+     * 用它会永远数不到；{@code created_at} 对应运营关心的「这笔退款客户已经等了多久」。</p>
+     */
+    private ConsoleViews.OverviewParkedStats countParked(String merchantId, ParkedWindows parked) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("windowFloor", Timestamp.from(parked.paymentWindowFloor()));
+        params.put("stalledBefore", Timestamp.from(parked.paymentStalledBefore()));
+        params.put("chargeParkedBefore", Timestamp.from(parked.chargeParkedBefore()));
+        params.put("refundStuckBefore", Timestamp.from(parked.refundStuckBefore()));
+        if (merchantId != null) {
+            params.put("merchantId", merchantId);
+        }
+        String paymentScope = merchantId == null ? "" : " AND merchant_id = :merchantId";
+
+        StringBuilder paymentWhere = new StringBuilder(" WHERE 1 = 1" + paymentScope);
+        appendStalled(paymentWhere);
+        long payments = jdbc.sql(
+                        "SELECT COUNT(*) FROM payment_order" + paymentWhere + " AND updated_at <= :windowFloor")
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        long charges = jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM payment_order
+                        WHERE invoice_id IS NOT NULL
+                          AND status = 'PAYING'
+                          AND updated_at <= :chargeParkedBefore"""
+                                + paymentScope)
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        long refunds = jdbc.sql(
+                        """
+                        SELECT COUNT(*) FROM refund_order ro
+                        JOIN payment_order po ON po.id = ro.payment_order_id
+                        WHERE ro.status = 'PROCESSING'
+                          AND ro.created_at <= :refundStuckBefore"""
+                                + (merchantId == null ? "" : " AND po.merchant_id = :merchantId"))
+                .params(params)
+                .query(Long.class)
+                .single();
+
+        return new ConsoleViews.OverviewParkedStats(payments, charges, refunds);
     }
 
     /** 概览里账本巡检的扫描上限（ADR 0077）：首页只看「最近有没有对不上的」，不做全量。 */

@@ -57,7 +57,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（按登录商户切片，商户只读） |
 | `GET` | `/api/console/billing/charge-attempts/summary` | 扣款停滞概览（按待收账单去重，按原因分桶，五个原因固定返回） |
 | `GET` | `/api/console/billing/ledger-integrity?limit=` | 账本一致性巡检（凭证缺失/不平/金额不符，仅平台管理员） |
-| `GET` | `/api/console/overview` | 运营总览（今日支付/退款、对账积压、账本巡检、Webhook 积压、扣款停滞，六区块一次返回） |
+| `GET` | `/api/console/overview` | 运营总览（今日支付/退款、对账积压、账本巡检、Webhook 积压、扣款停滞、三类悬置，七区块一次返回） |
 | `GET` | `/api/console/stats/daily?from=&to=&merchantId=` | 支付与退款按日趋势（空日补 0，日界同对账时区） |
 | `POST` | `/api/console/payments/{id}/close` | 控制台关单（商户自助，写审计 `PAYMENT_CLOSE`） |
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
@@ -135,12 +135,13 @@ Swagger Editor、Postman 或 Apifox 调试。
   **一张账单只落一个桶**（同一账单的多条失败单不会把「耗尽」放大数倍），按 `stallReason` 返回各原因的账单数
   与金额合计；五个原因固定全量返回、顺序固定，`null` 归因的账单不计入。原因折叠复用
   `ChargeStallReasonResolver`，SQL 只取五个标量；按登录商户切片，只读不写审计
-- 运营总览（ADR 0077）：`GET /api/console/overview` 一次返回六个区块——今日支付/退款（笔数、成功、失败、
+- 运营总览（ADR 0077 / 0115）：`GET /api/console/overview` 一次返回七个区块——今日支付/退款（笔数、成功、失败、
   成功金额）、对账积压（待处理工单数与最老等待秒数）、账本巡检（扫描条数与差异条数）、Webhook 积压
-  （待投递与死信）、扣款停滞（与扣款尝试页同一口径）。「今日」是按 `yichen.reconciliation.zone` 的本地日算的
+  （待投递与死信）、扣款停滞（与扣款尝试页同一口径）、三类悬置（`parked`：普通支付超窗口、扣款未知超窗口、
+  退款超处理超时，三个数不合并）。「今日」是按 `yichen.reconciliation.zone` 的本地日算的
   半开区间 `[今日 00:00, 明日 00:00)`，支付按 `payment_order.created_at`、退款按 `refund_order.created_at`，
   **金额只累加成功单据**；`oldestOpenSeconds` 无待处理时为 `null`；`ledger.findings` 与扫描条数同为 0 表示
-  「最近没有可巡检的单据」而不是「一切正常」。六个区块**全部复用各列表页已有的只读投影**，概览不定义第二套
+  「最近没有可巡检的单据」而不是「一切正常」。七个区块**全部复用各列表页已有的只读投影**，概览不定义第二套
   统计口径；只读不写审计，商户用户按本商户切片。控制台默认首页改为 `/overview`
 - 账本一致性巡检（ADR 0063）：`GET /api/console/billing/ledger-integrity` 取最近 `limit` 条（默认 200、
   上限 1000，支付链与退款链各算）成功的支付单与退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>`

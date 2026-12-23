@@ -33,6 +33,7 @@ function overview(overrides: Record<string, unknown> = {}) {
     ledger: { checkedPayments: 10, checkedRefunds: 2, findings: 1 },
     webhook: { pending: 4, dead: 1 },
     charge: { stalledInvoices: 3, stalledAmountMinor: 59700 },
+    parked: { payments: 1, charges: 2, refunds: 0 },
     ...overrides
   }
 }
@@ -57,7 +58,7 @@ describe('OverviewView', () => {
     pushMock.mockReset()
   })
 
-  it('六个区块展示今日金额、积压与业务日', async () => {
+  it('七个区块展示今日金额、积压与业务日', async () => {
     const wrapper = mountView()
     await flushPromises()
 
@@ -71,6 +72,9 @@ describe('OverviewView', () => {
     expect(wrapper.text()).toContain('4 待投递')
     expect(wrapper.text()).toContain('3 张账单')
     expect(wrapper.text()).toContain('597.00')
+    expect(wrapper.text()).toContain('悬置未收口')
+    // 三类悬置合计 1 + 2 + 0
+    expect(wrapper.text()).toContain('3 张')
   })
 
   it('账本有差异时标题显示处数并标红', async () => {
@@ -94,6 +98,41 @@ describe('OverviewView', () => {
 
     expect(wrapper.text()).toContain('当前没有待处理工单')
     expect(wrapper.text()).toContain('最近无单据可巡检')
+  })
+
+  it('三类悬置合计为 0 时不标警告色，>0 时标黄（ADR 0115）', async () => {
+    getOverviewMock.mockResolvedValue(overview({ parked: { payments: 0, charges: 0, refunds: 0 } }))
+    const parkedCard = (wrapper: ReturnType<typeof mountView>) =>
+      wrapper.findAll('.stat-card').find((card) => card.text().includes('悬置未收口'))!
+
+    const clear = mountView()
+    await flushPromises()
+    expect(parkedCard(clear).find('.stat-value').element.classList.contains('text-warning')).toBe(
+      false
+    )
+
+    getOverviewMock.mockResolvedValue(overview({ parked: { payments: 0, charges: 1, refunds: 0 } }))
+    const pending = mountView()
+    await flushPromises()
+    expect(parkedCard(pending).find('.stat-value').element.classList.contains('text-warning')).toBe(
+      true
+    )
+  })
+
+  it('三类悬置各自下钻到同一口径的列表页（ADR 0115）', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const breakdown = wrapper.find('.parked-breakdown')
+    const links = breakdown.findAll('.el-link')
+    const click = async (index: number) => {
+      await links[index].trigger('click')
+      return pushMock.mock.calls.at(-1)![0]
+    }
+
+    expect(await click(0)).toEqual({ name: 'payments', query: { stalled: '1' } })
+    expect(await click(1)).toEqual({ name: 'charge-attempts', query: { status: 'PAYING' } })
+    expect(await click(2)).toEqual({ name: 'refunds', query: { status: 'PROCESSING' } })
   })
 
   it('总览里不放任何写操作按钮，只有刷新', async () => {

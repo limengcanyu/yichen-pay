@@ -179,7 +179,38 @@ class ConsoleOverviewIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("商户用户六个区块都只看到本商户，未登录 401")
+    @DisplayName("三类悬置只数已超窗口的那部分，窗口内的不计（ADR 0115）")
+    @SuppressWarnings("unchecked")
+    void countsOnlyParkedBeyondWindows() {
+        // 普通支付：超 7 天窗口 → 计入；安静 2 天但仍在窗口内、刚创建的两张都不计
+        insertPayment("PO-PARKED", MERCHANT_A, "PAYING", 1000L, Instant.now().minus(10, ChronoUnit.DAYS));
+        insertPayment("PO-IN-WINDOW", MERCHANT_A, "PAYING", 1000L, Instant.now().minus(2, ChronoUnit.DAYS));
+        insertPayment("PO-FRESH", MERCHANT_A, "PAYING", 1000L, Instant.now());
+
+        // 扣款未知：带账单关联、超 24 小时重放窗口 → 计入；一小时内刚失败的单不计
+        // uk_payment_invoice_active 限制同一账单只有一张在途单，两张单各挂一张账单
+        insertSubscription("SUB-PARK", MERCHANT_A, 5000L);
+        insertInvoice("INV-PARK", "SUB-PARK", 5000L);
+        insertInvoice("INV-PARK2", "SUB-PARK", 5000L);
+        insertUnknownCharge(
+                "PO-CHG-PARKED", MERCHANT_A, "INV-PARK", Instant.now().minus(2, ChronoUnit.DAYS));
+        insertUnknownCharge(
+                "PO-CHG-FRESH", MERCHANT_A, "INV-PARK2", Instant.now().minus(1, ChronoUnit.HOURS));
+
+        // 退款卡单：发起超过处理超时 → 计入；刚发起的 PROCESSING 不计
+        insertPayment("PO-REF-SRC", MERCHANT_A, "SUCCEEDED", 3000L, Instant.now());
+        insertRefund("RE-STUCK", "PO-REF-SRC", "PROCESSING", 500L, Instant.now().minus(1, ChronoUnit.HOURS));
+        insertRefund("RE-FRESH", "PO-REF-SRC", "PROCESSING", 500L, Instant.now());
+
+        Map<String, Object> parked = (Map<String, Object>)
+                getJson(login("admin", "admin-pass").cookieHeader()).get("parked");
+        assertEquals(1, num(parked.get("payments")), "只有超 7 天窗口的那张普通支付计入");
+        assertEquals(1, num(parked.get("charges")), "只有超 24 小时窗口的扣款未知单计入");
+        assertEquals(1, num(parked.get("refunds")), "只有发起超过处理超时的退款计入");
+    }
+
+    @Test
+    @DisplayName("商户用户七个区块都只看到本商户，未登录 401")
     @SuppressWarnings("unchecked")
     void scopesToMerchantAndRejectsAnonymous() {
         insertPayment("PO-MINE", MERCHANT_A, "SUCCEEDED", 1000L, Instant.now());
@@ -189,16 +220,21 @@ class ConsoleOverviewIntegrationTest extends AbstractPostgresIntegrationTest {
         String batch = insertBatch();
         insertTicket(batch, MERCHANT_A, "OPEN", Instant.now().minus(1, ChronoUnit.HOURS));
         insertTicket(batch, MERCHANT_B, "OPEN", Instant.now().minus(1, ChronoUnit.HOURS));
+        // 悬置也按商户切片（ADR 0115）：各一张超窗口悬置单
+        insertPayment("PO-PARK-MINE", MERCHANT_A, "PAYING", 700L, Instant.now().minus(10, ChronoUnit.DAYS));
+        insertPayment("PO-PARK-OTHER", MERCHANT_B, "PAYING", 800L, Instant.now().minus(10, ChronoUnit.DAYS));
 
         Map<String, Object> scoped = getJson(login(USER_A, PASSWORD).cookieHeader());
         assertEquals(1000, num(((Map<String, Object>) scoped.get("payments")).get("succeededAmountMinor")));
         assertEquals(1, num(((Map<String, Object>) scoped.get("recon")).get("openTickets")));
         assertEquals(1, num(((Map<String, Object>) scoped.get("webhook")).get("pending")));
+        assertEquals(1, num(((Map<String, Object>) scoped.get("parked")).get("payments")));
 
         Map<String, Object> platform = getJson(login("admin", "admin-pass").cookieHeader());
         assertEquals(3000, num(((Map<String, Object>) platform.get("payments")).get("succeededAmountMinor")));
         assertEquals(2, num(((Map<String, Object>) platform.get("recon")).get("openTickets")));
         assertEquals(2, num(((Map<String, Object>) platform.get("webhook")).get("pending")));
+        assertEquals(2, num(((Map<String, Object>) platform.get("parked")).get("payments")));
 
         assertEquals(
                 401,
@@ -332,6 +368,26 @@ class ConsoleOverviewIntegrationTest extends AbstractPostgresIntegrationTest {
                 .param("idem", id + "-IDEM")
                 .param("amount", amountMinor)
                 .param("invoiceId", invoiceId)
+                .update();
+    }
+
+    /** 扣款未知单（ADR 0115）：带账单关联、停在 `PAYING`，与 `ChargeUnknownResolveJob` 同一判定面。 */
+    private void insertUnknownCharge(String id, String merchantId, String invoiceId, Instant updatedAt) {
+        jdbc.sql(
+                        """
+                        INSERT INTO payment_order (id, merchant_id, merchant_order_no, idempotency_key,
+                                                   amount_minor, currency, status, provider, refunded_minor,
+                                                   invoice_id, created_at, updated_at)
+                        VALUES (:id, :merchantId, :orderNo, :idem, :amount, 'CNY', 'PAYING', 'fake', 0,
+                                :invoiceId, :at, :at)
+                        """)
+                .param("id", id)
+                .param("merchantId", merchantId)
+                .param("orderNo", id + "-MO")
+                .param("idem", id + "-IDEM")
+                .param("amount", 5000L)
+                .param("invoiceId", invoiceId)
+                .param("at", Timestamp.from(updatedAt))
                 .update();
     }
 

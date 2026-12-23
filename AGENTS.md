@@ -108,6 +108,7 @@
 | M70 | 体检到补发的动作闭环与版本标识 | ✅ 已完成（M70-1、M70-2） |
 | M71 | 支付悬置收口 | ✅ 已完成（M71-1、M71-2） |
 | M72 | 悬置量告警闭环 | ✅ 已完成（M72） |
+| M73 | 悬置并进运营总览 | ✅ 已完成（M73） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -822,6 +823,20 @@ M8-M19 摘要：
   （它挂在 `SubscriptionBillingScheduler` 上，就按那个开关报）。刻意不加「任务未启用」告警——两个开关默认关闭，
   新环境会一直响。测试 `ParkedAlertGaugesTest` 4 例（两个 job × true/false，依赖传 null 的纯单测）；
   规则用 `docker run --entrypoint promtool prom/prometheus:v3.17.0 check rules` 验过（13 条）
+
+- M73 悬置并进运营总览（ADR 0115）：`ConsoleViews` 加 `OverviewParkedStats(payments, charges, refunds)`
+  并挂到 `ConsoleOverviewView.parked`（契约新增必填字段，path 数不变仍 109）；`ConsoleQueryRepository`
+  加 `ParkedWindows(paymentStalledBefore, paymentWindowFloor, chargeParkedBefore, refundStuckBefore)`
+  record 与 private `countParked`，三条计数 SQL——支付复用 `appendStalled` + `updated_at <= windowFloor`
+  （与 `PaymentRecoverJob` 候选、支付列表 `stalled=true` 三处逐字一致），扣款条件同
+  `countUnknownChargesBefore` 但**不复用端口方法**（它没有商户维度，加参数会污染 job 调用面），
+  退款按 `created_at <= now - processing-timeout`（`updated_at` 被补偿任务不断刷新，用它永远数不到）。
+  `ConsoleOverviewController` 多注入 `recover.after-hours` / `recover.window-days` /
+  `charge.resolve-window-seconds` / `refund.processing-timeout-seconds` 四个配置并在控制器算出截止时间，
+  SQL 里不出现 `now()`。前端总览加第七张卡片「悬置未收口」（合计 + 三项明细各带下钻：`payments?stalled=1`、
+  `charge-attempts?status=PAYING`、`refunds?status=PROCESSING`），`RefundListView` 补 `?status=` 初值
+  （范式同 `ChargeAttemptView`）。测试：`ConsoleOverviewIntegrationTest` +2（超窗口/窗口内对照、商户切片
+  扩展），`OverviewView.spec.ts` +2（警告色、三处下钻），`RefundListView.spec.ts` +1（status 初值）
 
 - M70-2 多版本月度对账单的版本标识：补发一旦用起来，同商户同月同币种就会有两三份，而列表里它们长得
   一样，运营只能靠生成时间猜哪份是当前口径。版本是**派生**值、不落库：分组键 `(merchant_id, month, currency)`

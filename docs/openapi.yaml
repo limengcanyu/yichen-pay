@@ -6172,7 +6172,7 @@ components:
           description: 作废原因；作废不删明细，原因用于事后解释
     ConsoleOverviewView:
       type: object
-      required: [asOf, bizDate, payments, refunds, recon, ledger, webhook, charge]
+      required: [asOf, bizDate, payments, refunds, recon, ledger, webhook, charge, parked]
       properties:
         asOf:
           type: string
@@ -6194,6 +6194,26 @@ components:
           $ref: '#/components/schemas/OverviewWebhookStats'
         charge:
           $ref: '#/components/schemas/OverviewChargeStats'
+        parked:
+          $ref: '#/components/schemas/OverviewParkedStats'
+    OverviewParkedStats:
+      type: object
+      required: [payments, charges, refunds]
+      description: 三类悬置（ADR 0115）。只统计自动机制已经交不动的那部分：普通支付与扣款未知取「超过回查/重放窗口」，
+        退款取「发起超过退款处理超时」。三个数不合并，因为处置动作不同。窗口内的一律不计。
+      properties:
+        payments:
+          type: integer
+          format: int64
+          description: 普通支付悬置中已超窗口的单数（`yichen.payment.recover.window-days`）
+        charges:
+          type: integer
+          format: int64
+          description: 订阅扣款未知且已超重放窗口的单数（`yichen.billing.charge.resolve-window-seconds`）
+        refunds:
+          type: integer
+          format: int64
+          description: 退款仍为 PROCESSING 且发起已超过 `yichen.refund.processing-timeout-seconds` 的单数
     OverviewOrderStats:
       type: object
       required: [total, succeeded, failed, succeededAmountMinor]

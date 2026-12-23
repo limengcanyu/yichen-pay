@@ -83,6 +83,41 @@
           {{ formatAmount(data?.charge.stalledAmountMinor) }} 待收 · 一张账单只算一次
         </div>
       </section>
+
+      <section class="panel section stat-card">
+        <div class="section-head">
+          <h3 class="section-title">悬置未收口</h3>
+          <el-link type="primary" @click="go('payments', { stalled: '1' })">支付悬置</el-link>
+        </div>
+        <div class="stat-value" :class="parkedTone">{{ parkedTotal }} 张</div>
+        <div class="stat-line parked-breakdown">
+          <span>
+            支付
+            <el-link type="primary" :underline="false" @click="go('payments', { stalled: '1' })">{{
+              data?.parked.payments ?? 0
+            }}</el-link>
+          </span>
+          <span>
+            扣款
+            <el-link
+              type="primary"
+              :underline="false"
+              @click="go('charge-attempts', { status: 'PAYING' })"
+              >{{ data?.parked.charges ?? 0 }}</el-link
+            >
+          </span>
+          <span>
+            退款
+            <el-link
+              type="primary"
+              :underline="false"
+              @click="go('refunds', { status: 'PROCESSING' })"
+              >{{ data?.parked.refunds ?? 0 }}</el-link
+            >
+          </span>
+        </div>
+        <div class="stat-line">已超自动回查窗口，只能人工核对渠道</div>
+      </section>
     </div>
 
     <p class="hint">
@@ -109,6 +144,17 @@ const data = ref<ConsoleOverview | null>(null)
 const loading = ref(false)
 
 const reconTone = computed(() => ((data.value?.recon.openTickets ?? 0) > 0 ? 'text-warning' : ''))
+
+/** 三类悬置的总数（ADR 0115）：三个数不合并成一格，但总览要一个「现在有多少张要人管」的量。 */
+const parkedTotal = computed(() => {
+  const parked = data.value?.parked
+  if (!parked) {
+    return 0
+  }
+  return parked.payments + parked.charges + parked.refunds
+})
+
+const parkedTone = computed(() => (parkedTotal.value > 0 ? 'text-warning' : ''))
 const reconOldestText = computed(() => {
   const seconds = data.value?.recon.oldestOpenSeconds
   if (seconds === null || seconds === undefined) {
@@ -222,6 +268,13 @@ onMounted(load)
 .stat-line {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+/* 三类悬置排一行（ADR 0115）：数字各自可点，卡片里不再分三张。 */
+.parked-breakdown {
+  display: flex;
+  gap: 14px;
+  align-items: center;
 }
 
 @media (max-width: 1100px) {

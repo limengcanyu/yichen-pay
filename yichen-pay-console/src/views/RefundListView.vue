@@ -122,7 +122,13 @@ const STATUS_OPTIONS = [
 
 const route = useRoute()
 const router = useRouter()
-const filters = reactive({ status: '' })
+/**
+ * 状态筛选初值来自 URL（ADR 0115）：总览的「退款卡单」下钻带 `status=PROCESSING`，
+ * 与 ChargeAttemptView 同一范式——只作初值，用户改筛选不回写 URL。
+ */
+const filters = reactive({
+  status: typeof route.query.status === 'string' ? route.query.status : ''
+})
 /**
  * 「只看这一笔支付」的锁定上下文（ADR 0067），初值来自 URL query——
  * 它是上游跳转带过来的收窄条件，不是运营手输的筛选项，所以用 tag 而不是输入框。

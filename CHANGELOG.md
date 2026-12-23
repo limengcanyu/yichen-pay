@@ -23,6 +23,11 @@
   阈值 `> 0`、`for: 30m`、severity `warning`；两条都带 `enabled` 前置，为此新增
   `yichen_payments_recover_enabled` 与 `yichen_billing_charge_unknown_enabled` 两个指标——关掉开关只停调度，
   `parked` 会停在上一轮的值，不带这个条件就是永不熄灭的假告警。开关关闭期间悬置量不可观测属已知限制
+- M73 悬置并进运营总览（ADR 0115）：`GET /api/console/overview` 加第七区块 `parked`，分列普通支付悬置、
+  扣款未知悬置、退款卡单三个数。只数自动机制已经交不动的那部分——支付与扣款取「超过回查/重放窗口」，
+  退款取「发起超过 `yichen.refund.processing-timeout-seconds`」；窗口内的一律不计，避免运营和任务抢同一张单。
+  三个数不合并，因为处置动作不同。控制台总览加一张「悬置未收口」卡片，三项明细各自下钻；
+  `RefundListView` 支持 `?status=` 初值。判定 SQL 与各自的自动任务保持一致，无迁移、无新表、无新指标
 
 ### 修复
 

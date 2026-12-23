@@ -642,7 +642,7 @@ export interface OverviewChargeStats {
   stalledAmountMinor: number
 }
 
-/** 控制台运营总览（ADR 0077）：六个区块一次返回，口径与各列表页一致。 */
+/** 控制台运营总览（ADR 0077 / 0115）：七个区块一次返回，口径与各列表页一致。 */
 export interface ConsoleOverview {
   asOf: string
   bizDate: string
@@ -652,6 +652,14 @@ export interface ConsoleOverview {
   ledger: OverviewLedgerStats
   webhook: OverviewWebhookStats
   charge: OverviewChargeStats
+  parked: OverviewParkedStats
+}
+
+/** 三类悬置（ADR 0115）：只数自动机制已经放弃的那部分，三个数不合并。 */
+export interface OverviewParkedStats {
+  payments: number
+  charges: number
+  refunds: number
 }
 
 export interface ChargeStallSummary {
