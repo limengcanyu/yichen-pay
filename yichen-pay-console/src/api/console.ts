@@ -57,6 +57,7 @@ import type {
   SettlementMonthStatementDetailView,
   SettlementMonthStatementCoverage,
   SettlementMonthStatementDriftView,
+  SettlementMonthStatementDriftScan,
   SettlementMonthStatementView,
   SettlementMonthStatementBatchView,
   GenerateMonthStatementInput,
@@ -842,6 +843,22 @@ export async function getMonthStatement(
 }
 
 /** 单据漂移自检（ADR 0105）：只读，重算当期口径与快照比，三态 MATCH / DRIFT / GONE。 */
+/**
+ * 整月漂移体检（ADR 0107）：只给平台管理员。沿用月报的月份与币种，limit 用后端默认上限 200。
+ */
+export async function getMonthStatementDriftScan(query: {
+  month: string
+  currency: string
+  merchantId?: string
+  limit?: number
+}): Promise<SettlementMonthStatementDriftScan> {
+  const { data } = await http.get<SettlementMonthStatementDriftScan>(
+    '/settlements/monthly/statements/drift-scan',
+    { params: query }
+  )
+  return data
+}
+
 export async function getMonthStatementDrift(
   statementId: string
 ): Promise<SettlementMonthStatementDriftView> {

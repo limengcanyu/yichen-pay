@@ -103,7 +103,7 @@
 | M65 | 月度对账单批量出单与打包下载 | ✅ 已完成（M65-1、M65-2） |
 | M66 | 月度对账单出单覆盖概览与动作闭环 | ✅ 已完成（M66-1、M66-2） |
 | M67 | 月度对账单与当期口径的漂移自检 | ✅ 已完成（M67-1、M67-2） |
-| M68 | 整月漂移体检 | 🚧 进行中（M68-1） |
+| M68 | 整月漂移体检 | ✅ 已完成（M68-1、M68-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -761,6 +761,22 @@ M8-M19 摘要：
   GONE 在前并与单份自检逐字段相等、多版本各占一行且旧版 DRIFT 新媒体版 MATCH 而两者当期数字一致、
   limit 截断标 `truncated`、商户 403 / 匿名 401 / 缺币种与 limit 0 与 201 各 400）；每例各用一个币种隔离
   （`BVH`…`BVL`），因为体检按「月份 + 币种」全量扫；设计取舍见 `docs/adr/0107-month-statement-drift-scan.md`
+- M68-2 整月漂移体检的控制台呈现：纯前端，**后端与契约零改动**（复用 M68-1 的 drift-scan 端点）。入口在月报
+  抽屉按钮条、与「出单覆盖」并列（`v-if="isAdmin"`，后端本来也只放管理员，前端隐藏是体验不是权限），
+  **沿用月报已选的月份与币种、不另设筛选器**（这个抽屉已有月份/币种/商户三个输入，再加一份会让人搞不清谁管谁）。
+  对话框标题「漂移体检」：顶部四块计数 `扫描单据`/`一致`/`漂移`/`已消失`（0 也显示，布局稳定），
+  `已消失` 红、`漂移` 橙，与后端排序同一套优先级；正文只列异常行（一致的只体现在计数里），
+  「差异」列用 `scanSummary` 报前三个字段名 + 总数（复用 ADR 0106 的 `DRIFT_FIELD_LABELS`，未知字段回退原名），
+  `GONE` 行摘要位写「当期已无事件」。**行内「自检」先关体检再开自检**，靠新抽的
+  `openDriftById(statementId)` 与单据行共用同一段取数与渲染——不在体检里叠第二层对话框：两层遮罩下关掉上层
+  会回到一个已经过时的列表，而体检结论只在该次扫描那一刻成立；重扫只读无副作用，代价可接受。
+  `truncated=true` 时顶部给「只扫了前 200 份，还有没扫到的」+「没列出来不等于没问题」；`limit` 不暴露给前端
+  （后端默认即上限 200）。`@closed="resetScan"` 打开即查、关闭即清，`scanLoading` 为真时直接 return 防连点。
+  `api/types.ts` 加 `SettlementMonthStatementDriftScan`，`api/console.ts` 加 `getMonthStatementDriftScan`；
+  新增样式 `.scan-body`/`.scan-counts`/`.scan-count`(`-drift`/`-gone`)/`.scan-count-value`/`.scan-count-label`/`.scan-scope`；
+  测试 `SettlementListView.spec.ts` 5 例（四块计数 + GONE 在前 + 摘要文案、全部一致只给成功条不出表、
+  `truncated` 提示、点行进自检且体检 `modelValue=false` 与自检 `true`、商户用户看不到入口），
+  前端 216 → **221**；设计取舍见 `docs/adr/0108-drift-scan-console.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**

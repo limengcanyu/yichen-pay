@@ -1196,6 +1196,21 @@ export interface SettlementMonthStatementDriftView {
   fields: SettlementMonthStatementDriftField[]
 }
 
+/**
+ * 整月漂移体检（ADR 0107 / 0108）：一次扫完整月已出的单，四个计数 + 只含异常的行。
+ * `rows` 与单份自检同构；`truncated` 说明还有没扫到的（limit 达上限）。
+ */
+export interface SettlementMonthStatementDriftScan {
+  month: string
+  currency: string
+  scanned: number
+  matched: number
+  drifted: number
+  gone: number
+  truncated: boolean
+  rows: SettlementMonthStatementDriftView[]
+}
+
 export interface GenerateMonthStatementBatchInput {
   currency: string
   /** `YYYY-MM`，必填。 */

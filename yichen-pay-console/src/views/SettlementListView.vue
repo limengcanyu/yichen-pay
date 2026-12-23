@@ -419,6 +419,9 @@
           <el-button v-if="isAdmin" size="small" :loading="coverageLoading" @click="openCoverage">
             出单覆盖
           </el-button>
+          <el-button v-if="isAdmin" size="small" :loading="scanLoading" @click="openScan">
+            漂移体检
+          </el-button>
         </div>
       </div>
       <el-table :data="monthStatements" empty-text="这个月还没出过对账单" size="small">
@@ -591,6 +594,86 @@
         异常排在最前面，打开第一屏就是待办；它只读不落库，出单、冲红、补发都会让它跟着变。
         缺失行可直接补出单（单户提交，结论会报四个计数，跳过即口径不一致），有单的行可看版本。
       </div>
+    </el-dialog>
+
+    <el-dialog v-model="scanVisible" title="漂移体检" width="860px" @closed="resetScan">
+      <div v-loading="scanLoading" class="scan-body">
+        <template v-if="scan">
+          <div class="scan-counts">
+            <div class="scan-count">
+              <span class="scan-count-value mono">{{ scan.scanned }}</span>
+              <span class="scan-count-label">扫描单据</span>
+            </div>
+            <div class="scan-count">
+              <span class="scan-count-value mono">{{ scan.matched }}</span>
+              <span class="scan-count-label">一致</span>
+            </div>
+            <div class="scan-count scan-count-drift">
+              <span class="scan-count-value mono">{{ scan.drifted }}</span>
+              <span class="scan-count-label">漂移</span>
+            </div>
+            <div class="scan-count scan-count-gone">
+              <span class="scan-count-value mono">{{ scan.gone }}</span>
+              <span class="scan-count-label">已消失</span>
+            </div>
+          </div>
+          <div class="hint scan-scope">
+            {{ scan.month }} · {{ scan.currency }}：只体检「已经出了的单」；该出没出看出单覆盖。
+          </div>
+          <el-alert
+            v-if="scan.truncated"
+            type="warning"
+            :closable="false"
+            show-icon
+            title="只扫了前 200 份，还有没扫到的"
+          >
+            <div class="hint">
+              这个月单据特别多，可以按月报的商户号收窄后再扫；没列出来不等于没问题。
+            </div>
+          </el-alert>
+          <el-alert
+            v-if="!scan.rows.length"
+            type="success"
+            :closable="false"
+            show-icon
+            title="这个月已出的单全部与当期月报一致"
+          />
+          <el-table v-else :data="scan.rows" size="small" max-height="360">
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <span :class="scanStatusClass(row.status)">{{ scanStatusLabel(row.status) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="对账单号" min-width="170">
+              <template #default="{ row }">
+                <span class="mono">{{ row.statementId }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="商户号" min-width="150">
+              <template #default="{ row }">
+                <span class="cell-sub mono">{{ row.merchantId }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="差异" min-width="220">
+              <template #default="{ row }">{{ scanSummary(row) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="80" align="right">
+              <template #default="{ row }">
+                <el-button link type="primary" size="small" @click="openDriftFromScan(row)">
+                  自检
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </div>
+      <div class="hint">
+        体检是「此刻」的整月视图：冲红、补退款、补发都会让它跟着变，重新点一次就重算。
+        要看某一单到底差哪几项，点那一行的「自检」。
+      </div>
+      <template #footer>
+        <el-button @click="scanVisible = false">关闭</el-button>
+      </template>
     </el-dialog>
 
     <el-dialog v-model="driftVisible" title="口径自检" width="620px" @closed="resetDrift">
@@ -788,6 +871,7 @@ import {
   downloadMonthStatementBundle,
   getMonthStatementCoverage,
   getMonthStatementDrift,
+  getMonthStatementDriftScan,
   downloadMonthStatementCsv,
   reverseSettlement,
   settleSettlement,
@@ -802,6 +886,7 @@ import type {
   SettlementMonthStatementBatchView,
   SettlementMonthStatementCoverage,
   SettlementMonthStatementDriftView,
+  SettlementMonthStatementDriftScan,
   SettlementStatement,
   GenerateSettlementInput
 } from '@/api/types'
@@ -1249,6 +1334,85 @@ async function downloadStatementBundle(): Promise<void> {
   }
 }
 
+/* ---- 漂移体检（ADR 0107 / 0108）：一次扫整月，只列异常，行内「自检」进单份 ---- */
+const scanVisible = ref(false)
+const scanLoading = ref(false)
+const scan = ref<SettlementMonthStatementDriftScan | null>(null)
+
+const SCAN_STATUS_LABELS: Record<string, string> = {
+  DRIFT: '漂移',
+  GONE: '已消失'
+}
+
+function scanStatusLabel(status: string): string {
+  return SCAN_STATUS_LABELS[status] ?? status
+}
+
+/** 已消失比数字变了更急，用红；漂移用橙。与后端排序同一套优先级。 */
+function scanStatusClass(status: string): string {
+  return status === 'GONE' ? 'negative' : 'batch-skipped'
+}
+
+/** 摘要只给前三个字段名 + 总数：够判断变化类型，逐项对比交给「自检」。 */
+function scanSummary(row: SettlementMonthStatementDriftView): string {
+  if (row.status === 'GONE') {
+    return '当期已无事件'
+  }
+  const names = row.fields.map((field) => driftFieldLabel(field.field))
+  if (!names.length) {
+    return '-'
+  }
+  const head = names.slice(0, 3).join('、')
+  return names.length > 3 ? `${head} 等 ${names.length} 项` : head
+}
+
+/**
+ * 整月体检（ADR 0108）：沿用月报已选的月份与币种，不另设筛选器。
+ * 只给平台管理员——后端也只放管理员，这里是体验不是权限。
+ */
+async function openScan(): Promise<void> {
+  if (!isAdmin.value) {
+    return
+  }
+  if (!monthly.month) {
+    ElMessage.warning('先选月份')
+    return
+  }
+  if (!statementCurrency.value) {
+    ElMessage.warning('先选币种')
+    return
+  }
+  if (scanLoading.value) {
+    return
+  }
+  scan.value = null
+  scanVisible.value = true
+  scanLoading.value = true
+  try {
+    scan.value = await getMonthStatementDriftScan({
+      month: monthly.month,
+      currency: statementCurrency.value,
+      merchantId: monthly.merchantId ? monthly.merchantId.trim() : undefined
+    })
+  } catch (error) {
+    scanVisible.value = false
+    ElMessage.error(errorMessage(error))
+  } finally {
+    scanLoading.value = false
+  }
+}
+
+/** 关闭即清：下一次打开不闪上一次的计数。 */
+function resetScan(): void {
+  scan.value = null
+}
+
+/** 体检行进单份自检：先关体检再开自检，不叠两层遮罩。 */
+function openDriftFromScan(row: SettlementMonthStatementDriftView): void {
+  scanVisible.value = false
+  openDriftById(row.statementId)
+}
+
 /* ---- 口径自检（ADR 0106）：一次一份，打开即查、关闭即清 ---- */
 const driftVisible = ref(false)
 const driftLoading = ref(false)
@@ -1281,15 +1445,20 @@ function driftFieldValue(field: string, value: number): string {
 }
 
 async function openDrift(row: SettlementMonthStatementView): Promise<void> {
+  openDriftById(row.id)
+}
+
+/** 只认单号：单据行（视图行）与体检行（异常行）都从这里进同一段取数与渲染。 */
+async function openDriftById(statementId: string): Promise<void> {
   if (driftLoading.value) {
     return
   }
-  driftStatementId.value = row.id
+  driftStatementId.value = statementId
   drift.value = null
   driftVisible.value = true
   driftLoading.value = true
   try {
-    drift.value = await getMonthStatementDrift(row.id)
+    drift.value = await getMonthStatementDrift(statementId)
   } catch (error) {
     driftVisible.value = false
     ElMessage.error(errorMessage(error))
@@ -1533,6 +1702,49 @@ onMounted(load)
   align-items: center;
   gap: 8px;
   font-weight: 400;
+}
+
+/* ---- 漂移体检（ADR 0108）：四块计数 + 只列异常的表 ---- */
+.scan-body {
+  min-height: 120px;
+}
+
+.scan-counts {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.scan-count {
+  flex: 1;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scan-count-drift {
+  background: var(--el-color-warning-light-9);
+}
+
+.scan-count-gone {
+  background: var(--el-color-danger-light-9);
+}
+
+.scan-count-value {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.scan-count-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.scan-scope {
+  margin-bottom: 10px;
 }
 
 .batch-summary {

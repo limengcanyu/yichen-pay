@@ -23,7 +23,8 @@ const {
   monthStatementCsvMock,
   monthStatementBundleMock,
   monthStatementCoverageMock,
-  monthStatementDriftMock
+  monthStatementDriftMock,
+  monthStatementDriftScanMock
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   detailMock: vi.fn(),
@@ -43,7 +44,8 @@ const {
   monthStatementCsvMock: vi.fn(),
   monthStatementBundleMock: vi.fn(),
   monthStatementCoverageMock: vi.fn(),
-  monthStatementDriftMock: vi.fn()
+  monthStatementDriftMock: vi.fn(),
+  monthStatementDriftScanMock: vi.fn()
 }))
 
 vi.mock('vue-router', () => ({
@@ -70,6 +72,7 @@ vi.mock('@/api/console', () => ({
   downloadMonthStatementBundle: monthStatementBundleMock,
   getMonthStatementCoverage: monthStatementCoverageMock,
   getMonthStatementDrift: monthStatementDriftMock,
+  getMonthStatementDriftScan: monthStatementDriftScanMock,
   downloadMonthStatementCsv: monthStatementCsvMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -1354,5 +1357,187 @@ describe('SettlementListView', () => {
 
     expect(dialog.text()).toContain('已经没有任何事件')
     expect(dialog.text()).not.toContain('项目')
+  })
+
+  /*
+   * 整月漂移体检（ADR 0107 / 0108）：入口与「出单覆盖」并列、只给管理员，
+   * 顶部四块计数、正文只列异常，点行进单份自检且不叠两层遮罩。
+   */
+  const driftScanRow = (overrides: Record<string, unknown>) => ({
+    statementId: 'MS-1',
+    merchantId: 'MRC-A',
+    month: '2026-12',
+    currency: 'CNY',
+    status: 'DRIFT',
+    stored: driftTotals,
+    current: {
+      ...driftTotals,
+      reversedCount: 2,
+      reversedMinor: 20000,
+      netMinor: 30000,
+      eventCount: 4
+    },
+    fields: [
+      { field: 'reversedCount', stored: 1, current: 2 },
+      { field: 'reversedMinor', stored: 12000, current: 20000 },
+      { field: 'netMinor', stored: 38000, current: 30000 },
+      { field: 'eventCount', stored: 3, current: 4 }
+    ],
+    ...overrides
+  })
+
+  async function openScanDialog(wrapper: ReturnType<typeof mountView>) {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementListMock.mockResolvedValue([monthStatement])
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+    await monthlyDrawer(wrapper)
+      .findAll('button')
+      .find((item) => item.text() === '漂移体检')!
+      .trigger('click')
+    await flushPromises()
+    return wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((item) => item.props('title') === '漂移体检')!
+  }
+
+  it('漂移体检：拉一次整月扫描，四块计数与只含异常的行一起给出', async () => {
+    monthStatementDriftScanMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      scanned: 2,
+      matched: 0,
+      drifted: 1,
+      gone: 1,
+      truncated: false,
+      rows: [
+        driftScanRow({
+          statementId: 'MS-2',
+          merchantId: 'MRC-B',
+          status: 'GONE',
+          current: null,
+          fields: []
+        }),
+        driftScanRow({})
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const dialog = await openScanDialog(wrapper)
+    const text = dialog.text()
+
+    expect(monthStatementDriftScanMock).toHaveBeenCalledWith({
+      month: '2026-12',
+      currency: 'CNY',
+      merchantId: undefined
+    })
+    expect(text).toContain('扫描单据')
+    expect(text).toContain('已消失')
+    // 已消失排在前面（与后端同一套优先级），摘要位给「当期已无事件」
+    expect(text).toContain('当期已无事件')
+    // 漂移行只报前三个字段名 + 总数，不逐项摊开
+    expect(text).toContain('冲红笔数、冲红金额、净额 等 4 项')
+  })
+
+  it('漂移体检：全部一致时只给成功条，不出异常表', async () => {
+    monthStatementDriftScanMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      scanned: 3,
+      matched: 3,
+      drifted: 0,
+      gone: 0,
+      truncated: false,
+      rows: []
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const dialog = await openScanDialog(wrapper)
+
+    expect(dialog.text()).toContain('全部与当期月报一致')
+    expect(dialog.text()).not.toContain('对账单号')
+  })
+
+  it('漂移体检：扫到上限要显式说还有没扫到的', async () => {
+    monthStatementDriftScanMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      scanned: 200,
+      matched: 199,
+      drifted: 1,
+      gone: 0,
+      truncated: true,
+      rows: [driftScanRow({})]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const dialog = await openScanDialog(wrapper)
+
+    expect(dialog.text()).toContain('只扫了前 200 份')
+    expect(dialog.text()).toContain('没列出来不等于没问题')
+  })
+
+  it('漂移体检：点行进单份自检，先关体检再开自检', async () => {
+    monthStatementDriftScanMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      scanned: 1,
+      matched: 0,
+      drifted: 1,
+      gone: 0,
+      truncated: false,
+      rows: [driftScanRow({})]
+    })
+    monthStatementDriftMock.mockResolvedValue({
+      statementId: 'MS-1',
+      merchantId: 'MRC-A',
+      month: '2026-12',
+      currency: 'CNY',
+      status: 'MATCH',
+      stored: driftTotals,
+      current: driftTotals,
+      fields: []
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const scanDialog = await openScanDialog(wrapper)
+    await scanDialog
+      .findAll('button')
+      .find((item) => item.text() === '自检')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementDriftMock).toHaveBeenCalledWith('MS-1')
+    const dialogs = wrapper.findAllComponents({ name: 'ElDialog' })
+    const scan = dialogs.find((item) => item.props('title') === '漂移体检')!
+    const drift = dialogs.find((item) => item.props('title') === '口径自检')!
+    expect(scan.props('modelValue')).toBe(false)
+    expect(drift.props('modelValue')).toBe(true)
+    expect(drift.text()).toContain('与当期月报一致')
+  })
+
+  it('漂移体检：商户用户看不到入口', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementListMock.mockResolvedValue([monthStatement])
+    const wrapper = mountView(false)
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(
+      monthlyDrawer(wrapper)
+        .findAll('button')
+        .some((item) => item.text() === '漂移体检')
+    ).toBe(false)
   })
 })
