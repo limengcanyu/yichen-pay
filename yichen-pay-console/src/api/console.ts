@@ -838,6 +838,29 @@ export async function downloadMonthStatementCsv(statementId: string): Promise<vo
   URL.revokeObjectURL(url)
 }
 
+/**
+ * 批量打包下载月度对账单（ADR 0102）：一个 zip = 一份 index.csv + 每单一 CSV。
+ * 与单份下载同一条路径家族，区别只在「一次取走一批」。
+ */
+export async function downloadMonthStatementBundle(
+  month: string,
+  currency: string,
+  merchantId?: string
+): Promise<void> {
+  const { data } = await http.get<Blob>('/settlements/monthly/statements/export.zip', {
+    params: { month, currency, merchantId },
+    responseType: 'blob'
+  })
+  const url = URL.createObjectURL(data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `settlement-month-statements-${month}-${currency}.zip`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
 export async function listSettlements(query: SettlementQuery = {}): Promise<Settlement[]> {
   const { data } = await http.get<Settlement[]>('/settlements', { params: query })
   return data

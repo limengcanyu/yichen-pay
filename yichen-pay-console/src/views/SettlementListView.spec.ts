@@ -20,7 +20,8 @@ const {
   monthStatementListMock,
   monthStatementGenerateMock,
   monthStatementBatchMock,
-  monthStatementCsvMock
+  monthStatementCsvMock,
+  monthStatementBundleMock
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
   detailMock: vi.fn(),
@@ -37,7 +38,8 @@ const {
   monthStatementListMock: vi.fn(),
   monthStatementGenerateMock: vi.fn(),
   monthStatementBatchMock: vi.fn(),
-  monthStatementCsvMock: vi.fn()
+  monthStatementCsvMock: vi.fn(),
+  monthStatementBundleMock: vi.fn()
 }))
 
 vi.mock('vue-router', () => ({
@@ -61,6 +63,7 @@ vi.mock('@/api/console', () => ({
   listMonthStatements: monthStatementListMock,
   generateMonthStatement: monthStatementGenerateMock,
   generateMonthStatementBatch: monthStatementBatchMock,
+  downloadMonthStatementBundle: monthStatementBundleMock,
   downloadMonthStatementCsv: monthStatementCsvMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -209,6 +212,7 @@ describe('SettlementListView', () => {
     monthStatementGenerateMock.mockReset()
     monthStatementBatchMock.mockReset()
     monthStatementCsvMock.mockReset()
+    monthStatementBundleMock.mockReset()
   })
 
   it('首屏拉取批次并展示期间、净额、凭证数与状态', async () => {
@@ -785,6 +789,49 @@ describe('SettlementListView', () => {
     await flushPromises()
 
     expect(monthStatementCsvMock).toHaveBeenCalledWith('MS-1')
+  })
+
+  it('打包下载一次取走当月该币种的全部对账单：不带商户号就是全量', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementBundleMock.mockResolvedValue(undefined)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    await monthlyDrawer(wrapper)
+      .findAll('button')
+      .find((item) => item.text() === '打包下载')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementBundleMock).toHaveBeenCalledWith('2026-12', 'CNY', undefined)
+  })
+
+  it('打包下载商户用户也能用，且只带自己的商户号由后端切片', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementBundleMock.mockResolvedValue(undefined)
+    const wrapper = mountView(false)
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const drawer = monthlyDrawer(wrapper)
+    expect(drawer.findAll('button').map((item) => item.text())).toContain('打包下载')
+    await drawer
+      .findAll('button')
+      .find((item) => item.text() === '打包下载')!
+      .trigger('click')
+    await flushPromises()
+
+    // 商户用户没有商户筛选器，参数留给后端按登录态决定
+    expect(monthStatementBundleMock).toHaveBeenCalledWith('2026-12', 'CNY', undefined)
   })
 
   it('批量出单只给管理员：商户用户在月报里看不到这个按钮', async () => {

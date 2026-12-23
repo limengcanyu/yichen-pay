@@ -413,6 +413,9 @@
           <el-button v-if="isAdmin" size="small" :loading="batchGenerating" @click="openBatch">
             批量出单
           </el-button>
+          <el-button size="small" :loading="bundleDownloading" @click="downloadStatementBundle">
+            打包下载
+          </el-button>
         </div>
       </div>
       <el-table :data="monthStatements" empty-text="这个月还没出过对账单" size="small">
@@ -461,6 +464,8 @@
       <div class="hint">
         对账单只增不改：内容没变时重复点「生成」拿回的是同一份；该批次事后冲红、数字变了才会补发新的一份，
         历史那份保持原样——商户拿到的数不会在月底被改掉。该月该币种没有结算资金时后端直接拒绝。
+        「打包下载」一次取走这个月该币种的全部对账单：一个 zip 里一份索引 + 每单一 CSV，
+        同一商户只放最新那一份，月末发给几十家商户不用一个个点。
       </div>
     </el-drawer>
 
@@ -596,6 +601,7 @@ import {
   generateMonthStatement,
   generateMonthStatementBatch,
   listMonthStatements,
+  downloadMonthStatementBundle,
   downloadMonthStatementCsv,
   reverseSettlement,
   settleSettlement,
@@ -772,6 +778,7 @@ async function downloadMonthly(): Promise<void> {
  * 所以徽标的月份和币种必须由运营显式选定，不跟着月报筛选器漂。
  */
 const statementCurrency = ref('CNY')
+const bundleDownloading = ref(false)
 const monthStatements = ref<SettlementMonthStatementView[]>([])
 const generatingStatement = ref(false)
 
@@ -882,6 +889,34 @@ async function submitBatch(): Promise<void> {
     ElMessage.error(errorMessage(error))
   } finally {
     batchGenerating.value = false
+  }
+}
+
+/**
+ * 打包下载（ADR 0102）：管理员按商户筛选时只打那一家，商户用户由后端按登录态切片。
+ * 空包与混币包都会被后端拒掉，所以这里只做「月份/币种已选」的前置提示。
+ */
+async function downloadStatementBundle(): Promise<void> {
+  if (!monthly.month) {
+    ElMessage.warning('先选月份')
+    return
+  }
+  if (!statementCurrency.value) {
+    ElMessage.warning('先选币种')
+    return
+  }
+  bundleDownloading.value = true
+  try {
+    await downloadMonthStatementBundle(
+      monthly.month,
+      statementCurrency.value,
+      isAdmin.value && monthly.merchantId ? monthly.merchantId.trim() : undefined
+    )
+    ElMessage.success('已开始下载：一个 zip，含索引与每单一 CSV')
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    bundleDownloading.value = false
   }
 }
 

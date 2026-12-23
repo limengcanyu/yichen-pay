@@ -100,7 +100,7 @@
 | M62 | 结算单：批次建模、生成、确认、出账、冲红、作废、结算链巡检 | ✅ 已完成（M62-1 … M62-4） |
 | M63 | 结算交付物：对账快照、CSV 导出、出账前对账差异闸门、差异事后复核 | ✅ 已完成（M63-1 … M63-3） |
 | M64 | 结算月报与月度对账单 | ✅ 已完成（M64-1、M64-2） |
-| M65 | 月度对账单批量出单 | ✅ 已完成（M65-1） |
+| M65 | 月度对账单批量出单与打包下载 | ✅ 已完成（M65-1、M65-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -655,6 +655,23 @@ M8-M19 摘要：
   SKIPPED、不存在商户整体 404、商户用户 403/未登录 401、limit 越界与缺 month 400）+ `SettlementListView.spec.ts`
   3 例（商户用户看不到按钮、留空提交与结论表、商户号拆分）；设计取舍见
   `docs/adr/0101-settlement-month-statement-batch.md`
+- M65-2 月度对账单批量打包下载：`GET /api/console/settlements/monthly/statements/export.zip`
+  （`month`、`currency` 必填，`merchantId` 仅管理员收窄，商户用户传别人的号被登录态切片覆盖），
+  响应 `application/zip`，文件名 `settlement-month-statements-<month>-<currency>.zip`。包内 `index.csv`
+  打头（`单据号,商户号,月份,币种,净额(分),事件数,生成时间,文件名`，带 BOM；**不写商户名**——快照里不存
+  商户名，归属只认 `merchantId`，同 ADR 0096/0100），后跟每单 `<单据号>_<商户号>.csv`；单份 CSV 直接复用
+  控制器的 `toCsv(Detail)`，包里的那份与 `GET /month-statements/{id}/export.csv` 逐字节一致。
+  **每商户只打最新一份**：`statements.list(...)` 本身 `generated_at` 倒序，`LinkedHashMap.putIfAbsent`
+  取首条即最新，同月冲红补发产生多份时历史版本不进包（包里出现同期两个数字是事故）；
+  币种必填不混币（索引金额无币种前缀）；空集 `NoSuchElementException → 404`、商户去重后达到
+  `MAX_BUNDLE_SIZE=200` 即 400（“按商户收窄”）；只读但记一条审计 `SETTLEMENT_MONTH_STATEMENT_EXPORT`
+  （targetId `月份/币种`，detail 写份数与范围）；同步 `ByteArrayOutputStream + ZipOutputStream`
+  组装字节数组，不落临时文件、不加批次表、不做异步；`openapi.yaml` 路径 103 → 104；前端
+  `downloadMonthStatementBundle(month, currency, merchantId?)`（blob 下载）+ 月报抽屉
+  「打包下载」按钮（管理员与商户都可见，商户侧不带 `merchantId`）；测试
+  `SettlementMonthStatementExportBundleIntegrationTest` 5 例（多商户索引与包内文件名、只打最新一份、
+  包内 CSV 与单份导出一致、商户切片与未登录 401、空集 404 与缺币种 400）+ `SettlementListView.spec.ts`
+  2 例；设计取舍见 `docs/adr/0102-settlement-month-statement-export-bundle.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**

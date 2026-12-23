@@ -13,6 +13,14 @@
 
 ### 变更
 
+- M65-2 月度对账单批量打包下载（ADR 0102）：新增
+  `GET /api/console/settlements/monthly/statements/export.zip?month=&currency=[&merchantId=]`，响应一个 zip：
+  `index.csv`（单据号,商户号,月份,币种,净额(分),事件数,生成时间,文件名，带 BOM）打头，后跟每单
+  `<单据号>_<商户号>.csv`，单份 CSV 与「下载 CSV」同一段序列化、逐字节一致。**每个商户只打最新一份**——
+  同月冲红补发会产生多份历史，包里出现同期的两个数字就是事故；币种必填不混币（索引金额无币种前缀）；
+  空集 404、去重后达到 200 份 400；商户用户按登录态切片（传别人的商户号无效）。只读但记一条审计
+  `SETTLEMENT_MONTH_STATEMENT_EXPORT`（targetId `月份/币种`，detail 写份数与范围）；同步组装字节数组，
+  不落临时文件、不加批次表。控制台月报抽屉「月度对账单」小节新增「打包下载」按钮
 - M65-1 月度对账单批量出单（ADR 0101）：新增 `POST /api/console/settlements/monthly/statements/batch`，
   一次给「这个月该发的」全部商户出单。不传 `merchantIds` 即按月报同一段归月 SQL 枚举当月该币种有资金流的
   全部商户，显式传入则只处理这些且要求每个商户都存在（有一户不存在整体 404）。**只编排不重算**：把单份

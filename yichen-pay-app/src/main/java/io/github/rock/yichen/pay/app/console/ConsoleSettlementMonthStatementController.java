@@ -2,11 +2,19 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.settlement.SettlementMonthStatement;
 import io.github.rock.yichen.pay.app.settlement.SettlementMonthStatementService;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -43,6 +51,12 @@ public class ConsoleSettlementMonthStatementController {
 
     /** 批量枚举上限默认值：与 ADR 0101 的 500 户上限一致，运营通常只出几十户。 */
     private static final int DEFAULT_BATCH_LIMIT = 500;
+
+    /**
+     * 一次打包的份数上限（ADR 0102 决策 5）：包是给运营一次发出去的东西，
+     * 几十份是常态，几百份说明筛选条件没给对。
+     */
+    private static final int MAX_BUNDLE_SIZE = 200;
 
     private final SettlementMonthStatementService statements;
     private final ConsoleQueryRepository queryRepository;
@@ -170,6 +184,63 @@ public class ConsoleSettlementMonthStatementController {
         return toDetail(statements.detail(statementId, ConsoleSupport.tenantScope(user)));
     }
 
+    /**
+     * 批量打包下载（ADR 0102）：一个 zip = 一份索引 + 每单一 CSV，供月末一次发给几十家商户。
+     *
+     * <p>同一商户同月同币种有多份历史单据时<b>只打最新一份</b>：一个包里出现同商户同期的两个数字就是事故，
+     * 历史版本的差异回列表逐份下钻。币种必填不混币——索引里的金额没有币种前缀，混币的包算不了合计。
+     * 空集 404（下到一个空包会让人以为成功），份数达到上限 400（说明筛选条件没给对）。
+     * 一次动作取走 N 份对外单据，记一条审计。</p>
+     */
+    @GetMapping("/settlements/monthly/statements/export.zip")
+    public ResponseEntity<byte[]> exportBundle(
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication,
+            @RequestParam String month,
+            @RequestParam String currency,
+            @RequestParam(required = false) String merchantId) {
+        String scope = ConsoleSupport.tenantScope(user);
+        YearMonth targetMonth = parseMonth(month);
+        String targetCurrency = requireCurrency(currency);
+        // 商户用户传别人的商户号也没用：归属取登录态，与列表同一套切片
+        String effectiveMerchant = scope != null ? scope : blankToNull(merchantId);
+        List<SettlementMonthStatement> rows =
+                statements.list(effectiveMerchant, targetMonth.toString(), targetCurrency, scope, MAX_BUNDLE_SIZE);
+        if (rows.isEmpty()) {
+            throw new NoSuchElementException("该月该币种没有月度对账单: " + targetMonth + " " + targetCurrency);
+        }
+        // 一个商户只发最新一份：列表本来就是生成时间倒序，取首次出现即可
+        Map<String, SettlementMonthStatement> latest = new LinkedHashMap<>();
+        for (SettlementMonthStatement row : rows) {
+            latest.putIfAbsent(row.merchantId(), row);
+        }
+        if (latest.size() >= MAX_BUNDLE_SIZE) {
+            throw new IllegalArgumentException("一次最多打包 " + MAX_BUNDLE_SIZE + " 份对账单，请按商户收窄");
+        }
+        List<SettlementMonthStatement.Detail> details = latest.values().stream()
+                .map(row -> statements.detail(row.id(), scope))
+                .toList();
+        byte[] bundle = toBundle(targetMonth, targetCurrency, details);
+        auditRecorder.record(
+                authentication,
+                "SETTLEMENT_MONTH_STATEMENT_EXPORT",
+                "SETTLEMENT_MONTH_STATEMENT_EXPORT",
+                targetMonth + "/" + targetCurrency,
+                effectiveMerchant,
+                "打包下载月度对账单 " + targetMonth + " " + targetCurrency + "：共 " + details.size() + " 份，范围 "
+                        + (effectiveMerchant == null ? "全部商户" : "商户 " + effectiveMerchant));
+        String filename = "settlement-month-statements-" + targetMonth + "-" + targetCurrency + ".zip";
+        return ResponseEntity.ok()
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(filename, StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .contentType(new MediaType("application", "zip"))
+                .body(bundle);
+    }
+
     /** 导出 CSV：一行一条事件，元信息逐行冗余，任何一行都能独立解释自己（同 ADR 0096 决策 3）。 */
     @GetMapping("/month-statements/{statementId}/export.csv")
     public ResponseEntity<byte[]> exportCsv(
@@ -185,6 +256,67 @@ public class ConsoleSettlementMonthStatementController {
                                 .toString())
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .body(toCsv(detail).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 组装 zip：{@code index.csv} 先放，保证解压后第一眼看到的是「这一包是什么」。
+     *
+     * <p>单份 CSV 直接复用 {@link #toCsv}，包里的那份与单份下载逐字节一致。</p>
+     */
+    private static byte[] toBundle(YearMonth month, String currency, List<SettlementMonthStatement.Detail> details) {
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream();
+                ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
+            zip.putNextEntry(new ZipEntry("index.csv"));
+            zip.write(toIndexCsv(month, currency, details).getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            for (SettlementMonthStatement.Detail detail : details) {
+                zip.putNextEntry(new ZipEntry(bundleEntryName(detail.statement())));
+                zip.write(toCsv(detail).getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+            zip.finish();
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException("打包月度对账单失败", e);
+        }
+    }
+
+    /** 索引清单：一行一份单据，金额是最小货币单位，文件名与包内条目一致。 */
+    private static String toIndexCsv(YearMonth month, String currency, List<SettlementMonthStatement.Detail> details) {
+        StringBuilder csv = new StringBuilder("\uFEFF");
+        csv.append("单据号,商户号,月份,币种,净额(分),事件数,生成时间,文件名\n");
+        for (SettlementMonthStatement.Detail detail : details) {
+            SettlementMonthStatement statement = detail.statement();
+            csv.append(csvCell(statement.id()))
+                    .append(',')
+                    .append(csvCell(statement.merchantId()))
+                    .append(',')
+                    .append(csvCell(month.toString()))
+                    .append(',')
+                    .append(csvCell(currency))
+                    .append(',')
+                    .append(statement.netMinor())
+                    .append(',')
+                    .append(statement.eventCount())
+                    .append(',')
+                    .append(csvCell(statement.generatedAt().toString()))
+                    .append(',')
+                    .append(csvCell(bundleEntryName(statement)))
+                    .append('\n');
+        }
+        return csv.toString();
+    }
+
+    /** 包内文件名：单据号打头，附商户号，运营一眼知道哪份给谁。 */
+    private static String bundleEntryName(SettlementMonthStatement statement) {
+        return statement.id() + "_" + statement.merchantId() + ".csv";
+    }
+
+    private static String requireCurrency(String currency) {
+        if (currency == null || currency.isBlank()) {
+            throw new IllegalArgumentException("币种不能为空");
+        }
+        return currency.trim().toUpperCase(Locale.ROOT);
     }
 
     private static String toCsv(SettlementMonthStatement.Detail detail) {

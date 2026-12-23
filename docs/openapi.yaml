@@ -3361,6 +3361,49 @@ paths:
           description: 显式列表里有不存在的商户（整批拒绝）
         '403':
           description: 商户用户不能批量出单，只能给自己出一份
+  /api/console/settlements/monthly/statements/export.zip:
+    get:
+      tags: [控制台]
+      summary: 批量打包下载月度对账单
+      description: '月末一次把该发的单都取走（ADR 0102）：响应是一个 zip，内含一份 `index.csv` 索引
+        （单据号,商户号,月份,币种,净额(分),事件数,生成时间,文件名）与每单一 CSV，单份 CSV 与单份下载逐字节一致。
+        同一商户同月同币种有多份历史单据时**只打最新一份**——包里不能出现同期的两个数字。
+        币种必填，不混币：索引里的金额没有币种前缀。空集 404（不给人一个空包），
+        份数达到 200 上限 400（说明筛选条件没给对）。一次动作取走 N 份对外单据，记一条审计
+        `SETTLEMENT_MONTH_STATEMENT_EXPORT`。'
+      operationId: consoleExportSettlementMonthStatementBundle
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema: {type: string, example: '2026-12'}
+          description: '月份 `YYYY-MM`，必填'
+        - name: currency
+          in: query
+          required: true
+          schema: {type: string, example: CNY}
+          description: 币种，必填；一个包只装一个币种
+        - name: merchantId
+          in: query
+          required: false
+          schema: {type: string}
+          description: 商户号；只给管理员收窄用，商户用户忽略此参数，只打包本商户
+      responses:
+        '200':
+          description: zip 包（`index.csv` + 每单一 CSV）
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 该月该币种（该商户）没有任何月度对账单
   /api/console/month-statements/{statementId}:
     get:
       tags: [控制台]

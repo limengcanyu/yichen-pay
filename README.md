@@ -325,10 +325,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M64-2 月度对账单：`settlement_month_statement` + 明细只增不改，把某月某币种的口径冻结成发给商户的
     定稿；口径复用月报同一段 SQL，事件指纹幂等（内容没变返回既有那份），空月份 409 不出全零空单，
     控制台月报抽屉内生成/查看/下载 CSV（ADR 0100）
-- [x] M65 月度对账单批量出单
+- [x] M65 月度对账单批量出单与打包下载
   - [x] M65-1 批量出单：`POST /api/console/settlements/monthly/statements/batch` 一次给「这个月该发的」全部
     商户出单，不传商户号即按月报同一段 SQL 枚举当月有资金流的商户；逐户 `CREATED`/`REUSED`/`SKIPPED`/`FAILED`
     四态、整批不因某一家失败而失败，逐户一个事务；只给平台管理员、上限 500 户、不引入批次表（ADR 0101）
+  - [x] M65-2 打包下载：`GET /api/console/settlements/monthly/statements/export.zip` 一个 zip 带走这个月该发
+    的全部对账单（`index.csv` 索引 + 每单一 CSV，单份与单独下载逐字节一致）；同商户只放最新一份、币种必填不混币、
+    空集 404 达到 200 份 400，商户用户按登录态切片，只读但记一条审计（ADR 0102）
 
 - [x] M45 账单查询与运营视角
   - [x] M45-1 账单按类型过滤：开放 API 与控制台列表支持 `kind`，控制台账单页加类型列与筛选
