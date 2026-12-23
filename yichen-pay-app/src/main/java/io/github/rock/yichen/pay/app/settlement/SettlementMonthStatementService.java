@@ -22,6 +22,19 @@ public interface SettlementMonthStatementService {
     SettlementMonthStatement.Detail generate(
             String merchantId, String currency, YearMonth month, String generatedBy, String scopeMerchantId);
 
+    /**
+     * 批量出单（ADR 0101）：对一批商户逐个调用 {@link #generate}，只编排不重写口径。
+     *
+     * <p>{@code merchantIds} 省略（{@code null} 或空）时，按 {@code SettlementMonthlyQuery} 的归月规则
+     * 枚举该月该币种有资金流的全部商户——批量能想到的商户与月报看得见的商户永远是同一批。
+     * 逐户四态：新建 / 复用 / 跳过（无资金流）/ 失败（单户异常不中断整批）。</p>
+     *
+     * @param merchantIds 指定商户；{@code null} 或空表示枚举
+     * @param limit       枚举上限（同时是显式列表的长度上限）
+     */
+    SettlementMonthStatement.Batch generateBatch(
+            String currency, YearMonth month, List<String> merchantIds, String generatedBy, int limit);
+
     /** 同商户、同月、同币种的历史单据，生成时间倒序。 */
     List<SettlementMonthStatement> list(
             String merchantId, String month, String currency, String scopeMerchantId, int limit);

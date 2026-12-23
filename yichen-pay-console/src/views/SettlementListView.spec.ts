@@ -19,6 +19,7 @@ const {
   monthlyCsvMock,
   monthStatementListMock,
   monthStatementGenerateMock,
+  monthStatementBatchMock,
   monthStatementCsvMock
 } = vi.hoisted(() => ({
   listMock: vi.fn(),
@@ -35,6 +36,7 @@ const {
   monthlyCsvMock: vi.fn(),
   monthStatementListMock: vi.fn(),
   monthStatementGenerateMock: vi.fn(),
+  monthStatementBatchMock: vi.fn(),
   monthStatementCsvMock: vi.fn()
 }))
 
@@ -58,6 +60,7 @@ vi.mock('@/api/console', () => ({
   downloadSettlementMonthlyCsv: monthlyCsvMock,
   listMonthStatements: monthStatementListMock,
   generateMonthStatement: monthStatementGenerateMock,
+  generateMonthStatementBatch: monthStatementBatchMock,
   downloadMonthStatementCsv: monthStatementCsvMock,
   login: vi.fn(),
   logout: vi.fn(),
@@ -204,6 +207,7 @@ describe('SettlementListView', () => {
     monthlyCsvMock.mockReset()
     monthStatementListMock.mockReset().mockResolvedValue([])
     monthStatementGenerateMock.mockReset()
+    monthStatementBatchMock.mockReset()
     monthStatementCsvMock.mockReset()
   })
 
@@ -382,8 +386,11 @@ describe('SettlementListView', () => {
       .trigger('click')
     await flushPromises()
 
-    // 只在对话框内找输入框：筛选栏也有一个币种输入框，按序号容易取错
-    const dialog = wrapper.findComponent({ name: 'ElDialog' })
+    // 只在对话框内找输入框：筛选栏也有一个币种输入框，按序号容易取错；
+    // 页面里现在有多个对话框（批量出单 + 生成批次），按标题定位而不是取第一个
+    const dialog = wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((item) => item.props('title') === '生成结算批次')!
     const inputs = dialog.findAllComponents({ name: 'ElInput' })
     await inputs[0].vm.$emit('update:modelValue', 'MRC-A')
     await inputs[1].vm.$emit('update:modelValue', 'cny')
@@ -778,5 +785,153 @@ describe('SettlementListView', () => {
     await flushPromises()
 
     expect(monthStatementCsvMock).toHaveBeenCalledWith('MS-1')
+  })
+
+  it('批量出单只给管理员：商户用户在月报里看不到这个按钮', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    const wrapper = mountView(false)
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const texts = monthlyDrawer(wrapper)
+      .findAll('button')
+      .map((item) => item.text())
+    expect(texts).toContain('生成对账单')
+    expect(texts).not.toContain('批量出单')
+  })
+
+  it('批量出单留空商户号即全量：提交只带月份与币种，结果逐户列出并刷新历史', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementBatchMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      requested: 2,
+      created: 1,
+      reused: 0,
+      skipped: 1,
+      failed: 0,
+      items: [
+        {
+          merchantId: 'MRC-A',
+          status: 'CREATED',
+          statementId: 'MS-1',
+          netMinor: 38000,
+          message: null
+        },
+        {
+          merchantId: 'MRC-B',
+          status: 'SKIPPED',
+          statementId: null,
+          netMinor: null,
+          message: '商户 MRC-B 在 2026-12 没有 CNY 的结算资金'
+        }
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const drawer = monthlyDrawer(wrapper)
+    const calls = monthStatementListMock.mock.calls.length
+    await drawer
+      .findAll('button')
+      .find((item) => item.text() === '批量出单')!
+      .trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((item) => item.props('title') === '批量生成月度对账单')!
+    // 月份跟月报筛选器走：批量出的必须是运营正在看的那个月
+    expect((dialog.find('input[disabled]').element as HTMLInputElement).value).toBe(
+      new Date().toISOString().slice(0, 7)
+    )
+
+    await dialog
+      .findAll('button')
+      .find((item) => item.text() === '开始出单')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementBatchMock).toHaveBeenCalledWith({
+      month: new Date().toISOString().slice(0, 7),
+      currency: 'CNY',
+      merchantIds: undefined
+    })
+    expect(dialog.text()).toContain('受理 2 户')
+    expect(dialog.text()).toContain('新建 1')
+    expect(dialog.text()).toContain('跳过 1')
+    // 跳过要带原因：运营才知道是「这月没资金」而不是「出错」
+    expect(dialog.text()).toContain('没有 CNY 的结算资金')
+    expect(monthStatementListMock.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('批量出单填了商户号就按行与逗号拆开，重复提交不会重复出单', async () => {
+    monthlyMock.mockResolvedValue(monthlyView)
+    monthStatementBatchMock.mockResolvedValue({
+      month: '2026-12',
+      currency: 'CNY',
+      requested: 2,
+      created: 0,
+      reused: 2,
+      skipped: 0,
+      failed: 0,
+      items: [
+        {
+          merchantId: 'MRC-A',
+          status: 'REUSED',
+          statementId: 'MS-1',
+          netMinor: 38000,
+          message: '内容未变'
+        },
+        {
+          merchantId: 'MRC-B',
+          status: 'REUSED',
+          statementId: 'MS-2',
+          netMinor: 9000,
+          message: '内容未变'
+        }
+      ]
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+
+    const drawer = monthlyDrawer(wrapper)
+    await drawer
+      .findAll('button')
+      .find((item) => item.text() === '批量出单')!
+      .trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((item) => item.props('title') === '批量生成月度对账单')!
+    const textarea = dialog.find('textarea')
+    await textarea.setValue('MRC-A，MRC-B\nMRC-A ')
+    await dialog
+      .findAll('button')
+      .find((item) => item.text() === '开始出单')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementBatchMock).toHaveBeenCalledWith({
+      month: new Date().toISOString().slice(0, 7),
+      currency: 'CNY',
+      merchantIds: ['MRC-A', 'MRC-B', 'MRC-A']
+    })
+    expect(dialog.text()).toContain('复用 2')
   })
 })

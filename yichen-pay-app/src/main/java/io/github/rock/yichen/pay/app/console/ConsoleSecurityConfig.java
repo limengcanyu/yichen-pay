@@ -123,6 +123,8 @@ public class ConsoleSecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/console/settlements",
+                                // 批量出单是跨商户的运营动作，商户用户走单份生成（ADR 0101 决策 4）
+                                "/api/console/settlements/monthly/statements/batch",
                                 "/api/console/settlements/*/void",
                                 "/api/console/settlements/*/settle",
                                 "/api/console/settlements/*/reverse")

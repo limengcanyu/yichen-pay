@@ -56,7 +56,9 @@ import type {
   SettlementMonthlyView,
   SettlementMonthStatementDetailView,
   SettlementMonthStatementView,
+  SettlementMonthStatementBatchView,
   GenerateMonthStatementInput,
+  GenerateMonthStatementBatchInput,
   SettlementStatement,
   SettlementStatementDetailView,
   GenerateSettlementInput,
@@ -776,6 +778,20 @@ export async function generateMonthStatement(
 ): Promise<SettlementMonthStatementDetailView> {
   const { data } = await http.post<SettlementMonthStatementDetailView>(
     '/settlements/monthly/statements',
+    input
+  )
+  return data
+}
+
+/**
+ * 批量生成月度对账单（ADR 0101）：月末一次把这个月该发的都发出去，只给平台管理员。
+ * 不传 merchantIds 就是「该月该币种有资金流的全部商户」；逐户四态，整批不因某一家失败而失败。
+ */
+export async function generateMonthStatementBatch(
+  input: GenerateMonthStatementBatchInput
+): Promise<SettlementMonthStatementBatchView> {
+  const { data } = await http.post<SettlementMonthStatementBatchView>(
+    '/settlements/monthly/statements/batch',
     input
   )
   return data

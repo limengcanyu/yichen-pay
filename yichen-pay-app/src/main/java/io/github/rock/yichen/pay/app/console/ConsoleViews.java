@@ -842,6 +842,30 @@ public final class ConsoleViews {
     public record GenerateMonthStatementRequest(String merchantId, String currency, String month) {}
 
     /**
+     * 批量出单请求（ADR 0101）。
+     *
+     * <p>{@code merchantIds} 省略即「这个月该币种有资金流的全部商户」；显式给出时只处理这些，
+     * 且要求每个商户都存在（有一户不存在就整体 404）。{@code limit} 同时是枚举与显式列表的上限。</p>
+     */
+    public record GenerateMonthStatementBatchRequest(
+            String currency, String month, List<String> merchantIds, Integer limit) {}
+
+    /** 批量出单里的一户结果：{@code CREATED} / {@code REUSED} / {@code SKIPPED} / {@code FAILED}。 */
+    public record SettlementMonthStatementBatchItem(
+            String merchantId, String status, String statementId, Long netMinor, String message) {}
+
+    /** 批量出单结果：五个计数 + 逐户结论。整批不因某一家失败而失败。 */
+    public record SettlementMonthStatementBatchView(
+            String month,
+            String currency,
+            int requested,
+            int created,
+            int reused,
+            int skipped,
+            int failed,
+            List<SettlementMonthStatementBatchItem> items) {}
+
+    /**
      * 月报里的一个币种汇总（ADR 0099）。
      *
      * <p>{@code netMinor = settledMinor - reversedMinor}：当月出账减去**当月发生的**冲红。

@@ -100,6 +100,7 @@
 | M62 | 结算单：批次建模、生成、确认、出账、冲红、作废、结算链巡检 | ✅ 已完成（M62-1 … M62-4） |
 | M63 | 结算交付物：对账快照、CSV 导出、出账前对账差异闸门、差异事后复核 | ✅ 已完成（M63-1 … M63-3） |
 | M64 | 结算月报与月度对账单 | ✅ 已完成（M64-1、M64-2） |
+| M65 | 月度对账单批量出单 | ✅ 已完成（M65-1） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -635,6 +636,25 @@ M8-M19 摘要：
   + `ChargeAttemptView.spec.ts` +1；分桶断言踩坑：SQL 拼接时 `:merchantId` 后直接跟 `GROUP BY` 会变成参数名
   `merchantIdGROUP`，聚合子句前必须留空格（text block 拼接尤其容易漏）；
   设计取舍见 `docs/adr/0062-charge-stall-summary.md`
+- M65-1 月度对账单批量出单：`POST /api/console/settlements/monthly/statements/batch`（**只给
+  `PLATFORM_ADMIN`**，跨商户动作，商户用户走单份，`ConsoleSecurityConfig` 的 admin 组必须显式加这条 POST）。
+  纯编排不重写口径：把 `SettlementMonthStatementServiceImpl.generate` 的整段逻辑抽成
+  `SettlementMonthStatementGenerator`（`@Service`，`@Transactional` 在 `generate` 上，返回
+  `Outcome(detail, created)` 以区分新建/复用），批量逐户调用它——**不能在同一 bean 内自调用
+  `generate`，那会绕过 Spring 代理变成整批一个事务**；不传 `merchantIds` 时用
+  `SettlementMonthlyQuery.merchantIdsWithActivity` 枚举当月该币种有资金流的全部商户（复用月报同一段
+  UNION ALL 归月 SQL，`ORDER BY merchant_id`），显式列表 `LinkedHashSet` 去重保序、空白忽略、全空 400；
+  逐户四态 `CREATED`/`REUSED`/`SKIPPED`/`FAILED`，`SettlementRejectedException → SKIPPED`、其它
+  `RuntimeException → FAILED`（消息 `类名: message`），整批不因某一家失败而失败；显式传入的商户只要
+  有一户不存在就**整体 404**（控制器逐个 `ConsoleAdminRepository.merchantExists`，与单份生成一致）；
+  上限 500 户（枚举与显式列表共用 `limit` 1..500，超出 400）；不引入批次表，审计一条
+  `SETTLEMENT_MONTH_STATEMENT_BATCH`，targetId 为 `月份/币种`、detail 写五个计数；
+  前端 `SettlementListView` 月报抽屉的「月度对账单」小节加「批量出单」（`v-if="isAdmin"`）与结果对话框
+  （留空即全量、逗号或换行分隔商户号、逐户结论表带跳过/失败原因）；测试
+  `SettlementMonthStatementBatchIntegrationTest` 5 例（枚举全部商户出单+再跑全 REUSED、显式列表与无资金流
+  SKIPPED、不存在商户整体 404、商户用户 403/未登录 401、limit 越界与缺 month 400）+ `SettlementListView.spec.ts`
+  3 例（商户用户看不到按钮、留空提交与结论表、商户号拆分）；设计取舍见
+  `docs/adr/0101-settlement-month-statement-batch.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**

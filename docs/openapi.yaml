@@ -3328,6 +3328,39 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/settlements/monthly/statements/batch:
+    post:
+      tags: [控制台]
+      summary: 批量生成月度对账单
+      description: '月末一次把这个月该发的月度对账单都发出去（ADR 0101）。只给平台管理员——批量一定是跨商户的。
+        不传 merchantIds 即「该月该币种有资金流的全部商户」，枚举口径与月报同一段 SQL；显式给出时只处理这些，
+        且要求每个商户都存在（有一户不存在整体 404，避免静默只出一半）。逐户四态：CREATED 新建、
+        REUSED 内容未变返回既有单据、SKIPPED 该月无资金流（不是错误）、FAILED 单户异常。
+        整批不因某一家失败而失败，五个计数写进一条审计 `SETTLEMENT_MONTH_STATEMENT_BATCH`。'
+      operationId: consoleGenerateSettlementMonthStatementBatch
+      security:
+        - ConsoleSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateMonthStatementBatchRequest'
+      responses:
+        '201':
+          description: 批量结果：五个计数 + 逐户结论
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementMonthStatementBatchView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 显式列表里有不存在的商户（整批拒绝）
+        '403':
+          description: 商户用户不能批量出单，只能给自己出一份
   /api/console/month-statements/{statementId}:
     get:
       tags: [控制台]
@@ -5629,6 +5662,61 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SettlementMonthStatementItemRow'
+    GenerateMonthStatementBatchRequest:
+      type: object
+      required: [currency, month]
+      properties:
+        currency: {type: string, example: CNY}
+        month:
+          type: string
+          example: '2026-12'
+          description: '月份 `YYYY-MM`，必填'
+        merchantIds:
+          type: array
+          description: '显式商户号列表；省略即该月该币种有资金流的全部商户。重复值去重保序，空串忽略'
+          items: {type: string}
+        limit:
+          type: integer
+          default: 500
+          minimum: 1
+          maximum: 500
+          description: 枚举与显式列表共用同一上限
+    SettlementMonthStatementBatchItem:
+      type: object
+      description: 批量出单里的一户结论（ADR 0101）。
+      required: [merchantId, status]
+      properties:
+        merchantId: {type: string}
+        status:
+          type: string
+          enum: [CREATED, REUSED, SKIPPED, FAILED]
+        statementId:
+          type: string
+          nullable: true
+          description: 'CREATED / REUSED 时给出单据号；SKIPPED / FAILED 为 null'
+        netMinor:
+          type: integer
+          format: int64
+          nullable: true
+        message:
+          type: string
+          nullable: true
+          description: '复用的原因、跳过的原因或失败原因（异常类名 + 消息）'
+    SettlementMonthStatementBatchView:
+      type: object
+      required: [month, currency, requested, created, reused, skipped, failed, items]
+      properties:
+        month: {type: string}
+        currency: {type: string}
+        requested: {type: integer, description: 去重后实际处理的商户数}
+        created: {type: integer}
+        reused: {type: integer}
+        skipped: {type: integer}
+        failed: {type: integer}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementMonthStatementBatchItem'
     SettlementStatementItemRow:
       type: object
       description: 对账单明细行：一条账本凭证，金额恒为正，方向由 kind 表达。

@@ -13,6 +13,13 @@
 
 ### 变更
 
+- M65-1 月度对账单批量出单（ADR 0101）：新增 `POST /api/console/settlements/monthly/statements/batch`，
+  一次给「这个月该发的」全部商户出单。不传 `merchantIds` 即按月报同一段归月 SQL 枚举当月该币种有资金流的
+  全部商户，显式传入则只处理这些且要求每个商户都存在（有一户不存在整体 404）。**只编排不重算**：把单份
+  生成抽成独立 bean（每户一个事务）后逐户调用，指纹幂等语义不变，连跑两次全部 `REUSED`。逐户四态
+  `CREATED`/`REUSED`/`SKIPPED`/`FAILED`，整批不因某一家失败而失败；只给平台管理员（批量一定跨商户），
+  上限 500 户，不引入批次表，审计 `SETTLEMENT_MONTH_STATEMENT_BATCH`。控制台月报抽屉的「月度对账单」小节
+  新增「批量出单」对话框：留空即全量、可按逗号或换行填商户号，结果逐户列出跳过/失败原因
 - M64-2 月度对账单（ADR 0100）：月报是查询，批次事后冲红会让历史月份的数字变化，而商户月底发给财务的单据
   不能变。新增 `POST`/`GET /api/console/settlements/monthly/statements`、
   `GET /api/console/month-statements/{id}` 与 `/export.csv`，把某月某币种的口径冻结成一张只增不改的快照

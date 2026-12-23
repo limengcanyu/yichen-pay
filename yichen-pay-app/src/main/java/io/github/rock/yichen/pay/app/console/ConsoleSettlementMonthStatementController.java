@@ -12,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,6 +40,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class ConsoleSettlementMonthStatementController {
 
     private static final int DEFAULT_LIMIT = 20;
+
+    /** 批量枚举上限默认值：与 ADR 0101 的 500 户上限一致，运营通常只出几十户。 */
+    private static final int DEFAULT_BATCH_LIMIT = 500;
 
     private final SettlementMonthStatementService statements;
     private final ConsoleQueryRepository queryRepository;
@@ -88,6 +92,50 @@ public class ConsoleSettlementMonthStatementController {
                 "生成月度对账单 " + statement.id() + "，" + statement.month() + " " + statement.currency() + " 净额 "
                         + statement.netMinor() + "，事件 " + statement.eventCount() + " 条");
         return toDetail(created);
+    }
+
+    /**
+     * 批量出单（ADR 0101）：只给平台管理员——批量一定是跨商户的。
+     *
+     * <p>不传 {@code merchantIds} 就是「这个月该币种有资金流的全部商户」，枚举口径与月报同一段 SQL。
+     * 逐户四态（新建 / 复用 / 跳过 / 失败），整批不因某一家失败而失败；显式列表要求每个商户都存在，
+     * 有一户不存在就整体 404（与单份生成一致）。审计记一条批次，detail 写五个计数。</p>
+     */
+    @PostMapping("/settlements/monthly/statements/batch")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConsoleViews.SettlementMonthStatementBatchView generateBatch(
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication,
+            @RequestBody ConsoleViews.GenerateMonthStatementBatchRequest request) {
+        String scope = ConsoleSupport.tenantScope(user);
+        if (scope != null) {
+            // 批量出单是运营动作：商户用户自己那份走单份生成（ADR 0101 决策 4）
+            throw new AccessDeniedException("批量出单仅平台管理员可用");
+        }
+        YearMonth month = parseMonth(request.month());
+        List<String> merchantIds = request.merchantIds() == null ? List.of() : request.merchantIds();
+        for (String merchantId : merchantIds) {
+            if (merchantId != null && !merchantId.isBlank() && !adminRepository.merchantExists(merchantId.trim())) {
+                throw new NoSuchElementException("商户不存在: " + merchantId.trim());
+            }
+        }
+        int limit = request.limit() == null ? DEFAULT_BATCH_LIMIT : request.limit();
+        SettlementMonthStatement.Batch batch = statements.generateBatch(
+                request.currency(),
+                month,
+                merchantIds,
+                authentication == null ? null : authentication.getName(),
+                limit);
+        auditRecorder.record(
+                authentication,
+                "SETTLEMENT_MONTH_STATEMENT_BATCH",
+                "SETTLEMENT_MONTH_STATEMENT_BATCH",
+                batch.month() + "/" + batch.currency(),
+                null,
+                "批量生成月度对账单 " + batch.month() + " " + batch.currency() + "：受理 " + batch.requested() + " 户，新建 "
+                        + batch.created() + "，复用 " + batch.reused() + "，跳过 " + batch.skipped() + "，失败 "
+                        + batch.failed());
+        return toBatchView(batch);
     }
 
     /** 历史单据：默认按登录商户切片，可按月份与币种收窄，生成时间倒序。 */
@@ -201,6 +249,21 @@ public class ConsoleSettlementMonthStatementController {
 
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static ConsoleViews.SettlementMonthStatementBatchView toBatchView(SettlementMonthStatement.Batch batch) {
+        return new ConsoleViews.SettlementMonthStatementBatchView(
+                batch.month(),
+                batch.currency(),
+                batch.requested(),
+                batch.created(),
+                batch.reused(),
+                batch.skipped(),
+                batch.failed(),
+                batch.items().stream()
+                        .map(item -> new ConsoleViews.SettlementMonthStatementBatchItem(
+                                item.merchantId(), item.status(), item.statementId(), item.netMinor(), item.message()))
+                        .toList());
     }
 
     private ConsoleViews.SettlementMonthStatementDetailView toDetail(SettlementMonthStatement.Detail detail) {

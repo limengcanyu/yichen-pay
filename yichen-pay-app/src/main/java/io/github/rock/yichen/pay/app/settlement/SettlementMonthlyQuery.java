@@ -119,6 +119,27 @@ public class SettlementMonthlyQuery {
     }
 
     /**
+     * 当月该币种「有资金流」的商户清单（ADR 0101）：批量出单的候选来源。
+     *
+     * <p>刻意复用同一段归月 SQL——批量出单能想到的商户，必须和月报里看得到的商户是同一批。
+     * 只按 {@code merchant_id} 去重排序，不在这里判断「净额是否大于 0」：那是逐户出单时
+     * {@code generate} 的职责，枚举阶段多做一层判断就会和单据口径出现两份规则。</p>
+     */
+    public List<String> merchantIdsWithActivity(
+            LocalDate monthStart, LocalDate monthEndExclusive, ZoneId zone, String currency, int limit) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("from", Timestamp.from(monthStart.atStartOfDay(zone).toInstant()));
+        params.put("to", Timestamp.from(monthEndExclusive.atStartOfDay(zone).toInstant()));
+        params.put("currency", currency);
+        params.put("limit", limit);
+        return jdbc.sql("SELECT DISTINCT e.merchant_id FROM (" + union("") + ") e WHERE e.currency = :currency"
+                        + " ORDER BY e.merchant_id LIMIT :limit")
+                .params(params)
+                .query(String.class)
+                .list();
+    }
+
+    /**
      * 出账与冲红两条事件分支：列必须完全对齐才能 {@code UNION ALL}。
      *
      * <p>三条分支的拼接处都显式写 {@code \n}：文本块会剥掉开头换行，靠缩进拼接会得到

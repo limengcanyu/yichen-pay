@@ -410,6 +410,9 @@
           >
             生成对账单
           </el-button>
+          <el-button v-if="isAdmin" size="small" :loading="batchGenerating" @click="openBatch">
+            批量出单
+          </el-button>
         </div>
       </div>
       <el-table :data="monthStatements" empty-text="这个月还没出过对账单" size="small">
@@ -460,6 +463,78 @@
         历史那份保持原样——商户拿到的数不会在月底被改掉。该月该币种没有结算资金时后端直接拒绝。
       </div>
     </el-drawer>
+
+    <el-dialog v-model="batchVisible" title="批量生成月度对账单" width="760px">
+      <el-form label-width="96px">
+        <el-form-item label="月份">
+          <el-input :model-value="batchForm.month" disabled />
+        </el-form-item>
+        <el-form-item label="币种">
+          <el-input v-model="batchForm.currency" placeholder="CNY" />
+        </el-form-item>
+        <el-form-item label="商户号">
+          <el-input
+            v-model="batchForm.merchantIds"
+            type="textarea"
+            :rows="3"
+            placeholder="留空 = 这个月该币种有资金流的全部商户；也可以填商户号，逗号或换行分隔"
+          />
+        </el-form-item>
+      </el-form>
+      <div class="hint">
+        批量只编排不重算：每一户走的都是「生成对账单」那套口径，内容没变的返回既有那份，不会重复出单。
+        该月没有资金流的商户记「跳过」而不是失败。
+      </div>
+      <div v-if="batchResult" class="batch-summary">
+        <span>受理 {{ batchResult.requested }} 户</span>
+        <span class="batch-created">新建 {{ batchResult.created }}</span>
+        <span class="batch-reused">复用 {{ batchResult.reused }}</span>
+        <span class="batch-skipped">跳过 {{ batchResult.skipped }}</span>
+        <span class="batch-failed">失败 {{ batchResult.failed }}</span>
+      </div>
+      <el-table
+        v-if="batchResult"
+        :data="batchResult.items"
+        size="small"
+        max-height="320"
+        empty-text="没有需要出单的商户"
+      >
+        <el-table-column label="商户号" min-width="170">
+          <template #default="{ row }">
+            <span class="mono">{{ row.merchantId }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="结论" width="90">
+          <template #default="{ row }">
+            <span :class="batchStatusClass(row.status)">{{ batchStatusLabel(row.status) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="对账单号" min-width="170">
+          <template #default="{ row }">
+            <span class="mono">{{ row.statementId || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="净额" width="140" align="right">
+          <template #default="{ row }">
+            <span v-if="row.netMinor === null" class="muted">-</span>
+            <span v-else class="mono" :class="{ negative: row.netMinor < 0 }">
+              {{ formatAmount(row.netMinor, batchResult?.currency) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="说明" min-width="200">
+          <template #default="{ row }">
+            <span class="cell-sub">{{ row.message || '-' }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="batchVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="batchGenerating" @click="submitBatch">
+          开始出单
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="generateVisible" title="生成结算批次" width="520px">
       <el-form label-width="96px">
@@ -519,6 +594,7 @@ import {
   listSettlementStatements,
   downloadSettlementMonthlyCsv,
   generateMonthStatement,
+  generateMonthStatementBatch,
   listMonthStatements,
   downloadMonthStatementCsv,
   reverseSettlement,
@@ -531,6 +607,7 @@ import type {
   SettlementDetailView,
   SettlementMonthlyView,
   SettlementMonthStatementView,
+  SettlementMonthStatementBatchView,
   SettlementStatement,
   GenerateSettlementInput
 } from '@/api/types'
@@ -733,6 +810,78 @@ async function generateStatement(): Promise<void> {
     ElMessage.error(errorMessage(error))
   } finally {
     generatingStatement.value = false
+  }
+}
+
+/**
+ * 批量出单（ADR 0101）：月末一次把这个月该发的都发出去。只给平台管理员——批量一定是跨商户的。
+ * 结果逐户列出，跳过/失败都带原因，运营不需要再猜哪一家没出。
+ */
+const batchVisible = ref(false)
+const batchGenerating = ref(false)
+const batchForm = reactive({ month: '', currency: 'CNY', merchantIds: '' })
+const batchResult = ref<SettlementMonthStatementBatchView | null>(null)
+
+const BATCH_STATUS_LABELS: Record<string, string> = {
+  CREATED: '新建',
+  REUSED: '复用',
+  SKIPPED: '跳过',
+  FAILED: '失败'
+}
+
+function batchStatusLabel(status: string): string {
+  return BATCH_STATUS_LABELS[status] ?? status
+}
+
+/** 只有「失败」要红：跳过是「这月没资金」，属于正常结论。 */
+function batchStatusClass(status: string): string {
+  if (status === 'FAILED') {
+    return 'batch-failed'
+  }
+  return status === 'SKIPPED' ? 'muted' : 'cell-sub'
+}
+
+function openBatch(): void {
+  batchForm.month = monthly.month
+  batchForm.currency = statementCurrency.value || 'CNY'
+  batchForm.merchantIds = ''
+  batchResult.value = null
+  batchVisible.value = true
+}
+
+function parseMerchantIds(text: string): string[] | undefined {
+  const ids = text
+    .split(/[,，\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+  return ids.length ? ids : undefined
+}
+
+async function submitBatch(): Promise<void> {
+  if (!batchForm.month) {
+    ElMessage.warning('先选月份')
+    return
+  }
+  if (!batchForm.currency) {
+    ElMessage.warning('先选币种')
+    return
+  }
+  batchGenerating.value = true
+  try {
+    batchResult.value = await generateMonthStatementBatch({
+      month: batchForm.month,
+      currency: batchForm.currency.trim(),
+      merchantIds: parseMerchantIds(batchForm.merchantIds)
+    })
+    const result = batchResult.value
+    ElMessage.success(
+      `批量出单完成：新建 ${result.created}，复用 ${result.reused}，跳过 ${result.skipped}，失败 ${result.failed}`
+    )
+    await loadMonthStatements()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    batchGenerating.value = false
   }
 }
 
@@ -965,6 +1114,33 @@ onMounted(load)
   align-items: center;
   gap: 8px;
   font-weight: 400;
+}
+
+.batch-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+}
+
+.batch-created {
+  color: var(--el-color-primary);
+}
+
+.batch-reused {
+  color: var(--el-text-color-regular);
+}
+
+.batch-skipped {
+  color: var(--el-text-color-secondary);
+}
+
+.batch-failed {
+  color: var(--el-color-danger);
 }
 
 .monthly-bar {

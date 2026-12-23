@@ -45,4 +45,23 @@ public record SettlementMonthStatement(
 
     /** 单据本体 + 事件行。 */
     public record Detail(SettlementMonthStatement statement, List<Item> items) {}
+
+    /**
+     * 批量出单里的一户结果（ADR 0101）。
+     *
+     * @param status {@code CREATED}（本轮新建）/ {@code REUSED}（内容没变，返回既有那份）/
+     *     {@code SKIPPED}（该月该币种没有结算资金）/ {@code FAILED}（单户失败，不影响其他户）
+     */
+    public record BatchItem(String merchantId, String status, String statementId, Long netMinor, String message) {}
+
+    /** 批量出单结果：五个计数 + 逐户结论。整批不因某一家失败而失败。 */
+    public record Batch(
+            String month,
+            String currency,
+            int requested,
+            int created,
+            int reused,
+            int skipped,
+            int failed,
+            List<BatchItem> items) {}
 }

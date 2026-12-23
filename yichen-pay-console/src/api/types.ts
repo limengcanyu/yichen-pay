@@ -1112,6 +1112,40 @@ export interface GenerateMonthStatementInput {
   month: string
 }
 
+/**
+ * 批量出单里的一户结论（ADR 0101）：`CREATED` 新建、`REUSED` 内容未变返回既有单据、
+ * `SKIPPED` 该月无资金流（不是错误）、`FAILED` 单户异常。
+ */
+export interface SettlementMonthStatementBatchItem {
+  merchantId: string
+  status: 'CREATED' | 'REUSED' | 'SKIPPED' | 'FAILED'
+  statementId: string | null
+  netMinor: number | null
+  message: string | null
+}
+
+/** 批量出单结果：五个计数 + 逐户结论。整批不因某一家失败而失败。 */
+export interface SettlementMonthStatementBatchView {
+  month: string
+  currency: string
+  /** 去重后实际处理的商户数。 */
+  requested: number
+  created: number
+  reused: number
+  skipped: number
+  failed: number
+  items: SettlementMonthStatementBatchItem[]
+}
+
+export interface GenerateMonthStatementBatchInput {
+  currency: string
+  /** `YYYY-MM`，必填。 */
+  month: string
+  /** 省略即该月该币种有资金流的全部商户；显式给出时每个商户都必须存在。 */
+  merchantIds?: string[]
+  limit?: number
+}
+
 export interface SettlementQuery {
   merchantId?: string
   status?: string
