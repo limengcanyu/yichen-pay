@@ -466,6 +466,11 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
   渠道可能已经收了钱，关单只会让钱与账彻底脱节
 - 对商户开放（与关单同档，不动钱），越权与不存在统一 404；没有批量回查按钮，避免一次点光渠道查询配额
 
+告警联动（ADR 0114）：`YichenPaymentRecoverParked` 与扣款侧的 `YichenChargeUnknownParked` 都在
+「超窗口悬置 > 0」且任务开关打开时响。两条规则都带 `enabled` 前置，因为关掉开关只停调度、
+Gauge 会停在上一轮的值——不带这个条件就是一条永不熄灭的假告警。反过来也要记住：
+**开关关闭时这两个数既不更新也不告警，悬置量完全不可见**，生产应显式打开。
+
 ### 限流与审计
 
 | 指标 | 类型 | 含义 |
@@ -492,6 +497,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `YichenMerchantQuotaRejected` | 5 分钟拒绝超 50 次 | 查是否某商户流量突增，或配额配置过低；平台全局密钥不受该限制 |
 | `YichenLedgerIntegrityFindings` | 巡检启用且差异数 > 0（持续 30 分钟） | 打开 `/billing/ledger-integrity` 看单号与类型：`MISSING_ENTRY` 走补账，`AMOUNT_MISMATCH` 先查谁改了数。**不要直接改 `journal_entry` 抹平**——巡检比对的就是它 |
 | `YichenLedgerIntegrityBlind` | 巡检启用且扫描数为 0（持续 26 小时） | `scanned=0` 不是健康信号。查 cron 是否被跳过、数据库是否可写、库里是否确实没有成功单据（新环境可静音） |
+| `YichenPaymentRecoverParked` | 回查启用且超窗口悬置 > 0（持续 30 分钟） | 控制台支付单页打开「仅看悬置」，看「已超窗口」那几张：去渠道后台核对，查到结果用行内「立即回查」收口。这批单的钱可能已在渠道侧、账上没记 |
+| `YichenChargeUnknownParked` | 计费调度启用且超窗口悬置 > 0（持续 30 分钟） | 控制台「扣款尝试」页按停滞原因定位：`NO_PAYMENT_METHOD` 去绑卡，`EXHAUSTED` 核对后人工重扣。幂等键已过期，不能再靠自动重放 |
 
 阈值是默认起点，不是契约。业务量变化后直接改 `alerts.yml`，不要为了「不告警」把阈值调到失效。
 

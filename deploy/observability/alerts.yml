@@ -97,3 +97,21 @@ groups:
         annotations:
           summary: "账本一致性巡检连续 26 小时没有扫到任何单据"
           description: "scanned=0 时 findings=0 不代表账本干净。查 cron 是否被跳过、数据库是否可写、是否库里根本没有成功单据（新环境属正常，可静音）。"
+      - alert: YichenPaymentRecoverParked
+        # 任务关闭时 parked 会停在上一轮的值，必须用 enabled 一起判（ADR 0114）
+        expr: yichen_payments_recover_parked > 0 and on() yichen_payments_recover_enabled == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "普通支付单超出回查窗口仍停在支付中"
+          description: "这批单的钱可能已经在渠道侧收到、本地账上没有。控制台支付单页打开「仅看悬置」看「已超窗口」那几张，去渠道后台核对；查到结果后用行内「立即回查」收口。"
+
+      - alert: YichenChargeUnknownParked
+        expr: yichen_billing_charge_unknown_parked > 0 and on() yichen_billing_charge_unknown_enabled == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "订阅扣款超出重放窗口仍停在支付中"
+          description: "幂等键已过期，自动重放不再安全。控制台「扣款尝试」页按 STALLED 定位：缺支付方式的去绑卡，有支付方式的去渠道后台核对后人工重扣。"

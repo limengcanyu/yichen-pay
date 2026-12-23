@@ -56,7 +56,8 @@ public class ChargeUnknownResolveJob {
             Clock clock,
             @Value("${yichen.billing.charge.resolve-after-seconds:600}") long resolveAfterSeconds,
             @Value("${yichen.billing.charge.resolve-window-seconds:86400}") long resolveWindowSeconds,
-            @Value("${yichen.billing.charge.resolve-batch-size:20}") int batchSize) {
+            @Value("${yichen.billing.charge.resolve-batch-size:20}") int batchSize,
+            @Value("${yichen.billing.scheduler-enabled:false}") boolean enabled) {
         this.paymentOrders = paymentOrders;
         this.payments = payments;
         this.clock = clock;
@@ -77,6 +78,10 @@ public class ChargeUnknownResolveJob {
                 .register(registry);
         Gauge.builder("yichen.billing.charge.unknown.parked", parkedCount::get)
                 .description("超过重放窗口仍停在 PAYING 的扣款单数")
+                .register(registry);
+        // 任务挂在 SubscriptionBillingScheduler 上，按它真实的开关报；关掉后 parked 会停在旧值（ADR 0114）
+        Gauge.builder("yichen.billing.charge.unknown.enabled", () -> enabled ? 1 : 0)
+                .description("扣款结果未知收口任务是否启用")
                 .register(registry);
     }
 

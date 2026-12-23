@@ -107,6 +107,7 @@
 | M69 | 工程债：镜像构建韧性与依赖 PR 收尾 | 🟡 M69-0 已完成；M69-1 待人工关闭 5 个依赖 PR |
 | M70 | 体检到补发的动作闭环与版本标识 | ✅ 已完成（M70-1、M70-2） |
 | M71 | 支付悬置收口 | ✅ 已完成（M71-1、M71-2） |
+| M72 | 悬置量告警闭环 | ✅ 已完成（M72） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -810,6 +811,17 @@ M8-M19 摘要：
   测试：`ConsolePaymentRecoverIntegrationTest` 6 例（摘要分桶与三种排除、列表只出悬置、回查收口 + 审计、
   仍未知不改状态、跨商户 404、未登录 401）+ `PaymentListView.spec.ts` 19 例（新增 6）。
   openapi 107 → 109（summary + recover），`stalled` query 参数、两个 schema
+
+- M72 悬置量的告警闭环（ADR 0114）：`alerts.yml` 加 `YichenPaymentRecoverParked` 与
+  `YichenChargeUnknownParked`，阈值都是 `> 0`（超窗口已是自动机制的终点，给容忍数会制造「少量可以不管」
+  的错觉），`for: 30m`，severity 取 `warning`。**规则必须带 `enabled` 前置**：两个 parked Gauge 注册在
+  常驻 job bean 上，只有调度器带 `@ConditionalOnProperty`，关开关只停调度、Gauge 会停在上一轮的值，
+  不带条件就是永不熄灭的假告警。为此 `PaymentRecoverJob` 构造加 `@Value("${yichen.payment.recover.enabled:false}") boolean`
+  注册 `yichen.payments.recover.enabled`，`ChargeUnknownResolveJob` 加
+  `@Value("${yichen.billing.scheduler-enabled:false}") boolean` 注册 `yichen.billing.charge.unknown.enabled`
+  （它挂在 `SubscriptionBillingScheduler` 上，就按那个开关报）。刻意不加「任务未启用」告警——两个开关默认关闭，
+  新环境会一直响。测试 `ParkedAlertGaugesTest` 4 例（两个 job × true/false，依赖传 null 的纯单测）；
+  规则用 `docker run --entrypoint promtool prom/prometheus:v3.17.0 check rules` 验过（13 条）
 
 - M70-2 多版本月度对账单的版本标识：补发一旦用起来，同商户同月同币种就会有两三份，而列表里它们长得
   一样，运营只能靠生成时间猜哪份是当前口径。版本是**派生**值、不落库：分组键 `(merchant_id, month, currency)`

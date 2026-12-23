@@ -117,6 +117,7 @@
 | [0111](0111-month-statement-versions.md) | 多版本月度对账单的版本标识：版本是派生值不落库、分组键 `(merchant_id, month, currency)`、相关子查询替代窗口函数、列表与详情同口径、`versionCount==1` 不出徽标（M70-2） | 已采纳 |
 | [0112](0112-payment-parked-recovery.md) | 普通支付单悬置的渠道回查收口：只回查不重放（普通支付渠道创建无幂等键）、与扣款收口按 `invoice_id` 互斥、24 小时安静期 + 7 天窗口、不回写 `updated_at`、独立开关不挂计费调度（M71-1） | 已采纳 |
 | [0113](0113-payment-stalled-console.md) | 悬置支付单的控制台可见面与手动回查：复用支付列表加 `stalled` 不新建端点、筛选与任务候选查询逐字一致、阈值随响应回带、摘要分「等自动/须人工」两个数、手动回查对商户开放且只读不改钱、不做批量回查（M71-2） | 已采纳 |
+| [0114](0114-parked-alerts.md) | 悬置量的告警闭环：两条 parked 都告警且阈值取 `> 0`、规则必须带 `enabled` 前置（关开关只停调度、Gauge 会停在旧值），为此补两个 `enabled` Gauge、`for: 30m`、severity 取 warning、不加「任务未启用」告警、不动 Grafana 面板（M72） | 已采纳 |
 
 ## 约定
 

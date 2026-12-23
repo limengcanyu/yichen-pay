@@ -58,7 +58,8 @@ public class PaymentRecoverJob {
             Clock clock,
             @Value("${yichen.payment.recover.after-hours:24}") long afterHours,
             @Value("${yichen.payment.recover.window-days:7}") long windowDays,
-            @Value("${yichen.payment.recover.batch-size:20}") int batchSize) {
+            @Value("${yichen.payment.recover.batch-size:20}") int batchSize,
+            @Value("${yichen.payment.recover.enabled:false}") boolean enabled) {
         this.paymentOrders = paymentOrders;
         this.payments = payments;
         this.clock = clock;
@@ -79,6 +80,10 @@ public class PaymentRecoverJob {
                 .register(registry);
         Gauge.builder("yichen.payments.recover.parked", parkedCount::get)
                 .description("超出回查窗口仍停在 PAYING 的普通支付单数")
+                .register(registry);
+        // 关掉开关只停调度，parked 会停在上一轮的值；告警靠这个 Gauge 判断「现在是否还在回查」（ADR 0114）
+        Gauge.builder("yichen.payments.recover.enabled", () -> enabled ? 1 : 0)
+                .description("普通支付单回查任务是否启用")
                 .register(registry);
     }
 

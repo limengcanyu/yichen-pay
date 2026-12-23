@@ -19,6 +19,11 @@
   渠道仍无定论时如实返回 `STILL_UNKNOWN` 且单据保持支付中；对商户开放（不动钱），越权 404，写审计
   `PAYMENT_RECOVER`。刻意不做批量回查，也不提供「强制关单」
 
+- M72 悬置量的告警闭环（ADR 0114）：`YichenPaymentRecoverParked` 与 `YichenChargeUnknownParked` 两条规则，
+  阈值 `> 0`、`for: 30m`、severity `warning`；两条都带 `enabled` 前置，为此新增
+  `yichen_payments_recover_enabled` 与 `yichen_billing_charge_unknown_enabled` 两个指标——关掉开关只停调度，
+  `parked` 会停在上一轮的值，不带这个条件就是永不熄灭的假告警。开关关闭期间悬置量不可观测属已知限制
+
 ### 修复
 
 - 镜像构建的依赖下载韧性（ADR 0109）：`Dockerfile` 去掉 `/root/.npm` 缓存挂载——它寄生在 CI 的 gha
