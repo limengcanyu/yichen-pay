@@ -49,7 +49,8 @@ class PaymentRecoverJobIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @BeforeAll
     static void initClockFromDatabase() throws Exception {
-        try (Connection connection = DriverManager.getConnection(jdbcUrl(), dbUsername(), dbPassword());
+        try (Connection connection = DriverManager.getConnection(
+                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
                 Statement statement = connection.createStatement();
                 ResultSet resultSet = statement.executeQuery("SELECT now()")) {
             resultSet.next();
