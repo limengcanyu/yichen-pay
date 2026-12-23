@@ -171,6 +171,33 @@ public class ConsolePaymentQueryController {
         return day == null ? null : day.atStartOfDay(statsZone).toInstant();
     }
 
+    /**
+     * 手动重放一张卡在 {@code PROCESSING} 的退款单（ADR 0117）。
+     * <p>
+     * 与补偿任务同一组参数、同一幂等键，渠道按退款单号幂等，不会重复退款；不要求「已超处理超时」。
+     * 它会真实发起渠道退款调用（结果未知时那张单本来就该退），因此是写操作，但仍对商户开放：
+     * 后台补偿任务本来每分钟就在做同一件事，人工只是提前触发。
+     */
+    @PostMapping("/refunds/{id}/replay")
+    public ConsoleViews.RefundReplayResult replayRefund(
+            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+        String scope = ConsoleSupport.tenantScope(user);
+        queryRepository.findRefundDetail(id, scope).orElseThrow(() -> new NoSuchElementException("退款单不存在: " + id));
+        PaymentApplicationService.RefundReplayOutcome outcome = payments.replayRefund(id, scope);
+        String status = queryRepository
+                .findRefundDetail(id, scope)
+                .map(ConsoleViews.RefundDetailView::status)
+                .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + id));
+        auditRecorder.record(
+                authentication,
+                "REFUND_REPLAY",
+                "REFUND_ORDER",
+                id,
+                scope,
+                "控制台手动重放退款，结果=" + outcome + "，状态=" + status);
+        return new ConsoleViews.RefundReplayResult(id, outcome.name(), status);
+    }
+
     /** 退款详情（ADR 0065）：商户用户访问其他商户的退款单返回 404，不泄露存在性。 */
     @GetMapping("/refunds/{id}")
     public ConsoleViews.RefundDetailView getRefund(@AuthenticationPrincipal ConsoleUser user, @PathVariable String id) {

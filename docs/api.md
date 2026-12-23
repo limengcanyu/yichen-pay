@@ -62,6 +62,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/payments/{id}/close` | 控制台关单（商户自助，写审计 `PAYMENT_CLOSE`） |
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
+| `POST` | `/api/console/refunds/{refundId}/replay` | 手动重放卡在处理中的退款（按退款单号幂等，商户自助） |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
 | `GET` | `/api/console/reconciliation/batches?bizDate=&provider=` | 批次按单个业务日 / 渠道收窄（趋势柱下钻、定位单渠道批次） |
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
@@ -162,6 +163,15 @@ Swagger Editor、Postman 或 Apifox 调试。
   `ledger` 为 `null` 只表示「未入账」——只有退款成功才记账，处理中与失败本来就没有凭证，
   该不该有凭证由账本一致性巡检统一判定，详情不做判定。凭证号前缀与记账端共用
   `PaymentPosting` 的常量，巡检 SQL 改用参数绑定同一个前缀
+- 退款卡单的手动重放（ADR 0117）：`POST /api/console/refunds/{refundId}/replay`。退款走两阶段，阶段一落
+  `PROCESSING` 就提交，卡在这一状态只能等 `RefundRecoveryJob` 每分钟重放；这个端点让运营现在就能催一次。
+  与补偿任务共用执行路径（按原退款单号构造 `RefundRequest` → 渠道 → `completeRefund`），**按退款单号幂等，
+  不会退两次钱**，所以对商户开放，越权与不存在统一 404（先按 `findRefundDetail` 查单）。`outcome` 四态：
+  `SUCCEEDED` / `FAILED`（渠道明确拒绝，退款单已终态、支付单退款额度已释放） / `STILL_PROCESSING`
+  （渠道抛可重试异常，单保持处理中，等下一轮） / `SKIPPED`（单已不是处理中，什么都没做）。
+  `STILL_PROCESSING` 与 `FAILED` 必须分开：前者是渠道还没给话，后者不能再换个方式退。
+  重复点击靠 `doCompleteRefund` 的终态守卫收敛，不会多记账、不多出凭证；写审计 `REFUND_REPLAY`，
+  指标 `yichen.refund.manual_replay{outcome}`（`STILL_PROCESSING` 长期占多数说明渠道本身不稳）
 - 支付详情带退款记录（ADR 0066）：`GET /api/console/payments/{id}` 在原有支付本体字段之外追加
   `refunds`，是**向后兼容的扩展**（契约里 `ConsolePaymentDetail` = `ConsolePayment` + `refunds`）。
   只返回本支付单的退款，按创建时间倒序，最多 200 条；无退款时是空数组而不是 `null`。

@@ -7,6 +7,13 @@
 
 ### 新增
 
+- M75 退款卡单的手动重放（ADR 0117）：退款单页给 `PROCESSING` 的行加「立即重放」，
+  `POST /api/console/refunds/{refundId}/replay`，与 `RefundRecoveryScheduler` 走同一条执行路径
+  （按原退款单号构造 `RefundRequest` → 渠道 → `completeRefund`），只是不等 60 秒超时。渠道按退款单号幂等，
+  重放**不会**退两次钱，只可能把「渠道已退、本地未记」的单补上，因此对商户开放（越权与不存在统一 404）；
+  重复点击由 `doCompleteRefund` 的终态守卫收敛，第二次直接 `SKIPPED`、不多记账不多出凭证。返回四态
+  `outcome`：`SUCCEEDED` / `FAILED`（渠道明确拒绝） / `STILL_PROCESSING`（渠道仍无定论，单留在处理中） /
+  `SKIPPED`，前端分别提示；写审计 `REFUND_REPLAY`，指标 `yichen.refund.manual_replay{outcome}`
 - M74 扣款未知单的手动回查（ADR 0116）：扣款尝试页给 `PAYING` 的行加「立即回查」，
   `POST /api/console/billing/charge-attempts/{paymentOrderId}/recover` 复用
   `PaymentApplicationService.recoverUnknownCharge`——按原单号只读查渠道，查到成功才补账本与出账事件，

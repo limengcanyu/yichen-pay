@@ -110,6 +110,7 @@
 | M72 | 悬置量告警闭环 | ✅ 已完成（M72） |
 | M73 | 悬置并进运营总览 | ✅ 已完成（M73） |
 | M74 | 扣款未知单的手动回查 | ✅ 已完成（M74） |
+| M75 | 退款卡单的手动重放 | ✅ 已完成（M75） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -854,6 +855,26 @@ M8-M19 摘要：
   渠道无记录保持 `PAYING`、普通支付单 404、他商户 404 无审计、未登录 401 需先取 CSRF），
   `ChargeAttemptView.spec.ts` +2 并修正「在途行无按钮」那条（在途现在有一个只读按钮）。
   openapi 加 path + `ChargeRecoverResult` schema，path 109 → **110**
+
+- M75 退款卡单的手动重放（ADR 0117）：三条悬置跑道里退款侧原先没有人工动作，`PROCESSING` 卡单只能等
+  `RefundRecoveryScheduler` 每分钟重放。补 `PaymentApplicationService.replayRefund(refundId, scopeMerchantId)`
+  + 枚举 `RefundReplayOutcome { SUCCEEDED, FAILED, STILL_PROCESSING, SKIPPED }`，**不复用** `recoverStaleRefunds`
+  ——那个按 `processingTimeoutSeconds` 过滤（只捞安静够久的单），手动重放的语义恰恰是不等超时；新方法内部与
+  补偿任务走同一段路径（按原退款单号构造 `RefundRequest` → `gateway.refund` → `completeRefund`）。
+  这是**写操作**，但仍然对商户开放：渠道按退款单号幂等（Stripe `Idempotency-Key`、假渠道按 `refundNo` 去重），
+  重放不可能退两次钱，只可能把「渠道已退、本地未记」补上；而重扣会真扣钱，所以仍 `PLATFORM_ADMIN`。
+  重复点击与手动/自动撞车都靠 `doCompleteRefund` 开头的 `status != PROCESSING` 守卫收敛（第二次 `SKIPPED`，
+  不多记账不多出凭证），控制台不复制这套判定。`STILL_PROCESSING`（可重试 `ChannelException`）必须与 `FAILED`
+  分开：前者渠道还没给话、单留处理中，后者渠道明确拒绝、单已终态且支付单退款额度已释放。端点
+  `POST /api/console/refunds/{id}/replay` 先 `findRefundDetail` 做存在性与归属校验（否则 404），重放后再读一次
+  状态回给前端；审计 `REFUND_REPLAY`，指标 `yichen.refund.manual_replay{outcome}`。
+  `ConsoleSecurityConfig` 把这个 POST 并入商户自助那组 `authenticated()`（`/api/console/**` 兜底本来就是
+  `authenticated()`，显式声明是锁语义、防将来 `refunds/**` 收严时误伤）。前端 `RefundListView` 新增操作列，
+  只给 `PROCESSING` 行「立即重放」并带二次确认，`REPLAY_HINTS` 把四种 outcome 翻成人话。
+  测试：`ConsoleRefundReplayIntegrationTest` 5 例（SQL 直插 `PROCESSING` 退款单——假渠道同步成功、造不出卡单：
+  重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
+  重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
+  CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
 
 - M70-2 多版本月度对账单的版本标识：补发一旦用起来，同商户同月同币种就会有两三份，而列表里它们长得
   一样，运营只能靠生成时间猜哪份是当前口径。版本是**派生**值、不落库：分组键 `(merchant_id, month, currency)`

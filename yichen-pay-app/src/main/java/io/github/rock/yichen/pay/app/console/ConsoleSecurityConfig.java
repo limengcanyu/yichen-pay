@@ -119,6 +119,10 @@ public class ConsoleSecurityConfig {
                         // 关单是撤回未支付的单、不动钱，商户自助；越权由用例层按 404 拒绝（ADR 0083）
                         .requestMatchers(HttpMethod.POST, "/api/console/payments/*/close")
                         .authenticated()
+                        // 退款卡单重放是商户自助动作：按原退款单号调渠道，渠道幂等不会重复退款，
+                        // 后台补偿任务本来每分钟就做同一件事（ADR 0117）
+                        .requestMatchers(HttpMethod.POST, "/api/console/refunds/*/replay")
+                        .authenticated()
                         // 结算批次的生成、出账与作废是运营动作；列表、详情与确认对商户开放
                         // （确认只是「这批数我认了」，不扣钱、不动账本，越权由用例层按 404 拒绝，ADR 0092）
                         // 出账会真实改动账本余额，必须比确认严一档（ADR 0093）

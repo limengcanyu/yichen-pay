@@ -376,6 +376,16 @@ export interface ChargeRecoverResult {
   status: string
 }
 
+/**
+ * 退款卡单的手动重放结果（ADR 0117）。
+ * `outcome`：SUCCEEDED / FAILED / STILL_PROCESSING / SKIPPED，`status` 是重放后回读的退款单状态。
+ */
+export interface RefundReplayResult {
+  refundId: string
+  outcome: string
+  status: string
+}
+
 /** 订阅只读投影：金额为最小货币单位的整数。 */
 export interface Subscription {
   id: string

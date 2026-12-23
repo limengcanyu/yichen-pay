@@ -528,6 +528,54 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         return recovered;
     }
 
+    /**
+     * 手动重放卡在 {@code PROCESSING} 的退款单（ADR 0117）。
+     * <p>
+     * 与补偿任务用同一组参数（原退款单号、原金额、reason 为 {@code null}），渠道幂等保证不会重复退款；
+     * 不检查「是否已超处理超时」——手动重放的价值就是不等那 60 秒。并发重放由
+     * {@link #doCompleteRefund} 的 {@code PROCESSING} 守卫兜底，不会双重记账。
+     */
+    @Override
+    public RefundReplayOutcome replayRefund(String refundId, String scopeMerchantId) {
+        RefundOrder refund =
+                refundOrders.findById(refundId).orElseThrow(() -> new NoSuchElementException("退款单不存在: " + refundId));
+        requirePaymentOwnership(scopeMerchantId, refund.paymentOrderId());
+        if (refund.status() != RefundStatus.PROCESSING) {
+            return RefundReplayOutcome.SKIPPED;
+        }
+
+        PaymentOrder payment = requirePaymentOrder(refund.paymentOrderId());
+        RefundTicket ticket =
+                new RefundTicket(refund.id(), refund.paymentOrderId(), payment.provider(), refund.amount(), null);
+        PaymentGateway gateway = gateways.require(payment.provider());
+
+        PaymentGateway.ChannelRefund channelRefund;
+        try {
+            channelRefund =
+                    gateway.refund(new PaymentGateway.RefundRequest(payment.id(), refund.id(), refund.amount(), null));
+        } catch (ChannelException ex) {
+            metrics.channelError(payment.provider(), ex.retryable());
+            if (ex.retryable()) {
+                log.info("手动重放退款结果仍未知，保持 PROCESSING: refundNo={}, reason={}", refundId, ex.getMessage());
+                metrics.refundManualReplay("STILL_PROCESSING");
+                return RefundReplayOutcome.STILL_PROCESSING;
+            }
+            completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage());
+            metrics.refundManualReplay("FAILED");
+            return RefundReplayOutcome.FAILED;
+        }
+
+        boolean succeeded = "SUCCEEDED".equals(channelRefund.status());
+        completeRefund(
+                ticket,
+                succeeded,
+                channelRefund.channelRefundNo(),
+                succeeded ? null : "渠道退款失败: " + channelRefund.status());
+        log.info("手动重放退款完成: refundNo={}, succeeded={}, provider={}", refundId, succeeded, payment.provider());
+        metrics.refundManualReplay(succeeded ? "SUCCEEDED" : "FAILED");
+        return succeeded ? RefundReplayOutcome.SUCCEEDED : RefundReplayOutcome.FAILED;
+    }
+
     @Override
     public void handleNotification(String provider, String rawBody, Map<String, String> headers) {
         PaymentGateway gateway = gateways.require(provider);

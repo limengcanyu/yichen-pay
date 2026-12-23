@@ -120,6 +120,7 @@
 | [0114](0114-parked-alerts.md) | 悬置量的告警闭环：两条 parked 都告警且阈值取 `> 0`、规则必须带 `enabled` 前置（关开关只停调度、Gauge 会停在旧值），为此补两个 `enabled` Gauge、`for: 30m`、severity 取 warning、不加「任务未启用」告警、不动 Grafana 面板（M72） | 已采纳 |
 | [0115](0115-overview-parked.md) | 把三类悬置并进运营总览：加第七区块 `parked`，只数自动机制已放弃的部分（支付/扣款超窗口、退款超处理超时），三数不合并、窗口内不计，阈值在控制器算好传给仓储，三个数字各自下钻（支付 `stalled=1`、扣款 `status=PAYING`、退款 `status=PROCESSING`），不新建列表页或筛选端点（M73） | 已采纳 |
 | [0116](0116-charge-manual-recover.md) | 扣款未知单的手动回查：端点挂在扣款尝试上并复用 `recoverUnknownCharge`、存在性校验借用扣款投影（普通支付单天然 404）、对商户开放因为不动钱、审计 `CHARGE_RECOVER` 与 `PAYMENT_RECOVER` 分开、前端只给 `PAYING` 行按钮、不做批量回查（M74） | 已采纳 |
+| [0117](0117-refund-manual-replay.md) | 退款卡单的手动重放：新 `replayRefund` 而不复用按超时过滤的 `recoverStaleRefunds`、会写钱但对商户开放（渠道按退款单号幂等）、复用 `doCompleteRefund` 的终态守卫收敛重复点击、四态 outcome（`STILL_PROCESSING` 不等于失败）、审计 `REFUND_REPLAY` 与 `yichen.refund.manual_replay`、前端只给 `PROCESSING` 行按钮、不做批量重放（M75） | 已采纳 |
 
 ## 约定
 

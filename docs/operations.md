@@ -40,9 +40,12 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_refunds_total{result="failed"}` | Counter | 退款失败次数 |
 | `yichen_refund_processing` | Gauge | `PROCESSING` 状态退款单数量 |
 | `yichen_refund_processing_oldest_seconds` | Gauge | 最老 `PROCESSING` 退款单已等待秒数 |
+| `yichen_refund_manual_replay_total{outcome}` | Counter | 控制台手动重放退款的次数，按结论分桶（ADR 0117） |
 
 `PROCESSING` 超过 `yichen.refund.processing-timeout-seconds`（默认 60 秒）视为卡单，后台补偿任务
 会重放渠道调用；Gauge 用于确认补偿是否真的在推进，而不是只看日志。
+`manual_replay` 的 `outcome` 若长期以 `STILL_PROCESSING` 为主，说明渠道本身不稳或超时设置偏短，
+该去查渠道与 `processing-timeout-seconds`，而不是继续催按钮。
 
 ### 渠道
 
@@ -463,11 +466,19 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 `STILL_UNKNOWN` 表示渠道仍无定论，单子保持 `PAYING`。没有这个入口之前，运营面对未知扣款单只有「重扣」可选，
 而重扣在结果未知时是禁止的（会二次扣款），等于没有任何安全动作。
 
+退款侧的手动重放（ADR 0117）：退款单页对 `PROCESSING` 的行给「立即重放」，调
+`POST /api/console/refunds/{refundId}/replay`。它与 `RefundRecoveryScheduler` 走同一条执行路径（按原退款单号
+构造 `RefundRequest` → 渠道 → `completeRefund`），区别只是不等 60 秒超时。**渠道按退款单号幂等，重放不会退
+两次钱**，所以对商户开放；重复点击由 `doCompleteRefund` 的终态守卫收敛（第二次直接 `SKIPPED`，不多记账）。
+`outcome=STILL_PROCESSING` 表示渠道仍无定论、单子继续留在处理中，**不要当失败处理**；只有 `FAILED` 才是渠道
+明确拒绝、退款单已终态。
+
 | 动作 | 端点 | 说明 |
 |---|---|---|
 | 摘要 | `GET /api/console/payments/stalled/summary` | `withinWindow` / `parked` 两个数，阈值随响应回带 |
 | 手动回查 | `POST /api/console/payments/{id}/recover` | 只读查渠道，不动钱；写审计 `PAYMENT_RECOVER` |
 | 扣款回查 | `POST /api/console/billing/charge-attempts/{paymentOrderId}/recover` | 只读查渠道，不动钱；写审计 `CHARGE_RECOVER`（ADR 0116） |
+| 退款重放 | `POST /api/console/refunds/{refundId}/replay` | 按退款单号幂等重调渠道；写审计 `REFUND_REPLAY`（ADR 0117） |
 
 手工回查的边界：
 

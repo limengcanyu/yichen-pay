@@ -13,6 +13,7 @@ import type {
   ConsolePayment,
   PaymentDetail,
   PaymentRecoverResult,
+  RefundReplayResult,
   ConsoleRefund,
   ConsoleUser,
   ConsoleUserRow,
@@ -154,6 +155,15 @@ export async function listRefunds(query: RefundQuery): Promise<PageResult<Consol
 /** 退款详情：本体 + 来源支付单摘要 + 凭证摘要；越权与不存在后端返回 404（ADR 0065）。 */
 export async function getRefundDetail(id: string): Promise<RefundOverview> {
   const { data } = await http.get<RefundOverview>(`/refunds/${encodeURIComponent(id)}`)
+  return data
+}
+
+/**
+ * 手动重放一张卡在处理中的退款：按原退款单号调渠道，渠道幂等不会重复退款（ADR 0117）。
+ * 终态单返回 outcome=SKIPPED，不做任何变更。
+ */
+export async function replayRefund(id: string): Promise<RefundReplayResult> {
+  const { data } = await http.post<RefundReplayResult>(`/refunds/${encodeURIComponent(id)}/replay`)
   return data
 }
 

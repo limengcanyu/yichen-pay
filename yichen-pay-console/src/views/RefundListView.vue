@@ -82,6 +82,20 @@
             </span>
           </template>
         </el-table-column>
+        <el-table-column label="操作" width="120" align="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'PROCESSING'"
+              link
+              type="primary"
+              :loading="replayingId === row.id"
+              @click="replayRow(row)"
+            >
+              立即重放
+            </el-button>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
       </el-table>
 
       <div class="table-footer">
@@ -104,11 +118,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { CopyDocument, Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listRefunds } from '@/api/console'
+import { listRefunds, replayRefund } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type { ConsoleRefund } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
@@ -222,6 +236,47 @@ function onSizeChange(value: number): void {
   load()
 }
 
+const replayingId = ref('')
+
+/**
+ * 手动重放一张处理中的退款（ADR 0117）：按原退款单号调渠道，渠道幂等不会重复退款，
+ * 所以对商户开放；终态单点了只会拿到 SKIPPED，因此按钮只出现在 PROCESSING 行。
+ */
+async function replayRow(row: ConsoleRefund): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `将按原退款单号 ${shortId(row.id)} 再调一次渠道。渠道按退款单号幂等，不会重复退款；` +
+        '若渠道仍无定论，单子会继续留在处理中，由后台任务每分钟重试。',
+      '重放退款',
+      { type: 'warning', confirmButtonText: '重放', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  replayingId.value = row.id
+  try {
+    const result = await replayRefund(row.id)
+    const hint = REPLAY_HINTS[result.outcome] ?? {
+      text: `重放结果：${result.outcome}`,
+      tone: 'info' as const
+    }
+    if (hint.tone === 'success') {
+      ElMessage.success(hint.text)
+    } else if (hint.tone === 'warning') {
+      ElMessage.warning(hint.text)
+    } else if (hint.tone === 'error') {
+      ElMessage.error(hint.text)
+    } else {
+      ElMessage.info(hint.text)
+    }
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    replayingId.value = ''
+  }
+}
+
 function openRefund(id: string): void {
   router.push({ name: 'refund-detail', params: { id } })
 }
@@ -237,6 +292,20 @@ const rangeLabel = computed(() => {
   }
   return range.from ? `仅看 ${range.from} 起` : `仅看截至 ${range.to}`
 })
+
+/** 四种重放结果各自的人话；STILL_PROCESSING 不等于失败，别让运营以为可以换个方式再退。 */
+const REPLAY_HINTS: Record<
+  string,
+  { text: string; tone: 'success' | 'warning' | 'error' | 'info' }
+> = {
+  SUCCEEDED: { text: '渠道已退款，账单与凭证已补齐', tone: 'success' },
+  FAILED: { text: '渠道明确拒绝退款，退款单已置失败，可查失败原因', tone: 'warning' },
+  STILL_PROCESSING: {
+    text: '渠道仍无定论，单子继续留在处理中，稍后再试或等自动任务',
+    tone: 'info'
+  },
+  SKIPPED: { text: '该单已不是处理中状态，刷新看看最新结果', tone: 'info' }
+}
 
 const emptyText = computed(() => {
   if (paymentId.value) {

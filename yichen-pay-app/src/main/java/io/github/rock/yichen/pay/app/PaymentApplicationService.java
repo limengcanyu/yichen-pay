@@ -51,6 +51,15 @@ public interface PaymentApplicationService {
     /** 发起退款，返回退款单号。 */
     String refund(RefundCommand command);
 
+    /**
+     * 手动重放一张卡在 {@code PROCESSING} 的退款单（ADR 0117）：按原退款单号调渠道，
+     * 渠道幂等保证不会重复退款；不设「必须超处理超时」的门槛——手动重放的意义就是不等补偿任务。
+     *
+     * @param scopeMerchantId 非空时校验退款单归属，跨商户按不存在处理
+     * @return 重放结果；单已不是 {@code PROCESSING}（终态）时返回 {@link RefundReplayOutcome#SKIPPED}
+     */
+    RefundReplayOutcome replayRefund(String refundId, String scopeMerchantId);
+
     /** 处理渠道异步通知，重复通知需幂等。 */
     void handleNotification(String provider, String rawBody, Map<String, String> headers);
 
@@ -104,6 +113,18 @@ public interface PaymentApplicationService {
         SKIPPED,
         /** 缺支付方式等历史数据，无法重放，需要人工核对。 */
         UNRESOLVABLE
+    }
+
+    /** 退款卡单手动重放的结果。 */
+    enum RefundReplayOutcome {
+        /** 渠道确认退款成功，退款单已落 {@code SUCCEEDED}，账本与事件同事务补齐。 */
+        SUCCEEDED,
+        /** 渠道给出失败结果或拒绝退款，退款单已落 {@code FAILED}，支付单已撤销退款。 */
+        FAILED,
+        /** 渠道仍无定论（可重试异常），单保持 {@code PROCESSING}，等补偿任务或下次手动重放。 */
+        STILL_PROCESSING,
+        /** 单已不是 {@code PROCESSING}，重放无意义。 */
+        SKIPPED
     }
 
     record PaymentDetail(

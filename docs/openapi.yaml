@@ -2236,6 +2236,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/console/refunds/{id}/replay:
+    post:
+      tags: [控制台]
+      summary: 手动重放卡在处理中的退款
+      description: |
+        按原退款单号再调一次渠道（ADR 0117），与 `RefundRecoveryJob` 走同一条执行路径：
+        渠道按退款单号幂等，重放**不会**退两次钱，只可能把「渠道已退、本地未记」的单补上。
+        因此对商户开放（越权与不存在统一 404），每次动作写审计 `REFUND_REPLAY`。
+        `outcome` 取 `SUCCEEDED` / `FAILED` / `STILL_PROCESSING`（渠道抛可重试异常，单保持处理中） /
+        `SKIPPED`（单已不在处理中）。
+      operationId: consoleReplayRefund
+      security:
+        - ConsoleSession: []
+      parameters:
+        - $ref: '#/components/parameters/RefundId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: 重放结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundReplayResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/console/reconciliation/batches:
     get:
       tags: [控制台]
@@ -6394,6 +6421,19 @@ components:
         status:
           type: string
           description: 回查后的支付单状态
+    RefundReplayResult:
+      type: object
+      required: [refundId, outcome, status]
+      properties:
+        refundId:
+          type: string
+        outcome:
+          type: string
+          description: 重放结论，取 RefundReplayOutcome 的枚举名：SUCCEEDED / FAILED /
+            STILL_PROCESSING（渠道仍无定论，单保持处理中） / SKIPPED（单已不是处理中）
+        status:
+          type: string
+          description: 重放后回读的退款单状态
     WebhookDeliveryPage:
       type: object
       required: [items, total, page, size]

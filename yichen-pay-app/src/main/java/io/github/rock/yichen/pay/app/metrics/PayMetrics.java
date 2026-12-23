@@ -100,6 +100,20 @@ public class PayMetrics {
         refundsFailed.increment();
     }
 
+    /**
+     * 控制台手动重放退款单（ADR 0117），按结果分标签。
+     * <p>
+     * 与 {@code refund.succeeded} / {@code refund.failed} 并存：那两个记「钱的结果」，这个记「人来推了一把」，
+     * 运维想知道「手动动作有没有变多」时不用去翻审计表。
+     */
+    public void refundManualReplay(String outcome) {
+        Counter.builder("yichen.refund.manual_replay")
+                .description("控制台手动重放退款单次数")
+                .tag("outcome", outcome)
+                .register(registry)
+                .increment();
+    }
+
     /** 渠道调用异常，按渠道与是否可重试区分。 */
     public void channelError(String provider, boolean retryable) {
         Counter.builder("yichen.channel.errors")

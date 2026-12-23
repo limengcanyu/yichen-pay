@@ -1,10 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElTag } from 'element-plus'
+import ElementPlus, { ElMessageBox, ElTag } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listRefundsMock, pushMock, replaceMock, routeState } = vi.hoisted(() => ({
+const { listRefundsMock, replayRefundMock, pushMock, replaceMock, routeState } = vi.hoisted(() => ({
   listRefundsMock: vi.fn(),
+  replayRefundMock: vi.fn(),
   pushMock: vi.fn(),
   replaceMock: vi.fn(),
   routeState: { query: {} as Record<string, string> }
@@ -17,6 +18,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/console', () => ({
   listRefunds: listRefundsMock,
+  replayRefund: replayRefundMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -53,6 +55,7 @@ function mountView() {
 describe('RefundListView', () => {
   beforeEach(() => {
     listRefundsMock.mockReset().mockResolvedValue(page())
+    replayRefundMock.mockReset()
     pushMock.mockReset()
     replaceMock.mockReset()
     routeState.query = {}
@@ -180,6 +183,56 @@ describe('RefundListView', () => {
     })
     expect(wrapper.text()).toContain('仅看支付单')
     expect(wrapper.text()).not.toContain('仅看 2026-12-20')
+  })
+
+  it('只有处理中的退款显示「立即重放」', async () => {
+    listRefundsMock.mockResolvedValue(
+      page([row, { ...row, id: 'RF-2', status: 'PROCESSING', channelRefundNo: null }])
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button').filter((button) => button.text() === '立即重放')
+    expect(buttons).toHaveLength(1)
+  })
+
+  it('点击重放二次确认后按该退款单号调用接口并刷新列表', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    listRefundsMock.mockResolvedValue(
+      page([{ ...row, status: 'PROCESSING', channelRefundNo: null }])
+    )
+    replayRefundMock.mockResolvedValue({
+      refundId: 'RF-1',
+      outcome: 'SUCCEEDED',
+      status: 'SUCCEEDED'
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '立即重放')
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(replayRefundMock).toHaveBeenCalledWith('RF-1')
+    expect(listRefundsMock).toHaveBeenCalledTimes(2)
+    confirm.mockRestore()
+  })
+
+  it('取消确认时不发起重放', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue(new Error('cancel'))
+    listRefundsMock.mockResolvedValue(
+      page([{ ...row, status: 'PROCESSING', channelRefundNo: null }])
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '立即重放')
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(replayRefundMock).not.toHaveBeenCalled()
+    confirm.mockRestore()
   })
 
   it('筛选状态后从第一页重新查询', async () => {
