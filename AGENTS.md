@@ -1800,6 +1800,11 @@ io.github.rock.yichen.pay.<module>.<layer>
 
 - 失败先读第一条错误和 surefire 报告，不要盲目重跑
 - 修复后必须重跑整个模块，确认没有连带失败
+- **本机为了走外部数据库给 `AbstractPostgresIntegrationTest` 打的临时补丁（`YICHEN_TEST_PG_URL`
+  分流、`jdbcUrl()` / `dbUsername()` / `dbPassword()` 访问器）绝不能进入提交**：CI 上没有这些方法，
+  `test-compile` 会直接找不到符号，`test` 与 `docker` 两个 job 一起挂（M71-1 踩过，一轮 CI 白跑）。
+  回滚补丁后必须再跑一次 `./mvnw -Dskip.console=true -DskipTests clean test-compile` 确认符号都在，
+  再 commit——本地 surefire 绿不代表 CI 能编译，因为本地那次是靠补丁跑完的
 
 ## 常用命令
 
