@@ -101,7 +101,7 @@
 | M63 | 结算交付物：对账快照、CSV 导出、出账前对账差异闸门、差异事后复核 | ✅ 已完成（M63-1 … M63-3） |
 | M64 | 结算月报与月度对账单 | ✅ 已完成（M64-1、M64-2） |
 | M65 | 月度对账单批量出单与打包下载 | ✅ 已完成（M65-1、M65-2） |
-| M66 | 月度对账单出单覆盖概览 | ✅ 已完成（M66-1） |
+| M66 | 月度对账单出单覆盖概览与动作闭环 | ✅ 已完成（M66-1、M66-2） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -694,6 +694,21 @@ M8-M19 摘要：
   `DISTINCT merchant_id` 且 SETTLE 分支只看 `settled_at` 区间与 `net_minor > 0`、不按 status 过滤，
   冲红批次 `settled_at` 仍是 now、净额仍 > 0，所以「冲红」造不出 EXTRA）、空月全 0、403/401/缺币种 400）
   + `SettlementListView.spec.ts` 2 例；设计取舍见 `docs/adr/0103-settlement-month-statement-coverage.md`
+- M66-2 覆盖表到动作的闭环：纯前端，**后端与契约零改动**（复用 M66-1 的 coverage 与 M65-1 的 batch、list）。
+  按 `statementCount` 而不是状态枚举分配按钮——「有没有单」才是物理前提：`statementCount = 0 && expected`
+  （即 `MISSING`）给「补出单」，`statementCount > 0`（`COVERED`/`MULTI_VERSION`/`EXTRA`）给「看版本」，
+  `EXTRA` 也给是因为它有单没资金、运营要能解释它。**补出单走批量端点、`merchantIds` 只带这一户**，
+  与一次真正的批量出单同一段代码、同一份四态结论：**`skipped` 不是成功**——批量口径说这户此刻没有可出账
+  净额、与覆盖表的 `MISSING` 打架，是口径漂移的信号，界面给 `ElMessage.warning`「…不一致，先看月报」而不是
+  success，`failed` 给 error。动作后 `Promise.all([loadMonthStatements(), refreshCoverage()])` **两个都重拉**，
+  不拿旧行改状态糊过去（覆盖是此刻视图，ADR 0103 决策 5）。**看版本就地展开**：`versionMerchantId` 记录当前户，
+  表格下方渲染该户该月该币种的单据小表（`listMonthStatements({merchantId, month, currency, limit})`），
+  再点同一户收起；不跳月报抽屉的单据列表——那里 `loadMonthStatements` 的 `merchantId` 取自月报筛选器，
+  改它会连带把月报视图也改了。`refreshCoverage()` 里要顺手处理「展开的那户已不在表里」→ 收起，
+  避免看到别的月份的版本；`repairingMerchantId` 同一时刻只放一个请求飞，其余行按钮 `disabled`。
+  不给冲红/作废/删除：覆盖表是「还差谁」的视图，把它做成处置台会牵出权限、并发与撤销。测试
+  `SettlementListView.spec.ts` 3 例（单户提交与两处重拉、`skipped` 给 warning 且不报 success、
+  看版本展开与收起且 `monthlyMock` 调用次数不变）；设计取舍见 `docs/adr/0104-coverage-actions.md`
 - M49-1 账单与账本一致性巡检：`GET /api/console/billing/ledger-integrity?limit=` 取最近 N 条（默认 200、上限 1000，
   支付链与退款链各算）成功的支付单/退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>` 左连
   `journal_entry` + `journal_line`，比对借方合计与单据金额。**账本没有业务外键，关联靠凭证号前缀**

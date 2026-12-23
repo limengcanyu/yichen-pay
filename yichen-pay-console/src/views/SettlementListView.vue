@@ -522,10 +522,66 @@
             row.latestGeneratedAt ? formatTime(row.latestGeneratedAt) : '-'
           }}</template>
         </el-table-column>
+        <el-table-column label="操作" width="150">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.statementCount === 0 && row.expected"
+              size="small"
+              type="primary"
+              :loading="repairingMerchantId === row.merchantId"
+              :disabled="!!repairingMerchantId && repairingMerchantId !== row.merchantId"
+              @click="repairCoverageRow(row)"
+            >
+              补出单
+            </el-button>
+            <el-button
+              v-else-if="row.statementCount > 0"
+              size="small"
+              :type="versionMerchantId === row.merchantId ? 'primary' : 'default'"
+              :loading="versionsLoading && versionMerchantId === row.merchantId"
+              @click="toggleCoverageVersions(row)"
+            >
+              {{ versionMerchantId === row.merchantId ? '收起' : '看版本' }}
+            </el-button>
+          </template>
+        </el-table-column>
       </el-table>
+      <div v-if="versionMerchantId" class="coverage-versions">
+        <div class="section-head">
+          <span class="mono">{{ versionMerchantId }}</span> 在本月的单据（共
+          {{ versions.length }} 份，最新在最前）
+        </div>
+        <el-table :data="versions" size="small" empty-text="这一户这个月该币种没有单据">
+          <el-table-column label="对账单号" min-width="170">
+            <template #default="{ row }">
+              <span class="mono">{{ row.id }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="净额" width="140">
+            <template #default="{ row }">
+              <span class="mono" :class="{ negative: row.netMinor < 0 }">{{
+                formatAmount(row.netMinor, row.currency)
+              }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="事件数" width="90">
+            <template #default="{ row }">{{ row.eventCount }}</template>
+          </el-table-column>
+          <el-table-column label="生成时间" width="170">
+            <template #default="{ row }">{{ formatTime(row.generatedAt) }}</template>
+          </el-table-column>
+          <el-table-column label="生成人" min-width="120">
+            <template #default="{ row }">{{ row.generatedBy || '-' }}</template>
+          </el-table-column>
+        </el-table>
+        <div class="hint">
+          同月同币种多份是冲红后补发的历史：旧的那份按 ADR 0100 保持原样，发给商户只发最上面这份。
+        </div>
+      </div>
       <div class="hint">
         覆盖是「此刻」的视图：缺失＝该出没出，多版本＝冲红补发过，额外＝没有资金流却有单。
         异常排在最前面，打开第一屏就是待办；它只读不落库，出单、冲红、补发都会让它跟着变。
+        缺失行可直接补出单（单户提交，结论会报四个计数，跳过即口径不一致），有单的行可看版本。
       </div>
     </el-dialog>
 
@@ -893,6 +949,12 @@ const batchResult = ref<SettlementMonthStatementBatchView | null>(null)
 const coverageVisible = ref(false)
 const coverageLoading = ref(false)
 const coverage = ref<SettlementMonthStatementCoverage | null>(null)
+/** 补出单进行中的商户号：同一时刻只放一个请求飞，其余行按钮禁用（ADR 0104）。 */
+const repairingMerchantId = ref('')
+/** 正在看版本的商户号；空表示没有展开任何一户。 */
+const versionMerchantId = ref('')
+const versions = ref<SettlementMonthStatementView[]>([])
+const versionsLoading = ref(false)
 
 const BATCH_STATUS_LABELS: Record<string, string> = {
   CREATED: '新建',
@@ -988,18 +1050,104 @@ async function openCoverage(): Promise<void> {
     ElMessage.warning('先选币种')
     return
   }
+  versionMerchantId.value = ''
+  versions.value = []
   coverageLoading.value = true
   try {
-    coverage.value = await getMonthStatementCoverage({
-      month: monthly.month,
-      currency: statementCurrency.value,
-      merchantId: monthly.merchantId ? monthly.merchantId.trim() : undefined
-    })
+    await refreshCoverage()
     coverageVisible.value = true
   } catch (error) {
     ElMessage.error(errorMessage(error))
   } finally {
     coverageLoading.value = false
+  }
+}
+
+/** 覆盖是「此刻」的视图，任何动作之后都要重拉，不能拿旧行改状态糊过去。 */
+async function refreshCoverage(): Promise<void> {
+  coverage.value = await getMonthStatementCoverage({
+    month: monthly.month,
+    currency: statementCurrency.value,
+    merchantId: monthly.merchantId ? monthly.merchantId.trim() : undefined
+  })
+  // 展开的那一户可能已经不在表里，收起，避免看到别的月的版本
+  if (versionMerchantId.value) {
+    const stillThere = (coverage.value?.rows ?? []).some(
+      (row) => row.merchantId === versionMerchantId.value
+    )
+    if (!stillThere) {
+      versionMerchantId.value = ''
+      versions.value = []
+    }
+  }
+}
+
+/**
+ * 补出单（ADR 0104）：走批量端点、只带这一户，与一次真正的批量出单同一段代码、同一份四态结论。
+ * `skipped` 不是成功：它说明批量口径下这户此刻没有可出账净额，与覆盖表的 MISSING 打架，是口径漂移信号。
+ */
+async function repairCoverageRow(
+  row: SettlementMonthStatementCoverage['rows'][number]
+): Promise<void> {
+  if (!coverage.value) {
+    return
+  }
+  repairingMerchantId.value = row.merchantId
+  try {
+    const result = await generateMonthStatementBatch({
+      month: coverage.value.month,
+      currency: coverage.value.currency,
+      merchantIds: [row.merchantId]
+    })
+    if (result.failed > 0) {
+      ElMessage.error(`补出单失败 ${result.failed} 户：${row.merchantId} —— 先看单据列表里的原因`)
+    } else if (result.skipped > 0) {
+      ElMessage.warning(
+        `${row.merchantId} 在批量口径下没有可出账的净额（跳过 ${result.skipped}）：「缺失」与批量口径不一致，先看月报`
+      )
+    } else if (result.created > 0) {
+      ElMessage.success(`${row.merchantId} 已出单（新建 ${result.created}）`)
+    } else {
+      ElMessage.success(`${row.merchantId} 已有该月单据（复用 ${result.reused}）`)
+    }
+    await Promise.all([loadMonthStatements(), refreshCoverage()])
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    repairingMerchantId.value = ''
+  }
+}
+
+/**
+ * 看版本（ADR 0104）：在覆盖对话框内就地展开这户该月该币种的全部单据，再点同一户收起。
+ * 不跳去月报抽屉的单据列表——那里的筛选器绑着月报视图，改它会连带把月报也改了。
+ */
+async function toggleCoverageVersions(
+  row: SettlementMonthStatementCoverage['rows'][number]
+): Promise<void> {
+  if (versionMerchantId.value === row.merchantId) {
+    versionMerchantId.value = ''
+    versions.value = []
+    return
+  }
+  if (!coverage.value) {
+    return
+  }
+  versionMerchantId.value = row.merchantId
+  versions.value = []
+  versionsLoading.value = true
+  try {
+    versions.value = await listMonthStatements({
+      merchantId: row.merchantId,
+      month: coverage.value.month,
+      currency: coverage.value.currency,
+      limit: coverage.value.rows.length + 20
+    })
+  } catch (error) {
+    versionMerchantId.value = ''
+    ElMessage.error(errorMessage(error))
+  } finally {
+    versionsLoading.value = false
   }
 }
 
@@ -1279,6 +1427,12 @@ onMounted(load)
 
 .batch-reused {
   color: var(--el-text-color-regular);
+}
+
+.coverage-versions {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--el-border-color);
 }
 
 .batch-skipped {

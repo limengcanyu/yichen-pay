@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -838,6 +838,73 @@ describe('SettlementListView', () => {
     expect(monthStatementBundleMock).toHaveBeenCalledWith('2026-12', 'CNY', undefined)
   })
 
+  const coverageView = {
+    month: '2026-12',
+    currency: 'CNY',
+    expected: 2,
+    covered: 1,
+    missing: 1,
+    multiVersion: 0,
+    extra: 0,
+    truncated: false,
+    rows: [
+      {
+        merchantId: 'MRC-B',
+        expected: true,
+        statementCount: 0,
+        latestStatementId: null,
+        latestNetMinor: null,
+        latestGeneratedAt: null,
+        status: 'MISSING'
+      },
+      {
+        merchantId: 'MRC-A',
+        expected: true,
+        statementCount: 2,
+        latestStatementId: 'MS-2',
+        latestNetMinor: 38000,
+        latestGeneratedAt: '2026-12-31T10:00:00Z',
+        status: 'MULTI_VERSION'
+      }
+    ]
+  }
+
+  const singleBatchResult = {
+    month: '2026-12',
+    currency: 'CNY',
+    requested: 1,
+    created: 1,
+    reused: 0,
+    skipped: 0,
+    failed: 0,
+    items: [
+      {
+        merchantId: 'MRC-B',
+        status: 'CREATED',
+        statementId: 'MS-9',
+        netMinor: 12000,
+        message: null
+      }
+    ]
+  }
+
+  async function openCoverageDialog(wrapper: ReturnType<typeof mountView>) {
+    monthlyMock.mockResolvedValue(monthlyView)
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '月报')!
+      .trigger('click')
+    await flushPromises()
+    await monthlyDrawer(wrapper)
+      .findAll('button')
+      .find((item) => item.text() === '出单覆盖')!
+      .trigger('click')
+    await flushPromises()
+    return wrapper
+      .findAllComponents({ name: 'ElDialog' })
+      .find((item) => item.props('title') === '出单覆盖')!
+  }
+
   it('出单覆盖：缺失排在前面，计数与状态文案一起给出', async () => {
     monthlyMock.mockResolvedValue(monthlyView)
     monthStatementCoverageMock.mockResolvedValue({
@@ -896,6 +963,100 @@ describe('SettlementListView', () => {
     expect(dialog.text()).toContain('已覆盖 1')
     expect(dialog.text()).toContain('MRC-B')
     expect(dialog.text()).toContain('缺失')
+  })
+
+  it('缺失行补出单：按单户提交，回来后覆盖表与单据列表都重拉', async () => {
+    monthStatementCoverageMock.mockResolvedValue(coverageView)
+    monthStatementBatchMock.mockResolvedValue(singleBatchResult)
+    const wrapper = mountView()
+    await flushPromises()
+    const dialog = await openCoverageDialog(wrapper)
+    const coverageCalls = monthStatementCoverageMock.mock.calls.length
+    const listCalls = monthStatementListMock.mock.calls.length
+
+    await dialog
+      .findAll('button')
+      .find((item) => item.text() === '补出单')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementBatchMock).toHaveBeenCalledWith({
+      month: '2026-12',
+      currency: 'CNY',
+      merchantIds: ['MRC-B']
+    })
+    // 覆盖是此刻的视图：动作之后必须重拉，两个都刷新
+    expect(monthStatementCoverageMock.mock.calls.length).toBe(coverageCalls + 1)
+    expect(monthStatementListMock.mock.calls.length).toBe(listCalls + 1)
+  })
+
+  it('补出单被批量口径跳过时给 warning：这是口径不一致的信号', async () => {
+    monthStatementCoverageMock.mockResolvedValue(coverageView)
+    monthStatementBatchMock.mockResolvedValue({
+      ...singleBatchResult,
+      created: 0,
+      skipped: 1,
+      items: [
+        {
+          merchantId: 'MRC-B',
+          status: 'SKIPPED',
+          statementId: null,
+          netMinor: null,
+          message: '该月该币种没有净额大于 0 的批次'
+        }
+      ]
+    })
+    const warning = vi.spyOn(ElMessage, 'warning')
+    const success = vi.spyOn(ElMessage, 'success')
+    const wrapper = mountView()
+    await flushPromises()
+    const dialog = await openCoverageDialog(wrapper)
+
+    await dialog
+      .findAll('button')
+      .find((item) => item.text() === '补出单')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(warning).toHaveBeenCalled()
+    expect(String(warning.mock.calls.at(-1)?.[0])).toContain('不一致')
+    expect(success).not.toHaveBeenCalled()
+  })
+
+  it('看版本就地展开该户单据，再点同一户收起，不动月报筛选器', async () => {
+    monthStatementCoverageMock.mockResolvedValue(coverageView)
+    monthStatementListMock.mockResolvedValue([
+      { ...monthStatement, id: 'MS-2', netMinor: 38000 },
+      { ...monthStatement, id: 'MS-1', netMinor: 0 }
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+    const dialog = await openCoverageDialog(wrapper)
+    const monthlyCalls = monthlyMock.mock.calls.length
+
+    await dialog
+      .findAll('button')
+      .find((item) => item.text() === '看版本')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(monthStatementListMock).toHaveBeenLastCalledWith({
+      merchantId: 'MRC-A',
+      month: '2026-12',
+      currency: 'CNY',
+      limit: coverageView.rows.length + 20
+    })
+    expect(dialog.text()).toContain('MS-2')
+    expect(dialog.text()).toContain('共 2 份')
+    // 月报筛选器不动：看版本是局部动作
+    expect(monthlyMock.mock.calls.length).toBe(monthlyCalls)
+
+    await dialog
+      .findAll('button')
+      .find((item) => item.text() === '收起')!
+      .trigger('click')
+    await flushPromises()
+    expect(dialog.text()).not.toContain('共 2 份')
   })
 
   it('出单覆盖只给管理员：商户用户在月报里看不到这个按钮', async () => {
