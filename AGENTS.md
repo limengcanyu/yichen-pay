@@ -114,6 +114,7 @@
 | M76 | 人工介入的效果回看 | ✅ 已完成（M76） |
 | M77 | 悬置单的人工结案标记 | ✅ 已完成（M77） |
 | M78 | 人工结案台账 | ✅ 已完成（M78） |
+| M79 | 终局结案退出自动重放 | ✅ 已完成（M79） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -878,6 +879,27 @@ M8-M19 摘要：
   重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
+
+- M79 终局结案退出自动重放（ADR 0121）：M77/M78 把「人怎么想」记全了，但后台不知道人做过判断——
+  四条自动重放/回查的候选 SQL 只认单据状态，于是人标完 `CHANNEL_ABSENT` / `MANUAL_SETTLED` 后 Job 仍会把
+  同一张单拾起来：轻则白折腾渠道，重则 `MANUAL_SETTLED` 被用原单号再扣/再退一次（幂等键 24 小时窗口外
+  就是一次真实资金动作）。**按结论分级，不落列**：`ManualReviewConclusions`（app 根包）承载四个字面量 +
+  `TERMINAL = [CHANNEL_ABSENT, MANUAL_SETTLED]` + `isTerminal`；`CHANNEL_CONFIRMED` 与 `OTHER` 保留重放
+  （幂等、能让本地收敛，收敛后 M78 台账的 `activeSettled` 才会计到）。四条候选各加
+  `NOT EXISTS (SELECT 1 FROM manual_review mr WHERE mr.target_type = ... AND mr.target_id = <单表>.id
+  AND mr.revoked_at IS NULL AND mr.conclusion IN (:terminal))`：`JdbcRefundOrderRepository.findStaleProcessing`、
+  `JdbcPaymentOrderRepository.findUnknownCharges` / `findParkedUnknownCharges` / `findRecoverablePayments`；
+  条件用参数传 `TERMINAL`，不在四处写字面量（漏改一个不会报错）。**撤销即恢复**：`revoked_at` 非空后条件
+  不成立，单据自然回候选集，不需要补偿任务。`core.port` 接口签名不变（判定是仓储内部的事）。积压计数
+  （`countUnknownChargesBefore` / `countByStatus`）刻意不加过滤——它们度量「还有多少单在等」，结案一变就掉
+  会让看板误以为悬置真的少了；表达「人已处理」的数字是 M77 的 `unreviewed` 系列与 M78 台账两数，不造第三个口径。
+  台账 `ManualReviewLogRow` 加 `stopsRetry`（`STOPS_RETRY = (mr.revoked_at IS NULL AND mr.conclusion IN
+  (:terminal))`，`list()` 里 `params.put("terminal", TERMINAL)`，count 语句不带该参数），前端结论列显示
+  「已停自动重放 / 参与自动重放」两个 `el-tag`，`ManualReviewAction.vue` 对话框按选中结论显示后果（终局红字）；
+  成功提示按结论区分。测试 `ManualReviewStopsRetryIntegrationTest` 3 例（终局退款退出候选且撤销回归、
+  观察性结论不阻断、支付悬置与扣款未知同退且积压计数不变）+ M78 台账 3 条 `stopsRetry` 断言 +
+  `ManualReviewAction.spec.ts` 3 例 + `ManualReviewLogView.spec.ts` +1。表结构零改动，openapi 只在
+  `ManualReviewLogRow` 加一个必填布尔（`paths` 仍 116）
 
 - M78 人工结案台账（ADR 0120）：M77 把结案做成了「写得进去」的记号，但三处列表都按单据组织，
   只显示当前生效那条，于是三个问题无人能答——上周谁把哪些单结掉了（跨跑道跨时间检索）、结完之后单据

@@ -5298,7 +5298,7 @@ components:
         结案台账的一行（ADR 0120）：结案本体 + 撤销三列 + 单据当前状态。
         `stillStuck` 由服务端按单据状态算（支付 `PAYING`、退款 `PROCESSING`）；
         单据行缺失时 `orderStatus` / `amountMinor` / `currency` / `merchantId` 为 null，行本身照常返回。
-      required: [id, targetType, targetId, conclusion, actor, createdAt, revoked, stillStuck]
+      required: [id, targetType, targetId, conclusion, actor, createdAt, revoked, stillStuck, stopsRetry]
       properties:
         id:
           type: string
@@ -5341,6 +5341,11 @@ components:
         stillStuck:
           type: boolean
           description: 单据是否仍停在对应跑道的未完成状态
+        stopsRetry:
+          type: boolean
+          description: |
+            这条结案是否让单据退出了后台自动重放（ADR 0121）：生效 + 终局结论
+            （`CHANNEL_ABSENT` / `MANUAL_SETTLED`）。撤销后同一行变回 false，撤销即恢复重放。
         amountMinor:
           type: integer
           format: int64

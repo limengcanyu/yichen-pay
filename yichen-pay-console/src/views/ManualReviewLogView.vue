@@ -88,9 +88,15 @@
             <div v-if="row.merchantId" class="cell-sub mono">{{ row.merchantId }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="结论" width="130">
+        <el-table-column label="结论" width="140">
           <template #default="{ row }">
             <span class="conclusion-pill">{{ conclusionLabel(row.conclusion) }}</span>
+            <div v-if="row.stopsRetry" class="cell-sub">
+              <el-tag size="small" type="danger" effect="plain">已停自动重放</el-tag>
+            </div>
+            <div v-else class="cell-sub">
+              <el-tag size="small" type="info" effect="plain">参与自动重放</el-tag>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="备注" min-width="180">

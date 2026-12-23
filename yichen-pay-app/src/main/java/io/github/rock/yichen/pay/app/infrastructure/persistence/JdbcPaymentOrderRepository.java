@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
+import io.github.rock.yichen.pay.app.ManualReviewConclusions;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.PaymentOrder;
@@ -17,6 +18,17 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
+
+    /**
+     * 终局结案的单退出自动重放候选（ADR 0121）：{@code CHANNEL_ABSENT} / {@code MANUAL_SETTLED}
+     * 都意味着人已判定这张单不该再由系统自动碰。撤销写 {@code revoked_at} 后条件不成立，
+     * 该单自然回到候选集，不需要补偿任务。
+     *
+     * <p>拼接用普通字符串：文本块会吃掉行尾空白，{@code AND } 与下一段会粘在一起（M78 踩过）。</p>
+     */
+    private static final String NOT_TERMINALLY_REVIEWED = " AND NOT EXISTS (SELECT 1 FROM manual_review mr"
+            + " WHERE mr.target_type = 'PAYMENT' AND mr.target_id = payment_order.id"
+            + " AND mr.revoked_at IS NULL AND mr.conclusion IN (:terminal))";
 
     private final JdbcClient jdbc;
 
@@ -121,11 +133,15 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
                           AND status = 'PAYING'
                           AND updated_at >= :after
                           AND updated_at <= :before
-                        ORDER BY updated_at
-                        LIMIT :limit
-                        """)
+                        """
+                                + NOT_TERMINALLY_REVIEWED
+                                + """
+                          ORDER BY updated_at
+                          LIMIT :limit
+                          """)
                 .param("after", Timestamp.from(updatedAtOrAfter))
                 .param("before", Timestamp.from(updatedAtOrBefore))
+                .param("terminal", ManualReviewConclusions.TERMINAL)
                 .param("limit", limit)
                 .query((rs, rowNum) -> map(rs))
                 .list();
@@ -139,10 +155,14 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
                         WHERE invoice_id IS NOT NULL
                           AND status = 'PAYING'
                           AND updated_at <= :before
-                        ORDER BY updated_at
-                        LIMIT :limit
-                        """)
+                        """
+                                + NOT_TERMINALLY_REVIEWED
+                                + """
+                          ORDER BY updated_at
+                          LIMIT :limit
+                          """)
                 .param("before", Timestamp.from(updatedAtBefore))
+                .param("terminal", ManualReviewConclusions.TERMINAL)
                 .param("limit", limit)
                 .query((rs, rowNum) -> map(rs))
                 .list();
@@ -170,11 +190,15 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
                           AND provider IS NOT NULL
                           AND updated_at <= :before
                           AND updated_at > :after
-                        ORDER BY updated_at
-                        LIMIT :limit
-                        """)
+                        """
+                                + NOT_TERMINALLY_REVIEWED
+                                + """
+                          ORDER BY updated_at
+                          LIMIT :limit
+                          """)
                 .param("before", Timestamp.from(updatedAtOrBefore))
                 .param("after", Timestamp.from(updatedAtOrAfter))
+                .param("terminal", ManualReviewConclusions.TERMINAL)
                 .param("limit", limit)
                 .query((rs, rowNum) -> map(rs))
                 .list();

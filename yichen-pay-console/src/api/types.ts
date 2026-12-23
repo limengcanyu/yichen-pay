@@ -384,6 +384,8 @@ export interface ManualReviewLogRow {
   revokeReason?: string | null
   orderStatus?: string | null
   stillStuck: boolean
+  /** 这条结案是否让单据退出后台自动重放（生效 + 终局结论，ADR 0121）。 */
+  stopsRetry: boolean
   amountMinor?: number | null
   currency?: string | null
   merchantId?: string | null

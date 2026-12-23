@@ -717,6 +717,8 @@ public final class ConsoleViews {
             String revokeReason,
             String orderStatus,
             boolean stillStuck,
+            /** 这条结案是否让单据退出了后台自动重放（生效 + 终局结论，ADR 0121）。 */
+            boolean stopsRetry,
             Long amountMinor,
             String currency,
             String merchantId) {}

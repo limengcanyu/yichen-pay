@@ -112,12 +112,14 @@ class ConsoleManualReviewLogIntegrationTest extends AbstractPostgresIntegrationT
         assertEquals("CNY", newest.get("currency"));
         assertEquals(MERCHANT_ID, newest.get("merchantId"), "退款行的商户沿支付单归属");
         assertEquals(Boolean.FALSE, newest.get("revoked"));
+        assertEquals(Boolean.TRUE, newest.get("stopsRetry"), "CHANNEL_ABSENT 是终局结论，单据退出自动重放（ADR 0121）");
 
         Map<String, Object> older = items.get(1);
         assertEquals("PAYMENT", older.get("targetType"));
         assertEquals(paymentId, older.get("targetId"));
         assertEquals("PAYING", older.get("orderStatus"));
         assertEquals(Boolean.TRUE, older.get("stillStuck"));
+        assertEquals(Boolean.FALSE, older.get("stopsRetry"), "CHANNEL_CONFIRMED 保留重放，等本地收敛");
     }
 
     @Test
@@ -145,6 +147,7 @@ class ConsoleManualReviewLogIntegrationTest extends AbstractPostgresIntegrationT
         assertEquals(Boolean.TRUE, revoked.get("revoked"));
         assertEquals("核错了", revoked.get("revokeReason"));
         assertEquals("admin", revoked.get("revokedBy"));
+        assertEquals(Boolean.FALSE, revoked.get("stopsRetry"), "撤销后同一行不再显示「已停自动重放」");
     }
 
     @Test

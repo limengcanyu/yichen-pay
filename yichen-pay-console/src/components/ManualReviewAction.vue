@@ -25,6 +25,9 @@
                 :value="item.value"
               />
             </el-select>
+            <div class="conclusion-effect" :class="{ terminal: stopsRetry }">
+              {{ conclusionEffect }}
+            </div>
           </el-form-item>
           <el-form-item label="备注">
             <el-input
@@ -70,13 +73,41 @@ const props = defineProps<{
 
 const emit = defineEmits<{ changed: [] }>()
 
-/** 四值结论（ADR 0119）：后端只给枚举，人话与配色在展示层。 */
+/**
+ * 四值结论（ADR 0119 / ADR 0121）：后端只给枚举，人话、配色与**对自动重放的影响**在展示层。
+ *
+ * <p>「影响」不能省：`CHANNEL_ABSENT` / `MANUAL_SETTLED` 会让这张单退出后台重放，运营必须知道
+ * 自己按下去的是「停止自动处理」，不是「让告警闭嘴」。</p>
+ */
 const CONCLUSION_OPTIONS = [
-  { value: 'CHANNEL_CONFIRMED', label: '渠道已确认', tone: 'success' as const },
-  { value: 'CHANNEL_ABSENT', label: '渠道查无此笔', tone: 'warning' as const },
-  { value: 'MANUAL_SETTLED', label: '线下已了结', tone: 'primary' as const },
-  { value: 'OTHER', label: '其他', tone: 'info' as const }
+  {
+    value: 'CHANNEL_CONFIRMED',
+    label: '渠道已确认',
+    tone: 'success' as const,
+    effect: '渠道侧确实受理了，单据仍参与自动重放，回写后本地会自己收敛'
+  },
+  {
+    value: 'CHANNEL_ABSENT',
+    label: '渠道查无此笔',
+    tone: 'warning' as const,
+    effect: '终局：单据退出后台自动重放，之后需要人工推平账；撤销结案可恢复'
+  },
+  {
+    value: 'MANUAL_SETTLED',
+    label: '线下已了结',
+    tone: 'primary' as const,
+    effect: '终局：单据退出后台自动重放，避免系统用原单再扣款/再退款一次'
+  },
+  {
+    value: 'OTHER',
+    label: '其他',
+    tone: 'info' as const,
+    effect: '信息不足的兜底，单据仍参与自动重放；尽量选更具体的结论'
+  }
 ]
+
+/** 会停掉自动重放的结论，与后端 `ManualReviewConclusions.TERMINAL` 同源。 */
+const TERMINAL_CONCLUSIONS = ['CHANNEL_ABSENT', 'MANUAL_SETTLED']
 
 const visible = ref(false)
 const marking = ref(false)
@@ -91,6 +122,12 @@ function labelOf(value: string): string {
 function toneOf(value: string): 'success' | 'info' | 'warning' | 'primary' {
   return CONCLUSION_OPTIONS.find((item) => item.value === value)?.tone ?? 'info'
 }
+
+const stopsRetry = computed(() => TERMINAL_CONCLUSIONS.includes(conclusion.value))
+
+const conclusionEffect = computed(
+  () => CONCLUSION_OPTIONS.find((item) => item.value === conclusion.value)?.effect ?? ''
+)
 
 const tooltip = computed(() => {
   const review = props.review
@@ -110,7 +147,11 @@ async function mark(): Promise<void> {
     } else {
       await markRefundReviewed(props.targetId, payload)
     }
-    ElMessage.success('已标记结案，单据状态未改')
+    ElMessage.success(
+      stopsRetry.value
+        ? '已标记结案，该单退出后台自动重放（撤销结案可恢复）'
+        : '已标记结案，单据状态未改，仍参与自动重放'
+    )
     visible.value = false
     note.value = ''
     emit('changed')
@@ -166,6 +207,17 @@ async function revoke(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.conclusion-effect {
+  margin-top: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.conclusion-effect.terminal {
+  color: var(--el-color-danger);
 }
 
 .dialog-body .hint {

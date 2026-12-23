@@ -40,6 +40,7 @@ const stuckRow = {
   revokeReason: null,
   orderStatus: 'PAYING',
   stillStuck: true,
+  stopsRetry: false,
   amountMinor: 19900,
   currency: 'CNY',
   merchantId: 'MRC-A'
@@ -54,6 +55,7 @@ const settledRow = {
   note: '线下已退',
   orderStatus: 'SUCCEEDED',
   stillStuck: false,
+  stopsRetry: true,
   amountMinor: 4500
 }
 
@@ -95,6 +97,18 @@ describe('ManualReviewLogView', () => {
     expect(text).toContain('渠道已处理')
     expect(text).toContain('线下已结')
     expect(text).toContain('渠道已收，等对账')
+    expect(text).toContain('参与自动重放')
+    expect(text).toContain('已停自动重放')
+  })
+
+  it('只有终局结案的行标「已停自动重放」，观察性结论标「参与自动重放」', async () => {
+    listMock.mockResolvedValue(page([stuckRow, settledRow]))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const badges = wrapper.findAll('.el-tag').map((tag) => tag.text())
+    expect(badges.filter((text) => text === '已停自动重放')).toHaveLength(1)
+    expect(badges.filter((text) => text === '参与自动重放')).toHaveLength(1)
   })
 
   it('按结案状态筛选后带 status 重新查询，并回到第一页', async () => {

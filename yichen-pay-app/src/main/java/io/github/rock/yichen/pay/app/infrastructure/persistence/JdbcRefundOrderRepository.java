@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.infrastructure.persistence;
 
+import io.github.rock.yichen.pay.app.ManualReviewConclusions;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
 import io.github.rock.yichen.pay.core.payment.RefundOrder;
@@ -17,6 +18,14 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcRefundOrderRepository implements RefundOrderRepository {
+
+    /**
+     * 终局结案的单退出卡单重放候选（ADR 0121）：渠道确认无此单、或线下已另行退款时，
+     * 每 60 秒再发一次只会白折腾渠道，甚至重复退款。撤销后条件不成立，该单自然回到候选集。
+     */
+    private static final String NOT_TERMINALLY_REVIEWED = " AND NOT EXISTS (SELECT 1 FROM manual_review mr"
+            + " WHERE mr.target_type = 'REFUND' AND mr.target_id = refund_order.id"
+            + " AND mr.revoked_at IS NULL AND mr.conclusion IN (:terminal))";
 
     private final JdbcClient jdbc;
 
@@ -101,10 +110,14 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
                         """
                         SELECT * FROM refund_order
                         WHERE status = 'PROCESSING' AND updated_at < :before
-                        ORDER BY updated_at
-                        LIMIT :limit
-                        """)
+                        """
+                                + NOT_TERMINALLY_REVIEWED
+                                + """
+                          ORDER BY updated_at
+                          LIMIT :limit
+                          """)
                 .param("before", Timestamp.from(updatedBefore))
+                .param("terminal", ManualReviewConclusions.TERMINAL)
                 .param("limit", limit)
                 .query((rs, rowNum) -> map(rs))
                 .list();

@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.ManualReviewConclusions;
 import java.time.Clock;
 import java.util.NoSuchElementException;
 import java.util.Set;
@@ -27,9 +28,8 @@ public class ManualReviewService {
     /** {@code manual_review.target_type}：退款单。 */
     public static final String TARGET_REFUND = "REFUND";
 
-    /** 结论枚举，与 V34 的 {@code ck_manual_review_conclusion} 同源。 */
-    private static final Set<String> CONCLUSIONS =
-            Set.of("CHANNEL_CONFIRMED", "CHANNEL_ABSENT", "MANUAL_SETTLED", "OTHER");
+    /** 结论枚举，与 V34 的 {@code ck_manual_review_conclusion} 同源，语义见 ADR 0121。 */
+    private static final Set<String> CONCLUSIONS = ManualReviewConclusions.ALL;
 
     private static final int NOTE_MAX = 512;
     private static final String PAYMENT_STALLED = "PAYING";

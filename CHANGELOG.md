@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M79 终局结案退出自动重放（ADR 0121）：M77/M78 让「人怎么想」记全了，但后台不知道人做过判断——
+  四条自动重放/回查的候选 SQL 只认单据状态，标完 `CHANNEL_ABSENT` / `MANUAL_SETTLED` 后 Job 仍会把同一张单
+  拾起来：轻则白折腾渠道，重则 `MANUAL_SETTLED` 被用原单号再发一次扣款/退款（幂等键 24 小时窗口外
+  就是一次真实资金动作）。现在四条候选（`findStaleProcessing`、`findUnknownCharges`、
+  `findParkedUnknownCharges`、`findRecoverablePayments`）各加
+  `NOT EXISTS (... revoked_at IS NULL AND conclusion IN (:terminal))`，终局结论集合收敛到
+  `ManualReviewConclusions.TERMINAL` 一处，SQL 用参数传而非字面量。**按结论分级**：`CHANNEL_CONFIRMED`
+  与 `OTHER` 保留重放（幂等、能让本地收敛）；**撤销即恢复**，不需要补偿任务。表结构零改动（不落
+  `stop_retry` 列，避免两处口径）；积压计数刻意不加过滤。台账 `ManualReviewLogRow` 新增 `stopsRetry`，
+  前端结论列给「已停自动重放 / 参与自动重放」徽标，结案对话框逐个结论写明后果
 - M78 人工结案台账（ADR 0120）：M77 写的结案记录只有三处列表行内可见，回答不了「上周谁把哪些单结掉了、
   结论分布如何」「结完之后单据到底收敛了没有」「撤销过的还能不能查到」。新增 `GET /api/console/manual-reviews`
   按**结案记录**分页（`targetType` / `conclusion` / `status` / `from`–`to` / `merchantId` 过滤），一行把结案本体、

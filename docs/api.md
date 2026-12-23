@@ -66,7 +66,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/payments/{paymentId}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/refunds/{refundId}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
-| `GET` | `/api/console/manual-reviews?targetType=&status=&conclusion=&from=&to=` | 人工结案台账：按结案记录分页，一行带出单据当前状态与撤销信息（`status` 指结案是否生效，不是单据状态） |
+| `GET` | `/api/console/manual-reviews?targetType=&status=&conclusion=&from=&to=` | 人工结案台账：按结案记录分页，一行带出单据当前状态、撤销信息与 `stopsRetry`（`status` 指结案是否生效，不是单据状态） |
 | `GET` | `/api/console/manual-reviews/summary` | 台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛 |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
 | `GET` | `/api/console/reconciliation/batches?bizDate=&provider=` | 批次按单个业务日 / 渠道收窄（趋势柱下钻、定位单渠道批次） |
@@ -179,7 +179,19 @@ Swagger Editor、Postman 或 Apifox 调试。
   处理，避免前端拼错整页 400。汇总给四个数（`GET .../summary`）：`active` / `revoked` /
   `activeStuck`（生效但单据仍未收敛）/ `activeSettled`（生效且已走出未完成状态）。后两个数是
   「结案有没有用」：`activeStuck` 高说明渠道确实没结果，该去推对账侧平账；`activeSettled` 高说明结案按得太早。
-  单据行缺失时后几个字段为空但行照常返回（历史视图不因清理而报错）；只读不写审计，撤销复用 M77 的端点
+  单据行缺失时后几个字段为空但行照常返回（历史视图不因清理而报错）；只读不写审计，撤销复用 M77 的端点。
+  每行另给 `stopsRetry`：这条结案是否让单据退出了后台自动重放，见下条
+- 终局结案退出自动重放（ADR 0121）：结案原先只是记号，四条自动重放/回查的候选 SQL 只认单据状态，
+  于是人标完 `CHANNEL_ABSENT` / `MANUAL_SETTLED` 后 Job 仍会把同一张单拾起来——白折腾渠道，更糟的是
+  `MANUAL_SETTLED` 会被用原单号再发一次扣款/退款（幂等键有 24 小时窗口，窗口外就是一次真实请求）。
+  现在四条候选（退款卡单 `findStaleProcessing`、扣款未知窗口内 `findUnknownCharges` 与窗口外
+  `findParkedUnknownCharges`、普通支付悬置 `findRecoverablePayments`）各加一个
+  `NOT EXISTS (... revoked_at IS NULL AND conclusion IN ('CHANNEL_ABSENT','MANUAL_SETTLED'))`。
+  **按结论分级，不落列**：`CHANNEL_CONFIRMED` 与 `OTHER` 保留重放（幂等，能让本地收敛）；
+  **撤销即恢复**（`revoked_at` 非空，条件不成立，该单自然回到候选集），不需要补偿任务。
+  积压计数（`countUnknownChargesBefore` / `countByStatus`）刻意不加这个过滤——它们度量「还有多少单在等」，
+  结案一变就掉会让看板误以为悬置真的少了。前端台账结论列给「已停自动重放 / 参与自动重放」徽标，
+  结案对话框逐个结论写明后果
 - 客观量与动作量分开（ADR 0119）：三个悬置 Gauge 都保留了原来的客观量（`yichen_payments_recover_parked`、
   `yichen_billing_charge_unknown_parked`、`yichen_refund_processing_oldest_seconds`），另增
   `yichen_payments_recover_unreviewed`、`yichen_billing_charge_unknown_unreviewed`、

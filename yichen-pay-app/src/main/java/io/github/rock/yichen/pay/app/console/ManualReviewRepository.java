@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.ManualReviewConclusions;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -151,6 +152,9 @@ public class ManualReviewRepository {
     /** 单据是否仍停在对应跑道的未完成状态；支付 {@code PAYING}、退款 {@code PROCESSING}。 */
     private static final String STILL_STUCK = "COALESCE(po.status = 'PAYING', ro.status = 'PROCESSING', false)";
 
+    /** 这条结案是否让单据退出后台自动重放：生效 + 终局结论（ADR 0121）。 */
+    private static final String STOPS_RETRY = "(mr.revoked_at IS NULL AND mr.conclusion IN (:terminal))";
+
     private static final String LOG_COLUMNS =
             """
             SELECT mr.id, mr.target_type, mr.target_id, mr.conclusion, mr.note, mr.actor, mr.created_at,
@@ -162,7 +166,11 @@ public class ManualReviewRepository {
                      AS still_stuck,
                    COALESCE(po.amount_minor, ro.amount_minor) AS amount_minor,
                    COALESCE(po.currency, ro.currency) AS currency,
-                   COALESCE(po.merchant_id, rp.merchant_id) AS merchant_id
+                   COALESCE(po.merchant_id, rp.merchant_id) AS merchant_id,
+                   """
+                    + STOPS_RETRY
+                    + """
+                     AS stops_retry
             """;
 
     /**
@@ -183,6 +191,8 @@ public class ManualReviewRepository {
                 .single();
         params.put("limit", size);
         params.put("offset", (long) page * size);
+        // 只有投影用到终局结论集合；count 不需要，放在这里加，避免给计数语句塞多余参数
+        params.put("terminal", ManualReviewConclusions.TERMINAL);
         List<ConsoleViews.ManualReviewLogRow> items = jdbc.sql(LOG_COLUMNS
                         + LOG_FROM
                         + where
@@ -278,6 +288,7 @@ public class ManualReviewRepository {
                 rs.getString("revoke_reason"),
                 rs.getString("order_status"),
                 rs.getBoolean("still_stuck"),
+                rs.getBoolean("stops_retry"),
                 amountMinor,
                 rs.getString("currency"),
                 rs.getString("merchant_id"));
