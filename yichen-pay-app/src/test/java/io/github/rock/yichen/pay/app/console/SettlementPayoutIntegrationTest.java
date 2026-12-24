@@ -86,6 +86,15 @@ class SettlementPayoutIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals("JE-SETTLE-" + batchId, settled.getBody().get("journalEntryNo"));
         assertTrue(settled.getBody().get("settledAt") != null);
 
+        // 归属：结算凭证的 subject_no 就是批次号（ADR 0132），按单取家族不再依赖 settlement_batch 反查
+        assertEquals(
+                batchId,
+                jdbc.sql("SELECT subject_no FROM journal_entry WHERE entry_no = :entryNo")
+                        .param("entryNo", "JE-SETTLE-" + batchId)
+                        .query(String.class)
+                        .single(),
+                "出账凭证必须带 subject_no");
+
         // 凭证本体：借 2201、贷 1101，金额都是净额 6_000
         List<Map<String, Object>> lines = jdbc.sql(
                         """

@@ -53,11 +53,17 @@ public interface LedgerPort {
 
     /**
      * @param entryNo 凭证号，人读前缀 + 业务单号（人工补账重复时带 {@code #n} 序号）
-     * @param subjectNo 归属的业务单号（ADR 0128）；结算等不属于业务单的凭证为空
+     * @param subjectNo 凭证归属的单据号（ADR 0128 / 0132）：支付单、退款单、结算批次号同列；
+     *     单据类型由 {@code entryNo} 前缀判断，不加独立的类型列
      */
     record JournalEntry(String entryNo, String subjectNo, List<LedgerLine> lines, Instant occurredAt) {
 
-        /** 不属于业务单的凭证（结算、冲销结算）用这个构造，{@code subjectNo} 留空。 */
+        /**
+         * 不带归属的构造，{@code subjectNo} 留空。
+         *
+         * <p>生产链路上六类凭证（支付、退款、人工补账、业务红冲、结算出账、结算冲红）都有归属，
+         * 结算凭证自 ADR 0132 起也写批次号，所以这个重载现在只服务「确实不属于任何单据」的场景与测试。</p>
+         */
         public JournalEntry(String entryNo, List<LedgerLine> lines, Instant occurredAt) {
             this(entryNo, null, lines, occurredAt);
         }

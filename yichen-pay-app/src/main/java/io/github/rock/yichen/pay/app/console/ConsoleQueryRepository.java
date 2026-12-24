@@ -1995,22 +1995,9 @@ public class ConsoleQueryRepository {
                             WHERE je.entry_no LIKE :refundLike AND ro.id IS NULL
                             GROUP BY je.entry_no, je.created_at
                             UNION ALL
+                            -- 结算出账（ADR 0132）：批次号优先读 subject_no，列空时回退剥凭证号
                             SELECT 'SETTLEMENT' AS order_type,
-                                   substring(je.entry_no FROM %3$d) AS order_id,
-                                   COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
-                                   MIN(jl.currency) AS currency,
-                                   je.created_at,
-                                   STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
-                            FROM journal_entry je
-                            LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
-                            LEFT JOIN settlement_batch sb ON sb.id = substring(je.entry_no FROM %3$d)
-                            WHERE je.entry_no LIKE :settleLike AND sb.id IS NULL
-                            GROUP BY je.entry_no, je.created_at
-                            UNION ALL
-                            -- 冲红凭证（ADR 0095）：批次要认领这张凭证才算数，否则「有人手工塞了一张冲红」
-                            -- 或「批次被删」都会留下一条没人解释的反向分录
-                            SELECT 'SETTLEMENT' AS order_type,
-                                   substring(je.entry_no FROM %4$d) AS order_id,
+                                   COALESCE(je.subject_no, substring(je.entry_no FROM %3$d)) AS order_id,
                                    COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
                                    MIN(jl.currency) AS currency,
                                    je.created_at,
@@ -2018,7 +2005,23 @@ public class ConsoleQueryRepository {
                             FROM journal_entry je
                             LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                             LEFT JOIN settlement_batch sb
-                                   ON sb.id = substring(je.entry_no FROM %4$d) AND sb.reversal_entry_no = je.entry_no
+                                   ON sb.id = COALESCE(je.subject_no, substring(je.entry_no FROM %3$d))
+                            WHERE je.entry_no LIKE :settleLike AND sb.id IS NULL
+                            GROUP BY je.entry_no, je.created_at
+                            UNION ALL
+                            -- 冲红凭证（ADR 0095）：批次要认领这张凭证才算数，否则「有人手工塞了一张冲红」
+                            -- 或「批次被删」都会留下一条没人解释的反向分录
+                            SELECT 'SETTLEMENT' AS order_type,
+                                   COALESCE(je.subject_no, substring(je.entry_no FROM %4$d)) AS order_id,
+                                   COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                                   MIN(jl.currency) AS currency,
+                                   je.created_at,
+                                   STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
+                            FROM journal_entry je
+                            LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                            LEFT JOIN settlement_batch sb
+                                   ON sb.id = COALESCE(je.subject_no, substring(je.entry_no FROM %4$d))
+                                  AND sb.reversal_entry_no = je.entry_no
                             WHERE je.entry_no LIKE :unsettleLike AND sb.id IS NULL
                             GROUP BY je.entry_no, je.created_at
                             UNION ALL

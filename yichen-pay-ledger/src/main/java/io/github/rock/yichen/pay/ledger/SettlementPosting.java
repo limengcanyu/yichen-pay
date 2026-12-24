@@ -17,6 +17,9 @@ import java.util.List;
  * <p>冲红（ADR 0095）是它的镜像：<b>借 {@code 1101} 渠道应收、贷 {@code 2201} 商户待结算</b>，
  * 把负债与资产都加回来。冲红用独立前缀 {@code JE-UNSETTLE-<批次号>}——它不能被结算链的前缀约定
  * 「{@code JE-SETTLE-} 后紧跟批次号」吞掉，否则查询端会剥出 {@code RV-<批次号>} 这种对不上的单号。</p>
+ *
+ * <p>{@code subject_no} 写批次号（ADR 0132）：结算批次也算「凭证归属的单据」，与支付单、退款单同列。
+ * 类型仍由凭证号前缀判断，不加 {@code subject_type}。</p>
  */
 public final class SettlementPosting {
 
@@ -32,6 +35,7 @@ public final class SettlementPosting {
         }
         return new LedgerPort.JournalEntry(
                 entryNo(settlementBatchId),
+                settlementBatchId,
                 List.of(
                         new LedgerPort.LedgerLine(
                                 ChartOfAccounts.MERCHANT_PAYABLE.code(), LedgerPort.Direction.DEBIT, amount),
@@ -47,6 +51,7 @@ public final class SettlementPosting {
         }
         return new LedgerPort.JournalEntry(
                 reversalEntryNo(settlementBatchId),
+                settlementBatchId,
                 List.of(
                         new LedgerPort.LedgerLine(
                                 ChartOfAccounts.CHANNEL_RECEIVABLE.code(), LedgerPort.Direction.DEBIT, amount),

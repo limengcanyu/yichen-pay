@@ -119,7 +119,7 @@
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
 | M83 | 账本视图承认人工凭证 | ✅ 已完成（M83-1 ADR 0125、M83-2 ADR 0126、M83-3 ADR 0127、M83-4 ADR 0128、M83-5 ADR 0129） |
-| M84 | 账本差异可处置 | 🟡 M84-1、M84-2 已完成（ADR 0130、0131） |
+| M84 | 账本差异可处置 | 🟡 M84-1、M84-2、M84-3 已完成（ADR 0130、0131、0132） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -902,6 +902,27 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M84-3 结算凭证纳入 `subject_no`（ADR 0132）：ADR 0128 让凭证身份落在 `subject_no` 上，结算出账
+  （`JE-SETTLE-`）与冲红（`JE-UNSETTLE-`）留空，理由是「批次号与业务单号不是一个体系」。留空的代价是
+  三处不一致：按单取家族对结算批次要另走 `settlement_batch.journal_entry_no` 反查；孤儿扫描只剩结算两支
+  还在 `substring` 剥号；读表的人看到空列会以为结算凭证没有归属。`SettlementPosting.settled/reversed`
+  改用带 `subjectNo` 的构造，值是批次号（凭证号不变，唯一索引与幂等不动），**这一列的语义放宽为
+  「凭证归属的单据号」**——单据类型由凭证号前缀与单据表判断，**不加 `subject_type`**：前缀有六种组合，
+  类型列就是一份必须与它保持同步的冗余枚举，漂移后果是「按错了表去 join」这类静默错误。
+  `LedgerPort.JournalEntry` 的 3 参构造保留但注释收紧（现在六类生产凭证都有归属）。
+  V37 `V37__backfill_settlement_subject.sql` 只回填 `subject_no IS NULL` 的行（`JE-SETTLE-` 10 字符
+  → `substring FROM 11`、`JE-UNSETTLE-` 12 字符 → `FROM 13`，与 V36 的 `length + 1` 写法一致），
+  可重复执行；回填**不校验**剥出的批次号是否还在——批次被删正是孤儿扫描要报的账。
+  孤儿扫描的结算两支（结算出账、结算冲红）改成与人工补账支同构的
+  `COALESCE(je.subject_no, substring(je.entry_no FROM %3$d/%4$d))`，`order_id` 与 `LEFT JOIN
+  settlement_batch sb ON sb.id = …` 同步改；**不动 join 的其余条件**（冲红支仍要求
+  `sb.reversal_entry_no = je.entry_no`，`settlement_batch.journal_entry_no` 仍是出账事实来源，两套口径并存）。
+  `findEntryNosBySubject(批次号)` 现在能取回一正一反两张，`manualEntrySequence` 对非 MANUAL 前缀返回 0
+  所以结算凭证混进家族列表不影响补账序号。测试：`SettlementPostingTest` +2 断言、`SettlementPayoutIntegrationTest`
+  与 `SettlementReversalIntegrationTest` 各 +1 断言落库、`SettlementEntrySubjectIntegrationTest` 5 例
+  （家族两张、出账孤儿列优先、冲红孤儿列优先、列空回退、批次在则不报）、
+  `JournalSubjectBackfillIntegrationTest` 2 例（直接执行迁移文件验回填与幂等，不抄 UPDATE）。
+  设计取舍见 `docs/adr/0132-settlement-entry-subject-no.md`
 - M84-2 巡检行的凭证下钻（ADR 0131）：动机是 ADR 0129 的已知限制写着「需要下钻时走
   `/api/console/ledger/entries/{entryNo}`」，而**该端点从未存在**（`/api/console/ledger/entries/*` 只有
   `POST .../reverse`），等于把限制记在一张不存在的门牌上。`LedgerIntegrityFinding` 加 `entryNos`，

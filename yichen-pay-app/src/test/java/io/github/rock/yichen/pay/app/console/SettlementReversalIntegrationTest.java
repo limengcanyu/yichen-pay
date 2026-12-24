@@ -82,6 +82,15 @@ class SettlementReversalIntegrationTest extends AbstractPostgresIntegrationTest 
         assertTrue(reversed.getBody().get("reversedAt") != null);
         assertEquals("JE-SETTLE-" + batchId, reversed.getBody().get("journalEntryNo"), "原结算凭证号保留：冲红不删历史，只是再加一张反向凭证");
 
+        // 冲红也带批次号（ADR 0132）：出账与冲红同属一个批次，家族里两张凭证
+        assertEquals(
+                batchId,
+                jdbc.sql("SELECT subject_no FROM journal_entry WHERE entry_no = :entryNo")
+                        .param("entryNo", "JE-UNSETTLE-" + batchId)
+                        .query(String.class)
+                        .single(),
+                "冲红凭证必须跟随出账写批次号");
+
         // 反向凭证：借 1101、贷 2201，金额仍是净额 6_000
         List<Map<String, Object>> lines = jdbc.sql(
                         """

@@ -21,6 +21,7 @@ class SettlementPostingTest {
                 SettlementPosting.settled("STL-1", Money.ofMinor(31000, CNY), Instant.parse("2026-12-22T02:00:00Z"));
 
         assertEquals("JE-SETTLE-STL-1", entry.entryNo());
+        assertEquals("STL-1", entry.subjectNo(), "结算凭证的 subject_no 写批次号（ADR 0132），按单取家族才能取到它");
         assertEquals(2, entry.lines().size());
         assertEquals(
                 ChartOfAccounts.MERCHANT_PAYABLE.code(), entry.lines().get(0).accountCode());
@@ -47,6 +48,7 @@ class SettlementPostingTest {
                 SettlementPosting.reversed("STL-1", Money.ofMinor(31000, CNY), Instant.parse("2026-12-22T03:00:00Z"));
 
         assertEquals("JE-UNSETTLE-STL-1", entry.entryNo(), "冲红不能落进 JE-SETTLE- 前缀，否则剥不出批次号");
+        assertEquals("STL-1", entry.subjectNo(), "冲红与出账同属一个批次，subject_no 必须一致");
         assertEquals(
                 ChartOfAccounts.CHANNEL_RECEIVABLE.code(), entry.lines().get(0).accountCode());
         assertEquals(LedgerPort.Direction.DEBIT, entry.lines().get(0).direction());
