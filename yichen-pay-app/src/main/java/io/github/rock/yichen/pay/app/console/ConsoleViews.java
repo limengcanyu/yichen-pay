@@ -478,6 +478,13 @@ public final class ConsoleViews {
              * 已由上面两个金额字段给出，剩下的信息是「差几条、差在哪」，塞不进枚举名。</p>
              */
             String detail,
+            /**
+             * 多余的那张凭证号，只在 {@code DUPLICATE_ENTRY} 时非空（ADR 0130 决策 5）。
+             *
+             * <p>不塞进 {@code detail}：那是给人读的散文，让前端解析字符串取凭证号，格式一改就断。
+             * 前端据此决定是否显示「红冲多余凭证」按钮。</p>
+             */
+            String redundantEntryNo,
             Instant occurredAt) {}
 
     /** 账本一致性巡检的一个分桶：差异类型 + 命中条数，三者固定全量返回（0 也在）。 */

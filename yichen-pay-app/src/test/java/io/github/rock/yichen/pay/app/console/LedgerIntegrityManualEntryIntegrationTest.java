@@ -159,19 +159,20 @@ class LedgerIntegrityManualEntryIntegrationTest extends AbstractPostgresIntegrat
     }
 
     @Test
-    @DisplayName("六类差异固定全量返回，REVERSED_ENTRY 追加在末尾")
+    @DisplayName("七类差异固定全量返回，后两类都追加在末尾")
     @SuppressWarnings("unchecked")
     void bucketsKeepExistingOrder() {
         Session admin = login();
         List<Map<String, Object>> buckets = (List<Map<String, Object>>)
                 getJson(INTEGRITY + "?limit=50", admin).get("byIssue");
-        assertEquals(6, buckets.size());
+        assertEquals(7, buckets.size());
         assertEquals("MISSING_ENTRY", buckets.get(0).get("issue"));
         assertEquals("UNBALANCED_ENTRY", buckets.get(1).get("issue"));
         assertEquals("AMOUNT_MISMATCH", buckets.get(2).get("issue"));
         assertEquals("ORPHAN_ENTRY", buckets.get(3).get("issue"));
         assertEquals("SETTLED_WITH_DIFFS", buckets.get(4).get("issue"));
         assertEquals("REVERSED_ENTRY", buckets.get(5).get("issue"), "新增一类追加在末尾，前五项位置不变");
+        assertEquals("DUPLICATE_ENTRY", buckets.get(6).get("issue"), "重复入账同样追加在末尾（ADR 0130）");
         buckets.forEach(bucket -> assertEquals(0, ((Number) bucket.get("count")).intValue()));
     }
 

@@ -252,15 +252,23 @@ Swagger Editor、Postman 或 Apifox 调试。
   账上这笔钱已被冲回）、`AMOUNT_MISMATCH`（净借方 ≠ 单据金额），判定顺序固定为缺失 → 不平 → 已红冲 → 金额不符：
   红冲后借贷仍相等、净额为 0，若不先判红冲就会落成「记错数」，把处置从「重新补账」误导成「改数」。
   支付链覆盖 `SUCCEEDED`、`PARTIALLY_REFUNDED`、`REFUNDED` 三个状态（退过款的单最容易被人工动过）。
-  `checkedPayments` / `checkedRefunds` 是扫描条数而非差异数；六类分桶固定全量返回（`REVERSED_ENTRY` 追加在末尾，
-  不改动前五项顺序）。只读、不写审计、**不提供补账动作**，且刻意只给平台管理员
+  `checkedPayments` / `checkedRefunds` 是扫描条数而非差异数；七类分桶固定全量返回（`REVERSED_ENTRY` 与
+  `DUPLICATE_ENTRY` 依次追加在末尾，不改动前五项顺序）。除「重复入账」可一键红冲外不提供写操作，
+  且刻意只给平台管理员
 - 孤儿凭证扫描覆盖人工补账与红冲（ADR 0129）：`ORPHAN_ENTRY` 是反向扫描——从 `journal_entry` 出发，
   `LEFT JOIN` 业务表，单据不存在即「钱记了、单没了」。共六支：支付、退款、结算出账、结算冲红，
   以及人工补账（`JE-MANUAL-`）与业务红冲（`JE-REVERSAL-`）。人工补账支的单号取 `subject_no`
   而不是用 `substring` 剥凭证号——重新补账的 `#n` 后缀会剥出 `PO-1#2` 这种假单号，join 必然落空；
   并按 `subject_no` 归集，同一单的多张补账凭证只报一行、借方合计求和。红冲支只判「原凭证在不在」，
   不继承原凭证的孤儿判定（原凭证若是孤儿，前几支已报过，再报一次是同一件事两行）。
-  `orderType` 因此多了 `MANUAL` 与 `REVERSAL` 两个值，差异类型仍是 `ORPHAN_ENTRY`；
+- 重复入账识别（ADR 0130）：同一单上自动凭证（`JE-PAY-` / `JE-REFUND-`）与人工补账凭证（`JE-MANUAL-`）
+  **各记了一次全额**时报 `DUPLICATE_ENTRY`（净借方是应记金额的 2 倍）。判据严格到「两条链各自恰好等于
+  单据金额」：任一侧不等额说明是补多/补少，仍归 `AMOUNT_MISMATCH`。判定顺序插在「已红冲」之后、
+  「金额不符」之前——净额是 2 倍，先比金额就永远落不到重复上，处置动作也会从「红冲多余的」误导向「改数」。
+  多出来的固定是人工那张：自动凭证记的是渠道回调的事实，人工补账是在「这笔钱没有自动记账」的错误前提下
+  补的。finding 的 `redundantEntryNo` 只在重复入账时非空，界面上据此给一键红冲（复用
+  `POST /api/console/ledger/entries/{entryNo}/reverse`，原因必填）；红冲后净额归位，下次巡检不再报
+- 孤儿凭证扫描里的 `orderType` 因此多了 `MANUAL` 与 `REVERSAL` 两个值，差异类型仍是 `ORPHAN_ENTRY`；
   孤儿行 `expectedAmountMinor` 为 0（单据不存在）、`actualAmountMinor` 是借方合计，`merchantId` 为 `null`，
   界面上只给文本不给跳转链接。`checkedEntries` 是孤儿扫描看过的凭证条数，含新增两支
 - 商户待结算净额同样认人工凭证与红冲（ADR 0125）：`2201` 分录按「支付 / 退款 / 出账 / 冲红 / 人工补账 /

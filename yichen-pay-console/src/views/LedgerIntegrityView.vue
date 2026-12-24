@@ -121,12 +121,23 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="差异" width="120">
+        <el-table-column label="差异" width="190">
           <template #default="{ row }">
             <span class="status-pill" :class="issuePill(row.issue)">{{
               issueLabel(row.issue)
             }}</span>
             <div v-if="row.detail" class="cell-sub">{{ row.detail }}</div>
+            <!-- 重复入账是唯一给出写操作的差异：多余的那张由服务端判定，人只需确认并说明原因（ADR 0130 决策 4） -->
+            <el-button
+              v-if="row.issue === 'DUPLICATE_ENTRY' && row.redundantEntryNo"
+              link
+              type="danger"
+              class="cell-sub reverse-action"
+              :loading="reversingEntryNo === row.redundantEntryNo"
+              @click="reverseRedundant(row)"
+            >
+              红冲 {{ row.redundantEntryNo }}
+            </el-button>
           </template>
         </el-table-column>
         <el-table-column label="创建时间" min-width="170">
@@ -139,7 +150,8 @@
       <div class="table-footer">
         <span class="hint">
           共 {{ rows.length }} 条差异 · 单据两条链各扫最近 {{ limit }} 条、孤儿凭证同样
-          {{ limit }} 条 · 补账与改数需人工判断，页面不提供写操作
+          {{ limit }} 条 ·
+          除「重复入账」可一键红冲多余的补账凭证外，其余差异的处置需人工判断，页面不提供写操作
         </span>
       </div>
     </div>
@@ -331,14 +343,20 @@
 // 差异类型的文案与配色留在展示层，后端只给枚举。
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { getLedgerIntegrity, getLedgerTrialBalance, getMerchantBalances } from '@/api/console'
+import {
+  getLedgerIntegrity,
+  getLedgerTrialBalance,
+  getMerchantBalances,
+  reverseLedgerEntry
+} from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type {
   LedgerIntegrityBucket,
+  LedgerIntegrityFinding,
   LedgerIntegrityIssue,
   LedgerIntegrityView,
   LedgerTrialBalanceView,
@@ -349,14 +367,15 @@ import { formatAmount, formatTime, shortId } from '@/utils/format'
 /** 扫描窗口：服务端 limit 上限 1000，这里只给几个够用的档位。 */
 const LIMIT_OPTIONS = [100, 200, 500, 1000]
 
-/** 六类差异固定顺序（与后端枚举一致）：前三项是单据侧判定顺序，孤儿、结算差异复核与已红冲不参与该顺序，排后面。 */
+/** 七类差异固定顺序（与后端枚举一致）：前三项是单据侧判定顺序，孤儿、结算差异复核、已红冲与重复入账不参与该顺序，排后面。 */
 const ISSUES: LedgerIntegrityIssue[] = [
   'MISSING_ENTRY',
   'UNBALANCED_ENTRY',
   'AMOUNT_MISMATCH',
   'ORPHAN_ENTRY',
   'SETTLED_WITH_DIFFS',
-  'REVERSED_ENTRY'
+  'REVERSED_ENTRY',
+  'DUPLICATE_ENTRY'
 ]
 
 const ISSUE_META: Record<
@@ -398,6 +417,12 @@ const ISSUE_META: Record<
     hint: '补过账又被冲回，账上归零',
     tone: 'text-warning',
     pill: 'is-warning'
+  },
+  DUPLICATE_ENTRY: {
+    label: '重复入账',
+    hint: '同一笔钱记了两次',
+    tone: 'text-danger',
+    pill: 'is-danger'
   }
 }
 
@@ -493,6 +518,49 @@ function openSettlements(): void {
   router.push({ name: 'settlements' })
 }
 
+const reversingEntryNo = ref('')
+
+/**
+ * 红冲多余的那张人工补账凭证（ADR 0130 决策 4）：自动凭证是渠道回调的事实，人不能冲；
+ * 人工补账是在「这笔钱没有自动记账」的错误前提下补的，前提被推翻后它就是多余的那张。
+ * 原因必填——冲销不是日常操作，得留下「为什么」。
+ */
+async function reverseRedundant(row: LedgerIntegrityFinding): Promise<void> {
+  const entryNo = row.redundantEntryNo ?? ''
+  if (!entryNo) return
+  let reason = ''
+  try {
+    const result = await ElMessageBox.prompt(
+      `将红冲多余的人工补账凭证「${entryNo}」（${formatAmount(row.expectedAmountMinor, row.currency)}）：金额与科目照抄后借贷反向，原凭证保留不删。请填写原因。`,
+      '红冲多余的补账凭证',
+      {
+        confirmButtonText: '红冲',
+        cancelButtonText: '取消',
+        type: 'warning',
+        inputPlaceholder: '例如：回调已自动记账，这张补账重复',
+        inputValidator: (value: string) => {
+          const trimmed = (value || '').trim()
+          if (!trimmed) return '必须填写原因'
+          return trimmed.length > 200 ? '原因不能超过 200 字' : true
+        }
+      }
+    )
+    reason = (result.value || '').trim()
+  } catch {
+    return
+  }
+  reversingEntryNo.value = entryNo
+  try {
+    const result = await reverseLedgerEntry(entryNo, reason)
+    ElMessage.success(`已红冲：${result.entryNo}`)
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    reversingEntryNo.value = ''
+  }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   try {
@@ -522,6 +590,14 @@ onMounted(load)
 
 .imbalance-table {
   margin-top: 12px;
+}
+
+.reverse-action {
+  justify-content: flex-start;
+  padding: 0;
+  margin-top: 2px;
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
 }
 
 .type-tag {

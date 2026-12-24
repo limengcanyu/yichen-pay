@@ -942,6 +942,7 @@ export type LedgerIntegrityIssue =
   | 'ORPHAN_ENTRY'
   | 'SETTLED_WITH_DIFFS'
   | 'REVERSED_ENTRY'
+  | 'DUPLICATE_ENTRY'
 
 /** 一条账本一致性差异：成功的支付、退款或已出账结算批次与它应有的凭证对不上（ADR 0063、0094）。 */
 export interface LedgerIntegrityFinding {
@@ -954,10 +955,12 @@ export interface LedgerIntegrityFinding {
   issue: LedgerIntegrityIssue
   /** 补充说明：金额类差异为 null，`SETTLED_WITH_DIFFS` 写差异条数与类型（ADR 0098）。 */
   detail?: string | null
+  /** 多余的那张凭证号，只在 `DUPLICATE_ENTRY` 时非空（ADR 0130 决策 5）——前端据此给一键红冲。 */
+  redundantEntryNo?: string | null
   occurredAt: string
 }
 
-/** 巡检的一个分桶：差异类型 + 命中条数，六类固定全量返回（0 也在）。 */
+/** 巡检的一个分桶：差异类型 + 命中条数，七类固定全量返回（0 也在）。 */
 export interface LedgerIntegrityBucket {
   issue: LedgerIntegrityIssue
   count: number

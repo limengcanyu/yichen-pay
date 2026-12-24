@@ -119,6 +119,7 @@
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
 | M83 | 账本视图承认人工凭证 | ✅ 已完成（M83-1 ADR 0125、M83-2 ADR 0126、M83-3 ADR 0127、M83-4 ADR 0128、M83-5 ADR 0129） |
+| M84 | 账本差异可处置 | 🟡 M84-1 已完成（ADR 0130） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -884,6 +885,23 @@ M8-M19 摘要：
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
 
+- M84-1 重复入账识别：新增 `LedgerIntegrityIssue.DUPLICATE_ENTRY`（第七值，追加末尾，不改动前六项在
+  `byIssue` 里的数组顺序）；判据是 `autoNet == expected && manualNet == expected`——自动凭证链
+  （`JE-PAY-` / `JE-REFUND-`）与人工补账链（`JE-MANUAL-`）**各记了一次全额**。不能放宽成「净额是应记金额
+  的整数倍」：`manualNet = 2 × expected` 是补了两张，处置动作要看具体哪几张，仍归 `AMOUNT_MISMATCH`；
+  **也不能不判**——原来 2 倍净额落成 `AMOUNT_MISMATCH`，页面文案「借方 398 / 应记 199」读起来是「去改数」，
+  而正确动作是红冲多余那张（ADR 0063 的立枚举约束）。判定顺序插在「已红冲」之后、「金额不符」之前：
+  先比金额就永远落不到重复上。多出来的固定是人工那张（自动凭证是回调事实、人工补账的前提被推翻），
+  因此**不新增动作接口**，复用既有 `LedgerReversalService.reverse`（本来就只收 `JE-MANUAL-` 前缀）。
+  支付链与退款链的 SQL 各加三列 `manual_debit` / `manual_reversal_debit` / `manual_entry_no`，
+  `ledgerIssue(...)` 从 6 参涨到 8 参（`autoNet` / `manualNet` 插在 `netDebit` 之前），结算链的两处调用
+  传 `0L, 0L` 且 duplicate 判据带 `expected > 0` 护栏（否则 `expected == 0` 时 `0 == 0 && 0 == 0` 会误判）；
+  `LedgerIntegrityFinding` 加可空 `redundantEntryNo`（**不塞 `detail`**：那是给人读的散文，让前端解析
+  字符串取凭证号，格式一改就断），前端 `LedgerIntegrityView` 据它出「红冲 JE-MANUAL-…」按钮、
+  走 `ElMessageBox.prompt` 收原因、成功后 `await load()`；两处 `buckets.size()` 断言从 6 改 7 并补
+  `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
+  红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
+  设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
 - M83-5 孤儿扫描覆盖人工补账与业务红冲（ADR 0129）：`ORPHAN_ENTRY` 六支——支付、退款、结算出账、
   结算冲红、人工补账、业务红冲。人工补账支的单号取 `je.subject_no`（`COALESCE(subject_no, split_part(substring(entry_no FROM manualOffset), '#', 1))`
   兜住迁移期空值），**不能**用 `substring` 剥凭证号：ADR 0128 的 `#n` 会让剥出单号变成 `PO-1#2`、join 必然落空；

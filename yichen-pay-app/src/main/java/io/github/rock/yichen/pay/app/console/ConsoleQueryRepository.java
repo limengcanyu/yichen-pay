@@ -1518,7 +1518,21 @@ public class ConsoleQueryRepository {
                                COALESCE(SUM(jl.amount_minor) FILTER (
                                    WHERE jl.direction = 'DEBIT' AND je.entry_no NOT LIKE :reversalLike), 0) AS own_debit,
                                COALESCE(SUM(jl.amount_minor) FILTER (
-                                   WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike), 0) AS reversal_debit
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike), 0) AS reversal_debit,
+                               -- 双记判定要把自动链与人工链拆开算（ADR 0130 决策 2）：own_debit 是两条链之和，
+                               -- 减掉人工链剩下的才是自动链。manual_entry_no 交给前端做红冲入口
+                               COALESCE(SUM(jl.amount_minor) FILTER (
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no NOT LIKE :reversalLike
+                                     AND (je.entry_no = :manualPrefix || po.id
+                                          OR je.entry_no LIKE :manualPrefix || po.id || :manualSeq || '%')), 0) AS manual_debit,
+                               COALESCE(SUM(jl.amount_minor) FILTER (
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike
+                                     AND (je.entry_no = :reversalPrefix || :manualPrefix || po.id
+                                          OR je.entry_no LIKE :reversalPrefix || :manualPrefix || po.id || :manualSeq || '%')), 0) AS manual_reversal_debit,
+                               MIN(je.entry_no) FILTER (
+                                   WHERE je.entry_no NOT LIKE :reversalLike
+                                     AND (je.entry_no = :manualPrefix || po.id
+                                          OR je.entry_no LIKE :manualPrefix || po.id || :manualSeq || '%')) AS manual_entry_no
                         FROM payment_order po
                         LEFT JOIN journal_entry je
                                ON (je.entry_no IN (:payPrefix || po.id, :reversalPrefix || :payPrefix || po.id)
@@ -1538,10 +1552,26 @@ public class ConsoleQueryRepository {
                     long expected = rs.getLong("amount_minor");
                     long debit = rs.getLong("debit_total");
                     long credit = rs.getLong("credit_total");
-                    long netDebit = rs.getLong("own_debit") - rs.getLong("reversal_debit");
+                    long ownDebit = rs.getLong("own_debit");
+                    long manualDebit = rs.getLong("manual_debit");
+                    long manualNet = manualDebit - rs.getLong("manual_reversal_debit");
+                    long autoNet = ownDebit - manualDebit;
+                    long netDebit = ownDebit - rs.getLong("reversal_debit");
                     boolean reversed = rs.getLong("reversal_debit") > 0;
-                    String issue =
-                            ledgerIssue(rs.getInt("entry_count") > 0, debit, credit, netDebit, reversed, expected);
+                    String issue = ledgerIssue(
+                            rs.getInt("entry_count") > 0,
+                            debit,
+                            credit,
+                            autoNet,
+                            manualNet,
+                            netDebit,
+                            reversed,
+                            expected);
+                    // 只有重复入账才交出「多余那张」：其余差异类型的多余凭证不是一个凭证号能表达的（ADR 0130 决策 5）
+                    String redundant =
+                            LedgerIntegrityIssue.DUPLICATE_ENTRY.name().equals(issue)
+                                    ? rs.getString("manual_entry_no")
+                                    : null;
                     return issue == null
                             ? null
                             : new ConsoleViews.LedgerIntegrityFinding(
@@ -1553,6 +1583,7 @@ public class ConsoleQueryRepository {
                                     rs.getString("currency"),
                                     issue,
                                     null,
+                                    redundant,
                                     rs.getTimestamp("created_at").toInstant());
                 })
                 .list();
@@ -1588,7 +1619,21 @@ public class ConsoleQueryRepository {
                                COALESCE(SUM(jl.amount_minor) FILTER (
                                    WHERE jl.direction = 'DEBIT' AND je.entry_no NOT LIKE :reversalLike), 0) AS own_debit,
                                COALESCE(SUM(jl.amount_minor) FILTER (
-                                   WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike), 0) AS reversal_debit
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike), 0) AS reversal_debit,
+                               -- 双记判定要把自动链与人工链拆开算（ADR 0130 决策 2）：own_debit 是两条链之和，
+                               -- 减掉人工链剩下的才是自动链。manual_entry_no 交给前端做红冲入口
+                               COALESCE(SUM(jl.amount_minor) FILTER (
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no NOT LIKE :reversalLike
+                                     AND (je.entry_no = :manualPrefix || ro.id
+                                          OR je.entry_no LIKE :manualPrefix || ro.id || :manualSeq || '%')), 0) AS manual_debit,
+                               COALESCE(SUM(jl.amount_minor) FILTER (
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike
+                                     AND (je.entry_no = :reversalPrefix || :manualPrefix || ro.id
+                                          OR je.entry_no LIKE :reversalPrefix || :manualPrefix || ro.id || :manualSeq || '%')), 0) AS manual_reversal_debit,
+                               MIN(je.entry_no) FILTER (
+                                   WHERE je.entry_no NOT LIKE :reversalLike
+                                     AND (je.entry_no = :manualPrefix || ro.id
+                                          OR je.entry_no LIKE :manualPrefix || ro.id || :manualSeq || '%')) AS manual_entry_no
                         FROM refund_order ro
                         JOIN payment_order po ON po.id = ro.payment_order_id
                         LEFT JOIN journal_entry je
@@ -1608,10 +1653,26 @@ public class ConsoleQueryRepository {
                     long expected = rs.getLong("amount_minor");
                     long debit = rs.getLong("debit_total");
                     long credit = rs.getLong("credit_total");
-                    long netDebit = rs.getLong("own_debit") - rs.getLong("reversal_debit");
+                    long ownDebit = rs.getLong("own_debit");
+                    long manualDebit = rs.getLong("manual_debit");
+                    long manualNet = manualDebit - rs.getLong("manual_reversal_debit");
+                    long autoNet = ownDebit - manualDebit;
+                    long netDebit = ownDebit - rs.getLong("reversal_debit");
                     boolean reversed = rs.getLong("reversal_debit") > 0;
-                    String issue =
-                            ledgerIssue(rs.getInt("entry_count") > 0, debit, credit, netDebit, reversed, expected);
+                    String issue = ledgerIssue(
+                            rs.getInt("entry_count") > 0,
+                            debit,
+                            credit,
+                            autoNet,
+                            manualNet,
+                            netDebit,
+                            reversed,
+                            expected);
+                    // 只有重复入账才交出「多余那张」：其余差异类型的多余凭证不是一个凭证号能表达的（ADR 0130 决策 5）
+                    String redundant =
+                            LedgerIntegrityIssue.DUPLICATE_ENTRY.name().equals(issue)
+                                    ? rs.getString("manual_entry_no")
+                                    : null;
                     return issue == null
                             ? null
                             : new ConsoleViews.LedgerIntegrityFinding(
@@ -1623,6 +1684,7 @@ public class ConsoleQueryRepository {
                                     rs.getString("currency"),
                                     issue,
                                     null,
+                                    redundant,
                                     rs.getTimestamp("created_at").toInstant());
                 })
                 .list();
@@ -1695,6 +1757,7 @@ public class ConsoleQueryRepository {
                                     rs.getString("currency"),
                                     issue,
                                     null,
+                                    null,
                                     rs.getTimestamp("settled_at").toInstant());
                 })
                 .list();
@@ -1763,6 +1826,8 @@ public class ConsoleQueryRepository {
                         rs.getString("currency"),
                         LedgerIntegrityIssue.SETTLED_WITH_DIFFS.name(),
                         rs.getInt("open_tickets") + " 条未闭合差异（" + rs.getString("diff_types") + "）",
+                        // 结算没有人工补账路径，不存在「同一批被记两次」（ADR 0130 决策 4）
+                        null,
                         rs.getTimestamp("settled_at").toInstant()))
                 .list();
     }
@@ -1817,6 +1882,7 @@ public class ConsoleQueryRepository {
                                     debit,
                                     rs.getString("currency"),
                                     issue,
+                                    null,
                                     null,
                                     rs.getTimestamp("reversed_at").toInstant());
                 })
@@ -1988,6 +2054,8 @@ public class ConsoleQueryRepository {
                         rs.getString("currency"),
                         LedgerIntegrityIssue.ORPHAN_ENTRY.name(),
                         null,
+                        // 孤儿连单都没有，谈不上「哪张重复」（ADR 0130 决策 5）
+                        null,
                         rs.getTimestamp("created_at").toInstant()))
                 .list();
         return new LedgerScan(findings, checked.pay() + checked.refund() + checked.settle() + checked.extra());
@@ -1998,18 +2066,32 @@ public class ConsoleQueryRepository {
      * 支付与退款两个方向都以借方金额等于单据金额为准。
      */
     private static String ledgerIssue(boolean entryPresent, long debit, long credit, long expected) {
-        return ledgerIssue(entryPresent, debit, credit, debit, false, expected);
+        // 结算链没有人工补账路径，两条链的净额都按 0 传：重复入账不可能命中（ADR 0130 决策 4）
+        return ledgerIssue(entryPresent, debit, credit, 0L, 0L, debit, false, expected);
     }
 
     /**
-     * 逐笔链的完整判定顺序（ADR 0125 决策 3）：缺凭证 → 借贷不平 → 已红冲 → 净额不符。
+     * 逐笔链的完整判定顺序（ADR 0125 决策 3、ADR 0130 决策 3）：
+     * 缺凭证 → 借贷不平 → 已红冲 → 重复入账 → 净额不符。
      *
      * <p>{@code netDebit} 是「本位凭证借方合计 − 红冲凭证借方合计」：红冲把原凭证的借方翻成贷方，
      * 减掉的那部分正是被抵掉的额度，剩下的才是这张单在账上留的净额。红冲后净额为 0 但借贷仍相等，
      * 因此必须先判 {@code REVERSED_ENTRY}，否则会落成金额不符，把人从「重新补账」导向「改数」。</p>
+     *
+     * <p>{@code autoNet} / {@code manualNet} 是自动凭证链与人工补账链各自的净额：两条链各自恰好等于
+     * 单据金额，说明同一笔钱被独立记了两次（{@code DUPLICATE_ENTRY}）。它必须排在金额不符之前——
+     * 双记的 {@code netDebit} 是 2 倍，先比金额就永远落不到重复上，处置动作也会从「红冲多余的」
+     * 误导向「改数」。任一侧不等额说明是补多/补少，仍归金额不符（ADR 0130 决策 2）。</p>
      */
     private static String ledgerIssue(
-            boolean entryPresent, long debit, long credit, long netDebit, boolean reversed, long expected) {
+            boolean entryPresent,
+            long debit,
+            long credit,
+            long autoNet,
+            long manualNet,
+            long netDebit,
+            boolean reversed,
+            long expected) {
         if (!entryPresent) {
             return LedgerIntegrityIssue.MISSING_ENTRY.name();
         }
@@ -2018,6 +2100,9 @@ public class ConsoleQueryRepository {
         }
         if (reversed && netDebit == 0) {
             return LedgerIntegrityIssue.REVERSED_ENTRY.name();
+        }
+        if (expected > 0 && autoNet == expected && manualNet == expected) {
+            return LedgerIntegrityIssue.DUPLICATE_ENTRY.name();
         }
         if (netDebit != expected) {
             return LedgerIntegrityIssue.AMOUNT_MISMATCH.name();
