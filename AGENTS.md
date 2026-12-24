@@ -119,7 +119,8 @@
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
 | M83 | 账本视图承认人工凭证 | ✅ 已完成（M83-1 ADR 0125、M83-2 ADR 0126、M83-3 ADR 0127、M83-4 ADR 0128、M83-5 ADR 0129） |
-| M84 | 账本差异可处置 | 🟡 M84-1、M84-2、M84-3 已完成（ADR 0130、0131、0132） |
+| M84 | 账本差异可处置 | ✅ 已完成（M84-1 ADR 0130、M84-2 ADR 0131、M84-3 ADR 0132） |
+| M85 | 红冲与回调并发串行化 | ✅ 已完成（M85 ADR 0133） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -902,6 +903,21 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M85 红冲参与业务单行锁（ADR 0133）：补上 ADR 0127 已知限制 4。漏记窗口是「人工凭证已提交 → 管理员红冲
+  （未提交）→ 回调在锁内读到人工凭证仍生效 → 跳过 `JE-PAY-` → 红冲提交」，账上归零而钱已到，回调不会再来。
+  抽出 `app.console.LedgerTargetLock`（`lock(targetType,targetId)` 与 `lockByOrderNo(orderNo)`，
+  后者按「支付单 → 退款单」尝试、都找不到返回 `false`——凭证是孤儿，没有并发对手，不该卡住冲账），
+  `ManualLedgerEntryService.lockTarget` 改为委托它，两个入口共用一把锁，免得一边改成锁退款单另一边还在锁支付单。
+  `LedgerReversalService.reverse` 加 `@Transactional`，顺序固定为「读凭证拿 `subject_no`（无锁）→
+  锁业务单行 → 锁凭证行（`LedgerEntryRepository.lockEntry`，`SELECT … FOR UPDATE`）→ 判已冲 → 写红冲」，
+  与补账、回调同向，不死锁。**凭证行锁的职责被实测收窄**：同单凭证两把锁互为冗余（分别去掉任一，
+  同单并发用例仍绿），凭证行锁不可替代的只有孤儿凭证（锁不到业务单行，只剩主键 `ON CONFLICT DO NOTHING`
+  静默吞掉、接口回 200 却没写）。已知限制：不改变「回调先、红冲后」的结果（账上归零、缺口台账重新暴露、
+  人工再补，ADR 0128 允许；红冲是人的判断，程序不能替人决定顺手补自动凭证）；不锁 `manual_review` 行；
+  不做锁等待超时（同 ADR 0127）。测试 `LedgerReversalLockIntegrationTest` 4 例（回调持锁→红冲阻塞、
+  红冲持锁→回调阻塞且提交后补写 `JE-PAY-`、同单并发红冲一成功一 409、孤儿凭证并发红冲一成功一 409），
+  每例都断言「确实阻塞过」；两次反向验证：去掉业务单锁 → 用例 1/2 红，去掉凭证行锁 → 孤儿用例红。
+  契约与前端零改动；设计取舍见 `docs/adr/0133-reversal-participates-target-lock.md`
 - M84-3 结算凭证纳入 `subject_no`（ADR 0132）：ADR 0128 让凭证身份落在 `subject_no` 上，结算出账
   （`JE-SETTLE-`）与冲红（`JE-UNSETTLE-`）留空，理由是「批次号与业务单号不是一个体系」。留空的代价是
   三处不一致：按单取家族对结算批次要另走 `settlement_batch.journal_entry_no` 反查；孤儿扫描只剩结算两支

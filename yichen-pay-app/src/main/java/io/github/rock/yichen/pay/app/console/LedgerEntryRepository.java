@@ -59,6 +59,26 @@ public class LedgerEntryRepository {
     /** 凭证头部的两列：业务时间与主题单号。 */
     private record JournalRow(Timestamp occurredAt, String subjectNo) {}
 
+    /**
+     * 锁住一张凭证的行（ADR 0133）。
+     *
+     * <p>红冲的「是否已冲过」判断必须在锁内做，否则两个管理员同时点红冲时，两边都读到「未冲」，
+     * 一张写成功、另一张被主键 {@code ON CONFLICT DO NOTHING} 静默吞掉——接口回 200，账上只有一张，
+     * 人以为自己点的那次生效了。</p>
+     *
+     * <p>同一张业务单上的凭证已经由业务单行锁（{@link LedgerTargetLock}）串行化，这一行补的是另一半：
+     * <b>孤儿凭证</b>（{@code subject_no} 指向已不存在的单据）锁不到业务单行，只能靠凭证行锁。
+     * 实测过——去掉下面这行 {@code FOR UPDATE}，孤儿凭证的并发红冲用例立刻变红。</p>
+     *
+     * <p>顺序固定为「业务单行 → 凭证行」，与补账、回调一致。</p>
+     */
+    public void lockEntry(String entryNo) {
+        jdbc.sql("SELECT entry_no FROM journal_entry WHERE entry_no = :entryNo FOR UPDATE")
+                .param("entryNo", entryNo)
+                .query(String.class)
+                .optional();
+    }
+
     /** 这张凭证是否已被红冲。 */
     public boolean isReversed(String entryNo) {
         return Boolean.TRUE.equals(jdbc.sql("SELECT EXISTS (SELECT 1 FROM journal_entry WHERE entry_no = :reversalNo)")

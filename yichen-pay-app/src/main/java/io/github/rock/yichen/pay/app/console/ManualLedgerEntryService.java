@@ -3,8 +3,6 @@ package io.github.rock.yichen.pay.app.console;
 import io.github.rock.yichen.pay.app.ManualReviewConclusions;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
-import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
-import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import java.time.Clock;
 import java.util.Currency;
@@ -38,22 +36,19 @@ public class ManualLedgerEntryService {
 
     private final ManualReviewRepository reviews;
     private final ConsoleQueryRepository query;
-    private final PaymentOrderRepository paymentOrders;
-    private final RefundOrderRepository refundOrders;
+    private final LedgerTargetLock targetLock;
     private final LedgerPort ledger;
     private final Clock clock;
 
     public ManualLedgerEntryService(
             ManualReviewRepository reviews,
             ConsoleQueryRepository query,
-            PaymentOrderRepository paymentOrders,
-            RefundOrderRepository refundOrders,
+            LedgerTargetLock targetLock,
             LedgerPort ledger,
             Clock clock) {
         this.reviews = reviews;
         this.query = query;
-        this.paymentOrders = paymentOrders;
-        this.refundOrders = refundOrders;
+        this.targetLock = targetLock;
         this.ledger = ledger;
         this.clock = clock;
     }
@@ -139,19 +134,14 @@ public class ManualLedgerEntryService {
                 + 1;
     }
 
-    /** 锁定目标单据行：与渠道回调争的是同一行，谁先拿到锁谁先落凭证（ADR 0127）。 */
+    /**
+     * 锁定目标单据行：与渠道回调、红冲争的是同一行，谁先拿到锁谁先落凭证（ADR 0127 / 0133）。
+     *
+     * <p>锁的实现收进 {@link LedgerTargetLock}，三个入口（补账、红冲、巡检下钻的红冲按钮）共用一套，
+     * 免得哪天一边改成「锁退款单」另一边还在锁支付单。</p>
+     */
     private void lockTarget(String targetType, String targetId) {
-        if (PAYMENT.equals(targetType)) {
-            paymentOrders
-                    .findByIdForUpdate(targetId)
-                    .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + targetId));
-        } else if (REFUND.equals(targetType)) {
-            refundOrders
-                    .findByIdForUpdate(targetId)
-                    .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + targetId));
-        } else {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "未知的单据类型: " + targetType);
-        }
+        targetLock.lock(targetType, targetId);
     }
 
     private long parseId(String reviewId) {

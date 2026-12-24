@@ -7,12 +7,17 @@ import java.time.Clock;
 import java.util.NoSuchElementException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
  * 补账凭证的红冲（ADR 0124）：补错了不用删库，用一张方向相反的凭证把它冲平。
  *
- * <p>三个边界，缺一不可：</p>
+ * <p>第四个边界（ADR 0133）：<b>先锁业务单行再判再写</b>。红冲与渠道回调争的是「这张单账上有没有凭证」，
+ * 与补账在同一把锁下排队；否则回调可能在红冲未提交时读到「人工凭证仍生效」而跳过自动记账，
+ * 红冲随后提交，账上归零而钱真实到账、这次回调也不会再来。</p>
+ *
+ * <p>三个业务边界，缺一不可：</p>
  *
  * <ul>
  *   <li><b>只冲人工补的</b>（{@code JE-MANUAL-}）：自动凭证记的是渠道事实，人红冲它等于把
@@ -27,16 +32,32 @@ import org.springframework.web.server.ResponseStatusException;
 public class LedgerReversalService {
 
     private final LedgerEntryRepository entries;
+    private final LedgerTargetLock targetLock;
     private final LedgerPort ledger;
     private final Clock clock;
 
-    public LedgerReversalService(LedgerEntryRepository entries, LedgerPort ledger, Clock clock) {
+    public LedgerReversalService(
+            LedgerEntryRepository entries, LedgerTargetLock targetLock, LedgerPort ledger, Clock clock) {
         this.entries = entries;
+        this.targetLock = targetLock;
         this.ledger = ledger;
         this.clock = clock;
     }
 
-    /** 红冲一张人工补账凭证；原因必填（1–200 字），红冲凭证号 = {@code JE-REVERSAL-<原凭证号>}。 */
+    /**
+     * 红冲一张人工补账凭证；原因必填（1–200 字），红冲凭证号 = {@code JE-REVERSAL-<原凭证号>}。
+     *
+     * <p>整个判断与写入在同一个事务里，并且先拿业务单行锁（ADR 0133）：</p>
+     *
+     * <ol>
+     *   <li>按 {@code subject_no} 锁业务单行——与补账、回调排队；凭证是孤儿（单据已不在）时没有并发
+     *       对手，跳过；
+     *   <li>锁凭证行：同单凭证已由上面那把锁串行化，这一行防的是<b>孤儿凭证</b>（单据已不在，
+     *       锁不到业务单行）上并发点两次——没有它就只剩主键静默吞掉，接口回 200 却没写；
+     *   <li>判断与落凭证在锁内完成，提交之前别人读到的仍是「未冲」——所以他们的避让判断不会错。
+     * </ol>
+     */
+    @Transactional
     public ConsoleViews.LedgerReversalView reverse(String entryNo, String reason) {
         String normalizedReason = normalizeReason(reason);
         if (!entryNo.startsWith(PaymentPosting.MANUAL_ENTRY_PREFIX)) {
@@ -45,6 +66,11 @@ public class LedgerReversalService {
         }
         LedgerPort.JournalEntry original =
                 entries.find(entryNo).orElseThrow(() -> new NoSuchElementException("凭证不存在: " + entryNo));
+        // 顺序固定：业务单行 → 凭证行。先锁单据是让回调的避让判断与这次红冲互斥（ADR 0133）
+        if (original.subjectNo() != null) {
+            targetLock.lockByOrderNo(original.subjectNo());
+        }
+        entries.lockEntry(entryNo);
         if (entries.isReversed(entryNo)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "该凭证已红冲，不能重复冲销");
         }
