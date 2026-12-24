@@ -66,8 +66,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/payments/{paymentId}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/refunds/{refundId}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
-| `POST` | `/api/console/manual-reviews/{id}/ledger-entry` | 为「线下已结」的结案补一张凭证 `JE-MANUAL-<单号>`（无请求体，仅平台管理员，写 `MANUAL_ENTRY_POST`） |
-| `POST` | `/api/console/ledger/entries/{entryNo}/reverse` | 红冲一张人工补账凭证：写 `JE-REVERSAL-<原凭证号>`（body 只有原因，仅平台管理员，写 `MANUAL_ENTRY_REVERSE`） |
+| `POST` | `/api/console/manual-reviews/{id}/ledger-entry` | 为「线下已结」的结案补一张凭证 `JE-MANUAL-<单号>`（无请求体，仅平台管理员，写 `MANUAL_ENTRY_POST`；等锁超过上限回 409） |
+| `POST` | `/api/console/ledger/entries/{entryNo}/reverse` | 红冲一张人工补账凭证：写 `JE-REVERSAL-<原凭证号>`（body 只有原因，仅平台管理员，写 `MANUAL_ENTRY_REVERSE`；等锁超过上限回 409） |
 | `GET` | `/api/console/ledger/entries?entryNos=A,B` | 批量取凭证明细，供巡检行展开下钻（逗号分隔、去重后 1–50 张，未知号安静跳过；仅平台管理员，只读不写审计；`entryNos` 必须整体 URL 编码，`#` 是补账重补序号） |
 | `GET` | `/api/console/manual-reviews?targetType=&status=&conclusion=&from=&to=&unbooked=` | 人工结案台账：按结案记录分页，一行带出单据当前状态、撤销信息、`stopsRetry` 与 `hasLedgerEntry`（`status` 指结案是否生效，不是单据状态；`unbooked=true` 只看线下已了结但账上无凭证） |
 | `GET` | `/api/console/manual-reviews/summary` | 台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛 / 已了结但账上无凭证 |
@@ -218,6 +218,10 @@ Swagger Editor、Postman 或 Apifox 调试。
   `JE-PAY-`，红冲随后提交，账上归零而钱已到、这次回调也不会再来。凭证行锁专治孤儿凭证（`subject_no`
   指向已不存在的单据，锁不到业务单行）上的并发红冲：没有它，第二次只会被主键静默吞掉还回 200。
   契约与前端无变化，唯一可观察到的差别是并发点两次红冲时第二次回 409。
+- 人工入口等锁有上限（ADR 0134）：补账与红冲在加锁前执行语句级 `SET LOCAL lock_timeout`
+  （`yichen.console.ledger.lock-timeout-ms`，默认 3000ms，`<=0` 关闭）。超过上限回 409
+  「该单据正被另一个操作占用（补账 / 红冲 / 渠道回调），请稍后重试」，**不会自动重试**——
+  要不要再点由人决定。回调路径不加这个上限，它的等待语义由渠道超时决定。
 
 - 凭证按业务单号归集（ADR 0128）：`journal_entry` 新增 `subject_no`（V36 回填 + 部分索引），
   支付 / 退款 / 人工及其红冲四类凭证都写。此前「这张凭证属于哪张单」靠 `LIKE` 拼前缀与 `substring`

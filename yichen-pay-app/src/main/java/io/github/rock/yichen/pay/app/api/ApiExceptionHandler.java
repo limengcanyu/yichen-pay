@@ -8,6 +8,7 @@ import io.github.rock.yichen.pay.app.billing.PlanDuplicateException;
 import io.github.rock.yichen.pay.app.billing.PlanNotUsableException;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationRejectedException;
 import io.github.rock.yichen.pay.app.billing.PlanRepriceRejectedException;
+import io.github.rock.yichen.pay.app.console.LedgerLockTimeoutException;
 import io.github.rock.yichen.pay.app.payment.PaymentCloseRejectedException;
 import io.github.rock.yichen.pay.app.security.LoginAttemptsExceededException;
 import io.github.rock.yichen.pay.app.security.RequestBodyLimitFilter;
@@ -102,6 +103,16 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header("Retry-After", String.valueOf(ex.retryAfterSeconds()))
                 .body(Map.of("message", ex.getMessage()));
+    }
+
+    /**
+     * 等锁超时（ADR 0134）：409 而不是 503——只有这一张单被占着，控制台其余功能都正常，
+     * 「与另一个操作冲突」才是事实。不自动重试：重试会把「人点了一次」变成人看不见的补偿动作。
+     */
+    @ExceptionHandler(LedgerLockTimeoutException.class)
+    public ResponseEntity<Map<String, String>> ledgerLockTimeout(LedgerLockTimeoutException ex) {
+        log.warn("人工账本动作等锁超时: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

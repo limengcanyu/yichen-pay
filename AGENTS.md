@@ -121,6 +121,7 @@
 | M83 | 账本视图承认人工凭证 | ✅ 已完成（M83-1 ADR 0125、M83-2 ADR 0126、M83-3 ADR 0127、M83-4 ADR 0128、M83-5 ADR 0129） |
 | M84 | 账本差异可处置 | ✅ 已完成（M84-1 ADR 0130、M84-2 ADR 0131、M84-3 ADR 0132） |
 | M85 | 红冲与回调并发串行化 | ✅ 已完成（M85 ADR 0133） |
+| M86 | 人工入口锁等待上限 | ✅ 已完成（M86 ADR 0134） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -903,6 +904,24 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M86 人工入口的等锁上限（ADR 0134）：ADR 0127 / 0133 的已知限制都写着「不做锁等待超时」，理由是自己
+  的事务毫秒级。漏掉的是对手方——PostgreSQL 的 `lock_timeout` 默认 0（无限等），占着这一行的可能是
+  另一个管理员、一个慢的结算事务，或同一个管理员重复点击，每一个都占着一个 HTTP 线程 + 一个数据库
+  连接，攒起来能把 Hikari（默认 10）吃光：一张单的行锁升级成整个控制台连不上。现在
+  `LedgerTargetLock` 在**任何加锁语句之前**执行 `SET LOCAL lock_timeout = <ms>`
+  （`yichen.console.ledger.lock-timeout-ms`，默认 3000，`<=0` 关闭并退回 ADR 0127 行为），
+  只覆盖控制台两个人工入口（补账 `post`、红冲 `reverse`）——**回调路径不加**：回调由渠道驱动、
+  渠道自己有超时与重试，在本地提前放弃只会让渠道重试更多次，而「等多久算合理」该由渠道超时决定。
+  用 `SET LOCAL` 不用 `SET`：连接池复用连接，会话级参数会泄漏到后面毫不相干的查询上，变成一个
+  看不见的全局上限。**只捕获 `DataAccessException` 里 SQLState 为 `55P03`（lock_not_available）/ `40P01`
+  （deadlock_detected）的**，翻译成新增的 `LedgerLockTimeoutException` → `ApiExceptionHandler` 映射 409；
+  不能用 `CannotAcquireLockException` 判断——Spring 的错误码表按 JDBC `errorCode` 匹配，而 PG 行锁超时
+  的 `errorCode` 是 0，实际抛的是 `UncategorizedSQLException`（这条是实测踩出来的，别改回去）。
+  409 而不是 503：只有这一张单被占着，控制台其余功能正常，「与另一个操作冲突」才是事实；
+  不自动重试：这是人在点，静默重试会把「点了一次」变成人看不见的补偿动作。测试
+  `LedgerLockTimeoutIntegrationTest` 3 例（占锁时红冲/补账在预算内放弃且不留凭证、不占锁时红冲照常落），
+  上限压到 400ms；反向验证：把上限设 0 → 前两例红、第三例仍绿。契约与前端零改动（前端已有 409 提示）；
+  设计取舍见 `docs/adr/0134-manual-entry-lock-timeout.md`
 - M85 红冲参与业务单行锁（ADR 0133）：补上 ADR 0127 已知限制 4。漏记窗口是「人工凭证已提交 → 管理员红冲
   （未提交）→ 回调在锁内读到人工凭证仍生效 → 跳过 `JE-PAY-` → 红冲提交」，账上归零而钱已到，回调不会再来。
   抽出 `app.console.LedgerTargetLock`（`lock(targetType,targetId)` 与 `lockByOrderNo(orderNo)`，

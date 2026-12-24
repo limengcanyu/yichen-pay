@@ -50,6 +50,9 @@ yichen:
   console:
     # 开放 API 创建的支付单默认归属商户，需与 V7 迁移中的默认商户一致
     default-merchant-id: ${YICHEN_DEFAULT_MERCHANT_ID:MRC-DEFAULT}
+    # 控制台补账 / 红冲的语句级等锁上限（毫秒，ADR 0134）；<=0 表示不限，退回数据库默认
+    ledger:
+      lock-timeout-ms: ${YICHEN_CONSOLE_LEDGER_LOCK_TIMEOUT_MS:3000}
     admin:
       # 平台管理员账号；密码为空时跳过初始化（生产通过环境变量注入）
       username: ${YICHEN_ADMIN_USERNAME:admin}
