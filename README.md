@@ -359,6 +359,9 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M69-0 镜像构建的依赖下载韧性：`Dockerfile` 去掉 `/root/.npm` 缓存挂载（gha 缓存里的 tarball 损坏会让
     `npm ci` 稳定失败、只能靠重跑），npm 放宽重试到 5 次并关掉 audit/fund，Maven 显式重试参数；
     CI 缓存策略不动（ADR 0109）
+  - [x] M69-1 依赖 PR 收尾：Dependabot 开的 5 个版本 PR（jacoco、maven-surefire、swagger-parser、
+    archunit、spotless）内容都已随升级验收进了 `main`，PR 分支反而落后于 `main`，逐个 Close 并说明
+    「已包含在主线升级中」；不合并，避免把旧基线回灌
 
 - [x] M70 体检到补发的动作闭环与版本标识
   - [x] M70-1 体检行的「补发」：只在 `DRIFT` 行就地按当期口径追加一份新的月度对账单（复用单户生成端点，
