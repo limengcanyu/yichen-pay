@@ -581,6 +581,19 @@ python3 scripts/check_alert_coverage.py
 新增一条告警的完整改动顺序：`alerts.yml` 加规则 → 测试文件加 case（含 `exp_annotations`）→ 本页处置表
 加一行 → 守住阈值就再加记录规则并在记录规则表登记 → 跑 `promtool check/test` 与上面的脚本 → 面板需要就加。
 
+指标名本身也有校验：
+
+```bash
+python3 scripts/check_metric_names.py
+```
+
+PromQL 对不存在的指标不报错、只返回空集，所以指标在 Java 侧改名或删除后，告警会**静默不再触发**、
+面板画空线，任何构建都不会失败。这个脚本扫源码里的 `Counter.builder(...)` / `Gauge.builder(...)`
+注册点，把它当成指标字典，要求 `alerts.yml` 与面板 `expr` 里出现的每个 `yichen_*` 标识符都能溯源到
+一个真实注册点（点号名转下划线、`_total` / `_created` / `_sum` / `_count` / `_bucket` 等类型后缀在
+比对前剥掉，所以裸名与带后缀的写法都接受）。`promtool test rules` 用的是测试文件里伪造的序列，它
+不知道生产代码注册了什么名字——**这层只有脚本能守**（ADR 0141）。
+
 ### 限流与审计
 
 | 指标 | 类型 | 含义 |

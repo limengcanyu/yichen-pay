@@ -128,6 +128,7 @@
 | M90 | 锁超时口径收敛到记录规则、规则可被测试 | ✅ 已完成（M90 ADR 0138） |
 | M91 | 阈值也是记录规则、告警规则测试全覆盖 | ✅ 已完成（M91 ADR 0139） |
 | M92 | 告警规则、语义测试与运维文档的一致性自检 | ✅ 已完成（M92 ADR 0140） |
+| M93 | 告警与面板引用的指标名可溯源到注册点 | ✅ 已完成（M93 ADR 0141） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -910,6 +911,35 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M93 告警与面板引用的指标名可溯源到注册点（ADR 0141）：ADR 0139 记过「`A > B` 空集让告警永远不响」，
+  指标名写错是同一类故障——PromQL 对不存在的指标不报错、只返回空集，指标在 Java 侧改名或删除后告警
+  静默不再触发、面板画空线，而 `promtool check rules`（只校语法）、`promtool test rules`（用的是测试
+  文件里**伪造的序列**，不知道生产代码注册了什么）、`mkdocs build`、任何 Java 测试都不会失败。
+  M92 的自检只管「四处名字互相对齐」，仍假定这些名字本身是对的。代价最大的一次是 M88：`LockMetrics`
+  注册 `Counter.builder("yichen.lock.timeouts")`、告警写 `increase(yichen_lock_timeouts_total[10m])`，
+  Micrometer 点号名 → Prometheus 下划线名 + `_total` 这层映射全靠人脑。现在：
+  ① 新增 `scripts/check_metric_names.py`：扫 `yichen-pay-app/src/main` 与 `yichen-pay-core/src/main`
+  全部 `*.java` 的 `Counter|Gauge|Timer|DistributionSummary.builder("字面量")`（`re.DOTALL`，因为
+  `BacklogMetrics` 有把指标名挪到下一行的写法）当指标字典，要求 `alerts.yml` 与面板 `expr` 里每个
+  `yichen_*` 都能溯源到一个注册点；
+  ② **归一化反着做——剥类型后缀而不是正向展开**：正向展开要先判断每个注册点是 Counter 还是 Gauge，
+  而 PromQL 本来就允许裸名查 Counter（`yichen_payments` 会匹配 `yichen_payments_total` /
+  `_created`），所以对引用名循环剥 `_total` `_created` `_sum` `_count` `_bucket` `_info` `_max` `_min`
+  再与「注册名点转下划线」比对，脚本因此不需要理解类型；
+  ③ 只扫 `expr`、只扫非注释行：面板标题/description 里的指标名是给人读的说明，改了不影响查询，
+  扫进来只产生无意义约束；`alerts.yml` 跳过 `#` 行（`yichen_refunds_total` 就只在注释与面板里出现）；
+  ④ **只查一个方向**：引用必须存在；注册了没人用不算问题——`alerts.yml` + 面板只用到 67 个里的
+  17 + 9 个，其余留给排障手查，反向校验会逼着每个指标都上告警；
+  ⑤ CI docs job 在 M92 的一致性检查之后再加一步；不并入 `check_alert_coverage.py`（一个查「名字是否
+  对齐」、一个查「名字是否真实存在」，失败含义不同，合在一起会互相淹没）。
+  反向验证五处：`alerts.yml` 指标名少个 `s` → 红、面板 `channel_errors_total`→`channel_error_total`
+  → 红、**Java 侧 `yichen.lock.timeouts`→`yichen.locks.timeouts` → 红**（正是 M88 那种人工映射会写错
+  的方向）、Java 侧 `yichen.webhook.enabled`→`enable` → 红；**另记为无效验证**：改 `alerts.yml` 的
+  `yichen_refunds_total` 仍 OK，因为该名字只出现在注释与面板里、替换没落到被校验的位置。首跑
+  `67 个注册指标 / 17 + 9 个引用全部可溯源`，零误报。
+  已知限制：只认字面量（当前全部是字面量）、剥后缀是启发式（若注册名本身以 `_total` 结尾会混淆）、
+  只覆盖 `yichen_` 前缀（第三方指标不查）、类型变了（Gauge↔Counter）看不出来、面板 description 里的
+  指标名不校验；设计取舍见 `docs/adr/0141-metric-name-traceability.md`
 - M92 告警规则、语义测试与运维文档的一致性自检（ADR 0140）：M91 把 14 条告警全部纳入测试后，
   「一条告警在仓库里有四处落点」这件事暴露出来——规则 `alerts.yml`、语义测试 `alerts_test*.yml`、
   `docs/operations.md` 的处置表、面板 JSON 的 `yichen:` 引用，全靠人工同步。而 `promtool check rules`

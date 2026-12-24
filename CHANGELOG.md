@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M93 告警与面板引用的指标名可溯源到注册点（ADR 0141）：PromQL 对不存在的指标不报错、只返回空集，
+  所以指标在 Java 侧改名或删除后，告警会**静默不再触发**、面板画空线，而 `promtool check rules`（只校
+  语法）、`promtool test rules`（用的是测试文件里伪造的序列，不知道生产代码注册了什么）、`mkdocs build`
+  与任何 Java 测试都不会失败；M88 的 `yichen.lock.timeouts` → `yichen_lock_timeouts_total` 这层
+  Micrometer → Prometheus 映射此前全靠人脑。现在新增 `scripts/check_metric_names.py`：扫源码里的
+  `Counter`/`Gauge`/`Timer`/`DistributionSummary.builder("字面量")` 当指标字典，要求 `alerts.yml` 与面板
+  `expr` 里每个 `yichen_*` 都能溯源；比对前剥 `_total`/`_created`/`_sum`/`_count`/`_bucket` 等类型后缀，
+  所以裸名与带后缀的写法都接受（PromQL 允许裸名查 Counter）。只扫 `expr` 与非注释行，只查「引用必须
+  存在」一个方向。CI docs job 在一致性检查后再加一步。反向验证四处全红，含最关键的一条：Java 侧指标
+  改名会让告警引用立刻失配。
+
 - M92 告警规则、语义测试与运维文档的一致性自检（ADR 0140）：一条告警在仓库里有四处落点——规则
   `alerts.yml`、语义测试 `alerts_test*.yml`、`docs/operations.md` 的处置表、Grafana 面板里的 `yichen:` 引用，
   全靠人工同步。`promtool check rules` 只看语法、`promtool test rules` 只看**已经写了的**规则，两者都不会因为

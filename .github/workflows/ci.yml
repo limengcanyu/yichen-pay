@@ -93,6 +93,9 @@ jobs:
       # promtool 只认「测试文件里已经写了的规则」：新增告警不写测试、删告警不改文档都不会失败（ADR 0140）
       - name: 校验规则、测试与文档的一致性
         run: python3 scripts/check_alert_coverage.py
+      # PromQL 对不存在的指标不报错、只返回空集：指标改名后告警静默不响、面板空白（ADR 0141）
+      - name: 校验告警与面板引用的指标名可溯源
+        run: python3 scripts/check_metric_names.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
       - name: 构建文档站
