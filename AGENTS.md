@@ -125,6 +125,7 @@
 | M87 | 退款重放等锁上限 | ✅ 已完成（M87 ADR 0135） |
 | M88 | 锁等待超时计数与告警 | ✅ 已完成（M88 ADR 0136） |
 | M89 | 锁超时上总览面板、测试容器归属标签 | ✅ 已完成（M89 ADR 0137） |
+| M90 | 锁超时口径收敛到记录规则、规则可被测试 | ✅ 已完成（M90 ADR 0138） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -907,6 +908,29 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M90 锁超时的口径收敛到记录规则、规则可被测试（ADR 0138）：M89 自己留下一条限制——阈值 20 与窗口 10m
+  在 `alerts.yml` 与面板 JSON 各写一遍。其中**窗口**才是最容易被写错的那个：`[5m]` 与 `[10m]` 在告警里差
+  一倍，在面板上只是曲线矮一半，看图的人看不出来。现在：
+  ① 新增记录规则 `yichen:lock_timeouts:10m = sum by (zone) (increase(yichen_lock_timeouts_total[10m]))`，
+  放在 `alerts.yml` 新增的 group `yichen-pay-recording`（`prometheus.yml` 的 `rule_files` 只挂一个路径，
+  少一个挂载点少一处漂移；代价是文件名比内容窄，改名要牵动 compose/文档/CI，不值得）；
+  ② `YichenLockTimeouts` 改判 `yichen:lock_timeouts:10m > 20`、面板 A 查询改画同一条序列——**窗口与聚合
+  只剩一处**；③ **阈值仍是两处**（告警判定 20、面板 `vector(20)` 虚线），但面板那条已降级为纯视觉参考，
+  面板 `description` 与 `docs/operations.md` 都写明「判定唯一来源是 `alerts.yml`」；把阈值也编码成 0/1 越线
+  记录规则能让数值只剩一处，代价是表达式从 `> 20` 变成 `== 1`，读规则的人再也看不出「超过多少」，不划算；
+  ④ 更根本的一半：规则文件从 M29 起从未被测试过，`promtool check rules` 只校语法——窗口写错、阈值少个 0、
+  `for: 5m` 变 `0m` 全都能过。新增 `deploy/observability/alerts_test.yml`，用 `promtool test rules` 喂合成
+  序列断言：每分钟 +1 → 记录规则给 10 且告警不触发；每分钟 +3 且三个 `target` 同 `zone` → 按 zone 求和
+  （console 60 / recovery 30）、告警在 `for: 5m` 满足后 firing 并带 `zone` 标签；**不测 20/21 边界**
+  （`increase()` 对窗口首尾外推，边界结果取决于样本相位，测出来的是相位不是逻辑），边界由人读规则确认。
+  注意 `alert_rule_test` 要求 `exp_annotations` 与文案**逐字相等**，以后改 summary/description 必须同步改
+  测试（有意为之：告警文案是给人看的最后一道，让它也受约束比让它悄悄漂移好）；
+  ⑤ CI 的 `docs` 任务加「校验告警规则语法」「校验告警规则语义」两步，镜像固定 `prom/prometheus:v3.17.0`
+  （与本地、compose 同版本，配置校验上本地绿 CI 红最难查）。反向验证：记录规则窗口改 `5m` → 期望值从 10
+  变 5、用例红；阈值改 `30` → 告警不再触发、用例红；两处都被拦住。已知限制：阈值仍两处、`alerts.yml` 名字
+  比内容窄、规则测试测不到真实抓取（`/actuator/prometheus` 是否真暴露该指标由集成测试保证）、重启后新序列
+  要等一个窗口才有值（面板初期空白不是故障）。`promtool check rules` 从 14 → 15 rules；
+  设计取舍见 `docs/adr/0138-lock-timeout-recording-rule.md`
 - M89 锁超时的面板收口与测试容器归属（ADR 0137）：M88 有了计数器与告警，但告警只回答「总量过线了」，
   接着要人自己回答「现在多少、哪个 zone、是不是在恶化」——在 Prometheus 里手敲。比多敲几次更麻烦的是
   **口径会不一致**：人凭印象敲成 `[5m]`、阈值凭印象写成 10，就会得出「面板没超、告警却在响」，然后去

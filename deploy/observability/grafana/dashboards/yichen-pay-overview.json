@@ -349,7 +349,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "等锁超时（10 分钟增量）",
-      "description": "按 zone 拆。recovery 长期非零＝有事务长期持锁、卡单不会自己收敛；阈值与 YichenLockTimeouts 同口径（ADR 0136 / 0137）。",
+      "description": "按 zone 拆，数据来自记录规则 yichen:lock_timeouts:10m（与告警同一序列，窗口与聚合只一处，ADR 0138）。recovery 长期非零＝有事务长期持锁、卡单不会自己收敛。虚线只是视觉参考，判定唯一来源是 alerts.yml。",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -397,13 +397,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (zone) (increase(yichen_lock_timeouts_total[10m]))",
+          "expr": "yichen:lock_timeouts:10m",
           "legendFormat": "{{zone}}"
         },
         {
           "refId": "B",
           "expr": "vector(20)",
-          "legendFormat": "告警阈值"
+          "legendFormat": "告警阈值（仅供参考）"
         }
       ]
     }

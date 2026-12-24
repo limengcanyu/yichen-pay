@@ -1,0 +1,67 @@
+# 告警规则的语义测试（ADR 0138）
+#
+# `promtool check rules` 只校验语法：窗口写成 [5m]、阈值少一个 0、for 从 5m 变成 0m 都能通过。
+# 这个文件按 promtool 的规则测试格式描述「喂什么序列、应当得到什么」，由 `promtool test rules` 执行。
+#
+# 运行（镜像与本地 compose、CI 同版本）：
+#   docker run --rm -v "$PWD/deploy/observability:/rules:ro" \
+#     --entrypoint promtool prom/prometheus:v3.17.0 test rules /rules/alerts_test.yml
+#
+# 不测 20 / 21 的边界值：increase() 会对窗口首尾外推，边界结果取决于样本相位而不是规则逻辑。
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 一、低于阈值：每分钟 1 次，10 分钟增量 10，记录规则给到 10，告警全程不触发
+  - interval: 1m
+    input_series:
+      - series: 'yichen_lock_timeouts_total{zone="console",target="payment"}'
+        values: "0+1x40"
+    promql_expr_test:
+      - expr: yichen:lock_timeouts:10m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'yichen:lock_timeouts:10m{zone="console"}'
+            value: 10
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: YichenLockTimeouts
+        exp_alerts: []
+
+  # 二、高于阈值：按 zone 分开累计，三个 zone 各 10 分钟增量 30，alert 在 for 满足后 firing
+  - interval: 1m
+    input_series:
+      - series: 'yichen_lock_timeouts_total{zone="console",target="payment"}'
+        values: "0+3x40"
+      - series: 'yichen_lock_timeouts_total{zone="console",target="refund"}'
+        values: "0+3x40"
+      - series: 'yichen_lock_timeouts_total{zone="recovery",target="refund"}'
+        values: "0+3x40"
+    promql_expr_test:
+      # 三条序列 sum by (zone) 之后应当只剩两行：console 是 30 + 30
+      - expr: yichen:lock_timeouts:10m
+        eval_time: 20m
+        exp_samples:
+          - labels: 'yichen:lock_timeouts:10m{zone="console"}'
+            value: 60
+          - labels: 'yichen:lock_timeouts:10m{zone="recovery"}'
+            value: 30
+    alert_rule_test:
+      # 表达式在第 7 分钟就越线（3 × 7 = 21），for: 5m 之后才 firing；取 20m 确认持续生效
+      - eval_time: 20m
+        alertname: YichenLockTimeouts
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              zone: console
+            exp_annotations:
+              summary: "10 分钟内等行锁超时超过 20 次"
+              description: "先看 zone 标签：console 多是人工重复点击或两个操作互相占用，提示到位即可；api 看是否多实例并发撞同一张单；recovery 最需要处理——定时补偿每轮都撞上限，说明有事务长期持着这一行（忘了提交，或把渠道 HTTP 调用包进了事务），卡单不会自己收敛。查当前持锁：pg_stat_activity 里 state='idle in transaction' 的会话。"
+          - exp_labels:
+              severity: warning
+              zone: recovery
+            exp_annotations:
+              summary: "10 分钟内等行锁超时超过 20 次"
+              description: "先看 zone 标签：console 多是人工重复点击或两个操作互相占用，提示到位即可；api 看是否多实例并发撞同一张单；recovery 最需要处理——定时补偿每轮都撞上限，说明有事务长期持着这一行（忘了提交，或把渠道 HTTP 调用包进了事务），卡单不会自己收敛。查当前持锁：pg_stat_activity 里 state='idle in transaction' 的会话。"

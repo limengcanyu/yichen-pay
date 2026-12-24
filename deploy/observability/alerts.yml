@@ -1,4 +1,11 @@
 groups:
+  # 记录规则与用它的告警放在同一文件：rule_files 只挂一个路径，少一个挂载点就少一处漂移（ADR 0138）
+  - name: yichen-pay-recording
+    rules:
+      - record: yichen:lock_timeouts:10m
+        # 窗口与聚合只有这一处：告警判它、面板画它，两边不会再各写一个 [5m]/[10m]（ADR 0137 限制 3）
+        expr: sum by (zone) (increase(yichen_lock_timeouts_total[10m]))
+
   - name: yichen-pay
     rules:
       - alert: YichenAppDown
@@ -122,7 +129,8 @@ groups:
       - alert: YichenLockTimeouts
         # 偶发超时是「正好撞上」，持续增长才是有事务长期持锁（ADR 0136）
         # 按 zone 定位：recovery 侧连续超时说明卡单永远不会收敛，优先查这一侧
-        expr: increase(yichen_lock_timeouts_total[10m]) > 20
+        # 阈值是判定，只能留在这里；面板那条线只是视觉参考（ADR 0138）
+        expr: yichen:lock_timeouts:10m > 20
         for: 5m
         labels:
           severity: warning

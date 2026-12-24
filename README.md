@@ -406,6 +406,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M83-5 孤儿扫描覆盖人工补账与业务红冲：按 `subject_no` 归集、一单一条，无源红冲单独报出（ADR 0129）
 - [x] M89 锁超时上总览面板、测试容器归属标签
   - [x] M89 面板第 9 格按 `zone` 画 10 分钟增量并与告警同口径；测试容器打 `io.yichen.project` 标签，清理只按标签（ADR 0137）
+- [x] M90 锁超时口径收敛到记录规则、规则可被测试
+  - [x] M90 窗口与聚合收敛进 `yichen:lock_timeouts:10m`，告警与面板读同一序列；`promtool test rules` 覆盖语义并进 CI（ADR 0138）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限
