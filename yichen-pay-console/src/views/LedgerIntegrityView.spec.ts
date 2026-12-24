@@ -343,6 +343,53 @@ describe('LedgerIntegrityView', () => {
     expect(pushMock).not.toHaveBeenCalled()
   })
 
+  it('补账与红冲孤儿按各自类型贴标签，且同样不跳转', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 2,
+        byIssue: [
+          { issue: 'MISSING_ENTRY', count: 0 },
+          { issue: 'UNBALANCED_ENTRY', count: 0 },
+          { issue: 'AMOUNT_MISMATCH', count: 0 },
+          { issue: 'ORPHAN_ENTRY', count: 2 }
+        ],
+        findings: [
+          {
+            orderType: 'MANUAL',
+            orderId: 'PO-GHOST-1',
+            merchantId: null,
+            expectedAmountMinor: 0,
+            actualAmountMinor: 12000,
+            currency: 'CNY',
+            issue: 'ORPHAN_ENTRY',
+            occurredAt: '2026-12-20T10:00:00Z'
+          },
+          {
+            orderType: 'REVERSAL',
+            orderId: 'JE-MANUAL-PO-GHOST-1',
+            merchantId: null,
+            expectedAmountMinor: 0,
+            actualAmountMinor: 12000,
+            currency: 'CNY',
+            issue: 'ORPHAN_ENTRY',
+            occurredAt: '2026-12-20T11:00:00Z'
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    // 类型标签要能区分钱是谁记的：补账是人工塞的，红冲是冲销凭证
+    expect(text).toContain('补账')
+    expect(text).toContain('红冲')
+    expect(text).toContain('PO-GHOST-1')
+    expect(text).toContain('JE-MANUAL-PO-GHOST-1')
+    expect(wrapper.findAll('a.el-link')).toHaveLength(0)
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
   it('商户净额表展示收款、退款、净额与凭证数', async () => {
     getLedgerIntegrityMock.mockResolvedValue(view())
     const wrapper = mountView()

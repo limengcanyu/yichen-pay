@@ -471,6 +471,12 @@ function orderTypeLabel(orderType: string): string {
   if (orderType === 'REFUND') {
     return '退款'
   }
+  if (orderType === 'MANUAL') {
+    return '补账'
+  }
+  if (orderType === 'REVERSAL') {
+    return '红冲'
+  }
   return orderType === 'SETTLEMENT' ? '结算' : '支付'
 }
 

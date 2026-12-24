@@ -254,6 +254,15 @@ Swagger Editor、Postman 或 Apifox 调试。
   支付链覆盖 `SUCCEEDED`、`PARTIALLY_REFUNDED`、`REFUNDED` 三个状态（退过款的单最容易被人工动过）。
   `checkedPayments` / `checkedRefunds` 是扫描条数而非差异数；六类分桶固定全量返回（`REVERSED_ENTRY` 追加在末尾，
   不改动前五项顺序）。只读、不写审计、**不提供补账动作**，且刻意只给平台管理员
+- 孤儿凭证扫描覆盖人工补账与红冲（ADR 0129）：`ORPHAN_ENTRY` 是反向扫描——从 `journal_entry` 出发，
+  `LEFT JOIN` 业务表，单据不存在即「钱记了、单没了」。共六支：支付、退款、结算出账、结算冲红，
+  以及人工补账（`JE-MANUAL-`）与业务红冲（`JE-REVERSAL-`）。人工补账支的单号取 `subject_no`
+  而不是用 `substring` 剥凭证号——重新补账的 `#n` 后缀会剥出 `PO-1#2` 这种假单号，join 必然落空；
+  并按 `subject_no` 归集，同一单的多张补账凭证只报一行、借方合计求和。红冲支只判「原凭证在不在」，
+  不继承原凭证的孤儿判定（原凭证若是孤儿，前几支已报过，再报一次是同一件事两行）。
+  `orderType` 因此多了 `MANUAL` 与 `REVERSAL` 两个值，差异类型仍是 `ORPHAN_ENTRY`；
+  孤儿行 `expectedAmountMinor` 为 0（单据不存在）、`actualAmountMinor` 是借方合计，`merchantId` 为 `null`，
+  界面上只给文本不给跳转链接。`checkedEntries` 是孤儿扫描看过的凭证条数，含新增两支
 - 商户待结算净额同样认人工凭证与红冲（ADR 0125）：`2201` 分录按「支付 / 退款 / 出账 / 冲红 / 人工补账 /
   人工红冲」六类归档后取有符号金额求和，人工凭证的归属靠 join 业务表命中判断（不看单号前缀），
   红冲靠借贷方向自然相抵。漏掉人工凭证会让商户净额比账本少一笔

@@ -118,7 +118,7 @@
 | M80 | 线下已了结的账本留痕核对 | ✅ 已完成（M80） |
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
-| M83 | 账本视图承认人工凭证 | 🟡 M83-1（ADR 0125）、M83-2（ADR 0126）、M83-3（ADR 0127）、M83-4（ADR 0128）已完成；孤儿扫描覆盖人工凭证待做 |
+| M83 | 账本视图承认人工凭证 | ✅ 已完成（M83-1 ADR 0125、M83-2 ADR 0126、M83-3 ADR 0127、M83-4 ADR 0128、M83-5 ADR 0129） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -884,6 +884,19 @@ M8-M19 摘要：
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
 
+- M83-5 孤儿扫描覆盖人工补账与业务红冲（ADR 0129）：`ORPHAN_ENTRY` 六支——支付、退款、结算出账、
+  结算冲红、人工补账、业务红冲。人工补账支的单号取 `je.subject_no`（`COALESCE(subject_no, split_part(substring(entry_no FROM manualOffset), '#', 1))`
+  兜住迁移期空值），**不能**用 `substring` 剥凭证号：ADR 0128 的 `#n` 会让剥出单号变成 `PO-1#2`、join 必然落空；
+  同时 `LEFT JOIN payment_order` 与 `LEFT JOIN refund_order` 两边都连（单号格式不是类型来源），
+  `GROUP BY subject_no` 让一单多凭证只报一行、借方合计求和、时间取 `MAX(created_at)`；红冲支
+  `LEFT JOIN journal_entry orig ON orig.entry_no = substring(entry_no FROM reversalOffset)`，只判原凭证在不在，
+  `order_id` 给被冲的凭证号，不继承原凭证的孤儿判定（否则同一件事两行）。`orderType` 加 `MANUAL` / `REVERSAL`
+  （前端 `orderTypeLabel` 加「补账」「红冲」），**不新增 `LedgerIntegrityIssue` 枚举**——处置动作一样，加值只让
+  `byIssue` 与指标 tag 翻倍；`checkedPayments/Refunds/Settlements` 不动，但孤儿扫描自己的 `checkedEntries`
+  必须把两支计入（`EntryCount` 加 `extra` 字段并入同一个 `COUNT(*) FILTER`），否则页面少报覆盖面。
+  `${...}` SQL 占位用 `%5$d`（manualOffset）/ `%6$d`（reversalOffset），偏移量仍从 `PaymentPosting` 常量算。
+  测试 `LedgerOrphanManualEntryIntegrationTest` 4 例（直接写 `journal_entry`/`journal_line` 造孤儿；
+  既有巡检三类 27 例全绿），前端 `LedgerIntegrityView.spec.ts` 加 1 例标签断言
 - M83-4 凭证按业务单号归集与补账重新入账（ADR 0128）：M81 的补账凭证号固定 `JE-MANUAL-<单号>`，
   红冲不改「账上有没有凭证」，红冲后想重补一律 409（只能改库）。根因不是那一个判断，是**凭证身份靠
   凭证号字符串推导**：`hasAnyEntry` 三个精确值、台账 `jm.entry_no = 前缀 || 单号`、巡检四条精确值、

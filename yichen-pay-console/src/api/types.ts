@@ -945,7 +945,7 @@ export type LedgerIntegrityIssue =
 
 /** 一条账本一致性差异：成功的支付、退款或已出账结算批次与它应有的凭证对不上（ADR 0063、0094）。 */
 export interface LedgerIntegrityFinding {
-  orderType: 'PAYMENT' | 'REFUND' | 'SETTLEMENT'
+  orderType: 'PAYMENT' | 'REFUND' | 'SETTLEMENT' | 'MANUAL' | 'REVERSAL'
   orderId: string
   merchantId?: string | null
   expectedAmountMinor: number

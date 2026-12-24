@@ -1825,8 +1825,13 @@ public class ConsoleQueryRepository {
     }
 
     /**
-     * 孤儿凭证（ADR 0089）：与前两条链方向相反——从 {@code journal_entry} 出发，用凭证号前缀剥出单号，
+     * 孤儿凭证（ADR 0089、0129）：与前两条链方向相反——从 {@code journal_entry} 出发，用凭证号前缀剥出单号，
      * {@code LEFT JOIN} 业务单，业务单不存在即孤儿（钱记了，单没了）。
+     *
+     * <p>六支：支付、退款、结算出账、结算冲红（ADR 0095）、人工补账与业务红冲（ADR 0129）。
+     * 人工补账支的单号取 {@code subject_no}，不能用 {@code substring} 剥凭证号——重新补账的 {@code #n}
+     * 后缀会剥出 {@code PO-1#2} 这种假单号，join 必然落空；并按单归集，同一单多张凭证只报一行。
+     * 红冲支只判「原凭证在不在」，不继承原凭证的孤儿判定，否则同一件事会报两行。
      *
      * <p>前缀偏移量由 {@link PaymentPosting} / {@link SettlementPosting} 的常量算出后用 {@code formatted}
      * 填进 SQL：它是代码常量不是用户输入，
@@ -1847,6 +1852,8 @@ public class ConsoleQueryRepository {
         int refundOffset = refundPrefix.length() + 1;
         int settleOffset = settlePrefix.length() + 1;
         int unsettleOffset = SettlementPosting.REVERSAL_ENTRY_PREFIX.length() + 1;
+        int manualOffset = PaymentPosting.MANUAL_ENTRY_PREFIX.length() + 1;
+        int reversalOffset = PaymentPosting.REVERSAL_ENTRY_PREFIX.length() + 1;
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("payLike", payPrefix + "%");
         params.put("refundLike", refundPrefix + "%");
@@ -1854,18 +1861,27 @@ public class ConsoleQueryRepository {
 
         params.put("settleLike", SettlementPosting.PAYOUT_ENTRY_PREFIX + "%");
         params.put("unsettleLike", SettlementPosting.REVERSAL_ENTRY_PREFIX + "%");
+        params.put("manualLike", PaymentPosting.MANUAL_ENTRY_PREFIX + "%");
+        params.put("reversalLike", PaymentPosting.REVERSAL_ENTRY_PREFIX + "%");
 
-        record EntryCount(int pay, int refund, int settle) {}
+        // extra 是人工补账与业务红冲（ADR 0129）：它们同样是孤儿扫描看过的凭证，
+        // 漏计会让 checkedEntries 少报，巡检页显示「扫了 N 张」而实际扫得更多
+        record EntryCount(int pay, int refund, int settle, int extra) {}
         EntryCount checked = jdbc.sql(
                         """
                         SELECT COUNT(*) FILTER (WHERE entry_no LIKE :payLike) AS pay_count,
                                COUNT(*) FILTER (WHERE entry_no LIKE :refundLike) AS refund_count,
                                COUNT(*) FILTER (WHERE entry_no LIKE :settleLike OR entry_no LIKE :unsettleLike)
-                                   AS settle_count
+                                   AS settle_count,
+                               COUNT(*) FILTER (WHERE entry_no LIKE :manualLike OR entry_no LIKE :reversalLike)
+                                   AS extra_count
                         FROM journal_entry""")
                 .params(params)
-                .query((rs, rowNum) ->
-                        new EntryCount(rs.getInt("pay_count"), rs.getInt("refund_count"), rs.getInt("settle_count")))
+                .query((rs, rowNum) -> new EntryCount(
+                        rs.getInt("pay_count"),
+                        rs.getInt("refund_count"),
+                        rs.getInt("settle_count"),
+                        rs.getInt("extra_count")))
                 .single();
 
         List<ConsoleViews.LedgerIntegrityFinding> findings = jdbc.sql(
@@ -1919,10 +1935,47 @@ public class ConsoleQueryRepository {
                                    ON sb.id = substring(je.entry_no FROM %4$d) AND sb.reversal_entry_no = je.entry_no
                             WHERE je.entry_no LIKE :unsettleLike AND sb.id IS NULL
                             GROUP BY je.entry_no, je.created_at
+                            UNION ALL
+                            -- 人工补账凭证（ADR 0129）：单号取 subject_no，不能用 substring 剥凭证号——
+                            -- 重新补账的 #n 后缀会让剥出单号变成 PO-1#2，join 必然落空、全部误报
+                            SELECT 'MANUAL' AS order_type,
+                                   COALESCE(je.subject_no, split_part(substring(je.entry_no FROM %5$d), '#', 1))
+                                       AS order_id,
+                                   COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                                   MIN(jl.currency) AS currency,
+                                   MAX(je.created_at) AS created_at
+                            FROM journal_entry je
+                            LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                            LEFT JOIN payment_order po
+                                   ON po.id = COALESCE(je.subject_no, split_part(substring(je.entry_no FROM %5$d), '#', 1))
+                            LEFT JOIN refund_order ro
+                                   ON ro.id = COALESCE(je.subject_no, split_part(substring(je.entry_no FROM %5$d), '#', 1))
+                            WHERE je.entry_no LIKE :manualLike AND po.id IS NULL AND ro.id IS NULL
+                            -- 按单归集：同一单的三张补账凭证只报一行，处置动作只有一个
+                            GROUP BY COALESCE(je.subject_no, split_part(substring(je.entry_no FROM %5$d), '#', 1))
+                            UNION ALL
+                            -- 无源红冲（ADR 0129）：红冲凭证号就是 JE-REVERSAL-<原凭证号>，原凭证不存在即孤儿。
+                            -- 不继承原凭证的孤儿判定——原凭证若是孤儿，上面几支已经报过，再报一次是同一件事两行
+                            SELECT 'REVERSAL' AS order_type,
+                                   substring(je.entry_no FROM %6$d) AS order_id,
+                                   COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
+                                   MIN(jl.currency) AS currency,
+                                   je.created_at
+                            FROM journal_entry je
+                            LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                            LEFT JOIN journal_entry orig ON orig.entry_no = substring(je.entry_no FROM %6$d)
+                            WHERE je.entry_no LIKE :reversalLike AND orig.entry_no IS NULL
+                            GROUP BY je.entry_no, je.created_at
                         ) orphan
                         ORDER BY orphan.created_at DESC
                         LIMIT :limit"""
-                                .formatted(payOffset, refundOffset, settleOffset, unsettleOffset))
+                                .formatted(
+                                        payOffset,
+                                        refundOffset,
+                                        settleOffset,
+                                        unsettleOffset,
+                                        manualOffset,
+                                        reversalOffset))
                 .params(params)
                 .query((rs, rowNum) -> new ConsoleViews.LedgerIntegrityFinding(
                         rs.getString("order_type"),
@@ -1937,7 +1990,7 @@ public class ConsoleQueryRepository {
                         null,
                         rs.getTimestamp("created_at").toInstant()))
                 .list();
-        return new LedgerScan(findings, checked.pay() + checked.refund() + checked.settle());
+        return new LedgerScan(findings, checked.pay() + checked.refund() + checked.settle() + checked.extra());
     }
 
     /**
