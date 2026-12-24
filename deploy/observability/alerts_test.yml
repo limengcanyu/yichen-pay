@@ -1,67 +1,251 @@
-# 告警规则的语义测试（ADR 0138）
+# 告警规则的语义测试（ADR 0138 / 0139）
 #
 # `promtool check rules` 只校验语法：窗口写成 [5m]、阈值少一个 0、for 从 5m 变成 0m 都能通过。
 # 这个文件按 promtool 的规则测试格式描述「喂什么序列、应当得到什么」，由 `promtool test rules` 执行。
+# 覆盖全部 14 条告警，每条至少两个断言：条件未满足时不触发、满足且经过 for 之后触发。
 #
 # 运行（镜像与本地 compose、CI 同版本）：
 #   docker run --rm -v "$PWD/deploy/observability:/rules:ro" \
 #     --entrypoint promtool prom/prometheus:v3.17.0 test rules /rules/alerts_test.yml
 #
-# 不测 20 / 21 的边界值：increase() 会对窗口首尾外推，边界结果取决于样本相位而不是规则逻辑。
+# 代价：exp_annotations 与文案逐字相等，改 summary/description 必须同步改这里（有意为之，见 ADR 0139）。
 rule_files:
   - alerts.yml
 
 evaluation_interval: 1m
 
 tests:
-  # 一、低于阈值：每分钟 1 次，10 分钟增量 10，记录规则给到 10，告警全程不触发
+  # ══ 抓取、积压与 for 的持续时间：早期必须是空，经过 for 之后才 firing
   - interval: 1m
     input_series:
-      - series: 'yichen_lock_timeouts_total{zone="console",target="payment"}'
-        values: "0+1x40"
-    promql_expr_test:
-      - expr: yichen:lock_timeouts:10m
-        eval_time: 10m
-        exp_samples:
-          - labels: 'yichen:lock_timeouts:10m{zone="console"}'
-            value: 10
+    - series: up{job="yichen-pay"}
+      values: 1x3 0x30
     alert_rule_test:
-      - eval_time: 20m
-        alertname: YichenLockTimeouts
-        exp_alerts: []
+    - eval_time: 2m
+      alertname: YichenAppDown
+      exp_alerts: []
+    - eval_time: 20m
+      alertname: YichenAppDown
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+          job: yichen-pay
+        exp_annotations:
+          summary: 支付服务抓取失败
+          description: Prometheus 连续 2 分钟无法抓取 app:8080，先看容器状态与 /actuator/health。
 
-  # 二、高于阈值：按 zone 分开累计，三个 zone 各 10 分钟增量 30，alert 在 for 满足后 firing
   - interval: 1m
     input_series:
-      - series: 'yichen_lock_timeouts_total{zone="console",target="payment"}'
-        values: "0+3x40"
-      - series: 'yichen_lock_timeouts_total{zone="console",target="refund"}'
-        values: "0+3x40"
-      - series: 'yichen_lock_timeouts_total{zone="recovery",target="refund"}'
-        values: "0+3x40"
-    promql_expr_test:
-      # 三条序列 sum by (zone) 之后应当只剩两行：console 是 30 + 30
-      - expr: yichen:lock_timeouts:10m
-        eval_time: 20m
-        exp_samples:
-          - labels: 'yichen:lock_timeouts:10m{zone="console"}'
-            value: 60
-          - labels: 'yichen:lock_timeouts:10m{zone="recovery"}'
-            value: 30
+    - series: yichen_outbox_events{status="DEAD"}
+      values: 10x10 60x40
     alert_rule_test:
-      # 表达式在第 7 分钟就越线（3 × 7 = 21），for: 5m 之后才 firing；取 20m 确认持续生效
-      - eval_time: 20m
-        alertname: YichenLockTimeouts
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              zone: console
-            exp_annotations:
-              summary: "10 分钟内等行锁超时超过 20 次"
-              description: "先看 zone 标签：console 多是人工重复点击或两个操作互相占用，提示到位即可；api 看是否多实例并发撞同一张单；recovery 最需要处理——定时补偿每轮都撞上限，说明有事务长期持着这一行（忘了提交，或把渠道 HTTP 调用包进了事务），卡单不会自己收敛。查当前持锁：pg_stat_activity 里 state='idle in transaction' 的会话。"
-          - exp_labels:
-              severity: warning
-              zone: recovery
-            exp_annotations:
-              summary: "10 分钟内等行锁超时超过 20 次"
-              description: "先看 zone 标签：console 多是人工重复点击或两个操作互相占用，提示到位即可；api 看是否多实例并发撞同一张单；recovery 最需要处理——定时补偿每轮都撞上限，说明有事务长期持着这一行（忘了提交，或把渠道 HTTP 调用包进了事务），卡单不会自己收敛。查当前持锁：pg_stat_activity 里 state='idle in transaction' 的会话。"
+    - eval_time: 8m
+      alertname: YichenOutboxDeadBacklog
+      exp_alerts: []
+    - eval_time: 25m
+      alertname: YichenOutboxDeadBacklog
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          status: DEAD
+        exp_annotations:
+          summary: Webhook 死信超过 50 条
+          description: 在控制台投递页按 DEAD 过滤，修复对端后单条重试；确认是签名失败还是持续 5xx。
+
+  - interval: 1m
+    input_series:
+    - series: yichen_webhook_backlog_alerting
+      values: 0x5 1x40
+    alert_rule_test:
+    - eval_time: 3m
+      alertname: YichenWebhookBacklogAlerting
+      exp_alerts: []
+    - eval_time: 20m
+      alertname: YichenWebhookBacklogAlerting
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: Webhook 积压告警条件成立
+          description: 与 WebhookBacklogMonitor 的 WARN 日志对照，确认由最老等待还是 DEAD 数量触发。
+
+  # ══ enabled 前置：开关关掉时指标再难看也不能响（这几条指标关任务后会停在旧值）
+  - interval: 1m
+    input_series:
+    - series: yichen_webhook_enabled
+      values: 0x20 1x40
+    - series: yichen_outbox_oldest_pending_seconds
+      values: 2000x60
+    alert_rule_test:
+    - eval_time: 15m
+      alertname: YichenOutboxPendingStuck
+      exp_alerts: []
+    - eval_time: 40m
+      alertname: YichenOutboxPendingStuck
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: Outbox 最老待投递事件超过 15 分钟
+          description: 检查 Webhook 是否关闭、端点是否可达；关闭 Webhook 时积压属预期，应调大阈值或关闭本告警。
+
+  - interval: 1m
+    input_series:
+    - series: yichen_payments_recover_enabled
+      values: 0x20 1x60
+    - series: yichen_payments_recover_unreviewed
+      values: 3x80
+    alert_rule_test:
+    - eval_time: 15m
+      alertname: YichenPaymentRecoverParked
+      exp_alerts: []
+    - eval_time: 60m
+      alertname: YichenPaymentRecoverParked
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: 普通支付单超出回查窗口仍停在支付中且没人核对
+          description: 这批单的钱可能已经在渠道侧收到、本地账上没有。控制台支付单页打开「仅看悬置」看「已超窗口、还没人核对」那几张，去渠道后台核对；查到结果后用行内「立即回查」收口，核对清楚但单据仍要留在支付中时用「标记已核对」停止催办。
+
+  - interval: 1m
+    input_series:
+    - series: yichen_billing_charge_unknown_enabled
+      values: 0x20 1x60
+    - series: yichen_billing_charge_unknown_unreviewed
+      values: 3x80
+    alert_rule_test:
+    - eval_time: 15m
+      alertname: YichenChargeUnknownParked
+      exp_alerts: []
+    - eval_time: 60m
+      alertname: YichenChargeUnknownParked
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: 订阅扣款超出重放窗口仍停在支付中且没人核对
+          description: 幂等键已过期，自动重放不再安全。控制台「扣款尝试」页定位支付中的行：缺支付方式的去绑卡，有支付方式的去渠道后台核对后人工重扣；核对清楚但仍需等对账的，用行内「标记已核对」停止催办。
+
+  - interval: 1m
+    input_series:
+    - series: yichen_ledger_integrity_enabled
+      values: 0x20 1x60
+    - series: yichen_ledger_integrity_findings
+      values: 5x80
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: YichenLedgerIntegrityFindings
+      exp_alerts: []
+    - eval_time: 60m
+      alertname: YichenLedgerIntegrityFindings
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+        exp_annotations:
+          summary: 账本一致性巡检发现差异（凭证缺失 / 借贷不平 / 金额不符）
+          description: 控制台 /billing/ledger-integrity 看差异单号与类型；MISSING_ENTRY 走补账，AMOUNT_MISMATCH 先查谁改了数。不要直接改 journal_entry 抹平。
+
+  # ══ 时间阈值：秒数没到不响，到了且经过 for 才响
+  - interval: 1m
+    input_series:
+    - series: yichen_refund_processing_unreviewed_oldest_seconds
+      values: 299x5 301x40
+    alert_rule_test:
+    - eval_time: 3m
+      alertname: YichenRefundProcessingStuck
+      exp_alerts: []
+    - eval_time: 25m
+      alertname: YichenRefundProcessingStuck
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+        exp_annotations:
+          summary: 退款长时间停留在 PROCESSING
+          description: 超过默认超时 60 秒的 5 倍，检查补偿任务是否在跑、渠道退款是否幂等、是否有长事务或行锁。
+
+  - interval: 1m
+    input_series:
+    - series: yichen_reconciliation_tickets_oldest_open_seconds
+      values: 86400x5 90000x40
+    alert_rule_test:
+    - eval_time: 4m
+      alertname: YichenReconciliationTicketsOpen
+      exp_alerts: []
+    - eval_time: 25m
+      alertname: YichenReconciliationTicketsOpen
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: 存在超过 24 小时未处理的差错工单
+          description: 控制台对账页确认差异类型；补录流水后重跑批次，或按工单结论关闭。
+
+  # ══ increase 类：窗口与阈值两个方向都要对
+  - interval: 1m
+    input_series:
+    - series: yichen_channel_errors_total{provider="stripe"}
+      values: 0+1x60
+    - series: yichen_channel_errors_total{provider="fake"}
+      values: 0+3x60
+    alert_rule_test:
+    - eval_time: 20m
+      alertname: YichenChannelErrors
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          provider: fake
+        exp_annotations:
+          summary: 10 分钟内渠道错误超过 10 次
+          description: 按 provider 定位渠道，查看 Stripe 返回码与网络；确认路由降级是否生效。
+
+  - interval: 1m
+    input_series:
+    - series: yichen_rate_limit_rejected_total
+      values: 0+5x20 100+20x40
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: YichenRateLimitRejected
+      exp_alerts: []
+    - eval_time: 35m
+      alertname: YichenRateLimitRejected
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: 5 分钟内按 IP 限流拒绝超过 50 次
+          description: 区分真实攻击与阈值过低；代理后确认取到的是真实客户端 IP。
+
+  - interval: 1m
+    input_series:
+    - series: yichen_merchant_rate_limit_rejected_total
+      values: 0+5x20 100+20x40
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: YichenMerchantQuotaRejected
+      exp_alerts: []
+    - eval_time: 35m
+      alertname: YichenMerchantQuotaRejected
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: 5 分钟内按商户配额拒绝超过 50 次
+          description: 确认是否某商户流量突增，或配额配置过低；平台全局密钥不受该限制。
+
+  - interval: 1m
+    input_series:
+    - series: yichen_lock_timeouts_total{zone="api",target="refund"}
+      values: 0+1x60
+    - series: yichen_lock_timeouts_total{zone="console",target="payment"}
+      values: 0+3x60
+    alert_rule_test:
+    - eval_time: 20m
+      alertname: YichenLockTimeouts
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          zone: console
+        exp_annotations:
+          summary: 10 分钟内等行锁超时超过 20 次
+          description: 先看 zone 标签：console 多是人工重复点击或两个操作互相占用，提示到位即可；api 看是否多实例并发撞同一张单；recovery 最需要处理——定时补偿每轮都撞上限，说明有事务长期持着这一行（忘了提交，或把渠道 HTTP 调用包进了事务），卡单不会自己收敛。查当前持锁：pg_stat_activity 里 state='idle in transaction' 的会话。

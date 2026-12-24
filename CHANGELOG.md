@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M91 阈值也是记录规则、告警规则测试全覆盖（ADR 0139）：M90 把窗口与聚合收敛了，但阈值 20 仍是两处
+  （告警判定 + 面板参考线），规则测试也只有一条样例。现在新增 `yichen:lock_timeouts:threshold = vector(20)`，
+  告警改判 `yichen:lock_timeouts:10m > scalar(yichen:lock_timeouts:threshold)`、面板 B 读同一条序列——
+  **窗口、聚合、阈值都只剩一处**，剩下的一处是面板 `fieldConfig.thresholds` 的 20（Grafana 阈值不能引用
+  查询结果），它只决定曲线颜色、不决定是否告警。`scalar()` 是四种写法实测后的结论：`A > B` 按标签全等匹配
+  得到空集（语法合法但**告警永远不响**）、`A > on() B` 把结果标签裁剪成 on 列表（`zone` 丢失）、
+  `A > ignoring(zone) B` 因多个 zone 撞同一条阈值报 many-to-one，只有 `scalar()` 标签完整。测试从 1 条扩到
+  14 条全覆盖，每条「不满足为空 + 满足且过 `for` 后触发且标签齐」，按形态分四组（`for` 持续时间 /
+  `enabled` 前置 / 秒数阈值 / `increase` 窗口与阈值）；`for: 26h` 的巡检盲区规则单独放
+  `alerts_test_long_for.yml`，因为 test case 级 `interval` 不改采样间隔（实测：写 `interval: 1h` 后样本仍按
+  文件级 1m 采样，2h 时已过期），只能靠文件级 `evaluation_interval: 1h` 把 1560 轮降到 27 轮。
+  CI 一次跑两个测试文件。反向验证三处都被拦住：窗口 `[10m]`→`[1h]`、删掉 `enabled` 前置、阈值
+  `vector(20)`→`vector(30)`。已知限制：面板上色仍是第二处（只影响颜色）、`scalar()` 在阈值缺失时静默失效、
+  14 条文案钉进 `exp_annotations`（改文案必须同步改测试）、`promtool test rules` 不检查覆盖率
 - M90 锁超时口径收敛到记录规则、规则可被测试（ADR 0138）：ADR 0137 自己留下「阈值 20 和窗口 10m 在
   `alerts.yml` 与面板 JSON 各写一遍，改一处忘另一处」的限制，而窗口是最容易被凭印象写错的部分
   （`[5m]` 与 `[10m]` 差一倍，在面板上只是曲线矮一半）。现在新增记录规则

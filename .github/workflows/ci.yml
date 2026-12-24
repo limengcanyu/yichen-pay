@@ -84,8 +84,9 @@ jobs:
       # 规则文件一直只靠人读：check 只看语法，窗口/阈值写错都能过；test 才校验语义（ADR 0138）
       - name: 校验告警规则语法
         run: docker run --rm -v "$PWD/deploy/observability:/rules:ro" --entrypoint promtool prom/prometheus:v3.17.0 check rules /rules/alerts.yml
+      # 长 for 的规则（26h）单独一个文件：evaluation_interval 是文件级的，按分钟评估要跑 1560 轮
       - name: 校验告警规则语义
-        run: docker run --rm -v "$PWD/deploy/observability:/rules:ro" --entrypoint promtool prom/prometheus:v3.17.0 test rules /rules/alerts_test.yml
+        run: docker run --rm -v "$PWD/deploy/observability:/rules:ro" --entrypoint promtool prom/prometheus:v3.17.0 test rules /rules/alerts_test.yml /rules/alerts_test_long_for.yml
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'

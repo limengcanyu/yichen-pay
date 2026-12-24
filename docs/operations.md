@@ -543,19 +543,28 @@ Gauge 会停在上一轮的值——不带这个条件就是一条永不熄灭�
 | 记录规则 | 表达式 | 说明 |
 |---|---|---|
 | `yichen:lock_timeouts:10m` | `sum by (zone) (increase(yichen_lock_timeouts_total[10m]))` | 按 `zone` 的 10 分钟增量 |
+| `yichen:lock_timeouts:threshold` | `vector(20)` | 告警阈值，**改阈值只改这一行** |
 
-总览面板最后一个面板就画这条序列，**阈值线只是视觉参考，判定唯一来源是 `alerts.yml`**（那里写着 20）。
-改窗口只改 `alerts.yml` 一行；改阈值要同时改告警阈值与面板参考线（两处，见 ADR 0138 已知限制 1）。
+告警判 `yichen:lock_timeouts:10m > scalar(yichen:lock_timeouts:threshold)`，面板就画这两条序列：
+窗口、聚合、阈值都只有一个来源。**必须套 `scalar()`**——左侧带 `zone`、阈值无标签，直接比较会按标签
+全等匹配得到空集（告警永远不响），写 `on()` 会丢 `zone` 标签，写 `ignoring(zone)` 会撞 many-to-one
+（ADR 0139 有四种写法的实测对比）。
 
-规则本身有语义测试：`deploy/observability/alerts_test.yml` 由 `promtool test rules` 执行，
+面板上色的 20 仍写在面板 JSON 的 `fieldConfig.thresholds` 里（Grafana 阈值不能引用查询结果），
+它只决定曲线颜色，不决定是否告警。
+
+规则本身有语义测试：`alerts_test.yml`（13 条短 for 规则）与 `alerts_test_long_for.yml`
+（`for: 26h` 的巡检盲区规则，按小时评估）由 `promtool test rules` 执行。
 `promtool check rules` 只校语法、拦不住窗口与阈值写错。本地跑法与 CI 一致：
 
 ```bash
 docker run --rm -v "$PWD/deploy/observability:/rules:ro" \
   --entrypoint promtool prom/prometheus:v3.17.0 check rules /rules/alerts.yml
 docker run --rm -v "$PWD/deploy/observability:/rules:ro" \
-  --entrypoint promtool prom/prometheus:v3.17.0 test rules /rules/alerts_test.yml
+  --entrypoint promtool prom/prometheus:v3.17.0 test rules /rules/alerts_test.yml /rules/alerts_test_long_for.yml
 ```
+
+改告警的 summary / description 必须同步改测试里的 `exp_annotations`（逐字比对，见 ADR 0139 限制 3）。
 
 ### 限流与审计
 
@@ -585,7 +594,7 @@ docker run --rm -v "$PWD/deploy/observability:/rules:ro" \
 | `YichenLedgerIntegrityBlind` | 巡检启用且扫描数为 0（持续 26 小时） | `scanned=0` 不是健康信号。查 cron 是否被跳过、数据库是否可写、库里是否确实没有成功单据（新环境可静音） |
 | `YichenPaymentRecoverParked` | 回查启用且超窗口悬置 > 0（持续 30 分钟） | 控制台支付单页打开「仅看悬置」，看「已超窗口」那几张：去渠道后台核对，查到结果用行内「立即回查」收口。这批单的钱可能已在渠道侧、账上没记 |
 | `YichenChargeUnknownParked` | 计费调度启用且超窗口悬置 > 0（持续 30 分钟） | 控制台「扣款尝试」页按停滞原因定位：`NO_PAYMENT_METHOD` 去绑卡，`EXHAUSTED` 核对后人工重扣；`PAYING` 的行先用「立即回查」确认渠道到底扣没扣（ADR 0116）。幂等键已过期，不能再靠自动重放 |
-| `YichenLockTimeouts` | 记录规则 `yichen:lock_timeouts:10m > 20`（持续 5 分钟） | 先看 `zone`：`console` 多是人工重复点击，提示到位即可；`api` 看是否多实例并发撞同一张单；`recovery` 要当故障处理——查 `pg_stat_activity` 里 `state='idle in transaction'` 的会话，确认是否有事务忘了提交或把渠道 HTTP 调用包进了事务（ADR 0136） |
+| `YichenLockTimeouts` | `yichen:lock_timeouts:10m > scalar(yichen:lock_timeouts:threshold)`（阈值记录规则现为 20，持续 5 分钟） | 先看 `zone`：`console` 多是人工重复点击，提示到位即可；`api` 看是否多实例并发撞同一张单；`recovery` 要当故障处理——查 `pg_stat_activity` 里 `state='idle in transaction'` 的会话，确认是否有事务忘了提交或把渠道 HTTP 调用包进了事务（ADR 0136） |
 
 阈值是默认起点，不是契约。业务量变化后直接改 `alerts.yml`，不要为了「不告警」把阈值调到失效。
 

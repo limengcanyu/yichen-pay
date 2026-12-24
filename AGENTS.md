@@ -126,6 +126,7 @@
 | M88 | 锁等待超时计数与告警 | ✅ 已完成（M88 ADR 0136） |
 | M89 | 锁超时上总览面板、测试容器归属标签 | ✅ 已完成（M89 ADR 0137） |
 | M90 | 锁超时口径收敛到记录规则、规则可被测试 | ✅ 已完成（M90 ADR 0138） |
+| M91 | 阈值也是记录规则、告警规则测试全覆盖 | ✅ 已完成（M91 ADR 0139） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -908,6 +909,30 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M91 阈值也是记录规则、告警规则测试全覆盖（ADR 0139）：M90 把窗口与聚合收敛了，但阈值 20 仍是两处
+  （告警判定 + 面板参考线），而规则测试只有锁超时一条样例，另外 13 条仍只过语法检查。现在：
+  ① 新增 `yichen:lock_timeouts:threshold = vector(20)`，告警改判
+  `yichen:lock_timeouts:10m > scalar(yichen:lock_timeouts:threshold)`、面板 B 读同一条序列——窗口、聚合、
+  阈值都只剩一处；剩下的一处是面板 `fieldConfig.thresholds` 的 20（Grafana 阈值不能引用查询结果），
+  它只决定曲线颜色、不决定是否告警；② **`scalar()` 是实测出来的，不是随手写的**：左边带 `zone`、右边无标签，
+  `A > B` 按标签全等匹配得到空集——语法合法、`promtool check rules` 通过、**告警永远不响**（比误报更难发现）；
+  `A > on() B` 能匹配但 Prometheus 把结果标签裁剪成 on 列表，**`zone` 消失**、描述里「先看 zone」变空话；
+  `A > ignoring(zone) B` 匹配正确但多个 zone 撞同一条阈值 → `many-to-one matching must be explicit` 加载即报错；
+  只有 `scalar()` 标签完整、无歧义。代价是阈值序列若多样本则变 NaN 静默失效，靠记录规则与测试双重兜底；
+  ③ 测试从 1 条扩到 14 条全覆盖，每条至少「不满足为空 + 满足且过 `for` 后触发且标签齐」两个断言，按形态分四组：
+  `for` 持续时间（AppDown / OutboxDeadBacklog / WebhookBacklogAlerting）、`enabled` 前置
+  （OutboxPendingStuck / PaymentRecoverParked / ChargeUnknownParked / LedgerIntegrityFindings，
+  **开关关掉时指标再难看也不许响**——这几条指标关任务后会停在旧值）、秒数阈值（RefundProcessingStuck /
+  ReconciliationTicketsOpen）、`increase` 窗口与阈值（ChannelErrors / RateLimitRejected /
+  MerchantQuotaRejected / LockTimeouts）；④ **第二个坑：test case 级 `interval` 不改采样间隔**（实测写
+  `interval: 1h` 后序列仍按文件级 1m 采样，`eval_time: 2h` 时样本已过期、规则「看似永不触发」，会得出错误结论），
+  所以 `for: 26h` 的 `YichenLedgerIntegrityBlind` 单独放 `alerts_test_long_for.yml`，靠文件级
+  `evaluation_interval: 1h` 把 1560 轮降到 27 轮，CI 两个文件都跑。反向验证三处全被拦住：窗口 `[10m]`→`[1h]`
+  让低速序列也越线、删掉 `enabled` 前置让关闭态断言红、阈值 `vector(20)`→`vector(30)` 让越线断言红。
+  已知限制：面板上色的 20 仍是第二处（只影响颜色）、`scalar()` 在阈值缺失时静默失效、14 条文案钉进
+  `exp_annotations` 改文案必须同步改测试（有意为之）、两个测试文件、`promtool test rules` 不检查覆盖率
+  （新规则不写测试不报错）。`promtool check rules` 16 rules（14 告警 + 2 记录规则）；
+  设计取舍见 `docs/adr/0139-threshold-recording-rule-and-full-rule-tests.md`
 - M90 锁超时的口径收敛到记录规则、规则可被测试（ADR 0138）：M89 自己留下一条限制——阈值 20 与窗口 10m
   在 `alerts.yml` 与面板 JSON 各写一遍。其中**窗口**才是最容易被写错的那个：`[5m]` 与 `[10m]` 在告警里差
   一倍，在面板上只是曲线矮一半，看图的人看不出来。现在：

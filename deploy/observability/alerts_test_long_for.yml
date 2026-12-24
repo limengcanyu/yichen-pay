@@ -1,0 +1,29 @@
+# 长 for 的规则单独一个文件：`for: 26h` 按 1 分钟评估要跑 1560 轮，按小时只要 27 轮。
+#
+# promtool 的 test case 级 `interval` 不改变采样间隔（实测：写 `interval: 1h` 后样本仍按文件级
+# evaluation_interval 采样，2h 时已经过期），所以只能把这类规则挪到文件级 evaluation_interval 为
+# 1h 的另一个文件里。CI 两个文件都跑。
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1h
+
+tests:
+  # ══ 账本巡检连续 26 小时没扫到单据：5 小时不响、30 小时响
+  - input_series:
+    - series: yichen_ledger_integrity_enabled
+      values: 1x40
+    - series: yichen_ledger_integrity_scanned
+      values: 0x40
+    alert_rule_test:
+    - eval_time: 5h
+      alertname: YichenLedgerIntegrityBlind
+      exp_alerts: []
+    - eval_time: 30h
+      alertname: YichenLedgerIntegrityBlind
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: "账本一致性巡检连续 26 小时没有扫到任何单据"
+          description: "scanned=0 时 findings=0 不代表账本干净。查 cron 是否被跳过、数据库是否可写、是否库里根本没有成功单据（新环境属正常，可静音）。"
