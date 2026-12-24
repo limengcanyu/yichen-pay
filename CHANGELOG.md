@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M92 告警规则、语义测试与运维文档的一致性自检（ADR 0140）：一条告警在仓库里有四处落点——规则
+  `alerts.yml`、语义测试 `alerts_test*.yml`、`docs/operations.md` 的处置表、Grafana 面板里的 `yichen:` 引用，
+  全靠人工同步。`promtool check rules` 只看语法、`promtool test rules` 只看**已经写了的**规则，两者都不会因为
+  「新增告警没写测试」「删告警没改文档」「改名只改一半」失败，文档表格与面板引用此前完全无人守护。现在新增
+  `scripts/check_alert_coverage.py`（无第三方依赖），校验每条 `alert` 在测试文件里有 `alertname` 断言、在处置表里
+  有一行，每条 `record` 在记录规则表里有一行，面板所有 `expr` 引用的 `yichen:` 序列都真实存在；反向也查，
+  测试 / 文档 / 面板里出现 `alerts.yml` 没有的名字同样报错。脚本只做名字级覆盖，值与语义仍归 `promtool
+  test rules`；CI 的 docs job 在 promtool 之后加这一步。反向验证五处全部如期变红（新增告警不写测试文档、
+  测试里断言全部改名、文档表少个字母、面板改引不存在的记录规则），还原后转绿。
+
 - M91 阈值也是记录规则、告警规则测试全覆盖（ADR 0139）：M90 把窗口与聚合收敛了，但阈值 20 仍是两处
   （告警判定 + 面板参考线），规则测试也只有一条样例。现在新增 `yichen:lock_timeouts:threshold = vector(20)`，
   告警改判 `yichen:lock_timeouts:10m > scalar(yichen:lock_timeouts:threshold)`、面板 B 读同一条序列——

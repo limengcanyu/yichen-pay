@@ -410,6 +410,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M90 窗口与聚合收敛进 `yichen:lock_timeouts:10m`，告警与面板读同一序列；`promtool test rules` 覆盖语义并进 CI（ADR 0138）
 - [x] M91 阈值也是记录规则、告警规则测试全覆盖
   - [x] M91 阈值收敛进 `yichen:lock_timeouts:threshold`，告警用 `scalar()` 取它；14 条告警规则全部纳入 `promtool test rules`（ADR 0139）
+- [x] M92 告警规则、语义测试与运维文档的一致性自检
+  - [x] M92 新增 `scripts/check_alert_coverage.py`：规则、测试、`docs/operations.md` 处置表、面板引用四者的名字必须对齐，反向也查，进 CI docs job（ADR 0140）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限

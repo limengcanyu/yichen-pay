@@ -566,6 +566,21 @@ docker run --rm -v "$PWD/deploy/observability:/rules:ro" \
 
 改告警的 summary / description 必须同步改测试里的 `exp_annotations`（逐字比对，见 ADR 0139 限制 3）。
 
+一条告警在仓库里有四处落点：规则、语义测试、本页的处置表、Grafana 面板引用。四处靠人工同步，漏改只有
+人眼能发现（`promtool` 不会因为「新增告警没写测试」「删告警没改文档」失败），所以加了一个名字级覆盖自检：
+
+```bash
+python3 scripts/check_alert_coverage.py
+```
+
+它校验 `alerts.yml` 的每条 `alert` 都在测试文件里有 `alertname` 断言、都在本页告警处置表里有一行；
+每条 `record` 都在记录规则表里有一行；面板里引用的 `yichen:` 序列都是真实存在的记录规则。反向也查——
+测试 / 文档 / 面板里出现 `alerts.yml` 没有的名字同样报错（改名只改一半会被抓到）。脚本只管「有没有被
+覆盖」，值与语义仍归 `promtool test rules`（ADR 0140）。
+
+新增一条告警的完整改动顺序：`alerts.yml` 加规则 → 测试文件加 case（含 `exp_annotations`）→ 本页处置表
+加一行 → 守住阈值就再加记录规则并在记录规则表登记 → 跑 `promtool check/test` 与上面的脚本 → 面板需要就加。
+
 ### 限流与审计
 
 | 指标 | 类型 | 含义 |

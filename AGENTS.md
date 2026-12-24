@@ -127,6 +127,7 @@
 | M89 | 锁超时上总览面板、测试容器归属标签 | ✅ 已完成（M89 ADR 0137） |
 | M90 | 锁超时口径收敛到记录规则、规则可被测试 | ✅ 已完成（M90 ADR 0138） |
 | M91 | 阈值也是记录规则、告警规则测试全覆盖 | ✅ 已完成（M91 ADR 0139） |
+| M92 | 告警规则、语义测试与运维文档的一致性自检 | ✅ 已完成（M92 ADR 0140） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -909,6 +910,31 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M92 告警规则、语义测试与运维文档的一致性自检（ADR 0140）：M91 把 14 条告警全部纳入测试后，
+  「一条告警在仓库里有四处落点」这件事暴露出来——规则 `alerts.yml`、语义测试 `alerts_test*.yml`、
+  `docs/operations.md` 的处置表、面板 JSON 的 `yichen:` 引用，全靠人工同步。而 `promtool check rules`
+  只看语法、`promtool test rules` 只看**已经写了的**规则，两者都不会因为「新增告警没写测试」「删告警没改
+  文档」「改名只改一半」失败；其中**文档表格与面板引用**此前完全无人守护。现在：
+  ① 新增 `scripts/check_alert_coverage.py`（无第三方依赖），校验五类关系：每条 `alert` 在测试文件里有
+  `alertname` 断言、在 `operations.md` 告警处置表里有一行；每条 `record` 在记录规则表里有一行；面板所有
+  `expr` 里引用的 `yichen:` 序列都在 `record` 集合里；反向——测试 / 文档 / 面板里出现 `alerts.yml` 没有的
+  名字同样报错；
+  ② **只做名字级覆盖，不碰语义**：脚本回答「有没有被覆盖」，`promtool test rules` 回答「覆盖得对不对」，
+  分工不能混；也不校验 `summary`/`description` 与本页「触发条件」的自然语言一致性——硬比会逼着文档写成
+  规则表达式的复述，可读性反而下降（文案一致性仍由 ADR 0139 的 `exp_annotations` 守着）；
+  ③ 不引 YAML 解析依赖，用锚定行首的窄正则：解析不到任何 `alert` 时脚本直接失败，比宽松解析更不容易静默通过；
+  文档表格靠**两套命名约定**区分（告警行 `| \`Yichen...\` |`、记录规则行 `| \`yichen:...\` |`），不靠表格
+  位置，所以 `yichen_rate_limit_rejected_total` 这类下划线指标名与 `journal_entry` 这类表名不会误认；
+  ④ CI 的 docs job 在 promtool 两步之后、文档构建之前加一步 `python3 scripts/check_alert_coverage.py`
+  （先保证规则能加载、语义成立，再保证四处名字对齐）；
+  ⑤ 反向验证五处：新增 `YichenCanaryProbe` 不动测试文档 → 报缺测试+缺文档、测试里 `YichenRefundProcessingStuck`
+  断言全改名 → 报缺测试+测试多余、文档表 `YichenChannelErrors` 少个 `s` → 报缺文档+文档多余、面板改引
+  `yichen:lock_timeouts:limit` → 报面板引用不存在、还原后全绿。**首轮记下一个无效验证**：只改测试里某一个
+  case 的 `alertname` 时脚本仍报 OK——同告警还有其他 case 断言、覆盖未真丢，这是脚本的正确行为，反过来约束了
+  验证方式（要改名就全改）。
+  已知限制：名字级校验不能替代语义校验；依赖 `Yichen` / `yichen:` 两套命名约定（破例会漏检，换名要先改正则）；
+  同告警在文档表里写两行不报错（集合去重）；`alertname` 出现在注释里也会计入；脚本只读不写、不自动修复；
+  设计取舍见 `docs/adr/0140-alert-coverage-self-check.md`
 - M91 阈值也是记录规则、告警规则测试全覆盖（ADR 0139）：M90 把窗口与聚合收敛了，但阈值 20 仍是两处
   （告警判定 + 面板参考线），而规则测试只有锁超时一条样例，另外 13 条仍只过语法检查。现在：
   ① 新增 `yichen:lock_timeouts:threshold = vector(20)`，告警改判
