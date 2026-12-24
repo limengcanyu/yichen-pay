@@ -45,6 +45,15 @@ public class JdbcPaymentOrderRepository implements PaymentOrderRepository {
     }
 
     @Override
+    public Optional<PaymentOrder> findByIdForUpdate(String id) {
+        // 锁的是「这笔钱属于哪张单」这一行；判断「记没记过」与记账动作都在持锁期内完成（ADR 0127）
+        return jdbc.sql("SELECT * FROM payment_order WHERE id = :id FOR UPDATE")
+                .param("id", id)
+                .query((rs, rowNum) -> map(rs))
+                .optional();
+    }
+
+    @Override
     public Optional<String> findMerchantId(String paymentOrderId) {
         return jdbc.sql("SELECT merchant_id FROM payment_order WHERE id = :id")
                 .param("id", paymentOrderId)

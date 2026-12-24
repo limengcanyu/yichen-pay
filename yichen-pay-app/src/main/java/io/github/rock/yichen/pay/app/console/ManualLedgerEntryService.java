@@ -3,12 +3,15 @@ package io.github.rock.yichen.pay.app.console;
 import io.github.rock.yichen.pay.app.ManualReviewConclusions;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
+import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
+import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
 import java.time.Clock;
 import java.util.Currency;
 import java.util.NoSuchElementException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -34,13 +37,22 @@ public class ManualLedgerEntryService {
 
     private final ManualReviewRepository reviews;
     private final ConsoleQueryRepository query;
+    private final PaymentOrderRepository paymentOrders;
+    private final RefundOrderRepository refundOrders;
     private final LedgerPort ledger;
     private final Clock clock;
 
     public ManualLedgerEntryService(
-            ManualReviewRepository reviews, ConsoleQueryRepository query, LedgerPort ledger, Clock clock) {
+            ManualReviewRepository reviews,
+            ConsoleQueryRepository query,
+            PaymentOrderRepository paymentOrders,
+            RefundOrderRepository refundOrders,
+            LedgerPort ledger,
+            Clock clock) {
         this.reviews = reviews;
         this.query = query;
+        this.paymentOrders = paymentOrders;
+        this.refundOrders = refundOrders;
         this.ledger = ledger;
         this.clock = clock;
     }
@@ -51,6 +63,7 @@ public class ManualLedgerEntryService {
      * <p>前置条件任一不满足就 409，且把「为什么不行」说清楚——运营看到的是「渠道已回调成功、
      * 账上已有凭证」，而不是一句笼统的冲突。</p>
      */
+    @Transactional
     public ConsoleViews.ManualLedgerEntryView post(String reviewId) {
         ManualReviewRepository.Row row = reviews.findById(parseId(reviewId))
                 .orElseThrow(() -> new NoSuchElementException("结案记录不存在: " + reviewId));
@@ -60,12 +73,15 @@ public class ManualLedgerEntryService {
         if (!ManualReviewConclusions.MANUAL_SETTLED.equals(row.conclusion())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "只有「线下已结」的结案才需要补账，当前结论为 " + row.conclusion());
         }
-        if (reviews.hasAnyEntry(row.targetId())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "该单据账上已有凭证，不再重复记账");
-        }
 
         String targetType = row.targetType();
         String targetId = row.targetId();
+        // 先锁业务单行、再判「账上有没有凭证」（ADR 0127）：判断必须落在锁内，否则两个事务仍会
+        // 同时读到「没有凭证」各记一张。锁随本事务提交释放，正好覆盖「判断 → 写凭证」
+        lockTarget(targetType, targetId);
+        if (reviews.hasAnyEntry(targetId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该单据账上已有凭证，不再重复记账");
+        }
         long amountMinor;
         String currency;
         String merchantId;
@@ -97,6 +113,21 @@ public class ManualLedgerEntryService {
         ledger.post(entry);
         return new ConsoleViews.ManualLedgerEntryView(
                 entry.entryNo(), targetType, targetId, amountMinor, currency, merchantId, occurredAt);
+    }
+
+    /** 锁定目标单据行：与渠道回调争的是同一行，谁先拿到锁谁先落凭证（ADR 0127）。 */
+    private void lockTarget(String targetType, String targetId) {
+        if (PAYMENT.equals(targetType)) {
+            paymentOrders
+                    .findByIdForUpdate(targetId)
+                    .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + targetId));
+        } else if (REFUND.equals(targetType)) {
+            refundOrders
+                    .findByIdForUpdate(targetId)
+                    .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + targetId));
+        } else {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "未知的单据类型: " + targetType);
+        }
     }
 
     private long parseId(String reviewId) {

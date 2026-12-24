@@ -12,6 +12,12 @@ public interface RefundOrderRepository {
 
     Optional<RefundOrder> findById(String id);
 
+    /**
+     * 加排他锁读取退款单（`SELECT … FOR UPDATE`，ADR 0127）：退款回调与退款补账互斥的那把锁。
+     * 必须在事务中调用。
+     */
+    Optional<RefundOrder> findByIdForUpdate(String id);
+
     Optional<RefundOrder> findByPaymentOrderIdAndIdempotencyKey(String paymentOrderId, String idempotencyKey);
 
     boolean insert(RefundOrder order);

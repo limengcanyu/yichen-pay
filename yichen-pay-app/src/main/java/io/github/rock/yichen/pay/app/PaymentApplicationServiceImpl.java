@@ -466,8 +466,9 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     private void doCompleteRefund(
             RefundTicket ticket, boolean succeeded, String channelRefundNo, String failureReason) {
+        // 加锁读：与退款补账互斥（ADR 0127）
         RefundOrder refund = refundOrders
-                .findById(ticket.refundNo())
+                .findByIdForUpdate(ticket.refundNo())
                 .orElseThrow(() -> new IllegalStateException("退款单不存在: " + ticket.refundNo()));
         if (refund.status() != RefundStatus.PROCESSING) {
             return;
@@ -609,7 +610,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
      * 覆盖「渠道已受理但本地事务二还没提交」的窗口。
      */
     private void applyNotification(String provider, PaymentGateway.ChannelNotification notification) {
-        PaymentOrder order = requirePaymentOrder(notification.orderNo());
+        // 加锁读：与人工补账互斥，避免「两边都读到对方还没写」各记一张（ADR 0127）
+        PaymentOrder order = requirePaymentOrderForUpdate(notification.orderNo());
         Instant now = clock.instant();
 
         if (order.status() == PaymentStatus.CREATED) {
@@ -845,6 +847,14 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     private PaymentOrder requirePaymentOrder(String id) {
         return paymentOrders.findById(id).orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
+    }
+
+    /**
+     * 加锁读取支付单（ADR 0127）：回调与人工补账争的是同一行，谁先拿到锁谁先落凭证，
+     * 后到者读到的一定是对方的提交结果。只用于已在事务中的回调路径。
+     */
+    private PaymentOrder requirePaymentOrderForUpdate(String id) {
+        return paymentOrders.findByIdForUpdate(id).orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
     }
 
     /** merchantId 为空表示未开启多商户（开放模式），不做归属限制。 */

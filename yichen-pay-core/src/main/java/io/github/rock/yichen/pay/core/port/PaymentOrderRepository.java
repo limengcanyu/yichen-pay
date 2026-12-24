@@ -12,6 +12,14 @@ public interface PaymentOrderRepository {
 
     Optional<PaymentOrder> findById(String id);
 
+    /**
+     * 加排他锁读取支付单（`SELECT … FOR UPDATE`，ADR 0127）。
+     *
+     * <p>用于把「这笔钱记没记过」的判断与记账动作放进同一段互斥区：回调与人工补账都读同一行，
+     * 后到者一定看到先到者的提交结果。必须在事务中调用，否则锁随语句结束立即释放、等于没加。</p>
+     */
+    Optional<PaymentOrder> findByIdForUpdate(String id);
+
     /** 查询支付单归属商户，用于开放 API 的租户归属校验。 */
     Optional<String> findMerchantId(String paymentOrderId);
 

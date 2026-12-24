@@ -42,6 +42,14 @@ public class JdbcRefundOrderRepository implements RefundOrderRepository {
     }
 
     @Override
+    public Optional<RefundOrder> findByIdForUpdate(String id) {
+        return jdbc.sql("SELECT * FROM refund_order WHERE id = :id FOR UPDATE")
+                .param("id", id)
+                .query((rs, rowNum) -> map(rs))
+                .optional();
+    }
+
+    @Override
     public Optional<RefundOrder> findByPaymentOrderIdAndIdempotencyKey(String paymentOrderId, String idempotencyKey) {
         return jdbc.sql(
                         """

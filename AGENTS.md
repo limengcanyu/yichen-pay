@@ -118,7 +118,7 @@
 | M80 | 线下已了结的账本留痕核对 | ✅ 已完成（M80） |
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
-| M83 | 账本视图承认人工凭证 | 🟡 M83-1（ADR 0125）、M83-2（ADR 0126）已完成；红冲后重新补账与孤儿扫描覆盖人工凭证待做 |
+| M83 | 账本视图承认人工凭证 | 🟡 M83-1（ADR 0125）、M83-2（ADR 0126）、M83-3（ADR 0127）已完成；红冲后重新补账与孤儿扫描覆盖人工凭证待做 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -883,6 +883,22 @@ M8-M19 摘要：
   重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
+
+- M83-3 补账与回调按业务单行串行化（ADR 0127）：M83-2 的避让是「先查再写」，两侧都没对业务单行加锁，
+  补账与回调同时命中同一单时双方都可能读到「对方还没写」，双记窗口仍在。已有设施都挡不住——乐观锁只
+  保护状态推进，凭证表不能加「同单最多一张」唯一约束（红冲与重新补账都要再写一张），幂等键只作用在
+  创建扣款层。改法：`PaymentOrderRepository` / `RefundOrderRepository` 各加 `findByIdForUpdate`
+  （`SELECT * FROM xxx WHERE id = :id FOR UPDATE`，只读方法原样保留，不替换），回调侧
+  `applyNotification`（`requirePaymentOrderForUpdate`）与 `doCompleteRefund` 改加锁读——两处本就在
+  `TransactionTemplate` 内，加锁不引入新事务；补账侧 `ManualLedgerEntryService.post` 加 `@Transactional`，
+  **先 `lockTarget` 锁业务单行再判 `hasAnyEntry`**，顺序绝不能反（反了等于先查一张可能被别人抢先写进来的
+  表，再锁单行，等于没锁）。锁顺序固定「业务单行 → 凭证表」，四条路径（补账、支付回调、退款完成、
+  回调里的账单回写）无环。结果由锁决定而非时序：后到一方读到的一定是已提交凭证，于是要么 409 不补账、
+  要么跳过自动记账。回调事务内无外部 HTTP，等锁毫秒级，不做锁等待超时。已知限制：红冲与回调的并发
+  未覆盖（红冲锁的是凭证行）。测试 `ManualEntryLockIntegrationTest` 2 例：两线程 + 两 `CountDownLatch`
+  造真实阻塞，先 `get(350ms)` 断言超时（不阻塞就是锁没生效，后置断言会变成幸运时序下的假绿），
+  release 后再断「只有一张凭证」——补账先持锁则回调跳过 `JE-PAY-` 且状态仍推进到 `SUCCEEDED`，
+  回调先持锁则补账 409 且不留半张凭证。app 546 → **548**
 
 - M83-2 自动记账避让已生效的补账凭证（ADR 0126）：M81 只拦「先回调、后补账」（`hasAnyEntry` → 409），
   反方向「先补账、渠道后回调成功」在 `applyNotification` / `doCompleteRefund` 的成功分支没有守卫，
