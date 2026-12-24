@@ -124,6 +124,7 @@
 | M86 | 人工入口锁等待上限 | ✅ 已完成（M86 ADR 0134） |
 | M87 | 退款重放等锁上限 | ✅ 已完成（M87 ADR 0135） |
 | M88 | 锁等待超时计数与告警 | ✅ 已完成（M88 ADR 0136） |
+| M89 | 锁超时上总览面板、测试容器归属标签 | ✅ 已完成（M89 ADR 0137） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -906,6 +907,28 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M89 锁超时的面板收口与测试容器归属（ADR 0137）：M88 有了计数器与告警，但告警只回答「总量过线了」，
+  接着要人自己回答「现在多少、哪个 zone、是不是在恶化」——在 Prometheus 里手敲。比多敲几次更麻烦的是
+  **口径会不一致**：人凭印象敲成 `[5m]`、阈值凭印象写成 10，就会得出「面板没超、告警却在响」，然后去
+  怀疑规则。面板与告警必须读同一句话。现在：
+  ① 第 9 个面板加在既有 `yichen-pay-overview.json` 最后一行（锁超时与退款卡单、对账工单同属运行态健康，
+  另开一张表意味着出事时多点一次，ADR 0029 决策 4「只做一张总览」仍成立）；② A 查询
+  `sum by (zone) (increase(yichen_lock_timeouts_total[10m]))` 与 `YichenLockTimeouts` **同指标同窗口同阈值**，
+  另加 `vector(20)` 虚线阈值（`fieldConfig.defaults.thresholds` + `custom.thresholdsStyle=dashed`），
+  面板自己就能回答「过线了没有」；③ **用 `increase` 不用原始计数器**：计数器进程内累计、重启归零
+  （ADR 0136 限制 1），画原值每次发布后曲线掉 0，看起来像「问题自己好了」；④ **只按 zone 拆不按 target 拆**：
+  三条线一屏扫完，`recovery` 长期非零就是「有事务长期持着那一行、卡单永不收敛」；`target` 是点进去看的
+  事，五条线画一起会让人先数颜色再想问题。已知限制 4 条：多实例按 zone 求和看不到单实例、面板不区分
+  target（定位要回 `/actuator/prometheus`）、**阈值 20 在 `alerts.yml` 与面板 JSON 各写一遍**（改一个忘
+  另一个就会重现本 ADR 想避免的不一致；收敛到 recording rule 是正解但要新增规则并被监控，暂不做）、
+  面板只在 `--profile observability` 下可见。验收：`python3 -m json.tool` 合法 + **起一次性 Grafana
+  `yichen-pay-grafana-check` 真加载**（`/api/health` ok、日志无 dashboard 解析错误、
+  `GET /api/dashboards/uid/yichen-pay-overview` 返回 9 个面板且 expr 与 alerts.yml 逐字一致）后删除。
+  **附带工程债**：`AbstractPostgresIntegrationTest` 的容器加 `.withLabel("io.yichen.project","yichen-pay")`，
+  `CONTRIBUTING.md` 写明清理只按该标签（`docker rm -f $(docker ps -aq --filter "label=io.yichen.project=yichen-pay")`）
+  ——本机多仓并行时全机级 `label=org.testcontainers=true` 会连带删掉别的仓正在跑的容器；本仓临时库统一
+  `yichen-pay-` 名字前缀。`docs/operations.md` 补指标字典「等锁超时」一节与 `YichenLockTimeouts` 处置行；
+  设计取舍见 `docs/adr/0137-lock-timeout-panel.md`
 - M88 锁等待超时的计数与告警（ADR 0136）：ADR 0134 / 0135 加了三处上限却没有任何计数——补偿任务的 WARN
   混在几千行日志里，「这一轮跳过两张」和「跳过五十张」长得一样；控制台的 409 被前端消化成一句 toast，
   服务端除了那行 `log.warn` 什么也没留下。而锁超时的价值恰恰在**频率**：偶发是正好撞上，持续是**有事务

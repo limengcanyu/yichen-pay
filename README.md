@@ -404,6 +404,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M83-3 补账与回调按业务单行加排他锁串行化，避让判断不再靠时序（ADR 0127）
   - [x] M83-4 凭证按业务单号归集（`journal_entry.subject_no`），红冲后可重新补账（`JE-MANUAL-<单号>#2`，ADR 0128）
   - [x] M83-5 孤儿扫描覆盖人工补账与业务红冲：按 `subject_no` 归集、一单一条，无源红冲单独报出（ADR 0129）
+- [x] M89 锁超时上总览面板、测试容器归属标签
+  - [x] M89 面板第 9 格按 `zone` 画 10 分钟增量并与告警同口径；测试容器打 `io.yichen.project` 标签，清理只按标签（ADR 0137）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限

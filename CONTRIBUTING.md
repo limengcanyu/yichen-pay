@@ -16,6 +16,13 @@ docker compose up -d
 ./mvnw test
 ```
 
+集成测试的 PostgreSQL 容器带 `io.yichen.project=yichen-pay` 标签。构建被中断留下的孤儿容器按标签清理，
+**不要用全机级的 `label=org.testcontainers=true`**——本机可能同时有别的项目在跑测试：
+
+```bash
+docker rm -f $(docker ps -aq --filter "label=io.yichen.project=yichen-pay")
+```
+
 ## 流程
 
 1. Fork 仓库并从 `main` 切出功能分支，例如 `feat/refund-retry`

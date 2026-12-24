@@ -27,8 +27,10 @@ public abstract class AbstractPostgresIntegrationTest {
      * <p>连接上限放宽到 300：上下文缓存里每个 Spring 上下文各带一个连接池，共用同一容器时叠加很容易撞上
      * PostgreSQL 默认的 100。
      */
-    protected static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:16-alpine").withCommand("postgres", "-c", "max_connections=300");
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+            // 本机多仓并行时据此分辨归属：清理只按本标签过滤，不用全机级的 label=org.testcontainers=true（ADR 0137）
+            .withLabel("io.yichen.project", "yichen-pay")
+            .withCommand("postgres", "-c", "max_connections=300");
 
     static {
         POSTGRES.start();
