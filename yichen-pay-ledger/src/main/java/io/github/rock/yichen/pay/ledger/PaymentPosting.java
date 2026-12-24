@@ -32,9 +32,19 @@ public final class PaymentPosting {
      */
     public static final String REVERSAL_ENTRY_PREFIX = "JE-REVERSAL-";
 
+    /**
+     * 同一张单人工补账多次时的序号分隔符：{@code JE-MANUAL-<单号>#2}（ADR 0128）。
+     *
+     * <p>用 {@code #} 而不是 {@code -}：业务单号本身含 {@code -}（{@code PO-20261224-0001}），
+     * 用 {@code -} 会让 {@code JE-MANUAL-PO-1-2} 与 {@code JE-MANUAL-PO-1} 的前缀族边界产生歧义。
+     * 第一张不带序号，保持与存量凭证一致。</p>
+     */
+    public static final String MANUAL_ENTRY_SEQUENCE_SEPARATOR = "#";
+
     public static LedgerPort.JournalEntry paymentSucceeded(String paymentOrderId, Money amount, Instant occurredAt) {
         return new LedgerPort.JournalEntry(
                 PAYMENT_ENTRY_PREFIX + paymentOrderId,
+                paymentOrderId,
                 List.of(
                         new LedgerPort.LedgerLine(
                                 ChartOfAccounts.CHANNEL_RECEIVABLE.code(), LedgerPort.Direction.DEBIT, amount),
@@ -46,6 +56,7 @@ public final class PaymentPosting {
     public static LedgerPort.JournalEntry refundSucceeded(String refundOrderId, Money amount, Instant occurredAt) {
         return new LedgerPort.JournalEntry(
                 REFUND_ENTRY_PREFIX + refundOrderId,
+                refundOrderId,
                 List.of(
                         new LedgerPort.LedgerLine(
                                 ChartOfAccounts.MERCHANT_PAYABLE.code(), LedgerPort.Direction.DEBIT, amount),
@@ -60,8 +71,18 @@ public final class PaymentPosting {
      */
     public static LedgerPort.JournalEntry manualSettledPayment(
             String paymentOrderId, Money amount, Instant occurredAt) {
+        return manualSettledPayment(paymentOrderId, amount, occurredAt, 1);
+    }
+
+    /**
+     * 第 {@code sequence} 次为同一张支付单补账（ADR 0128）：第一张沿用无后缀凭证号，
+     * 红冲之后的重新补账从 {@code #2} 起。序号由调用方在业务单行锁内推导。
+     */
+    public static LedgerPort.JournalEntry manualSettledPayment(
+            String paymentOrderId, Money amount, Instant occurredAt, int sequence) {
         return new LedgerPort.JournalEntry(
-                MANUAL_ENTRY_PREFIX + paymentOrderId,
+                manualEntryNo(paymentOrderId, sequence),
+                paymentOrderId,
                 List.of(
                         new LedgerPort.LedgerLine(
                                 ChartOfAccounts.CHANNEL_RECEIVABLE.code(), LedgerPort.Direction.DEBIT, amount),
@@ -72,8 +93,15 @@ public final class PaymentPosting {
 
     /** 线下已结的退款单补账（ADR 0123）：方向与 {@link #refundSucceeded} 一致。 */
     public static LedgerPort.JournalEntry manualSettledRefund(String refundOrderId, Money amount, Instant occurredAt) {
+        return manualSettledRefund(refundOrderId, amount, occurredAt, 1);
+    }
+
+    /** 第 {@code sequence} 次为同一张退款单补账（ADR 0128），规则同 {@link #manualSettledPayment}。 */
+    public static LedgerPort.JournalEntry manualSettledRefund(
+            String refundOrderId, Money amount, Instant occurredAt, int sequence) {
         return new LedgerPort.JournalEntry(
-                MANUAL_ENTRY_PREFIX + refundOrderId,
+                manualEntryNo(refundOrderId, sequence),
+                refundOrderId,
                 List.of(
                         new LedgerPort.LedgerLine(
                                 ChartOfAccounts.MERCHANT_PAYABLE.code(), LedgerPort.Direction.DEBIT, amount),
@@ -97,7 +125,43 @@ public final class PaymentPosting {
                                 : LedgerPort.Direction.DEBIT,
                         line.amount()))
                 .toList();
-        return new LedgerPort.JournalEntry(REVERSAL_ENTRY_PREFIX + original.entryNo(), flipped, occurredAt);
+        // subject_no 照抄原凭证（ADR 0128）：按单号取家族时红冲天然在内，净额口径不必再 join
+        return new LedgerPort.JournalEntry(
+                REVERSAL_ENTRY_PREFIX + original.entryNo(), original.subjectNo(), flipped, occurredAt);
+    }
+
+    /** 人工补账凭证号：{@code sequence <= 1} 用第一张的形态，其余追加 {@code #n}。 */
+    public static String manualEntryNo(String targetId, int sequence) {
+        if (sequence <= 1) {
+            return MANUAL_ENTRY_PREFIX + targetId;
+        }
+        return MANUAL_ENTRY_PREFIX + targetId + MANUAL_ENTRY_SEQUENCE_SEPARATOR + sequence;
+    }
+
+    /**
+     * 从人工补账凭证号读出序号；不是 {@code JE-MANUAL-} 家族的返回 0（哨兵：不参与序号推导）。
+     *
+     * <p>必须按数字解析而不是字符串排序：{@code #10} 按字符串排在 {@code #9} 之前。</p>
+     */
+    public static int manualEntrySequence(String entryNo) {
+        if (entryNo == null || !entryNo.startsWith(MANUAL_ENTRY_PREFIX)) {
+            return 0;
+        }
+        int at = entryNo.lastIndexOf(MANUAL_ENTRY_SEQUENCE_SEPARATOR);
+        if (at < 0) {
+            return 1;
+        }
+        try {
+            return Integer.parseInt(entryNo.substring(at + 1));
+        } catch (NumberFormatException ex) {
+            // 单号里自带 # 不是我们的格式，按第一张处理（宁可判成已存在，也不静默覆盖）
+            return 1;
+        }
+    }
+
+    /** 这张凭证是否是红冲凭证（红冲的指向由凭证号前缀表达，ADR 0128 决策 5）。 */
+    public static boolean isReversal(String entryNo) {
+        return entryNo != null && entryNo.startsWith(REVERSAL_ENTRY_PREFIX);
     }
 
     private PaymentPosting() {}

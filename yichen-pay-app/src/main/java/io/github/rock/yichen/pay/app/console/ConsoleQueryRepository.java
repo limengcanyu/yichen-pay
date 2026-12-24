@@ -1371,13 +1371,9 @@ public class ConsoleQueryRepository {
     }
 
     public ConsoleViews.MerchantBalanceView merchantBalances(int limit) {
-        int payOffset = PaymentPosting.PAYMENT_ENTRY_PREFIX.length() + 1;
-        int refundOffset = PaymentPosting.REFUND_ENTRY_PREFIX.length() + 1;
         int settleOffset = SettlementPosting.PAYOUT_ENTRY_PREFIX.length() + 1;
         int unsettleOffset = SettlementPosting.REVERSAL_ENTRY_PREFIX.length() + 1;
-        int manualOffset = PaymentPosting.MANUAL_ENTRY_PREFIX.length() + 1;
         String manualReversalPrefix = PaymentPosting.REVERSAL_ENTRY_PREFIX + PaymentPosting.MANUAL_ENTRY_PREFIX;
-        int manualReversalOffset = manualReversalPrefix.length() + 1;
         List<ConsoleViews.MerchantBalanceRow> all = jdbc.sql(
                         """
                         WITH tagged AS (
@@ -1385,24 +1381,27 @@ public class ConsoleQueryRepository {
                                    jl.currency,
                                    jl.amount_minor,
                                    jl.direction,
-                                   CASE WHEN je.entry_no LIKE '%10$s%%' THEN 'MANUAL'
-                                        WHEN je.entry_no LIKE '%12$s%%' THEN 'MANUAL_REVERSAL'
+                                   CASE WHEN je.entry_no LIKE '%8$s%%' THEN 'MANUAL'
+                                        WHEN je.entry_no LIKE '%9$s%%' THEN 'MANUAL_REVERSAL'
                                         WHEN je.entry_no LIKE '%1$s%%' THEN 'PAYMENT'
                                         WHEN je.entry_no LIKE '%2$s%%' THEN 'REFUND'
-                                        WHEN je.entry_no LIKE '%8$s%%' THEN 'UNSETTLE'
+                                        WHEN je.entry_no LIKE '%6$s%%' THEN 'UNSETTLE'
                                         ELSE 'SETTLE' END AS kind,
-                                   CASE WHEN je.entry_no LIKE '%10$s%%' THEN substring(je.entry_no FROM %11$d)
-                                        WHEN je.entry_no LIKE '%12$s%%' THEN substring(je.entry_no FROM %13$d)
-                                        WHEN je.entry_no LIKE '%1$s%%' THEN substring(je.entry_no FROM %4$d)
-                                        WHEN je.entry_no LIKE '%2$s%%' THEN substring(je.entry_no FROM %5$d)
-                                        WHEN je.entry_no LIKE '%8$s%%' THEN substring(je.entry_no FROM %9$d)
-                                        ELSE substring(je.entry_no FROM %6$d) END AS ref_id
+                                   -- 业务凭证的主题单号直接读列（ADR 0128）：人工补账可能有 #2、#3，
+                                   -- 再用 substring 反解会得到 PO-X#2 这种拼不回去的假单号
+                                   CASE WHEN je.entry_no LIKE '%6$s%%' THEN substring(je.entry_no FROM %7$d)
+                                        WHEN je.entry_no LIKE '%3$s%%' THEN substring(je.entry_no FROM %4$d)
+                                        ELSE COALESCE(je.subject_no,
+                                                      -- 兜底：手工导入或迁移期漏填时仍要能归集，剥掉全部前缀与 #n 序号
+                                                      split_part(regexp_replace(je.entry_no,
+                                                          '^(JE-REVERSAL-)*(JE-PAY-|JE-REFUND-|JE-MANUAL-)', ''), '#', 1))
+                                        END AS ref_id
                             FROM journal_entry je
                             JOIN journal_line jl ON jl.entry_no = je.entry_no
-                            WHERE jl.account_code = '%7$s'
+                            WHERE jl.account_code = '%5$s'
                               AND (je.entry_no LIKE '%1$s%%' OR je.entry_no LIKE '%2$s%%'
-                                   OR je.entry_no LIKE '%3$s%%' OR je.entry_no LIKE '%8$s%%'
-                                   OR je.entry_no LIKE '%10$s%%' OR je.entry_no LIKE '%12$s%%')
+                                   OR je.entry_no LIKE '%3$s%%' OR je.entry_no LIKE '%6$s%%'
+                                   OR je.entry_no LIKE '%8$s%%' OR je.entry_no LIKE '%9$s%%')
                         ),
                         attributed AS (
                             SELECT t.entry_no, t.currency, t.kind, t.direction,
@@ -1446,16 +1445,12 @@ public class ConsoleQueryRepository {
                                         PaymentPosting.PAYMENT_ENTRY_PREFIX,
                                         PaymentPosting.REFUND_ENTRY_PREFIX,
                                         SettlementPosting.PAYOUT_ENTRY_PREFIX,
-                                        payOffset,
-                                        refundOffset,
                                         settleOffset,
                                         ChartOfAccounts.MERCHANT_PAYABLE.code(),
                                         SettlementPosting.REVERSAL_ENTRY_PREFIX,
                                         unsettleOffset,
                                         PaymentPosting.MANUAL_ENTRY_PREFIX,
-                                        manualOffset,
-                                        manualReversalPrefix,
-                                        manualReversalOffset))
+                                        manualReversalPrefix))
                 .query((rs, rowNum) -> {
                     long paid = rs.getLong("paid_total");
                     long refunded = rs.getLong("refunded_total");
@@ -1512,6 +1507,7 @@ public class ConsoleQueryRepository {
         params.put("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX);
         params.put("reversalPrefix", PaymentPosting.REVERSAL_ENTRY_PREFIX);
         params.put("reversalLike", PaymentPosting.REVERSAL_ENTRY_PREFIX + "%");
+        params.put("manualSeq", PaymentPosting.MANUAL_ENTRY_SEQUENCE_SEPARATOR);
         params.put("limit", limit);
         List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
                         """
@@ -1525,10 +1521,12 @@ public class ConsoleQueryRepository {
                                    WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike), 0) AS reversal_debit
                         FROM payment_order po
                         LEFT JOIN journal_entry je
-                               ON je.entry_no IN (:payPrefix || po.id,
-                                                  :manualPrefix || po.id,
-                                                  :reversalPrefix || :payPrefix || po.id,
-                                                  :reversalPrefix || :manualPrefix || po.id)
+                               ON (je.entry_no IN (:payPrefix || po.id, :reversalPrefix || :payPrefix || po.id)
+                                   -- 人工链可能有 #2、#3（ADR 0128）：用 # 当边界，PO-1 不会误命中 PO-10
+                                   OR je.entry_no = :manualPrefix || po.id
+                                   OR je.entry_no LIKE :manualPrefix || po.id || :manualSeq || '%'
+                                   OR je.entry_no = :reversalPrefix || :manualPrefix || po.id
+                                   OR je.entry_no LIKE :reversalPrefix || :manualPrefix || po.id || :manualSeq || '%')
                         LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                         """
                                 + where
@@ -1579,6 +1577,7 @@ public class ConsoleQueryRepository {
         params.put("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX);
         params.put("reversalPrefix", PaymentPosting.REVERSAL_ENTRY_PREFIX);
         params.put("reversalLike", PaymentPosting.REVERSAL_ENTRY_PREFIX + "%");
+        params.put("manualSeq", PaymentPosting.MANUAL_ENTRY_SEQUENCE_SEPARATOR);
         params.put("limit", limit);
         List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
                         """
@@ -1593,10 +1592,11 @@ public class ConsoleQueryRepository {
                         FROM refund_order ro
                         JOIN payment_order po ON po.id = ro.payment_order_id
                         LEFT JOIN journal_entry je
-                               ON je.entry_no IN (:refundPrefix || ro.id,
-                                                  :manualPrefix || ro.id,
-                                                  :reversalPrefix || :refundPrefix || ro.id,
-                                                  :reversalPrefix || :manualPrefix || ro.id)
+                               ON (je.entry_no IN (:refundPrefix || ro.id, :reversalPrefix || :refundPrefix || ro.id)
+                                   OR je.entry_no = :manualPrefix || ro.id
+                                   OR je.entry_no LIKE :manualPrefix || ro.id || :manualSeq || '%'
+                                   OR je.entry_no = :reversalPrefix || :manualPrefix || ro.id
+                                   OR je.entry_no LIKE :reversalPrefix || :manualPrefix || ro.id || :manualSeq || '%')
                         LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                         """
                                 + where

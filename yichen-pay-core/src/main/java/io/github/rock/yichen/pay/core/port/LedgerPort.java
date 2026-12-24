@@ -19,6 +19,15 @@ public interface LedgerPort {
      */
     boolean exists(String entryNo);
 
+    /**
+     * 同一张业务单在账上的全部凭证号，含红冲（ADR 0128）。
+     *
+     * <p>凭证号从此不承担归集职责：主题单号落在 {@code JournalEntry.subjectNo()} 列上，按它取家族即可。
+     * 一张业务单会有多张凭证的场景是「红冲之后重新补账」，所以返回的是列表而不是单值。
+     * 口径判定（是否还有未被红冲的一张）留给调用方——红冲的指向仍由凭证号前缀表达。</p>
+     */
+    List<String> findEntryNosBySubject(String subjectNo);
+
     enum Direction {
         DEBIT,
         CREDIT
@@ -42,7 +51,16 @@ public interface LedgerPort {
         }
     }
 
-    record JournalEntry(String entryNo, List<LedgerLine> lines, Instant occurredAt) {
+    /**
+     * @param entryNo 凭证号，人读前缀 + 业务单号（人工补账重复时带 {@code #n} 序号）
+     * @param subjectNo 归属的业务单号（ADR 0128）；结算等不属于业务单的凭证为空
+     */
+    record JournalEntry(String entryNo, String subjectNo, List<LedgerLine> lines, Instant occurredAt) {
+
+        /** 不属于业务单的凭证（结算、冲销结算）用这个构造，{@code subjectNo} 留空。 */
+        public JournalEntry(String entryNo, List<LedgerLine> lines, Instant occurredAt) {
+            this(entryNo, null, lines, occurredAt);
+        }
 
         public JournalEntry {
             if (entryNo == null || entryNo.isBlank()) {

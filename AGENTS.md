@@ -118,7 +118,7 @@
 | M80 | 线下已了结的账本留痕核对 | ✅ 已完成（M80） |
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
-| M83 | 账本视图承认人工凭证 | 🟡 M83-1（ADR 0125）、M83-2（ADR 0126）、M83-3（ADR 0127）已完成；红冲后重新补账与孤儿扫描覆盖人工凭证待做 |
+| M83 | 账本视图承认人工凭证 | 🟡 M83-1（ADR 0125）、M83-2（ADR 0126）、M83-3（ADR 0127）、M83-4（ADR 0128）已完成；孤儿扫描覆盖人工凭证待做 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -883,6 +883,27 @@ M8-M19 摘要：
   重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
+
+- M83-4 凭证按业务单号归集与补账重新入账（ADR 0128）：M81 的补账凭证号固定 `JE-MANUAL-<单号>`，
+  红冲不改「账上有没有凭证」，红冲后想重补一律 409（只能改库）。根因不是那一个判断，是**凭证身份靠
+  凭证号字符串推导**：`hasAnyEntry` 三个精确值、台账 `jm.entry_no = 前缀 || 单号`、巡检四条精确值、
+  商户净额 `substring` 反解单号再 join 业务表——一旦同一单能有第二张人工凭证四处全失效，
+  `substring` 还会得到 `PO-X#2` 这种假单号让净额静默少算。改法：① `journal_entry` 加
+  `subject_no VARCHAR(64)`（V36 回填支付/退款/人工及其红冲 + 部分索引），凭证号只做人读前缀；
+  ② `LedgerPort.JournalEntry` 加 `subjectNo`（3 参紧凑构造保留给结算凭证，`subjectNo=null`），
+  新增 `findEntryNosBySubject(subjectNo)`；③ 人工凭证序号化 `JE-MANUAL-<单号>[#2…]`——`#` 作分隔符，
+  业务单号含 `-` 用 `-` 会与单号边界歧义，第一张不带序号；序号在**业务单行锁内**推 max+1
+  （`PaymentPosting.manualEntrySequence` 按数字解析，不能字符串排序，`#10` 会排在 `#9` 前），
+  `post` 后必须回查 `ledger.exists`（`ON CONFLICT DO NOTHING` 撞号会静默成功）；④ 补账前置拆两问：
+  `hasAutoEntry`（`JE-PAY-`/`JE-REFUND-` 精确）与 `hasLiveManualEntry`（`subject_no` + `JE-MANUAL-` 前缀
+  + 未被红冲），后者为 false 才放行；⑤ 台账 `jm` 改 `LEFT JOIN LATERAL` 取最新一张（长度倒序防 `#10`），
+  `HAS_LEDGER_ENTRY` 改成「最新一张未被红冲」——红冲后缺口**重新出现**，与「账上没钱了」一致；
+  ⑥ 巡检两支 join 与商户净额 `ref_id` 改按家族，人工链用 `#` 作边界（`PO-1` 不误命中 `PO-10`），
+  `ref_id` 保留 `COALESCE(subject_no, split_part(regexp_replace(...)))` 兜底。
+  **ADR 0124 第 3 条被显式推翻**：当时拒绝改口径的致命理由是「重补撞主键被静默吞掉」，
+  序号化 + 回查之后不成立。约束：`LedgerEntryRepository.find` 必须把 `subject_no` 读回来，
+  否则红冲凭证继承不到单号、家族查询漏掉红冲。测试 `ManualEntryReentryIntegrationTest` 4 例 +
+  `LedgerReversalIntegrationTest` 缺口断言改新口径。app 548 → **552**
 
 - M83-3 补账与回调按业务单行串行化（ADR 0127）：M83-2 的避让是「先查再写」，两侧都没对业务单行加锁，
   补账与回调同时命中同一单时双方都可能读到「对方还没写」，双记窗口仍在。已有设施都挡不住——乐观锁只

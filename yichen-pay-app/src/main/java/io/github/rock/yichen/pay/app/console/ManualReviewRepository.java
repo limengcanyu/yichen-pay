@@ -152,26 +152,42 @@ public class ManualReviewRepository {
                                       AND jp.entry_no = :payPrefix || mr.target_id
             LEFT JOIN journal_entry jr ON mr.target_type = 'REFUND'
                                       AND jr.entry_no = :refundPrefix || mr.target_id
-            LEFT JOIN journal_entry jm ON jm.entry_no = :manualPrefix || mr.target_id
+            LEFT JOIN LATERAL (
+                SELECT je.entry_no
+                FROM journal_entry je
+                WHERE je.subject_no = mr.target_id
+                  AND je.entry_no LIKE :manualPrefix || '%'
+                -- 同一张单可能补过多次（ADR 0128）：取最新一张，且按长度排才不会被 #10 < #9 骗到
+                ORDER BY length(je.entry_no) DESC, je.entry_no DESC
+                LIMIT 1
+            ) jm ON true
             LEFT JOIN journal_entry jrp ON jrp.entry_no = :reversalPrefix || jp.entry_no
             LEFT JOIN journal_entry jrr ON jrr.entry_no = :reversalPrefix || jr.entry_no
             LEFT JOIN journal_entry jrm ON jrm.entry_no = :reversalPrefix || jm.entry_no
             """;
 
     /**
-     * 这条结案在账上有没有落点（ADR 0122 / 0123）：支付链 `JE-PAY-<单号>`、退款链 `JE-REFUND-<单号>`，
-     * 以及人工补账的 `JE-MANUAL-<单号>`——补账之后缺口就该消失。
+     * 这条结案在账上最新的那一张凭证：支付链 `JE-PAY-<单号>`、退款链 `JE-REFUND-<单号>`、
+     * 人工补账 `JE-MANUAL-<单号>[#n]`（ADR 0122 / 0123 / 0128）。
      */
     private static final String LEDGER_ENTRY_NO = "COALESCE(jp.entry_no, jr.entry_no, jm.entry_no)";
 
-    private static final String HAS_LEDGER_ENTRY = LEDGER_ENTRY_NO + " IS NOT NULL";
-
-    /** 生效凭证是否已被红冲：红冲不删原凭证，所以「有落点」与「净额为零」是两件事（ADR 0124）。 */
+    /** 这张凭证是否已被红冲（红冲不删原凭证，ADR 0124）。 */
     private static final String ENTRY_REVERSED = "CASE"
             + " WHEN jp.entry_no IS NOT NULL THEN jrp.entry_no IS NOT NULL"
             + " WHEN jr.entry_no IS NOT NULL THEN jrr.entry_no IS NOT NULL"
             + " WHEN jm.entry_no IS NOT NULL THEN jrm.entry_no IS NOT NULL"
             + " ELSE false END";
+
+    /**
+     * 账上是否还有**生效**（未被红冲）的凭证（ADR 0128）。
+     *
+     * <p>M81/ADR 0122 的口径是「有落点」，红冲之后原凭证仍在，于是台账会继续显示「已入账」，
+     * 而补账入口已经允许重新补——界面与动作必须同一口径，否则又回到「喊你补、点了报冲突」。
+     * 红冲之后这笔钱确实又不在账上了，必须回到缺口清单里。</p>
+     */
+    private static final String HAS_LEDGER_ENTRY =
+            "(" + LEDGER_ENTRY_NO + " IS NOT NULL AND NOT " + ENTRY_REVERSED + ")";
 
     /** 单据是否仍停在对应跑道的未完成状态；支付 {@code PAYING}、退款 {@code PROCESSING}。 */
     private static final String STILL_STUCK = "COALESCE(po.status = 'PAYING', ro.status = 'PROCESSING', false)";
@@ -287,19 +303,43 @@ public class ManualReviewRepository {
     }
 
     /**
-     * 这条单据在三套凭证号下有没有任何凭证（ADR 0123 的前置条件）。
+     * 自动链（`JE-PAY-` / `JE-REFUND-`）是否已有凭证（ADR 0123 的前置条件）。
      *
-     * <p>三套前缀都与同一个单号拼接（支付单号 `PO-`、退款单号 `RF-` 天然不同），所以不需要 targetType。
-     * 渠道后来回调成功了会写 `JE-PAY-`，那时再补账就是重复记账。</p>
+     * <p>自动凭证天然唯一，精确匹配足够。两个前缀与同一个单号拼接（支付单号 `PO-`、退款单号 `RF-`
+     * 天然不同），所以不需要 targetType。渠道后来回调成功了会写 `JE-PAY-`，那时再补账就是重复记账。</p>
      */
-    public boolean hasAnyEntry(String targetId) {
+    public boolean hasAutoEntry(String targetId) {
         return Boolean.TRUE.equals(
-                jdbc.sql("SELECT EXISTS (SELECT 1 FROM journal_entry je WHERE je.entry_no IN (:pay, :refund, :manual))")
+                jdbc.sql("SELECT EXISTS (SELECT 1 FROM journal_entry je WHERE je.entry_no IN (:pay, :refund))")
                         .param("pay", PaymentPosting.PAYMENT_ENTRY_PREFIX + targetId)
                         .param("refund", PaymentPosting.REFUND_ENTRY_PREFIX + targetId)
-                        .param("manual", PaymentPosting.MANUAL_ENTRY_PREFIX + targetId)
                         .query(Boolean.class)
                         .single());
+    }
+
+    /**
+     * 人工链是否还有**生效**（未被红冲）的补账凭证（ADR 0128）。
+     *
+     * <p>按 {@code subject_no} 取家族而不是拼凭证号：同一张单可能补过多次（{@code #2}、{@code #3}），
+     * 精确匹配会漏掉后面的。全部被红冲时返回 {@code false}，补账入口据此允许重新补一张。</p>
+     */
+    public boolean hasLiveManualEntry(String targetId) {
+        return Boolean.TRUE.equals(jdbc.sql(
+                        """
+                        SELECT EXISTS (
+                            SELECT 1 FROM journal_entry je
+                            WHERE je.subject_no = :targetId
+                              AND je.entry_no LIKE :manualPrefix || '%'
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM journal_entry r
+                                  WHERE r.entry_no = :reversalPrefix || je.entry_no)
+                        )
+                        """)
+                .param("targetId", targetId)
+                .param("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX)
+                .param("reversalPrefix", PaymentPosting.REVERSAL_ENTRY_PREFIX)
+                .query(Boolean.class)
+                .single());
     }
 
     private String logWhere(LogQuery query, Map<String, Object> params) {

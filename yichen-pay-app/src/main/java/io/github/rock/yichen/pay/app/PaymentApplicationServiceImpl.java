@@ -668,7 +668,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     }
 
     /**
-     * 人工补账是否已生效（ADR 0126）：补账凭证存在、且没有被红冲。
+     * 人工补账是否已生效（ADR 0126 / 0128）：人工链里存在一张没被红冲的补账凭证。
      *
      * <p>两个条件缺一不可。只看「补账凭证存在」时，红冲后的单会永久失去自动记账——账上被冲成 0、
      * 钱却在渠道，把「双记」换成「漏记」。判的是「账上这块钱还在不在」，与巡检的净借方口径
@@ -678,12 +678,21 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
      * 与「这张凭证写过没有」是两件事。</p>
      */
     private boolean manualEntryEffective(String targetType, String targetId) {
-        String manual = PaymentPosting.MANUAL_ENTRY_PREFIX + targetId;
-        boolean effective = ledger.exists(manual) && !ledger.exists(PaymentPosting.REVERSAL_ENTRY_PREFIX + manual);
-        if (effective) {
-            log.warn("账上已有生效的人工补账凭证，跳过本次自动记账: targetType={}, targetId={}, entryNo={}", targetType, targetId, manual);
+        // 按业务单取家族而不是拼一个凭证号（ADR 0128）：红冲之后重新补的那张带 #n 序号，
+        // 精确匹配 JE-MANUAL-<单号> 会把它当成「已红冲」而漏掉，于是又双记一次。
+        String effective = null;
+        for (String entryNo : ledger.findEntryNosBySubject(targetId)) {
+            if (entryNo.startsWith(PaymentPosting.MANUAL_ENTRY_PREFIX)
+                    && !ledger.exists(PaymentPosting.REVERSAL_ENTRY_PREFIX + entryNo)) {
+                effective = entryNo;
+                break;
+            }
         }
-        return effective;
+        if (effective != null) {
+            log.warn("账上已有生效的人工补账凭证，跳过本次自动记账: targetType={}, targetId={}, entryNo={}", targetType, targetId, effective);
+            return true;
+        }
+        return false;
     }
 
     /**

@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.infrastructure.persistence;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -31,14 +32,25 @@ public class JdbcLedgerRepository implements LedgerPort {
     }
 
     @Override
+    public List<String> findEntryNosBySubject(String subjectNo) {
+        // subject_no 有部分索引；排序交调用方（凭证号里的 #n 序号要按数字排，字符串序在 #10 会错）
+        return jdbc.sql(
+                        "SELECT entry_no FROM journal_entry WHERE subject_no = :subjectNo ORDER BY created_at, entry_no")
+                .param("subjectNo", subjectNo)
+                .query(String.class)
+                .list();
+    }
+
+    @Override
     public void post(JournalEntry entry) {
         int inserted = jdbc.sql(
                         """
-                        INSERT INTO journal_entry (entry_no, occurred_at, created_at)
-                        VALUES (:entryNo, :occurredAt, :createdAt)
+                        INSERT INTO journal_entry (entry_no, subject_no, occurred_at, created_at)
+                        VALUES (:entryNo, :subjectNo, :occurredAt, :createdAt)
                         ON CONFLICT (entry_no) DO NOTHING
                         """)
                 .param("entryNo", entry.entryNo())
+                .param("subjectNo", entry.subjectNo())
                 .param("occurredAt", Timestamp.from(entry.occurredAt()))
                 .param("createdAt", Timestamp.from(clock.instant()))
                 .update();

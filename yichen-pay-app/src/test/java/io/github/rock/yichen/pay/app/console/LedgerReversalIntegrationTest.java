@@ -81,7 +81,7 @@ class LedgerReversalIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    @DisplayName("红冲补账凭证：分录方向反转、原凭证仍在、台账标记已红冲且缺口口径不变")
+    @DisplayName("红冲补账凭证：分录方向反转、原凭证仍在、台账回到缺口且允许重新补账")
     void reversesManualEntry() {
         String paymentId = insertStalledPayment(19_900);
         Session admin = login("admin", "admin-pass");
@@ -110,14 +110,13 @@ class LedgerReversalIntegrationTest extends AbstractPostgresIntegrationTest {
         assertEquals(19_900, minorOf(reversalNo, "2201", "DEBIT").intValue(), "金额不因红冲而变");
 
         Map<String, Object> listed = items(get(LOG, admin)).get(0);
-        assertEquals(Boolean.TRUE, listed.get("hasLedgerEntry"), "红冲不抹掉「有人处理过」这个事实");
+        assertEquals(Boolean.FALSE, listed.get("hasLedgerEntry"), "红冲之后账上又没钱了（ADR 0128 反转 ADR 0124 第 3 条）");
         assertEquals(Boolean.TRUE, listed.get("entryReversed"), "界面要能看出已红冲");
         assertEquals(manualEntryNo, listed.get("ledgerEntryNo"), "凭证号仍指向原凭证");
         assertEquals(
-                0,
+                1,
                 ((Number) get(LOG + "/summary", admin).getBody().get("settledUnbooked")).intValue(),
-                "红冲不把缺口算回来（ADR 0124 第 3 条）");
-        assertEquals(409, postLedgerEntry(reviewId, admin).getStatusCode().value(), "红冲后也不能重补：凭证号幂等，重补会被静默吞掉");
+                "缺口要重新出现，界面否则会喊「已入账」而补账入口却可以补");
         assertEquals(1, auditCount("MANUAL_ENTRY_REVERSE", reversalNo), "红冲要留痕");
     }
 

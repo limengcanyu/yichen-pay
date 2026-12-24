@@ -30,11 +30,13 @@ public class LedgerEntryRepository {
 
     /** 读一张完整凭证（含全部分录）；不存在返回空。 */
     public Optional<LedgerPort.JournalEntry> find(String entryNo) {
-        Optional<Timestamp> occurredAt = jdbc.sql("SELECT occurred_at FROM journal_entry WHERE entry_no = :entryNo")
+        // subject_no 必须一起读回：红冲凭证要继承它，否则红冲之后「按单号取家族」会漏掉红冲本身（ADR 0128）
+        Optional<JournalRow> head = jdbc.sql(
+                        "SELECT occurred_at, subject_no FROM journal_entry WHERE entry_no = :entryNo")
                 .param("entryNo", entryNo)
-                .query(Timestamp.class)
+                .query((rs, rowNum) -> new JournalRow(rs.getTimestamp("occurred_at"), rs.getString("subject_no")))
                 .optional();
-        if (occurredAt.isEmpty()) {
+        if (head.isEmpty()) {
             return Optional.empty();
         }
         List<LedgerPort.LedgerLine> lines = jdbc.sql(
@@ -50,9 +52,12 @@ public class LedgerEntryRepository {
                         LedgerPort.Direction.valueOf(rs.getString("direction")),
                         Money.ofMinor(rs.getLong("amount_minor"), Currency.getInstance(rs.getString("currency")))))
                 .list();
-        return Optional.of(
-                new LedgerPort.JournalEntry(entryNo, lines, occurredAt.get().toInstant()));
+        return Optional.of(new LedgerPort.JournalEntry(
+                entryNo, head.get().subjectNo(), lines, head.get().occurredAt().toInstant()));
     }
+
+    /** 凭证头部的两列：业务时间与主题单号。 */
+    private record JournalRow(Timestamp occurredAt, String subjectNo) {}
 
     /** 这张凭证是否已被红冲。 */
     public boolean isReversed(String entryNo) {
