@@ -8,6 +8,9 @@ package io.github.rock.yichen.pay.app.console;
  *
  * <p>{@link #ORPHAN_ENTRY} 是反向扫描（凭证 → 单据），不参与上面三条的顺序约束，因此排在末尾：
  * 既不改动前三条的既有位置，也保住 {@code byIssue} 前三项的数组顺序。
+ *
+ * <p>{@link #SETTLED_WITH_DIFFS} 与 {@link #REVERSED_ENTRY} 是后来追加的，同样排在末尾、同样不改动
+ * 既有数组顺序（ADR 0098、ADR 0125）。判定顺序因此不再等同于枚举顺序，逐笔链完整顺序见 ADR 0125 决策 3。
  */
 public enum LedgerIntegrityIssue {
     /** 单据成功但没有对应凭证。 */
@@ -24,5 +27,17 @@ public enum LedgerIntegrityIssue {
      * <p>这类差异不是账本自己算错，而是「按一份没跟渠道核过的数把钱划出去了」：金额类问题交给前四类，
      * 这里只提示该去处理差异工单、并评估这笔出账要不要冲红。</p>
      */
-    SETTLED_WITH_DIFFS
+    SETTLED_WITH_DIFFS,
+    /**
+     * 人工补账凭证已被红冲，账上净额归零（ADR 0125）。
+     *
+     * <p>它必须和 {@code MISSING_ENTRY} 分开：两者都是「账上没有这笔钱」，但处置动作相反——缺失要补账，
+     * 这里补账会被 409 拦住（凭证号还在），正确动作是重新补一张（M83-2）或撤销结案重走一遍。
+     * 也必须排在 {@code AMOUNT_MISMATCH} 之前：红冲后净借方是 0，若先比金额会落成「金额不符」，
+     * 把人导向改数。</p>
+     *
+     * <p>追加在末尾而不是插进判定链对应位置，是为了不改动既有五项在 {@code byIssue} 里的数组顺序
+     * （前端按枚举顺序渲染）。因此**枚举顺序与判定顺序不再一一对应**，判定顺序见 ADR 0125 决策 3。</p>
+     */
+    REVERSED_ENTRY
 }

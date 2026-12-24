@@ -227,13 +227,20 @@ Swagger Editor、Postman 或 Apifox 调试。
   `yichen_refund_processing_unreviewed` / `.unreviewed.oldest.seconds`——**告警切到 unreviewed 系列**，
   客观量留给面板与趋势。悬置摘要 `GET /api/console/payments/stalled/summary` 的 `parked` 仍是客观量，
   新增 `unreviewed`；总览 `parked` 每类给出 `reviewed*`，界面用它做减法显示「还要人管几张」
-- 账本一致性巡检（ADR 0063）：`GET /api/console/billing/ledger-integrity` 取最近 `limit` 条（默认 200、
-  上限 1000，支付链与退款链各算）成功的支付单与退款单，按凭证号规则 `JE-PAY-<单号>` / `JE-REFUND-<单号>`
-  左连 `journal_entry` / `journal_line`，比对借方合计与单据金额，报三类差异：`MISSING_ENTRY`（没有凭证）、
-  `UNBALANCED_ENTRY`（借贷不平）、`AMOUNT_MISMATCH`（借方合计 ≠ 单据金额），判定顺序固定为缺失 → 不平 →
-  金额不符，避免「没记账」被误报成「记错数」；支付链覆盖 `SUCCEEDED`、`PARTIALLY_REFUNDED`、`REFUNDED`
-  三个状态（退过款的单最容易被人工动过）。`checkedPayments` / `checkedRefunds` 是扫描条数而非差异数；
-  三类分桶固定全量返回。只读、不写审计、**不提供补账动作**，且刻意只给平台管理员
+- 账本一致性巡检（ADR 0063、ADR 0125）：`GET /api/console/billing/ledger-integrity` 取最近 `limit` 条
+  （默认 200、上限 1000，支付链与退款链各算）成功的支付单与退款单，按凭证号规则取值并左连
+  `journal_entry` / `journal_line`，比对**净借方**与单据金额。凭证候选是一个集合而不是单个凭证号：
+  `JE-PAY-<单号>` / `JE-REFUND-<单号>`（自动记账）、`JE-MANUAL-<单号>`（人工补账，ADR 0123）以及它们的
+  `JE-REVERSAL-` 红冲凭证（ADR 0124）；净借方 = 本位凭证借方合计 − 红冲凭证借方合计。报四类单据侧差异：
+  `MISSING_ENTRY`（一条凭证都没有）、`UNBALANCED_ENTRY`（借贷总额不等）、`REVERSED_ENTRY`（有红冲且净额为 0，
+  账上这笔钱已被冲回）、`AMOUNT_MISMATCH`（净借方 ≠ 单据金额），判定顺序固定为缺失 → 不平 → 已红冲 → 金额不符：
+  红冲后借贷仍相等、净额为 0，若不先判红冲就会落成「记错数」，把处置从「重新补账」误导成「改数」。
+  支付链覆盖 `SUCCEEDED`、`PARTIALLY_REFUNDED`、`REFUNDED` 三个状态（退过款的单最容易被人工动过）。
+  `checkedPayments` / `checkedRefunds` 是扫描条数而非差异数；六类分桶固定全量返回（`REVERSED_ENTRY` 追加在末尾，
+  不改动前五项顺序）。只读、不写审计、**不提供补账动作**，且刻意只给平台管理员
+- 商户待结算净额同样认人工凭证与红冲（ADR 0125）：`2201` 分录按「支付 / 退款 / 出账 / 冲红 / 人工补账 /
+  人工红冲」六类归档后取有符号金额求和，人工凭证的归属靠 join 业务表命中判断（不看单号前缀），
+  红冲靠借贷方向自然相抵。漏掉人工凭证会让商户净额比账本少一笔
 - 退款单详情（ADR 0065）：`GET /api/console/refunds/{id}` 返回退款本体、来源支付单摘要（金额、累计退款、
   可退余额、状态、渠道与渠道交易号）与凭证摘要（凭证号 `JE-REFUND-<退款单号>`、发生时间、借贷合计）。
   退款单没有 `merchant_id`，商户归属沿 `payment_order_id` 继承，越权与不存在统一 404；

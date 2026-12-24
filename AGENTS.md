@@ -118,6 +118,7 @@
 | M80 | 线下已了结的账本留痕核对 | ✅ 已完成（M80） |
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
+| M83 | 账本视图承认人工凭证 | 🟡 M83-1 已完成（ADR 0125）；M83-2 回调避让与重新补账待做 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -883,6 +884,20 @@ M8-M19 摘要：
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
 
+- M83-1 账本巡检承认人工凭证与红冲（ADR 0125）：M81 的 `JE-MANUAL-` 与 M82 的 `JE-REVERSAL-` 都不在逐笔链
+  的三个前缀里，于是「台账说已入账、巡检说凭证缺失」「账本欠商户一笔、商户净额说没有」两处矛盾同时存在。
+  改法是把「凭证是否存在」换成「借贷净额」：支付链候选 `JE-PAY-` / `JE-MANUAL-` / 各自 `JE-REVERSAL-`，
+  退款链同理，净借方 = 本位凭证借方合计 − 红冲凭证借方合计；判定顺序变成缺失 → 不平 → **已红冲** → 金额不符，
+  新增 `REVERSED_ENTRY`（有红冲且净额为 0），追加在枚举末尾以保住 `byIssue` 前五项位置（`types.ts` 与
+  `LedgerIntegrityView.vue` 的 `ISSUES` 同步）。红冲后借贷仍相等、净额为 0，若不先判红冲会落成
+  `AMOUNT_MISMATCH`，把人从「重新补账」误导成「改数」——这与 ADR 0124 的「红冲不改变缺口口径」不冲突：
+  那说的是台账「有没有人处理过」，这里说的是「账上还有没有这笔钱」，两个口径各自都对。
+  商户待结算净额同样改：`2201` 分录增加 `MANUAL` / `MANUAL_REVERSAL` 两类，归属靠 join `payment_order` /
+  `refund_order` 命中判断（不看单号前缀），四类压成有符号金额求和，红冲靠借贷方向自然相抵。
+  已知限制：孤儿扫描仍不看人工与红冲凭证；「先补账、后渠道回调」仍会写出一张 `JE-PAY-` 造成双记，
+  回调避让与红冲后重新补账留到 M83-2。测试 `LedgerIntegrityManualEntryIntegrationTest` 5 例
+  （补账后不再报缺失、红冲报 `REVERSED_ENTRY` 且金额给净额 0、人工凭证被改坏报不平、退款链同样认、
+  六类分桶顺序），`LedgerIntegrityIntegrationTest` 的分桶断言 5 → 6
 - M82 补账凭证的红冲（ADR 0124）：M81 的已知限制「补错了不能撤」，唯一办法是进库删凭证——绕过审计，
   余额还会凭空变化。会计标准做法是**追加反向凭证**：`JE-REVERSAL-<原凭证号>`，分录条数、科目、金额
   照抄后 `DEBIT ↔ CREDIT` 互换，原凭证不删不改。`PaymentPosting` 加 `REVERSAL_ENTRY_PREFIX` 与

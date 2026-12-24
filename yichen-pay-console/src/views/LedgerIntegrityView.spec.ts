@@ -32,7 +32,7 @@ vi.mock('element-plus', async () => {
 
 import LedgerIntegrityView from './LedgerIntegrityView.vue'
 
-/** 账本巡检页面（ADR 0064、ADR 0089、ADR 0098）：只读、只报差异，五类差异固定占位。 */
+/** 账本巡检页面（ADR 0064、0089、0098、0125）：只读、只报差异，六类差异固定占位。 */
 function view(body: Partial<Record<string, unknown>> = {}) {
   return {
     checkedPayments: 12,
@@ -45,7 +45,8 @@ function view(body: Partial<Record<string, unknown>> = {}) {
       { issue: 'UNBALANCED_ENTRY', count: 0 },
       { issue: 'AMOUNT_MISMATCH', count: 0 },
       { issue: 'ORPHAN_ENTRY', count: 0 },
-      { issue: 'SETTLED_WITH_DIFFS', count: 0 }
+      { issue: 'SETTLED_WITH_DIFFS', count: 0 },
+      { issue: 'REVERSED_ENTRY', count: 0 }
     ],
     findings: [],
     ...body
@@ -126,7 +127,7 @@ describe('LedgerIntegrityView', () => {
     expect(getMerchantBalancesMock).toHaveBeenCalledWith(200)
   })
 
-  it('展示扫描覆盖面与差异总数，五类差异固定占位', async () => {
+  it('展示扫描覆盖面与差异总数，六类差异固定占位', async () => {
     getLedgerIntegrityMock.mockResolvedValue(view())
     const wrapper = mountView()
     await flushPromises()
@@ -142,8 +143,8 @@ describe('LedgerIntegrityView', () => {
     expect(text).toContain('15')
     expect(text).toContain('差异总数')
     expect(text).toContain('账本与单据一致')
-    // 五类差异即使为 0 也要占位，并给出各自的含义
-    for (const label of ['凭证缺失', '借贷不平', '金额不符', '孤儿凭证', '结算差异']) {
+    // 六类差异即使为 0 也要占位，并给出各自的含义
+    for (const label of ['凭证缺失', '借贷不平', '金额不符', '孤儿凭证', '结算差异', '已红冲']) {
       expect(text).toContain(label)
     }
     expect(text).toContain('钱收了没记账')
@@ -462,6 +463,41 @@ describe('LedgerIntegrityView', () => {
 
     expect(wrapper.text()).toContain('9999')
     expect(wrapper.text()).toContain('未知科目')
+  })
+
+  it('补过账又被红冲的单单独一类：应记仍是单据金额，实记给净额 0（ADR 0125）', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 1,
+        byIssue: [
+          { issue: 'MISSING_ENTRY', count: 0 },
+          { issue: 'UNBALANCED_ENTRY', count: 0 },
+          { issue: 'AMOUNT_MISMATCH', count: 0 },
+          { issue: 'ORPHAN_ENTRY', count: 0 },
+          { issue: 'SETTLED_WITH_DIFFS', count: 0 },
+          { issue: 'REVERSED_ENTRY', count: 1 }
+        ],
+        findings: [
+          {
+            orderType: 'PAYMENT',
+            orderId: 'PO-REVERSED-1',
+            merchantId: 'MRC-A',
+            expectedAmountMinor: 19900,
+            actualAmountMinor: 0,
+            currency: 'CNY',
+            issue: 'REVERSED_ENTRY',
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('已红冲')
+    expect(text).toContain('补过账又被冲回，账上归零')
+    expect(text).toContain('PO-REVERSED-1')
   })
 
   it('已出账但数没核干净的批次单独一类，并写明差几条、差在哪（ADR 0098）', async () => {

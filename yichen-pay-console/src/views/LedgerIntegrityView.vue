@@ -349,13 +349,14 @@ import { formatAmount, formatTime, shortId } from '@/utils/format'
 /** 扫描窗口：服务端 limit 上限 1000，这里只给几个够用的档位。 */
 const LIMIT_OPTIONS = [100, 200, 500, 1000]
 
-/** 五类差异固定顺序（与后端枚举一致）：前三项是单据侧判定顺序，孤儿凭证与结算差异复核不参与该顺序，排后面。 */
+/** 六类差异固定顺序（与后端枚举一致）：前三项是单据侧判定顺序，孤儿、结算差异复核与已红冲不参与该顺序，排后面。 */
 const ISSUES: LedgerIntegrityIssue[] = [
   'MISSING_ENTRY',
   'UNBALANCED_ENTRY',
   'AMOUNT_MISMATCH',
   'ORPHAN_ENTRY',
-  'SETTLED_WITH_DIFFS'
+  'SETTLED_WITH_DIFFS',
+  'REVERSED_ENTRY'
 ]
 
 const ISSUE_META: Record<
@@ -389,6 +390,12 @@ const ISSUE_META: Record<
   SETTLED_WITH_DIFFS: {
     label: '结算差异',
     hint: '已出账但数没核干净',
+    tone: 'text-warning',
+    pill: 'is-warning'
+  },
+  REVERSED_ENTRY: {
+    label: '已红冲',
+    hint: '补过账又被冲回，账上归零',
     tone: 'text-warning',
     pill: 'is-warning'
   }

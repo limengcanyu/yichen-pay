@@ -1348,6 +1348,11 @@ public class ConsoleQueryRepository {
      * <p>业务单不存在的孤儿凭证 {@code merchant_id} 为 null，直接排除：它归不了商户，由
      * {@code ORPHAN_ENTRY}（ADR 0089）报出。所以各行净额之和可能小于全表 {@code 2201} 净额。
      *
+     * <p>人工补账与它的红冲也在里面（ADR 0125 决策 6）：补账凭证记的同样是 {@code 2201} 的钱，
+     * 漏掉它们会让商户净额比账本少一笔，而巡检那边已经认了这笔。归属不看单号前缀、靠 join 业务表命中
+     * 判断——人工凭证的单号既可能是支付单也可能是退款单，单号格式不是类型的事实来源。
+     * 红冲靠「{@code 2201} 借贷方向」自然相抵，不需要额外的排除条件。
+     *
      * <p>一次扫描后在内存里计数并截断 {@code limit}：商户 × 币种的行数很小，比再跑一遍同样的
      * 全表聚合去数商户更省。
      */
@@ -1370,6 +1375,9 @@ public class ConsoleQueryRepository {
         int refundOffset = PaymentPosting.REFUND_ENTRY_PREFIX.length() + 1;
         int settleOffset = SettlementPosting.PAYOUT_ENTRY_PREFIX.length() + 1;
         int unsettleOffset = SettlementPosting.REVERSAL_ENTRY_PREFIX.length() + 1;
+        int manualOffset = PaymentPosting.MANUAL_ENTRY_PREFIX.length() + 1;
+        String manualReversalPrefix = PaymentPosting.REVERSAL_ENTRY_PREFIX + PaymentPosting.MANUAL_ENTRY_PREFIX;
+        int manualReversalOffset = manualReversalPrefix.length() + 1;
         List<ConsoleViews.MerchantBalanceRow> all = jdbc.sql(
                         """
                         WITH tagged AS (
@@ -1377,11 +1385,15 @@ public class ConsoleQueryRepository {
                                    jl.currency,
                                    jl.amount_minor,
                                    jl.direction,
-                                   CASE WHEN je.entry_no LIKE '%1$s%%' THEN 'PAYMENT'
+                                   CASE WHEN je.entry_no LIKE '%10$s%%' THEN 'MANUAL'
+                                        WHEN je.entry_no LIKE '%12$s%%' THEN 'MANUAL_REVERSAL'
+                                        WHEN je.entry_no LIKE '%1$s%%' THEN 'PAYMENT'
                                         WHEN je.entry_no LIKE '%2$s%%' THEN 'REFUND'
                                         WHEN je.entry_no LIKE '%8$s%%' THEN 'UNSETTLE'
                                         ELSE 'SETTLE' END AS kind,
-                                   CASE WHEN je.entry_no LIKE '%1$s%%' THEN substring(je.entry_no FROM %4$d)
+                                   CASE WHEN je.entry_no LIKE '%10$s%%' THEN substring(je.entry_no FROM %11$d)
+                                        WHEN je.entry_no LIKE '%12$s%%' THEN substring(je.entry_no FROM %13$d)
+                                        WHEN je.entry_no LIKE '%1$s%%' THEN substring(je.entry_no FROM %4$d)
                                         WHEN je.entry_no LIKE '%2$s%%' THEN substring(je.entry_no FROM %5$d)
                                         WHEN je.entry_no LIKE '%8$s%%' THEN substring(je.entry_no FROM %9$d)
                                         ELSE substring(je.entry_no FROM %6$d) END AS ref_id
@@ -1389,39 +1401,47 @@ public class ConsoleQueryRepository {
                             JOIN journal_line jl ON jl.entry_no = je.entry_no
                             WHERE jl.account_code = '%7$s'
                               AND (je.entry_no LIKE '%1$s%%' OR je.entry_no LIKE '%2$s%%'
-                                   OR je.entry_no LIKE '%3$s%%' OR je.entry_no LIKE '%8$s%%')
+                                   OR je.entry_no LIKE '%3$s%%' OR je.entry_no LIKE '%8$s%%'
+                                   OR je.entry_no LIKE '%10$s%%' OR je.entry_no LIKE '%12$s%%')
                         ),
                         attributed AS (
-                            SELECT t.entry_no, t.currency, t.amount_minor, t.direction, t.kind,
-                                   COALESCE(po.merchant_id, rp.merchant_id, sb.merchant_id) AS merchant_id
+                            SELECT t.entry_no, t.currency, t.kind, t.direction,
+                                   -- 2201 是负债类：贷方增加应付商户，借方减少；一个符号表达式覆盖四类凭证
+                                   CASE WHEN t.direction = 'CREDIT' THEN t.amount_minor
+                                        ELSE -t.amount_minor END AS signed,
+                                   COALESCE(po.merchant_id, rp.merchant_id, sb.merchant_id) AS merchant_id,
+                                   po.id IS NOT NULL AS payment_side,
+                                   ro.id IS NOT NULL AS refund_side
                             FROM tagged t
-                            LEFT JOIN payment_order po ON t.kind = 'PAYMENT' AND po.id = t.ref_id
-                            LEFT JOIN refund_order ro ON t.kind = 'REFUND' AND ro.id = t.ref_id
+                            -- 人工与红冲凭证的单号既可能是支付单也可能是退款单，靠 join 命中判断归属，
+                            -- 不看前缀：单据类型的唯一事实在业务表里（ADR 0125 决策 6）
+                            LEFT JOIN payment_order po ON po.id = t.ref_id
+                            LEFT JOIN refund_order ro ON ro.id = t.ref_id
                             LEFT JOIN payment_order rp ON rp.id = ro.payment_order_id
                             -- 出账与冲红共用 settlement_batch：ref_id 都是批次号，靠 kind 决定加减
                             LEFT JOIN settlement_batch sb ON t.kind IN ('SETTLE', 'UNSETTLE') AND sb.id = t.ref_id
+                        ),
+                        rolled AS (
+                            SELECT a.merchant_id, m.name AS merchant_name, a.currency,
+                                   COALESCE(SUM(a.signed) FILTER (
+                                       WHERE a.kind IN ('PAYMENT', 'MANUAL', 'MANUAL_REVERSAL')
+                                         AND a.payment_side), 0) AS paid_total,
+                                   COALESCE(SUM(-a.signed) FILTER (
+                                       WHERE a.kind IN ('REFUND', 'MANUAL', 'MANUAL_REVERSAL')
+                                         AND a.refund_side), 0) AS refunded_total,
+                                   -- 已出账按科目方向算：出账在 2201 借方、冲红在贷方，一个表达式自然相抵（ADR 0095）
+                                   COALESCE(SUM(-a.signed) FILTER (
+                                       WHERE a.kind IN ('SETTLE', 'UNSETTLE')), 0) AS settled_total,
+                                   COUNT(DISTINCT a.entry_no) AS entry_count
+                            FROM attributed a
+                            LEFT JOIN merchant m ON m.id = a.merchant_id
+                            WHERE a.merchant_id IS NOT NULL
+                            GROUP BY a.merchant_id, m.name, a.currency
                         )
-                        SELECT a.merchant_id, m.name AS merchant_name, a.currency,
-                               COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'PAYMENT'), 0) AS paid_total,
-                               COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'REFUND'), 0) AS refunded_total,
-                               -- 已出账按科目方向算：出账在 2201 借方、冲红在贷方，一个表达式自然相抵（ADR 0095）
-                               COALESCE(SUM(a.amount_minor) FILTER (
-                                   WHERE a.kind IN ('SETTLE', 'UNSETTLE') AND a.direction = 'DEBIT'), 0)
-                               - COALESCE(SUM(a.amount_minor) FILTER (
-                                   WHERE a.kind IN ('SETTLE', 'UNSETTLE') AND a.direction = 'CREDIT'), 0) AS settled_total,
-                               COUNT(DISTINCT a.entry_no) AS entry_count
-                        FROM attributed a
-                        LEFT JOIN merchant m ON m.id = a.merchant_id
-                        WHERE a.merchant_id IS NOT NULL
-                        GROUP BY a.merchant_id, m.name, a.currency
-                        ORDER BY abs(COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'PAYMENT'), 0)
-                                     - COALESCE(SUM(a.amount_minor) FILTER (WHERE a.kind = 'REFUND'), 0)
-                                     - (COALESCE(SUM(a.amount_minor) FILTER (
-                                            WHERE a.kind IN ('SETTLE', 'UNSETTLE') AND a.direction = 'DEBIT'), 0)
-                                        - COALESCE(SUM(a.amount_minor) FILTER (
-                                            WHERE a.kind IN ('SETTLE', 'UNSETTLE') AND a.direction = 'CREDIT'), 0))) DESC,
-                                 a.merchant_id,
-                                 a.currency"""
+                        SELECT * FROM rolled
+                        ORDER BY abs(paid_total - refunded_total - settled_total) DESC,
+                                 merchant_id,
+                                 currency"""
                                 .formatted(
                                         PaymentPosting.PAYMENT_ENTRY_PREFIX,
                                         PaymentPosting.REFUND_ENTRY_PREFIX,
@@ -1431,7 +1451,11 @@ public class ConsoleQueryRepository {
                                         settleOffset,
                                         ChartOfAccounts.MERCHANT_PAYABLE.code(),
                                         SettlementPosting.REVERSAL_ENTRY_PREFIX,
-                                        unsettleOffset))
+                                        unsettleOffset,
+                                        PaymentPosting.MANUAL_ENTRY_PREFIX,
+                                        manualOffset,
+                                        manualReversalPrefix,
+                                        manualReversalOffset))
                 .query((rs, rowNum) -> {
                     long paid = rs.getLong("paid_total");
                     long refunded = rs.getLong("refunded_total");
@@ -1471,6 +1495,10 @@ public class ConsoleQueryRepository {
      * 支付链：退款不会抹掉支付凭证，因此三个「钱已收到」的状态都要查（ADR 0063）：
      * {@code SUCCEEDED}、部分退款后的 {@code PARTIALLY_REFUNDED}、全额退款后的 {@code REFUNDED}。
      * 只查前两种或只查 {@code SUCCEEDED} 都会漏掉退过款的单据，而退过款的单据恰恰最容易被人工动过。
+     *
+     * <p>凭证候选是集合而不是单个凭证号（ADR 0125 决策 1）：自动记账 `JE-PAY-`、人工补账 `JE-MANUAL-`、
+     * 以及两者各自的红冲。人工补过账的单据在账上确实有钱，继续只认 `JE-PAY-` 会把它报成「凭证缺失」，
+     * 与台账页的「已入账」直接矛盾。</p>
      */
     private LedgerScan paymentLedgerFindings(String merchantId, int limit) {
         StringBuilder where = new StringBuilder(" WHERE po.status IN ('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')");
@@ -1481,27 +1509,41 @@ public class ConsoleQueryRepository {
             params.put("merchantId", merchantId);
         }
         params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
+        params.put("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX);
+        params.put("reversalPrefix", PaymentPosting.REVERSAL_ENTRY_PREFIX);
+        params.put("reversalLike", PaymentPosting.REVERSAL_ENTRY_PREFIX + "%");
         params.put("limit", limit);
         List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
                         """
                         SELECT po.id AS order_id, po.merchant_id, po.amount_minor, po.currency, po.created_at,
-                               je.entry_no,
+                               COUNT(DISTINCT je.entry_no) AS entry_count,
                                COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
-                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total,
+                               COALESCE(SUM(jl.amount_minor) FILTER (
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no NOT LIKE :reversalLike), 0) AS own_debit,
+                               COALESCE(SUM(jl.amount_minor) FILTER (
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike), 0) AS reversal_debit
                         FROM payment_order po
-                        LEFT JOIN journal_entry je ON je.entry_no = :payPrefix || po.id
+                        LEFT JOIN journal_entry je
+                               ON je.entry_no IN (:payPrefix || po.id,
+                                                  :manualPrefix || po.id,
+                                                  :reversalPrefix || :payPrefix || po.id,
+                                                  :reversalPrefix || :manualPrefix || po.id)
                         LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                         """
                                 + where
                                 + """
-                                GROUP BY po.id, po.merchant_id, po.amount_minor, po.currency, po.created_at, je.entry_no
+                                GROUP BY po.id, po.merchant_id, po.amount_minor, po.currency, po.created_at
                                 ORDER BY po.created_at DESC LIMIT :limit""")
                 .params(params)
                 .query((rs, rowNum) -> {
                     long expected = rs.getLong("amount_minor");
                     long debit = rs.getLong("debit_total");
                     long credit = rs.getLong("credit_total");
-                    String issue = ledgerIssue(rs.getString("entry_no") != null, debit, credit, expected);
+                    long netDebit = rs.getLong("own_debit") - rs.getLong("reversal_debit");
+                    boolean reversed = rs.getLong("reversal_debit") > 0;
+                    String issue =
+                            ledgerIssue(rs.getInt("entry_count") > 0, debit, credit, netDebit, reversed, expected);
                     return issue == null
                             ? null
                             : new ConsoleViews.LedgerIntegrityFinding(
@@ -1509,7 +1551,7 @@ public class ConsoleQueryRepository {
                                     rs.getString("order_id"),
                                     rs.getString("merchant_id"),
                                     expected,
-                                    debit,
+                                    netDebit,
                                     rs.getString("currency"),
                                     issue,
                                     null,
@@ -1521,7 +1563,10 @@ public class ConsoleQueryRepository {
         return new LedgerScan(findings, scanned.size());
     }
 
-    /** 退款链：退款单本身不存商户，沿 {@code payment_order_id} 继承，与账单商户口径一致（ADR 0037）。 */
+    /**
+     * 退款链：退款单本身不存商户，沿 {@code payment_order_id} 继承，与账单商户口径一致（ADR 0037）。
+     * 凭证候选同支付链（ADR 0125 决策 1）：`JE-REFUND-` / `JE-MANUAL-` / 各自红冲。
+     */
     private LedgerScan refundLedgerFindings(String merchantId, int limit) {
         StringBuilder where = new StringBuilder(" WHERE ro.status = 'SUCCEEDED'");
         Map<String, Object> params = new LinkedHashMap<>();
@@ -1531,29 +1576,42 @@ public class ConsoleQueryRepository {
             params.put("merchantId", merchantId);
         }
         params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
+        params.put("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX);
+        params.put("reversalPrefix", PaymentPosting.REVERSAL_ENTRY_PREFIX);
+        params.put("reversalLike", PaymentPosting.REVERSAL_ENTRY_PREFIX + "%");
         params.put("limit", limit);
         List<ConsoleViews.LedgerIntegrityFinding> scanned = jdbc.sql(
                         """
                         SELECT ro.id AS order_id, po.merchant_id, ro.amount_minor, ro.currency, ro.created_at,
-                               je.entry_no,
+                               COUNT(DISTINCT je.entry_no) AS entry_count,
                                COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
-                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total,
+                               COALESCE(SUM(jl.amount_minor) FILTER (
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no NOT LIKE :reversalLike), 0) AS own_debit,
+                               COALESCE(SUM(jl.amount_minor) FILTER (
+                                   WHERE jl.direction = 'DEBIT' AND je.entry_no LIKE :reversalLike), 0) AS reversal_debit
                         FROM refund_order ro
                         JOIN payment_order po ON po.id = ro.payment_order_id
-                        LEFT JOIN journal_entry je ON je.entry_no = :refundPrefix || ro.id
+                        LEFT JOIN journal_entry je
+                               ON je.entry_no IN (:refundPrefix || ro.id,
+                                                  :manualPrefix || ro.id,
+                                                  :reversalPrefix || :refundPrefix || ro.id,
+                                                  :reversalPrefix || :manualPrefix || ro.id)
                         LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                         """
                                 + where
                                 + """
-                                GROUP BY ro.id, ro.amount_minor, ro.currency, ro.created_at,
-                                         po.merchant_id, je.entry_no
+                                GROUP BY ro.id, ro.amount_minor, ro.currency, ro.created_at, po.merchant_id
                                 ORDER BY ro.created_at DESC LIMIT :limit""")
                 .params(params)
                 .query((rs, rowNum) -> {
                     long expected = rs.getLong("amount_minor");
                     long debit = rs.getLong("debit_total");
                     long credit = rs.getLong("credit_total");
-                    String issue = ledgerIssue(rs.getString("entry_no") != null, debit, credit, expected);
+                    long netDebit = rs.getLong("own_debit") - rs.getLong("reversal_debit");
+                    boolean reversed = rs.getLong("reversal_debit") > 0;
+                    String issue =
+                            ledgerIssue(rs.getInt("entry_count") > 0, debit, credit, netDebit, reversed, expected);
                     return issue == null
                             ? null
                             : new ConsoleViews.LedgerIntegrityFinding(
@@ -1561,7 +1619,7 @@ public class ConsoleQueryRepository {
                                     rs.getString("order_id"),
                                     rs.getString("merchant_id"),
                                     expected,
-                                    debit,
+                                    netDebit,
                                     rs.getString("currency"),
                                     issue,
                                     null,
@@ -1887,13 +1945,28 @@ public class ConsoleQueryRepository {
      * 支付与退款两个方向都以借方金额等于单据金额为准。
      */
     private static String ledgerIssue(boolean entryPresent, long debit, long credit, long expected) {
+        return ledgerIssue(entryPresent, debit, credit, debit, false, expected);
+    }
+
+    /**
+     * 逐笔链的完整判定顺序（ADR 0125 决策 3）：缺凭证 → 借贷不平 → 已红冲 → 净额不符。
+     *
+     * <p>{@code netDebit} 是「本位凭证借方合计 − 红冲凭证借方合计」：红冲把原凭证的借方翻成贷方，
+     * 减掉的那部分正是被抵掉的额度，剩下的才是这张单在账上留的净额。红冲后净额为 0 但借贷仍相等，
+     * 因此必须先判 {@code REVERSED_ENTRY}，否则会落成金额不符，把人从「重新补账」导向「改数」。</p>
+     */
+    private static String ledgerIssue(
+            boolean entryPresent, long debit, long credit, long netDebit, boolean reversed, long expected) {
         if (!entryPresent) {
             return LedgerIntegrityIssue.MISSING_ENTRY.name();
         }
         if (debit != credit) {
             return LedgerIntegrityIssue.UNBALANCED_ENTRY.name();
         }
-        if (debit != expected) {
+        if (reversed && netDebit == 0) {
+            return LedgerIntegrityIssue.REVERSED_ENTRY.name();
+        }
+        if (netDebit != expected) {
             return LedgerIntegrityIssue.AMOUNT_MISMATCH.name();
         }
         return null;

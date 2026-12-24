@@ -932,11 +932,16 @@ export interface InvoiceOverview {
   chargeAttempts: ChargeAttempt[]
 }
 
-/** 账本一致性差异类型（ADR 0063、ADR 0089、ADR 0098）：单据侧判定顺序即缺失 → 借贷不平 → 金额不符，
- * ORPHAN_ENTRY 是反向扫描（凭证 → 单据），SETTLED_WITH_DIFFS 是「已出账但期间还有未闭合对账差异」，
- * 两者都不参与前面三条的顺序约束，因此排在后面。 */
+/** 账本一致性差异类型（ADR 0063、0089、0098、0125）：单据侧判定顺序是
+ * 缺失 → 借贷不平 → 已红冲 → 金额不符；`ORPHAN_ENTRY`（凭证 → 单据的反向扫描）、`SETTLED_WITH_DIFFS`
+ * （已出账但期间还有未闭合对账差异）、`REVERSED_ENTRY`（人工补账又被红冲）都不参与该顺序，追加在末尾。 */
 export type LedgerIntegrityIssue =
-  'MISSING_ENTRY' | 'UNBALANCED_ENTRY' | 'AMOUNT_MISMATCH' | 'ORPHAN_ENTRY' | 'SETTLED_WITH_DIFFS'
+  | 'MISSING_ENTRY'
+  | 'UNBALANCED_ENTRY'
+  | 'AMOUNT_MISMATCH'
+  | 'ORPHAN_ENTRY'
+  | 'SETTLED_WITH_DIFFS'
+  | 'REVERSED_ENTRY'
 
 /** 一条账本一致性差异：成功的支付、退款或已出账结算批次与它应有的凭证对不上（ADR 0063、0094）。 */
 export interface LedgerIntegrityFinding {
@@ -952,7 +957,7 @@ export interface LedgerIntegrityFinding {
   occurredAt: string
 }
 
-/** 巡检的一个分桶：差异类型 + 命中条数，五类固定全量返回（0 也在）。 */
+/** 巡检的一个分桶：差异类型 + 命中条数，六类固定全量返回（0 也在）。 */
 export interface LedgerIntegrityBucket {
   issue: LedgerIntegrityIssue
   count: number
