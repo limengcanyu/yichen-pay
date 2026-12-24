@@ -68,6 +68,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
 | `POST` | `/api/console/manual-reviews/{id}/ledger-entry` | 为「线下已结」的结案补一张凭证 `JE-MANUAL-<单号>`（无请求体，仅平台管理员，写 `MANUAL_ENTRY_POST`） |
 | `POST` | `/api/console/ledger/entries/{entryNo}/reverse` | 红冲一张人工补账凭证：写 `JE-REVERSAL-<原凭证号>`（body 只有原因，仅平台管理员，写 `MANUAL_ENTRY_REVERSE`） |
+| `GET` | `/api/console/ledger/entries?entryNos=A,B` | 批量取凭证明细，供巡检行展开下钻（逗号分隔、去重后 1–50 张，未知号安静跳过；仅平台管理员，只读不写审计；`entryNos` 必须整体 URL 编码，`#` 是补账重补序号） |
 | `GET` | `/api/console/manual-reviews?targetType=&status=&conclusion=&from=&to=&unbooked=` | 人工结案台账：按结案记录分页，一行带出单据当前状态、撤销信息、`stopsRetry` 与 `hasLedgerEntry`（`status` 指结案是否生效，不是单据状态；`unbooked=true` 只看线下已了结但账上无凭证） |
 | `GET` | `/api/console/manual-reviews/summary` | 台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛 / 已了结但账上无凭证 |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |

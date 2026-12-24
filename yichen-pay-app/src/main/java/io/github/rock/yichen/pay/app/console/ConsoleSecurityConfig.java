@@ -130,6 +130,10 @@ public class ConsoleSecurityConfig {
                         // 红冲同样动账本，与补账同档（ADR 0124）；单独前缀，也必须在 /** 之前
                         .requestMatchers(HttpMethod.POST, "/api/console/ledger/**")
                         .hasRole("PLATFORM_ADMIN")
+                        // 凭证下钻是只读，但与 ledger-integrity 同档只给管理员：它是运营排查账务的工具，
+                        // 分录明细不宜下放到商户（ADR 0131）
+                        .requestMatchers(HttpMethod.GET, "/api/console/ledger/**")
+                        .hasRole("PLATFORM_ADMIN")
                         // 人工结案只记「人核过了」，不动单据状态、不动钱，商户自助；
                         // 撤销同理，撤销后告警自动恢复（ADR 0119）
                         .requestMatchers(

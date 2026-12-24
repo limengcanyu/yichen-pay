@@ -957,7 +957,37 @@ export interface LedgerIntegrityFinding {
   detail?: string | null
   /** 多余的那张凭证号，只在 `DUPLICATE_ENTRY` 时非空（ADR 0130 决策 5）——前端据此给一键红冲。 */
   redundantEntryNo?: string | null
+  /** 这一行涉及的全部凭证号，服务端聚合、按号升序（ADR 0131）；缺凭证的行是空数组。 */
+  entryNos: string[]
   occurredAt: string
+}
+
+/** 一张凭证的一条分录：科目、方向、金额。 */
+export interface LedgerEntryLine {
+  accountCode: string
+  accountName?: string | null
+  direction: 'DEBIT' | 'CREDIT'
+  amountMinor: number
+  currency: string
+}
+
+/** 凭证下钻的一张凭证：头信息 + 全部分录，借贷合计与 `reversible` 由服务端算（ADR 0131）。 */
+export interface LedgerEntryDetail {
+  entryNo: string
+  subjectNo?: string | null
+  debitMinor: number
+  creditMinor: number
+  currency?: string | null
+  occurredAt: string
+  reversed: boolean
+  /** 可否从控制台红冲：人工补账凭证且尚未红冲。 */
+  reversible: boolean
+  lines: LedgerEntryLine[]
+}
+
+/** 批量取凭证的返回：未知凭证号不会出现在 `entries` 里，不报错。 */
+export interface LedgerEntryLookupView {
+  entries: LedgerEntryDetail[]
 }
 
 /** 巡检的一个分桶：差异类型 + 命中条数，七类固定全量返回（0 也在）。 */

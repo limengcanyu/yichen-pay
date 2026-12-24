@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   getLedgerIntegrityMock,
+  getLedgerEntriesMock,
   getLedgerTrialBalanceMock,
   getMerchantBalancesMock,
   reverseLedgerEntryMock,
@@ -12,6 +13,7 @@ const {
   pushMock
 } = vi.hoisted(() => ({
   getLedgerIntegrityMock: vi.fn(),
+  getLedgerEntriesMock: vi.fn(),
   getLedgerTrialBalanceMock: vi.fn(),
   getMerchantBalancesMock: vi.fn(),
   reverseLedgerEntryMock: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/console', () => ({
   getLedgerIntegrity: getLedgerIntegrityMock,
+  getLedgerEntries: getLedgerEntriesMock,
   getLedgerTrialBalance: getLedgerTrialBalanceMock,
   getMerchantBalances: getMerchantBalancesMock,
   reverseLedgerEntry: reverseLedgerEntryMock,
@@ -641,6 +644,204 @@ describe('LedgerIntegrityView', () => {
       'JE-MANUAL-PO-DUP-1',
       '回调已自动记账，这张补账重复'
     )
+    expect(getLedgerIntegrityMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('展开差异行按凭证号批量取回凭证明细并渲染分录（ADR 0131）', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 1,
+        findings: [
+          {
+            orderType: 'PAYMENT',
+            orderId: 'PO-DUP-1',
+            merchantId: 'MRC-A',
+            expectedAmountMinor: 19900,
+            actualAmountMinor: 39800,
+            currency: 'CNY',
+            issue: 'DUPLICATE_ENTRY',
+            redundantEntryNo: 'JE-MANUAL-PO-DUP-1',
+            entryNos: ['JE-MANUAL-PO-DUP-1', 'JE-PAY-PO-DUP-1'],
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+    getLedgerEntriesMock.mockResolvedValue({
+      entries: [
+        {
+          entryNo: 'JE-MANUAL-PO-DUP-1',
+          subjectNo: 'PO-DUP-1',
+          debitMinor: 19900,
+          creditMinor: 19900,
+          currency: 'CNY',
+          occurredAt: '2026-12-20T10:00:00Z',
+          reversed: false,
+          reversible: true,
+          lines: [
+            {
+              accountCode: '1101',
+              accountName: '渠道应收',
+              direction: 'DEBIT',
+              amountMinor: 19900,
+              currency: 'CNY'
+            },
+            {
+              accountCode: '2201',
+              accountName: '商户待结算',
+              direction: 'CREDIT',
+              amountMinor: 19900,
+              currency: 'CNY'
+            }
+          ]
+        },
+        {
+          entryNo: 'JE-PAY-PO-DUP-1',
+          subjectNo: 'PO-DUP-1',
+          debitMinor: 19900,
+          creditMinor: 19900,
+          currency: 'CNY',
+          occurredAt: '2026-12-20T10:00:00Z',
+          reversed: false,
+          reversible: false,
+          lines: []
+        }
+      ]
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.el-table__expand-icon').trigger('click')
+    await flushPromises()
+
+    expect(getLedgerEntriesMock).toHaveBeenCalledWith(['JE-MANUAL-PO-DUP-1', 'JE-PAY-PO-DUP-1'])
+    const text = wrapper.text()
+    expect(text).toContain('渠道应收')
+    expect(text).toContain('商户待结算')
+    expect(text).toContain('199.00 CNY')
+    // 人工凭证可红冲，自动凭证不给按钮
+    const drillActions = wrapper.findAll('button').filter((button) => button.text() === '红冲')
+    expect(drillActions).toHaveLength(1)
+  })
+
+  it('凭证缺失的行展开只给说明，不发请求', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 1,
+        findings: [
+          {
+            orderType: 'PAYMENT',
+            orderId: 'PO-MISS-1',
+            merchantId: 'MRC-A',
+            expectedAmountMinor: 19900,
+            actualAmountMinor: 0,
+            currency: 'CNY',
+            issue: 'MISSING_ENTRY',
+            entryNos: [],
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.el-table__expand-icon').trigger('click')
+    await flushPromises()
+
+    expect(getLedgerEntriesMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('凭证本身缺失')
+  })
+
+  it('同一行反复展开只请求一次：凭证不可变追加，缓存按凭证号复用', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 1,
+        findings: [
+          {
+            orderType: 'PAYMENT',
+            orderId: 'PO-DUP-2',
+            merchantId: 'MRC-A',
+            expectedAmountMinor: 19900,
+            actualAmountMinor: 39800,
+            currency: 'CNY',
+            issue: 'DUPLICATE_ENTRY',
+            redundantEntryNo: 'JE-MANUAL-PO-DUP-2',
+            entryNos: ['JE-MANUAL-PO-DUP-2', 'JE-PAY-PO-DUP-2'],
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+    getLedgerEntriesMock.mockResolvedValue({ entries: [] })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const icon = wrapper.find('.el-table__expand-icon')
+    await icon.trigger('click')
+    await flushPromises()
+    await icon.trigger('click')
+    await flushPromises()
+    await icon.trigger('click')
+    await flushPromises()
+
+    expect(getLedgerEntriesMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('展开区红冲人工凭证：原因必填，成功后清缓存并刷新', async () => {
+    getLedgerIntegrityMock.mockResolvedValue(
+      view({
+        totalFindings: 1,
+        findings: [
+          {
+            orderType: 'PAYMENT',
+            orderId: 'PO-DUP-3',
+            merchantId: 'MRC-A',
+            expectedAmountMinor: 19900,
+            actualAmountMinor: 39800,
+            currency: 'CNY',
+            issue: 'DUPLICATE_ENTRY',
+            redundantEntryNo: 'JE-MANUAL-PO-DUP-3',
+            entryNos: ['JE-MANUAL-PO-DUP-3'],
+            occurredAt: '2026-12-20T10:00:00Z'
+          }
+        ]
+      })
+    )
+    getLedgerEntriesMock.mockResolvedValue({
+      entries: [
+        {
+          entryNo: 'JE-MANUAL-PO-DUP-3',
+          subjectNo: 'PO-DUP-3',
+          debitMinor: 19900,
+          creditMinor: 19900,
+          currency: 'CNY',
+          occurredAt: '2026-12-20T10:00:00Z',
+          reversed: false,
+          reversible: true,
+          lines: []
+        }
+      ]
+    })
+    promptMock.mockResolvedValue({ value: '与回调自动记账重复' })
+    reverseLedgerEntryMock.mockResolvedValue({ entryNo: 'JE-REVERSAL-JE-MANUAL-PO-DUP-3' })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.el-table__expand-icon').trigger('click')
+    await flushPromises()
+
+    const action = wrapper.findAll('button').find((button) => button.text() === '红冲')
+    expect(action).toBeTruthy()
+    await action!.trigger('click')
+    await flushPromises()
+
+    expect(promptMock).toHaveBeenCalled()
+    expect(reverseLedgerEntryMock).toHaveBeenCalledWith('JE-MANUAL-PO-DUP-3', '与回调自动记账重复')
     expect(getLedgerIntegrityMock).toHaveBeenCalledTimes(2)
   })
 

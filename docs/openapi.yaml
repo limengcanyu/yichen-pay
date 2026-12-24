@@ -2430,6 +2430,43 @@ paths:
                 $ref: '#/components/schemas/ManualReviewLogOverview'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/console/ledger/entries:
+    get:
+      tags: [控制台]
+      summary: 批量取凭证明细（巡检行下钻）
+      description: |
+        巡检页每一行带出该行涉及的凭证号（`entryNos`），展开时按这些号一次取回凭证与分录（ADR 0131）。
+
+        - **批量而非单张**：一行通常涉及 2–3 张凭证，单张端点会打成一串串行往返；
+        - `entryNos` 逗号分隔，去空、去重后 1–50 张，超出 400；
+        - `entryNos` **必须整体 URL 编码**：补账重补的凭证号形如 `JE-MANUAL-PO-1#2`，`#` 未编码会被
+          当成 fragment 分隔符，后面的号连同后续逗号项一起丢，接口只会安静地少返回几张；
+        - 未知凭证号不报错，只不出现在 `entries` 里；返回顺序按凭证号升序（与巡检行 `entryNos` 一致）；
+        - 分录按写入顺序（借在前、贷在后），`debitMinor` / `creditMinor` 由服务端按分录汇总；
+        - `reversible` 由服务端判定（`JE-MANUAL-` 前缀且未红冲），与红冲接口的准入同一条规则；
+        - **仅平台管理员**，只读，不写审计。
+      operationId: consoleLedgerEntries
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: entryNos
+          in: query
+          required: true
+          description: 凭证号，逗号分隔，最多 50 张
+          schema:
+            type: string
+          example: JE-MANUAL-PO-20261223-001,JE-PAY-PO-20261223-001
+      responses:
+        '200':
+          description: 命中的凭证（未命中的号不出现）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEntryLookupView'
+        '400':
+          description: 参数为空、去重后超过 50 张
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/console/ledger/entries/{entryNo}/reverse:
     post:
       tags: [控制台]
@@ -5491,6 +5528,74 @@ components:
           minLength: 1
           maxLength: 200
           description: 为什么冲这笔；trim 后 1–200 字，超长直接 400 而不是截断
+    LedgerEntryLine:
+      type: object
+      description: 凭证明细的一条分录（ADR 0131）
+      required: [accountCode, direction, amountMinor, currency]
+      properties:
+        accountCode:
+          type: string
+          example: '1101'
+        accountName:
+          type: string
+          nullable: true
+          description: 科目名由服务端补，未登记的科目为 null
+          example: 渠道应收
+        direction:
+          type: string
+          enum: [DEBIT, CREDIT]
+        amountMinor:
+          type: integer
+          format: int64
+          description: 最小货币单位，恒为正数；方向由 `direction` 表达
+          example: 19900
+        currency:
+          type: string
+          example: CNY
+    LedgerEntryDetail:
+      type: object
+      description: 一张凭证的头信息与全部分录（ADR 0131）
+      required: [entryNo, debitMinor, creditMinor, occurredAt, reversed, reversible, lines]
+      properties:
+        entryNo:
+          type: string
+          example: JE-MANUAL-PO-20261223-001
+        subjectNo:
+          type: string
+          nullable: true
+          description: 凭证归属的业务单号；历史凭证可能为空
+          example: PO-20261223-001
+        debitMinor:
+          type: integer
+          format: int64
+        creditMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          nullable: true
+        occurredAt:
+          type: string
+          format: date-time
+        reversed:
+          type: boolean
+          description: 是否已有 `JE-REVERSAL-<本凭证号>` 存在
+        reversible:
+          type: boolean
+          description: 能否从控制台红冲：`JE-MANUAL-` 开头且未红冲
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerEntryLine'
+    LedgerEntryLookupView:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          description: 命中的凭证，按凭证号升序；未知号不出现
+          items:
+            $ref: '#/components/schemas/LedgerEntryDetail'
     LedgerReversalView:
       type: object
       description: 红冲的结果（ADR 0124）；原凭证保留，红冲凭证号由原凭证号推导。

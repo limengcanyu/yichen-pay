@@ -485,6 +485,13 @@ public final class ConsoleViews {
              * 前端据此决定是否显示「红冲多余凭证」按钮。</p>
              */
             String redundantEntryNo,
+            /**
+             * 该行涉及的凭证号（ADR 0131）：SQL 侧 {@code string_agg} 聚合，前端展开时按它批量取分录。
+             *
+             * <p>不让前端按单号反推「这单有哪些凭证」——那需要前端把六种凭证号前缀规则抄一遍，
+             * 规则一改就两头改；巡检本来就在扫这批凭证，顺手带出来是零成本。</p>
+             */
+            List<String> entryNos,
             Instant occurredAt) {}
 
     /** 账本一致性巡检的一个分桶：差异类型 + 命中条数，三者固定全量返回（0 也在）。 */
@@ -576,6 +583,38 @@ public final class ConsoleViews {
             long totalFindings,
             List<LedgerIntegrityBucket> byIssue,
             List<LedgerIntegrityFinding> findings) {}
+
+    /**
+     * 一张凭证的巡检下钻视图（ADR 0131）。
+     *
+     * <p>带分录明细而不是只给合计：「哪张凭证记错了」在合计上完全看不出来——两笔 199 与一笔 398
+     * 的合计一样，区别全在分录里。</p>
+     */
+    public record LedgerEntryDetail(
+            String entryNo,
+            /** 凭证归集的业务单号（ADR 0128 的 {@code subject_no}），未归集为 null。 */
+            String subjectNo,
+            long debitMinor,
+            long creditMinor,
+            String currency,
+            Instant occurredAt,
+            /** 是否已有对应的 {@code JE-REVERSAL-<本凭证>}。 */
+            boolean reversed,
+            /**
+             * 服务端判定能否红冲：人工补账凭证且未被红冲。
+             *
+             * <p>前端只看这个字段，不再自己判 {@code JE-MANUAL-} 前缀——红冲接口本来只收人工凭证
+             * （ADR 0124 决策 1），同一条规则写两遍必然漂移。</p>
+             */
+            boolean reversible,
+            List<LedgerEntryLine> lines) {}
+
+    /** 凭证的一条分录。 */
+    public record LedgerEntryLine(
+            String accountCode, String accountName, String direction, long amountMinor, String currency) {}
+
+    /** 批量取凭证的结果：未命中的凭证号不出现在 {@code entries} 里，由前端按行对齐。 */
+    public record LedgerEntryLookupView(List<LedgerEntryDetail> entries) {}
 
     /** 套餐行：控制台只读投影，与开放 API 的 PlanDetail 字段一致，便于前端复用类型。 */
     public record PlanRow(

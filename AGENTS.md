@@ -119,7 +119,7 @@
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
 | M83 | 账本视图承认人工凭证 | ✅ 已完成（M83-1 ADR 0125、M83-2 ADR 0126、M83-3 ADR 0127、M83-4 ADR 0128、M83-5 ADR 0129） |
-| M84 | 账本差异可处置 | 🟡 M84-1 已完成（ADR 0130） |
+| M84 | 账本差异可处置 | 🟡 M84-1、M84-2 已完成（ADR 0130、0131） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -902,6 +902,23 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M84-2 巡检行的凭证下钻（ADR 0131）：动机是 ADR 0129 的已知限制写着「需要下钻时走
+  `/api/console/ledger/entries/{entryNo}`」，而**该端点从未存在**（`/api/console/ledger/entries/*` 只有
+  `POST .../reverse`），等于把限制记在一张不存在的门牌上。`LedgerIntegrityFinding` 加 `entryNos`，
+  六支巡检 SQL 各自 `STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no)`、Java 侧 `splitEntryNos`
+  拆（不在前端按单号反推：那要把六种前缀规则抄一遍）；新增**批量**端点
+  `GET /api/console/ledger/entries?entryNos=A,B`（不做单张：一行通常 2–3 张凭证，单张会打成一串串行往返），
+  返回 `LedgerEntryDetail`（借贷合计、`reversed`、`reversible`、`lines` 分录），`reversible` 由服务端算
+  （`JE-MANUAL-` 前缀且未红冲），与 `LedgerReversalService` 的准入同一条规则；前端 `el-table`
+  `type="expand"` 行展开（下钻是「看这一行的细节」，抽屉是「离开列表」），展开才请求并按凭证号串缓存，
+  人工凭证可就地红冲（`ElMessageBox.prompt` 收原因，成功后清缓存 + `load()`）。
+  **参数必须整体 URL 编码**：补账重补的凭证号形如 `JE-MANUAL-PO-1#2`，`#` 未编码会被当 fragment 分隔符，
+  后面的号连同后续逗号项一起丢、接口安静地少返回——写测试时先用 `URLEncoder` 再交给 `RestTemplate`
+  的字符串重载会被二次编码，要用 `UriComponentsBuilder` 生成 `URI` 提交。归集粒度各支不同（本 ADR 不改）：
+  支付、退款、结算出账、结算冲红、无源红冲五支仍是 `GROUP BY je.entry_no`（一张凭证一行、`entryNos` 恒单张），
+  只有人工补账支按单归集、是唯一可能多张的一支。测试 `LedgerEntryLookupIntegrationTest` 6 例 +
+  `LedgerIntegrityRowEntriesIntegrationTest` 5 例 + 前端 4 例；设计取舍见
+  `docs/adr/0131-ledger-integrity-entry-drilldown.md`
 - M83-5 孤儿扫描覆盖人工补账与业务红冲（ADR 0129）：`ORPHAN_ENTRY` 六支——支付、退款、结算出账、
   结算冲红、人工补账、业务红冲。人工补账支的单号取 `je.subject_no`（`COALESCE(subject_no, split_part(substring(entry_no FROM manualOffset), '#', 1))`
   兜住迁移期空值），**不能**用 `substring` 剥凭证号：ADR 0128 的 `#n` 会让剥出单号变成 `PO-1#2`、join 必然落空；

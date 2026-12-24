@@ -30,6 +30,9 @@ public class ConsoleQueryRepository {
      * 否则新增投影字段时漏改其中一处会让 {@code mapChargeAttempt} 直接抛异常（M47-1 踩过）。
      */
     /** 人工结案标记的联表列（ADR 0119）：四个查询共用一份，加字段时不会漏改。 */
+    /** 一次批量取凭证的条数上限（ADR 0131）：巡检一行最多几张，50 是同屏展开几行也够用的余量。 */
+    public static final int MAX_ENTRY_LOOKUP = 50;
+
     private static final String REVIEW_COLUMNS =
             """
             , mr.id AS review_id, mr.target_type AS review_target_type, mr.target_id AS review_target_id,
@@ -1532,7 +1535,9 @@ public class ConsoleQueryRepository {
                                MIN(je.entry_no) FILTER (
                                    WHERE je.entry_no NOT LIKE :reversalLike
                                      AND (je.entry_no = :manualPrefix || po.id
-                                          OR je.entry_no LIKE :manualPrefix || po.id || :manualSeq || '%')) AS manual_entry_no
+                                          OR je.entry_no LIKE :manualPrefix || po.id || :manualSeq || '%')) AS manual_entry_no,
+                               -- 该单涉及的凭证号，供页面展开下钻（ADR 0131）
+                               STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                         FROM payment_order po
                         LEFT JOIN journal_entry je
                                ON (je.entry_no IN (:payPrefix || po.id, :reversalPrefix || :payPrefix || po.id)
@@ -1584,6 +1589,7 @@ public class ConsoleQueryRepository {
                                     issue,
                                     null,
                                     redundant,
+                                    splitEntryNos(rs.getString("entry_nos")),
                                     rs.getTimestamp("created_at").toInstant());
                 })
                 .list();
@@ -1633,7 +1639,9 @@ public class ConsoleQueryRepository {
                                MIN(je.entry_no) FILTER (
                                    WHERE je.entry_no NOT LIKE :reversalLike
                                      AND (je.entry_no = :manualPrefix || ro.id
-                                          OR je.entry_no LIKE :manualPrefix || ro.id || :manualSeq || '%')) AS manual_entry_no
+                                          OR je.entry_no LIKE :manualPrefix || ro.id || :manualSeq || '%')) AS manual_entry_no,
+                               -- 该单涉及的凭证号，供页面展开下钻（ADR 0131）
+                               STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                         FROM refund_order ro
                         JOIN payment_order po ON po.id = ro.payment_order_id
                         LEFT JOIN journal_entry je
@@ -1685,6 +1693,7 @@ public class ConsoleQueryRepository {
                                     issue,
                                     null,
                                     redundant,
+                                    splitEntryNos(rs.getString("entry_nos")),
                                     rs.getTimestamp("created_at").toInstant());
                 })
                 .list();
@@ -1728,7 +1737,8 @@ public class ConsoleQueryRepository {
                                sb.currency, sb.settled_at,
                                je.entry_no,
                                COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
-                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total,
+                               STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                         FROM settlement_batch sb
                         LEFT JOIN journal_entry je ON je.entry_no = sb.journal_entry_no
                         LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
@@ -1758,6 +1768,7 @@ public class ConsoleQueryRepository {
                                     issue,
                                     null,
                                     null,
+                                    splitEntryNos(rs.getString("entry_nos")),
                                     rs.getTimestamp("settled_at").toInstant());
                 })
                 .list();
@@ -1794,7 +1805,9 @@ public class ConsoleQueryRepository {
                         SELECT sb.id AS order_id, sb.merchant_id, sb.currency, sb.settled_at,
                                sb.paid_minor - sb.refunded_minor AS expected_minor,
                                COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
-                               d.open_tickets, d.diff_types
+                               d.open_tickets, d.diff_types,
+                               -- 这一行背后只有批次的那张出账凭证，聚合成一列与其它支保持同形（ADR 0131）
+                               STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                         FROM settlement_batch sb
                         JOIN LATERAL (
                             SELECT count(*) AS open_tickets,
@@ -1828,6 +1841,7 @@ public class ConsoleQueryRepository {
                         rs.getInt("open_tickets") + " 条未闭合差异（" + rs.getString("diff_types") + "）",
                         // 结算没有人工补账路径，不存在「同一批被记两次」（ADR 0130 决策 4）
                         null,
+                        splitEntryNos(rs.getString("entry_nos")),
                         rs.getTimestamp("settled_at").toInstant()))
                 .list();
     }
@@ -1854,7 +1868,8 @@ public class ConsoleQueryRepository {
                                sb.currency, sb.reversed_at, sb.reversal_entry_no,
                                je.entry_no,
                                COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
-                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total
+                               COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'CREDIT'), 0) AS credit_total,
+                               STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                         FROM settlement_batch sb
                         LEFT JOIN journal_entry je ON je.entry_no = sb.reversal_entry_no
                         LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
@@ -1884,6 +1899,7 @@ public class ConsoleQueryRepository {
                                     issue,
                                     null,
                                     null,
+                                    splitEntryNos(rs.getString("entry_nos")),
                                     rs.getTimestamp("reversed_at").toInstant());
                 })
                 .list();
@@ -1953,13 +1969,14 @@ public class ConsoleQueryRepository {
         List<ConsoleViews.LedgerIntegrityFinding> findings = jdbc.sql(
                         """
                         SELECT orphan.order_type, orphan.order_id, orphan.debit_total, orphan.currency,
-                               orphan.created_at
+                               orphan.created_at, orphan.entry_nos
                         FROM (
                             SELECT 'PAYMENT' AS order_type,
                                    substring(je.entry_no FROM %1$d) AS order_id,
                                    COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
                                    MIN(jl.currency) AS currency,
-                                   je.created_at
+                                   je.created_at,
+                                   STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                             FROM journal_entry je
                             LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                             LEFT JOIN payment_order po ON po.id = substring(je.entry_no FROM %1$d)
@@ -1970,7 +1987,8 @@ public class ConsoleQueryRepository {
                                    substring(je.entry_no FROM %2$d) AS order_id,
                                    COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
                                    MIN(jl.currency) AS currency,
-                                   je.created_at
+                                   je.created_at,
+                                   STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                             FROM journal_entry je
                             LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                             LEFT JOIN refund_order ro ON ro.id = substring(je.entry_no FROM %2$d)
@@ -1981,7 +1999,8 @@ public class ConsoleQueryRepository {
                                    substring(je.entry_no FROM %3$d) AS order_id,
                                    COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
                                    MIN(jl.currency) AS currency,
-                                   je.created_at
+                                   je.created_at,
+                                   STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                             FROM journal_entry je
                             LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                             LEFT JOIN settlement_batch sb ON sb.id = substring(je.entry_no FROM %3$d)
@@ -1994,7 +2013,8 @@ public class ConsoleQueryRepository {
                                    substring(je.entry_no FROM %4$d) AS order_id,
                                    COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
                                    MIN(jl.currency) AS currency,
-                                   je.created_at
+                                   je.created_at,
+                                   STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                             FROM journal_entry je
                             LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                             LEFT JOIN settlement_batch sb
@@ -2009,7 +2029,9 @@ public class ConsoleQueryRepository {
                                        AS order_id,
                                    COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
                                    MIN(jl.currency) AS currency,
-                                   MAX(je.created_at) AS created_at
+                                   MAX(je.created_at) AS created_at,
+                                   -- 同一单多张补账凭证合成一行后，页面靠这一列还原「到底是哪几张」（ADR 0131）
+                                   STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                             FROM journal_entry je
                             LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                             LEFT JOIN payment_order po
@@ -2026,7 +2048,8 @@ public class ConsoleQueryRepository {
                                    substring(je.entry_no FROM %6$d) AS order_id,
                                    COALESCE(SUM(jl.amount_minor) FILTER (WHERE jl.direction = 'DEBIT'), 0) AS debit_total,
                                    MIN(jl.currency) AS currency,
-                                   je.created_at
+                                   je.created_at,
+                                   STRING_AGG(DISTINCT je.entry_no, ',' ORDER BY je.entry_no) AS entry_nos
                             FROM journal_entry je
                             LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
                             LEFT JOIN journal_entry orig ON orig.entry_no = substring(je.entry_no FROM %6$d)
@@ -2056,15 +2079,134 @@ public class ConsoleQueryRepository {
                         null,
                         // 孤儿连单都没有，谈不上「哪张重复」（ADR 0130 决策 5）
                         null,
+                        splitEntryNos(rs.getString("entry_nos")),
                         rs.getTimestamp("created_at").toInstant()))
                 .list();
         return new LedgerScan(findings, checked.pay() + checked.refund() + checked.settle() + checked.extra());
     }
 
     /**
+     * 批量取凭证明细（ADR 0131）：巡检行展开时用，最多 {@link #MAX_ENTRY_LOOKUP} 张。
+     *
+     * <p>一次查完而不是逐张查：巡检一行通常涉及 2–3 张凭证，逐张会打成一串串行往返。
+     * 分录按 {@code journal_line.id} 排序，同一张凭证内保持写入顺序（借在前、贷在后）。</p>
+     *
+     * <p>{@code reversible} 在这里算而不是交给前端：红冲接口只收人工凭证（ADR 0124 决策 1），
+     * 同一条规则写两遍必然漂移。</p>
+     */
+    public ConsoleViews.LedgerEntryLookupView findLedgerEntries(List<String> entryNos) {
+        if (entryNos.isEmpty()) {
+            return new ConsoleViews.LedgerEntryLookupView(List.of());
+        }
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("entryNos", entryNos);
+        params.put("reversalPrefix", PaymentPosting.REVERSAL_ENTRY_PREFIX);
+
+        Map<String, EntryAcc> accs = new LinkedHashMap<>();
+        jdbc.sql(
+                        """
+                        SELECT je.entry_no, je.subject_no, je.occurred_at,
+                               jl.account_code, jl.direction, jl.amount_minor, jl.currency,
+                               EXISTS (SELECT 1 FROM journal_entry r
+                                       WHERE r.entry_no = :reversalPrefix || je.entry_no) AS reversed
+                        FROM journal_entry je
+                        LEFT JOIN journal_line jl ON jl.entry_no = je.entry_no
+                        WHERE je.entry_no IN (:entryNos)
+                        ORDER BY je.entry_no, jl.id""")
+                .params(params)
+                .query((rs, rowNum) -> {
+                    String entryNo = rs.getString("entry_no");
+                    EntryAcc acc = accs.get(entryNo);
+                    if (acc == null) {
+                        acc = new EntryAcc(
+                                entryNo,
+                                rs.getString("subject_no"),
+                                rs.getTimestamp("occurred_at").toInstant(),
+                                rs.getBoolean("reversed"));
+                        accs.put(entryNo, acc);
+                    }
+                    String accountCode = rs.getString("account_code");
+                    if (accountCode != null) {
+                        acc.add(new ConsoleViews.LedgerEntryLine(
+                                accountCode,
+                                accountName(accountCode),
+                                rs.getString("direction"),
+                                rs.getLong("amount_minor"),
+                                rs.getString("currency")));
+                    }
+                    return entryNo;
+                })
+                .list();
+
+        List<ConsoleViews.LedgerEntryDetail> details = new ArrayList<>();
+        for (EntryAcc acc : accs.values()) {
+            details.add(acc.toView());
+        }
+        return new ConsoleViews.LedgerEntryLookupView(List.copyOf(details));
+    }
+
+    /** 逐行累积一张凭证的头信息与分录，最后一次性折成不可变视图。 */
+    private static final class EntryAcc {
+
+        private final String entryNo;
+        private final String subjectNo;
+        private final Instant occurredAt;
+        private final boolean reversed;
+        private final List<ConsoleViews.LedgerEntryLine> lines = new ArrayList<>();
+
+        private EntryAcc(String entryNo, String subjectNo, Instant occurredAt, boolean reversed) {
+            this.entryNo = entryNo;
+            this.subjectNo = subjectNo;
+            this.occurredAt = occurredAt;
+            this.reversed = reversed;
+        }
+
+        private void add(ConsoleViews.LedgerEntryLine line) {
+            lines.add(line);
+        }
+
+        private ConsoleViews.LedgerEntryDetail toView() {
+            long debit = lines.stream()
+                    .filter(line -> "DEBIT".equals(line.direction()))
+                    .mapToLong(ConsoleViews.LedgerEntryLine::amountMinor)
+                    .sum();
+            long credit = lines.stream()
+                    .filter(line -> "CREDIT".equals(line.direction()))
+                    .mapToLong(ConsoleViews.LedgerEntryLine::amountMinor)
+                    .sum();
+            String currency = lines.stream()
+                    .map(ConsoleViews.LedgerEntryLine::currency)
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+            return new ConsoleViews.LedgerEntryDetail(
+                    entryNo,
+                    subjectNo,
+                    debit,
+                    credit,
+                    currency,
+                    occurredAt,
+                    reversed,
+                    entryNo.startsWith(PaymentPosting.MANUAL_ENTRY_PREFIX) && !reversed,
+                    List.copyOf(lines));
+        }
+    }
+
+    /**
      * 三类差异的判定顺序（ADR 0063）：缺失 → 不平 → 金额不符；借方合计对齐「渠道应收 1101」，
      * 支付与退款两个方向都以借方金额等于单据金额为准。
      */
+    /**
+     * 巡检 SQL 用 {@code STRING_AGG} 带出的凭证号列表（ADR 0131）：无凭证时为空列表而不是 null，
+     * 前端不用再区分「空数组」与「字段缺失」两种空态。
+     */
+    private static List<String> splitEntryNos(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        return List.of(raw.split(","));
+    }
+
     private static String ledgerIssue(boolean entryPresent, long debit, long credit, long expected) {
         // 结算链没有人工补账路径，两条链的净额都按 0 传：重复入账不可能命中（ADR 0130 决策 4）
         return ledgerIssue(entryPresent, debit, credit, 0L, 0L, debit, false, expected);

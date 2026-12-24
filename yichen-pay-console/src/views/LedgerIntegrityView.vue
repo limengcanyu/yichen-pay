@@ -61,7 +61,71 @@
         </div>
       </div>
 
-      <el-table v-loading="loading" :data="rows" empty-text="最近这批单据与凭证都对得上">
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        row-key="__expandKey"
+        empty-text="最近这批单据与凭证都对得上"
+        @expand-change="onExpandChange"
+      >
+        <!-- 展开看这一行的凭证与分录（ADR 0131）：展开才请求，不占首屏 -->
+        <el-table-column type="expand" width="44">
+          <template #default="{ row }">
+            <div v-loading="!!entryLoading[keyOf(row)]" class="entry-drilldown">
+              <div v-if="!row.entryNos?.length" class="cell-sub">
+                这一行没有可展开的凭证：{{
+                  row.issue === 'MISSING_ENTRY' ? '凭证本身缺失' : '该单没有留下凭证号'
+                }}
+              </div>
+              <div v-else-if="entriesOf(row).length === 0" class="cell-sub">
+                重新展开以加载凭证明细
+              </div>
+              <div v-for="entry in entriesOf(row)" :key="entry.entryNo" class="entry-card">
+                <div class="entry-head">
+                  <span class="mono">{{ entry.entryNo }}</span>
+                  <span class="cell-sub">{{ entry.subjectNo || '-' }}</span>
+                  <span class="cell-sub">
+                    借 {{ formatAmount(entry.debitMinor, entry.currency || row.currency) }} / 贷
+                    {{ formatAmount(entry.creditMinor, entry.currency || row.currency) }}
+                  </span>
+                  <el-tag v-if="entry.reversed" size="small" type="info">已红冲</el-tag>
+                  <span class="cell-sub time">{{ formatTime(entry.occurredAt) }}</span>
+                  <!-- 只有人工凭证且未红冲才给按钮：规则由服务端算，前端不重复判前缀（ADR 0131 决策 4） -->
+                  <el-button
+                    v-if="entry.reversible"
+                    link
+                    type="danger"
+                    class="cell-sub reverse-action"
+                    :loading="reversingEntryNo === entry.entryNo"
+                    @click="reverseEntry(row, entry)"
+                  >
+                    红冲
+                  </el-button>
+                </div>
+                <el-table :data="entry.lines" size="small" class="line-table">
+                  <el-table-column label="科目" min-width="200">
+                    <template #default="{ row: line }">
+                      <span class="mono">{{ line.accountCode }}</span>
+                      <span class="cell-sub" style="margin-left: 8px">{{
+                        line.accountName ?? '未知科目'
+                      }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="方向" width="90">
+                    <template #default="{ row: line }">
+                      <span class="mono">{{ line.direction === 'DEBIT' ? '借' : '贷' }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="金额" width="160" align="right">
+                    <template #default="{ row: line }">
+                      <span class="mono">{{ formatAmount(line.amountMinor, line.currency) }}</span>
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </div>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="单据" min-width="240">
           <template #default="{ row }">
             <div class="id-cell">
@@ -348,6 +412,7 @@ import { Refresh } from '@element-plus/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
 import {
+  getLedgerEntries,
   getLedgerIntegrity,
   getLedgerTrialBalance,
   getMerchantBalances,
@@ -355,6 +420,7 @@ import {
 } from '@/api/console'
 import { errorMessage } from '@/api/http'
 import type {
+  LedgerEntryDetail,
   LedgerIntegrityBucket,
   LedgerIntegrityFinding,
   LedgerIntegrityIssue,
@@ -433,7 +499,13 @@ const view = ref<LedgerIntegrityView | null>(null)
 
 const balance = ref<LedgerTrialBalanceView | null>(null)
 
-const rows = computed(() => view.value?.findings ?? [])
+/** 同一单号可能同时出现在支付行与补账行，展开状态按「类型 + 单号 + 差异」区分。 */
+const rows = computed(() =>
+  (view.value?.findings ?? []).map((finding) => ({
+    ...finding,
+    __expandKey: `${finding.orderType}|${finding.orderId}|${finding.issue}`
+  }))
+)
 
 const balanceTotals = computed(() => balance.value?.totals ?? [])
 
@@ -520,6 +592,85 @@ function openSettlements(): void {
 
 const reversingEntryNo = ref('')
 
+/** 展开区的凭证缓存：键是这一行的凭证号串，凭证不可变追加，同一行反复展开命中缓存（ADR 0131 决策 5）。 */
+const entryCache = ref<Record<string, LedgerEntryDetail[]>>({})
+const entryLoading = ref<Record<string, boolean>>({})
+
+function keyOf(row: LedgerIntegrityFinding): string {
+  return (row.entryNos ?? []).join(',')
+}
+
+function entriesOf(row: LedgerIntegrityFinding): LedgerEntryDetail[] {
+  return entryCache.value[keyOf(row)] ?? []
+}
+
+/** 只在展开时请求：首屏不为每行预取，一行通常 2–3 张凭证，展开一次一批拿到。 */
+async function onExpandChange(
+  row: LedgerIntegrityFinding,
+  expanded: LedgerIntegrityFinding[]
+): Promise<void> {
+  const key = keyOf(row)
+  if (!key || !expanded.some((other) => keyOf(other) === key) || entryCache.value[key]) {
+    return
+  }
+  entryLoading.value = { ...entryLoading.value, [key]: true }
+  try {
+    const result = await getLedgerEntries(row.entryNos ?? [])
+    entryCache.value = { ...entryCache.value, [key]: result.entries }
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    entryLoading.value = { ...entryLoading.value, [key]: false }
+  }
+}
+
+/** 原因必填的二次确认：冲销不是日常操作，得留下「为什么」。 */
+async function askReason(
+  message: string,
+  title: string,
+  placeholder: string
+): Promise<string | null> {
+  try {
+    const result = await ElMessageBox.prompt(message, title, {
+      confirmButtonText: '红冲',
+      cancelButtonText: '取消',
+      type: 'warning',
+      inputPlaceholder: placeholder,
+      inputValidator: (value: string) => {
+        const trimmed = (value || '').trim()
+        if (!trimmed) return '必须填写原因'
+        return trimmed.length > 200 ? '原因不能超过 200 字' : true
+      }
+    })
+    return (result.value || '').trim()
+  } catch {
+    return null
+  }
+}
+
+/** 从展开区红冲某一张人工凭证（与行内「红冲多余的那张」同一条接口，ADR 0124）。 */
+async function reverseEntry(row: LedgerIntegrityFinding, entry: LedgerEntryDetail): Promise<void> {
+  const reason = await askReason(
+    `将红冲凭证「${entry.entryNo}」（借 ${formatAmount(entry.debitMinor, entry.currency || row.currency)}）：金额与科目照抄后借贷反向，原凭证保留不删。请填写原因。`,
+    '红冲补账凭证',
+    '例如：这张补账与回调自动记账重复'
+  )
+  if (reason === null) {
+    return
+  }
+  reversingEntryNo.value = entry.entryNo
+  try {
+    const result = await reverseLedgerEntry(entry.entryNo, reason)
+    ElMessage.success(`已红冲：${result.entryNo}`)
+    entryCache.value = {}
+    await load()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    reversingEntryNo.value = ''
+  }
+}
+
 /**
  * 红冲多余的那张人工补账凭证（ADR 0130 决策 4）：自动凭证是渠道回调的事实，人不能冲；
  * 人工补账是在「这笔钱没有自动记账」的错误前提下补的，前提被推翻后它就是多余的那张。
@@ -528,31 +679,19 @@ const reversingEntryNo = ref('')
 async function reverseRedundant(row: LedgerIntegrityFinding): Promise<void> {
   const entryNo = row.redundantEntryNo ?? ''
   if (!entryNo) return
-  let reason = ''
-  try {
-    const result = await ElMessageBox.prompt(
-      `将红冲多余的人工补账凭证「${entryNo}」（${formatAmount(row.expectedAmountMinor, row.currency)}）：金额与科目照抄后借贷反向，原凭证保留不删。请填写原因。`,
-      '红冲多余的补账凭证',
-      {
-        confirmButtonText: '红冲',
-        cancelButtonText: '取消',
-        type: 'warning',
-        inputPlaceholder: '例如：回调已自动记账，这张补账重复',
-        inputValidator: (value: string) => {
-          const trimmed = (value || '').trim()
-          if (!trimmed) return '必须填写原因'
-          return trimmed.length > 200 ? '原因不能超过 200 字' : true
-        }
-      }
-    )
-    reason = (result.value || '').trim()
-  } catch {
+  const reason = await askReason(
+    `将红冲多余的人工补账凭证「${entryNo}」（${formatAmount(row.expectedAmountMinor, row.currency)}）：金额与科目照抄后借贷反向，原凭证保留不删。请填写原因。`,
+    '红冲多余的补账凭证',
+    '例如：回调已自动记账，这张补账重复'
+  )
+  if (reason === null) {
     return
   }
   reversingEntryNo.value = entryNo
   try {
     const result = await reverseLedgerEntry(entryNo, reason)
     ElMessage.success(`已红冲：${result.entryNo}`)
+    entryCache.value = {}
     await load()
   } catch (e) {
     ElMessage.error(errorMessage(e))
@@ -598,6 +737,26 @@ onMounted(load)
   margin-top: 2px;
   font-family: var(--el-font-family-mono, monospace);
   font-size: 12px;
+}
+
+.entry-drilldown {
+  padding: 8px 12px 12px 44px;
+  background: rgba(15, 23, 42, 0.28);
+}
+
+.entry-card + .entry-card {
+  margin-top: 10px;
+}
+
+.entry-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 6px;
+}
+
+.line-table {
+  background: transparent;
 }
 
 .type-tag {

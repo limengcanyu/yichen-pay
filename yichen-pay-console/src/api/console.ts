@@ -36,6 +36,7 @@ import type {
   InvoiceQuery,
   InvoiceSummary,
   InvoiceSummaryQuery,
+  LedgerEntryLookupView,
   LedgerIntegrityView,
   LedgerTrialBalanceView,
   MerchantBalanceView,
@@ -230,6 +231,19 @@ export async function postManualLedgerEntry(reviewId: string): Promise<ManualLed
   const { data } = await http.post<ManualLedgerEntryResult>(
     `/manual-reviews/${reviewId}/ledger-entry`
   )
+  return data
+}
+
+/**
+ * 批量取凭证明细，供巡检行展开下钻（ADR 0131）。
+ *
+ * <p>`entryNos` 整串交给 axios 编码：补账重补的凭证号带 `#`，不编码会被当成 fragment 分隔符，
+ * `#` 之后的号静默丢失。</p>
+ */
+export async function getLedgerEntries(entryNos: string[]): Promise<LedgerEntryLookupView> {
+  const { data } = await http.get<LedgerEntryLookupView>('/ledger/entries', {
+    params: { entryNos: entryNos.join(',') }
+  })
   return data
 }
 
