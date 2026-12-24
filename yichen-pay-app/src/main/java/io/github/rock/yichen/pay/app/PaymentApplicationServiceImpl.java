@@ -1,5 +1,7 @@
 package io.github.rock.yichen.pay.app;
 
+import io.github.rock.yichen.pay.app.lock.LockTimeoutException;
+import io.github.rock.yichen.pay.app.lock.StatementLockTimeout;
 import io.github.rock.yichen.pay.app.metrics.PayMetrics;
 import io.github.rock.yichen.pay.app.payment.PaymentCloseRejectedException;
 import io.github.rock.yichen.pay.app.refund.RefundProperties;
@@ -38,6 +40,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -61,8 +64,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
     private final RefundProperties refundProperties;
     private final PayMetrics metrics;
     private final TransactionTemplate transactions;
+    private final StatementLockTimeout lockTimeouts;
     /** 未携带商户密钥时支付单归属的默认商户。 */
     private final String defaultMerchantId;
+    /** 退款单行锁的等待上限（毫秒，ADR 0135）；{@code <=0} 表示不限。 */
+    private final long refundLockTimeoutMs;
 
     public PaymentApplicationServiceImpl(
             PaymentOrderRepository paymentOrders,
@@ -77,7 +83,9 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             RefundProperties refundProperties,
             PayMetrics metrics,
             PlatformTransactionManager transactionManager,
-            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId) {
+            StatementLockTimeout lockTimeouts,
+            @Value("${yichen.console.default-merchant-id:MRC-DEFAULT}") String defaultMerchantId,
+            @Value("${yichen.refund.lock-timeout-ms:3000}") long refundLockTimeoutMs) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
         this.invoices = invoices;
@@ -90,7 +98,9 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         this.refundProperties = refundProperties;
         this.metrics = metrics;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.lockTimeouts = lockTimeouts;
         this.defaultMerchantId = defaultMerchantId;
+        this.refundLockTimeoutMs = refundLockTimeoutMs;
     }
 
     /** 账单 → 订阅 → 商户；历史数据缺归属时回落默认商户并留痕。 */
@@ -466,10 +476,17 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     private void doCompleteRefund(
             RefundTicket ticket, boolean succeeded, String channelRefundNo, String failureReason) {
-        // 加锁读：与退款补账互斥（ADR 0127）
-        RefundOrder refund = refundOrders
-                .findByIdForUpdate(ticket.refundNo())
-                .orElseThrow(() -> new IllegalStateException("退款单不存在: " + ticket.refundNo()));
+        // 加锁读：与退款补账互斥（ADR 0127）；等待有上限（ADR 0135）——这一轮排不上就下一轮，
+        // 不能让一张被人占着的单把补偿任务挂死
+        lockTimeouts.apply(refundLockTimeoutMs);
+        RefundOrder refund;
+        try {
+            refund = refundOrders
+                    .findByIdForUpdate(ticket.refundNo())
+                    .orElseThrow(() -> new IllegalStateException("退款单不存在: " + ticket.refundNo()));
+        } catch (DataAccessException ex) {
+            throw lockTimeouts.translate(ticket.refundNo(), refundLockTimeoutMs, ex);
+        }
         if (refund.status() != RefundStatus.PROCESSING) {
             return;
         }
@@ -526,6 +543,9 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                         refund.id(),
                         ex.retryable(),
                         ex.getMessage());
+            } catch (LockTimeoutException ex) {
+                // 这张单正被别的操作占着（补账、手动重放、另一个实例的补偿）；跳过它，别拖住整批
+                log.warn("退款单被占用，本轮跳过: refundNo={}, reason={}", refund.id(), ex.getMessage());
             } catch (RuntimeException ex) {
                 log.warn("退款补偿异常，留待下次重试: refundNo={}, reason={}", refund.id(), ex.getMessage());
             }

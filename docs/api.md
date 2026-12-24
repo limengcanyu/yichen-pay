@@ -62,7 +62,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/payments/{id}/close` | 控制台关单（商户自助，写审计 `PAYMENT_CLOSE`） |
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
-| `POST` | `/api/console/refunds/{refundId}/replay` | 手动重放卡在处理中的退款（按退款单号幂等，商户自助） |
+| `POST` | `/api/console/refunds/{refundId}/replay` | 手动重放卡在处理中的退款（按退款单号幂等，商户自助；等锁超过上限回 409） |
 | `POST` | `/api/console/payments/{paymentId}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/refunds/{refundId}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
@@ -222,6 +222,11 @@ Swagger Editor、Postman 或 Apifox 调试。
   （`yichen.console.ledger.lock-timeout-ms`，默认 3000ms，`<=0` 关闭）。超过上限回 409
   「该单据正被另一个操作占用（补账 / 红冲 / 渠道回调），请稍后重试」，**不会自动重试**——
   要不要再点由人决定。回调路径不加这个上限，它的等待语义由渠道超时决定。
+- 同一上限覆盖退款卡单重放（ADR 0135）：退款结果回写要先锁退款单行，这一步现在也有上限
+  （`yichen.refund.lock-timeout-ms`，默认 3000ms）。补偿任务遇到被占的单**跳过并继续下一张**，
+  下一轮自然重试——原来这里是无限等，一张被别人占住的单能让整轮调度挂住、下一轮不开始。
+  手动重放遇到被占直接回 409。判据：上限加在「谁在等」这一侧，本地定时器与人工点击都没有上游
+  超时兜底，外部渠道回调有（渠道自己会重试），所以只有回调不加。
 
 - 凭证按业务单号归集（ADR 0128）：`journal_entry` 新增 `subject_no`（V36 回填 + 部分索引），
   支付 / 退款 / 人工及其红冲四类凭证都写。此前「这张凭证属于哪张单」靠 `LIKE` 拼前缀与 `substring`

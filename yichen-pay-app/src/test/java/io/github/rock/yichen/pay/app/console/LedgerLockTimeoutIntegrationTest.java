@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
+import io.github.rock.yichen.pay.app.lock.LockTimeoutException;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
@@ -99,8 +100,8 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
         Future<?> holder = holdPaymentRow(paymentId, release);
 
         long startedAt = System.nanoTime();
-        LedgerLockTimeoutException timeout =
-                assertThrows(LedgerLockTimeoutException.class, () -> reversalService.reverse(entryNo, "填错了"));
+        LockTimeoutException timeout =
+                assertThrows(LockTimeoutException.class, () -> reversalService.reverse(entryNo, "填错了"));
         long waitedMs = (System.nanoTime() - startedAt) / 1_000_000;
 
         assertTrue(waitedMs >= 300, "应该真的等过一段（上限 400ms），实际 " + waitedMs + "ms");
@@ -121,7 +122,7 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdPaymentRow(paymentId, release);
 
-        assertThrows(LedgerLockTimeoutException.class, () -> manualLedgerEntryService.post(reviewId));
+        assertThrows(LockTimeoutException.class, () -> manualLedgerEntryService.post(reviewId));
 
         assertEquals(0, entryCount(PaymentPosting.MANUAL_ENTRY_PREFIX + paymentId), "超时后不能补出凭证");
 

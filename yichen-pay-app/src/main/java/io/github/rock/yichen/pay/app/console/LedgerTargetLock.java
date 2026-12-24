@@ -1,13 +1,12 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.lock.StatementLockTimeout;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
-import java.sql.SQLException;
 import java.util.NoSuchElementException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -32,23 +31,23 @@ public class LedgerTargetLock {
 
     private final PaymentOrderRepository paymentOrders;
     private final RefundOrderRepository refundOrders;
-    private final JdbcClient jdbc;
+    private final StatementLockTimeout lockTimeouts;
     private final long lockTimeoutMs;
 
     public LedgerTargetLock(
             PaymentOrderRepository paymentOrders,
             RefundOrderRepository refundOrders,
-            JdbcClient jdbc,
+            StatementLockTimeout lockTimeouts,
             @Value("${yichen.console.ledger.lock-timeout-ms:3000}") long lockTimeoutMs) {
         this.paymentOrders = paymentOrders;
         this.refundOrders = refundOrders;
-        this.jdbc = jdbc;
+        this.lockTimeouts = lockTimeouts;
         this.lockTimeoutMs = lockTimeoutMs;
     }
 
     /** 已知单据类型时直接锁；单据不存在抛 404（调用方据此给出「单号不对」而不是笼统的 409）。 */
     public void lock(String targetType, String targetId) {
-        applyLockTimeout();
+        lockTimeouts.apply(lockTimeoutMs);
         try {
             if (ManualReviewService.TARGET_PAYMENT.equals(targetType)) {
                 paymentOrders
@@ -62,7 +61,7 @@ public class LedgerTargetLock {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "未知的单据类型: " + targetType);
             }
         } catch (DataAccessException ex) {
-            throw translateLockFailure(targetId, ex);
+            throw lockTimeouts.translate(targetId, lockTimeoutMs, ex);
         }
     }
 
@@ -74,58 +73,14 @@ public class LedgerTargetLock {
      * 不该卡住「把这笔错账冲掉」这个动作。</p>
      */
     public boolean lockByOrderNo(String orderNo) {
-        applyLockTimeout();
+        lockTimeouts.apply(lockTimeoutMs);
         try {
             if (paymentOrders.findByIdForUpdate(orderNo).isPresent()) {
                 return true;
             }
             return refundOrders.findByIdForUpdate(orderNo).isPresent();
         } catch (DataAccessException ex) {
-            throw translateLockFailure(orderNo, ex);
+            throw lockTimeouts.translate(orderNo, lockTimeoutMs, ex);
         }
-    }
-
-    /**
-     * 只把「等锁等超了 / 撞死锁」翻译成人能看懂的话，其他数据访问异常原样抛出。
-     *
-     * <p>不能用 {@code CannotAcquireLockException} 来判断：Spring 的 SQL 错误码表按 JDBC 的
-     * {@code errorCode} 匹配，而 PostgreSQL 的行锁超时 {@code errorCode} 是 0，只有
-     * {@code SQLState = 55P03}（{@code lock_not_available}）与 {@code 40P01}（{@code deadlock_detected}）
-     * 说得清，所以这里沿 cause 链自己看 SQLState。死锁与超时归成同一句提示：对点按钮的人来说都是
-     * 「这会儿有人在这张单上，稍后再试」。</p>
-     */
-    private RuntimeException translateLockFailure(String targetNo, DataAccessException ex) {
-        if (isLockConflict(ex)) {
-            return new LedgerLockTimeoutException(targetNo, lockTimeoutMs, ex);
-        }
-        return ex;
-    }
-
-    private static boolean isLink(Throwable ex) {
-        return ex instanceof SQLException sql
-                && ("55P03".equals(sql.getSQLState()) || "40P01".equals(sql.getSQLState()));
-    }
-
-    private static boolean isLockConflict(Throwable ex) {
-        for (Throwable cause = ex; cause != null && cause != cause.getCause(); cause = cause.getCause()) {
-            if (isLink(cause)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 给本事务设等锁上限；{@code <=0} 表示不加（回退到数据库默认的无限等，供排障对照）。
-     *
-     * <p>{@code SET LOCAL} 只在当前事务内有效，提交或回滚都自动回退，不会跟着连接回到池子里去影响
-     * 下一个借到它的人。没有事务时 PostgreSQL 只告警不生效，那时行为退回 ADR 0127，不会更糟。</p>
-     */
-    private void applyLockTimeout() {
-        if (lockTimeoutMs <= 0) {
-            return;
-        }
-        // 不能用占位符：SET 语句不接受绑定参数；值来自配置的 long，不存在注入面
-        jdbc.sql("SET LOCAL lock_timeout = " + lockTimeoutMs).update();
     }
 }

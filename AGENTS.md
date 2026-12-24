@@ -122,6 +122,7 @@
 | M84 | 账本差异可处置 | ✅ 已完成（M84-1 ADR 0130、M84-2 ADR 0131、M84-3 ADR 0132） |
 | M85 | 红冲与回调并发串行化 | ✅ 已完成（M85 ADR 0133） |
 | M86 | 人工入口锁等待上限 | ✅ 已完成（M86 ADR 0134） |
+| M87 | 退款重放等锁上限 | ✅ 已完成（M87 ADR 0135） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -904,6 +905,25 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M87 退款卡单重放的等锁上限（ADR 0135）：ADR 0134 把回调排除在等锁上限之外，理由写的是「渠道驱动、
+  渠道自己有超时与重试」；漏了一类驱动方——**本地定时器**。`RefundRecoverScheduler` 每 60s 跑
+  `recoverStaleRefunds()`，回写时要锁退款单行（与退款补账争同一行，ADR 0127），在此之前它是无限等的：
+  一张被占住的退款单不是「这一张慢一点」，而是整轮挂在 `SELECT … FOR UPDATE` 上、下一轮压根不开始、
+  还握着一个连接——比控制台那次更隐蔽，没人看着页面转圈，只有调度日志少了几轮。现在：
+  ① 把 M86 的 `SET LOCAL` 与 SQLState 判断抽到 `app.lock.StatementLockTimeout` + `app.lock.LockTimeoutException`
+  （包不能放 `infrastructure.persistence`，`app.console` 被架构测试禁止直接依赖持久化层），
+  `LedgerTargetLock` 改为委托——那段判断踩过坑（Spring 按 JDBC `errorCode` 匹配，PG 行锁超时的
+  `errorCode` 是 0，实际抛 `UncategorizedSQLException`），两处各写一遍必然再错一次；
+  ② `doCompleteRefund` 加锁前 apply `yichen.refund.lock-timeout-ms`（默认 3000，`<=0` 关闭）；
+  ③ `recoverStaleRefunds` 单列一支 `catch (LockTimeoutException)`：跳过这张、继续下一张、WARN
+  「退款单被占用，本轮跳过」（原来的 `catch (RuntimeException)` 已经不会中断整批，单列只是为了日志
+  能把「排不上队」和「真出错」分开）；④ 手动重放 `replayRefund` 不吞，交给 `ApiExceptionHandler` → 409。
+  **立了一条判据替代特例清单**：等待上限加在「谁在等」这一侧，看这次等待有没有上游超时兜底——
+  人点的、本地定时器的都要加，外部渠道驱动的（回调）不加。**同时撤回上一轮「结算出账也在锁批次行」
+  的猜测**：全仓 `FOR UPDATE` 只有凭证行、业务单行、退款单行、支付单行四处，结算走乐观锁 `version`，
+  不存在无限等的面。测试 `RefundReplayLockTimeoutIntegrationTest` 3 例（占锁时补偿放弃且状态不变、
+  同批一张被占另一张照常收敛、手动重放抛冲突）；反向验证：上限设 0 → 三例全红。契约与前端零改动；
+  设计取舍见 `docs/adr/0135-refund-replay-lock-timeout.md`
 - M86 人工入口的等锁上限（ADR 0134）：ADR 0127 / 0133 的已知限制都写着「不做锁等待超时」，理由是自己
   的事务毫秒级。漏掉的是对手方——PostgreSQL 的 `lock_timeout` 默认 0（无限等），占着这一行的可能是
   另一个管理员、一个慢的结算事务，或同一个管理员重复点击，每一个都占着一个 HTTP 线程 + 一个数据库

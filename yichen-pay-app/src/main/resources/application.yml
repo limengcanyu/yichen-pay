@@ -101,6 +101,8 @@ yichen:
     recovery-batch-size: ${YICHEN_REFUND_RECOVERY_BATCH_SIZE:20}
     recovery-interval-ms: ${YICHEN_REFUND_RECOVERY_INTERVAL_MS:60000}
     recovery-initial-delay-ms: ${YICHEN_REFUND_RECOVERY_INITIAL_DELAY_MS:60000}
+    # 退款结果回写时等退款单行锁的上限（毫秒，ADR 0135）；<=0 表示不限，退回数据库默认
+    lock-timeout-ms: ${YICHEN_REFUND_LOCK_TIMEOUT_MS:3000}
   webhook:
     enabled: ${YICHEN_WEBHOOK_ENABLED:false}
     endpoint: ${YICHEN_WEBHOOK_ENDPOINT:}
