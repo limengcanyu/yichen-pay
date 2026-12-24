@@ -24,6 +24,14 @@ public final class PaymentPosting {
      */
     public static final String MANUAL_ENTRY_PREFIX = "JE-MANUAL-";
 
+    /**
+     * 凭证号前缀：冲销凭证 {@code JE-REVERSAL-<原凭证号>}（ADR 0124）。
+     *
+     * <p>红冲不删原凭证、不改原凭证，只追加一张方向相反的凭证。套一层前缀的好处是「这张是否已被
+     * 红冲」可以靠 {@code exists(前缀 + 原凭证号)} 判断，不需要给 {@code journal_entry} 加列。</p>
+     */
+    public static final String REVERSAL_ENTRY_PREFIX = "JE-REVERSAL-";
+
     public static LedgerPort.JournalEntry paymentSucceeded(String paymentOrderId, Money amount, Instant occurredAt) {
         return new LedgerPort.JournalEntry(
                 PAYMENT_ENTRY_PREFIX + paymentOrderId,
@@ -72,6 +80,24 @@ public final class PaymentPosting {
                         new LedgerPort.LedgerLine(
                                 ChartOfAccounts.CHANNEL_RECEIVABLE.code(), LedgerPort.Direction.CREDIT, amount)),
                 occurredAt);
+    }
+
+    /**
+     * 红冲一张凭证（ADR 0124）：分录条数、科目、金额照抄，{@code DEBIT} 与 {@code CREDIT} 互换。
+     *
+     * <p>互换后两边总额仍然相等，所以借贷平衡是构造上保证的（{@link LedgerPort.JournalEntry} 会再校验一次）。
+     * 金额与科目都由原凭证决定，调用方不能传——红冲能决定的只有「撤不撤」。</p>
+     */
+    public static LedgerPort.JournalEntry reversal(LedgerPort.JournalEntry original, Instant occurredAt) {
+        List<LedgerPort.LedgerLine> flipped = original.lines().stream()
+                .map(line -> new LedgerPort.LedgerLine(
+                        line.accountCode(),
+                        line.direction() == LedgerPort.Direction.DEBIT
+                                ? LedgerPort.Direction.CREDIT
+                                : LedgerPort.Direction.DEBIT,
+                        line.amount()))
+                .toList();
+        return new LedgerPort.JournalEntry(REVERSAL_ENTRY_PREFIX + original.entryNo(), flipped, occurredAt);
     }
 
     private PaymentPosting() {}

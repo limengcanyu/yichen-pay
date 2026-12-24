@@ -2430,6 +2430,60 @@ paths:
                 $ref: '#/components/schemas/ManualReviewLogOverview'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/console/ledger/entries/{entryNo}/reverse:
+    post:
+      tags: [控制台]
+      summary: 红冲一张人工补账凭证
+      description: |
+        补账写错了不用删库，追加一张方向相反的凭证把净额冲平（ADR 0124）。会计上的标准做法，
+        也是唯一能保住审计链的做法：原凭证不删、不改，两张凭证一正一负都留在账上。
+
+        - 只接受 `JE-MANUAL-` 前缀——自动凭证记的是**渠道事实**，人红冲它等于把「钱到底动了没有」
+          从账上抹掉；自动凭证错了该走业务路径（退款、重放、状态机）；
+        - 红冲凭证号 `JE-REVERSAL-<原凭证号>`，分录条数、科目、金额全部照抄后借贷互换，
+          **请求体只有原因**（金额与科目不可填）；
+        - 一张只能冲一次：重复 409（凭证号由原凭证号确定，第二次写会被主键静默吞掉，
+          所以先查后写，宁可直接报冲突）；
+        - 红冲**不改变缺口口径**：`hasLedgerEntry` 仍为 true、`settledUnbooked` 不变。
+          把红冲算回「未入账」会形成死路——补账凭证号是 `JE-MANUAL-<单号>`，原凭证还在，
+          重补会被 `ON CONFLICT DO NOTHING` 静默吞掉，界面提示成功而账上什么都没写；
+        - **仅平台管理员**（与补账同档）；原因 `trim` 后 1–200 字，超长 400 不截断。
+
+        写审计 `MANUAL_ENTRY_REVERSE`，`target_id` 为红冲凭证号、`detail` 带原凭证号与原因。
+      operationId: consoleLedgerEntryReverse
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: entryNo
+          in: path
+          required: true
+          description: 原凭证号，必须以 `JE-MANUAL-` 开头
+          schema:
+            type: string
+          example: JE-MANUAL-PO-20261223-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReverseLedgerEntryRequest'
+      responses:
+        '200':
+          description: 已写入的红冲凭证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerReversalView'
+        '400':
+          description: 原因为空或超过 200 字
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 商户用户无权红冲（动账本的操作只给平台管理员）
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 不是人工补账凭证（自动凭证不可冲）/ 该凭证已红冲
   /api/console/manual-reviews/{id}/ledger-entry:
     post:
       tags: [控制台]
@@ -5350,7 +5404,8 @@ components:
         `stillStuck` 由服务端按单据状态算（支付 `PAYING`、退款 `PROCESSING`）；
         单据行缺失时 `orderStatus` / `amountMinor` / `currency` / `merchantId` 为 null，行本身照常返回。
       required:
-        [id, targetType, targetId, conclusion, actor, createdAt, revoked, stillStuck, stopsRetry, hasLedgerEntry]
+        [id, targetType, targetId, conclusion, actor, createdAt, revoked, stillStuck, stopsRetry,
+         hasLedgerEntry, entryReversed]
       properties:
         id:
           type: string
@@ -5403,6 +5458,18 @@ components:
           description: |
             账上有没有落点（ADR 0122）：支付看 `JE-PAY-<单号>`、退款看 `JE-REFUND-<单号>`，
             凭证号前缀引用记账端常量，与 M49 巡检同源。`MANUAL_SETTLED` 且为 false 就是缺口。
+            红冲（ADR 0124）不改变这个口径：红冲对本身就是一次处理，补过再冲掉的单不算「从未入账」。
+        ledgerEntryNo:
+          type: string
+          nullable: true
+          description: |
+            当前生效的凭证号（三前缀 `COALESCE`），没有落点时为 null。
+            前端靠它把「红冲」按钮指向具体凭证（ADR 0124）。
+        entryReversed:
+          type: boolean
+          description: |
+            该凭证是否已被红冲（存在 `JE-REVERSAL-<凭证号>`）。红冲不删原凭证，所以
+            「有落点」与「净额已归零」是两件事，界面要把它们分开显示。
         amountMinor:
           type: integer
           format: int64
@@ -5414,6 +5481,41 @@ components:
           type: string
           nullable: true
           description: 沿单据归属（退款走 `refund_order → payment_order`）
+    ReverseLedgerEntryRequest:
+      type: object
+      description: 红冲的请求体（ADR 0124）：只有原因，金额与科目照抄原凭证后反转。
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 为什么冲这笔；trim 后 1–200 字，超长直接 400 而不是截断
+    LedgerReversalView:
+      type: object
+      description: 红冲的结果（ADR 0124）；原凭证保留，红冲凭证号由原凭证号推导。
+      required: [entryNo, reversedEntryNo, reason, amountMinor, occurredAt]
+      properties:
+        entryNo:
+          type: string
+          description: 红冲凭证号 `JE-REVERSAL-<原凭证号>`
+          example: JE-REVERSAL-JE-MANUAL-PO-20261223-001
+        reversedEntryNo:
+          type: string
+          description: 被冲掉的原凭证号
+        reason:
+          type: string
+        amountMinor:
+          type: integer
+          format: int64
+          description: 冲销总额（= 原凭证借方合计），照抄原凭证，不是人填的
+        currency:
+          type: string
+          nullable: true
+        occurredAt:
+          type: string
+          format: date-time
+          description: 红冲时间（当前时间），不回溯到原凭证时间
     ManualLedgerEntryView:
       type: object
       description: 人工补账的结果（ADR 0123）；凭证号本身就是完成标记。

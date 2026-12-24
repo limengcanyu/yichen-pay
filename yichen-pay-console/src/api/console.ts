@@ -18,6 +18,7 @@ import type {
   ConsoleUser,
   ConsoleUserRow,
   DailyStatsView,
+  LedgerReversalResult,
   ManualLedgerEntryResult,
   ManualReviewLogOverview,
   ManualReviewLogQuery,
@@ -228,6 +229,18 @@ export async function getManualReviewLogSummary(
 export async function postManualLedgerEntry(reviewId: string): Promise<ManualLedgerEntryResult> {
   const { data } = await http.post<ManualLedgerEntryResult>(
     `/manual-reviews/${reviewId}/ledger-entry`
+  )
+  return data
+}
+
+/** 红冲一张人工补账凭证（ADR 0124）：金额科目方向照抄后反转，只服务人工补的凭证。 */
+export async function reverseLedgerEntry(
+  entryNo: string,
+  reason: string
+): Promise<LedgerReversalResult> {
+  const { data } = await http.post<LedgerReversalResult>(
+    `/ledger/entries/${encodeURIComponent(entryNo)}/reverse`,
+    { reason }
   )
   return data
 }

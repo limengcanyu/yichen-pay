@@ -112,6 +112,9 @@
             <div v-if="showUnbooked(row)" class="cell-sub">
               <el-tag size="small" type="danger">未入账</el-tag>
             </div>
+            <div v-else-if="row.entryReversed" class="cell-sub">
+              <el-tag size="small" type="info" effect="plain">已入账（已红冲）</el-tag>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="备注" min-width="180">
@@ -148,7 +151,7 @@
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="130" align="right">
+        <el-table-column label="操作" width="180" align="right">
           <template #default="{ row }">
             <el-button
               v-if="canPostEntry(row)"
@@ -158,6 +161,15 @@
               @click="postEntry(row)"
             >
               补账
+            </el-button>
+            <el-button
+              v-if="canReverseEntry(row)"
+              link
+              type="warning"
+              :loading="reversingId === row.id"
+              @click="reverseEntry(row)"
+            >
+              红冲
             </el-button>
             <el-button
               v-if="!row.revoked"
@@ -201,6 +213,7 @@ import {
   getManualReviewLogSummary,
   listManualReviewLog,
   postManualLedgerEntry,
+  reverseLedgerEntry,
   revokeManualReview
 } from '@/api/console'
 import { errorMessage } from '@/api/http'
@@ -244,6 +257,7 @@ const summary = ref<ManualReviewLogOverview>({
 })
 const revokingId = ref('')
 const postingId = ref('')
+const reversingId = ref('')
 
 function conclusionLabel(value: string): string {
   return CONCLUSION_LABELS[value] ?? value
@@ -257,6 +271,20 @@ function showUnbooked(row: ManualReviewLogRow): boolean {
 /** 只有「线下已结 + 未撤销 + 账上无凭证」才有可补的账；补完缺口消失，按钮自然不见。 */
 function canPostEntry(row: ManualReviewLogRow): boolean {
   return isAdmin.value && !row.revoked && showUnbooked(row)
+}
+
+/**
+ * 只有「人工补的凭证 + 还没被冲过」才给红冲（ADR 0124）。
+ * 自动凭证记的是渠道事实，人不能冲——接口层也会 409，这里只是不给出按钮。
+ */
+function canReverseEntry(row: ManualReviewLogRow): boolean {
+  return (
+    isAdmin.value &&
+    row.hasLedgerEntry &&
+    !row.entryReversed &&
+    !!row.ledgerEntryNo &&
+    row.ledgerEntryNo.startsWith('JE-MANUAL-')
+  )
 }
 
 /** 「已 N 天」是台账唯一的时间观感：结案 5 分钟仍悬置属正常，5 天就该回头看。 */
@@ -367,6 +395,46 @@ async function postEntry(row: ManualReviewLogRow): Promise<void> {
     ElMessage.error(errorMessage(e))
   } finally {
     postingId.value = ''
+  }
+}
+
+/**
+ * 红冲：补错了不用删库，追加一张方向相反的凭证（ADR 0124）。
+ * 原因必填——这是唯一需要人说话的字段，冲销不是日常操作。
+ */
+async function reverseEntry(row: ManualReviewLogRow): Promise<void> {
+  const entryNo = row.ledgerEntryNo ?? ''
+  const amount = formatAmount(row.amountMinor ?? 0, row.currency || 'CNY')
+  let reason = ''
+  try {
+    const result = await ElMessageBox.prompt(
+      `将红冲凭证「${entryNo}」（${amount}）：金额与科目照抄后借贷反向，原凭证保留不删。请填写原因。`,
+      '红冲补账凭证',
+      {
+        confirmButtonText: '红冲',
+        cancelButtonText: '取消',
+        type: 'warning',
+        inputPlaceholder: '例如：金额记错了单',
+        inputValidator: (value: string) => {
+          const trimmed = (value || '').trim()
+          if (!trimmed) return '必须填写原因'
+          return trimmed.length > 200 ? '原因不能超过 200 字' : true
+        }
+      }
+    )
+    reason = (result.value || '').trim()
+  } catch {
+    return
+  }
+  reversingId.value = row.id
+  try {
+    const result = await reverseLedgerEntry(entryNo, reason)
+    ElMessage.success(`已红冲：${result.entryNo}`)
+    reload()
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  } finally {
+    reversingId.value = ''
   }
 }
 

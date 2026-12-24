@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M82 补账凭证的红冲（ADR 0124）：M81 的已知限制是「补错了不能撤」——撤销结案语义反了（运营明明
+  处理过），删库又绕过校验与审计、让 `1101`/`2201` 余额凭空变化。新增
+  `POST /api/console/ledger/entries/{entryNo}/reverse`，按会计标准做法追加一张
+  `JE-REVERSAL-<原凭证号>`：分录条数、科目、金额全部照抄后 `DEBIT ↔ CREDIT` 互换，原凭证**不删不改**，
+  两张一正一负、净值归零、审计链完整。只有 `JE-MANUAL-` 前缀可冲——自动凭证记的是**渠道事实**，
+  人红冲它等于把「钱到底动了没有」从账上抹掉，自动凭证错了走业务路径；一张只能冲一次（凭证号由
+  原凭证号确定，第二次写会被主键静默吞掉，所以先查后写直接 409）。**红冲不改变缺口口径**：
+  `hasLedgerEntry` 仍为 true、`settledUnbooked` 不变——补账凭证号幂等，把红清算回「未入账」会让
+  重补被 `ON CONFLICT DO NOTHING` 静默吞掉，界面提示成功而账上什么都没写（ADR 0124 第 3 条）。
+  台账新增 `ledgerEntryNo` / `entryReversed`，界面把「有落点」与「已红冲」分开显示，只有
+  「人工补账 + 未冲过」且是管理员才给「红冲」按钮，原因必填 1–200 字（超长 400 不截断）。
+  仅平台管理员，审计 `MANUAL_ENTRY_REVERSE`。Flyway `V35` 把 `journal_entry.entry_no` /
+  `journal_line.entry_no` 放宽到 `VARCHAR(128)`（红冲多套一层前缀会越过原来的 64）。
+
 - M81 线下已结的补账凭证（ADR 0123）：M80 让「线下已了结但账上没有这笔」看得见，但只是看得见——
   撤销结案语义反了（运营明明处理过），补账原来只能直接写库跳过所有校验与审计。新增
   `POST /api/console/manual-reviews/{id}/ledger-entry`，约束刻意收紧：只接受 `MANUAL_SETTLED`；

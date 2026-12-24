@@ -386,11 +386,25 @@ export interface ManualReviewLogRow {
   stillStuck: boolean
   /** 这条结案是否让单据退出后台自动重放（生效 + 终局结论，ADR 0121）。 */
   stopsRetry: boolean
-  /** 账上有没有落点（`JE-PAY-<单号>` / `JE-REFUND-<单号>`，ADR 0122）。 */
+  /** 账上有没有落点（`JE-PAY-<单号>` / `JE-REFUND-<单号>` / `JE-MANUAL-<单号>`，ADR 0122 / 0123）。 */
   hasLedgerEntry: boolean
+  /** 当前生效的凭证号；没有落点时为 null。红冲按钮靠它指向具体凭证（ADR 0124）。 */
+  ledgerEntryNo?: string | null
+  /** 该凭证是否已被红冲：原凭证仍在，但净额已归零（ADR 0124）。 */
+  entryReversed: boolean
   amountMinor?: number | null
   currency?: string | null
   merchantId?: string | null
+}
+
+/** 红冲人工补账凭证的结果（ADR 0124）：追加一张方向相反的凭证，原凭证不删不改。 */
+export interface LedgerReversalResult {
+  entryNo: string
+  reversedEntryNo: string
+  reason: string
+  amountMinor: number
+  currency: string | null
+  occurredAt: string
 }
 
 /** 人工补账的结果（ADR 0123）：金额照抄单据，凭证号即完成标记。 */

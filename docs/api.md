@@ -67,6 +67,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/refunds/{refundId}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
 | `POST` | `/api/console/manual-reviews/{id}/ledger-entry` | 为「线下已结」的结案补一张凭证 `JE-MANUAL-<单号>`（无请求体，仅平台管理员，写 `MANUAL_ENTRY_POST`） |
+| `POST` | `/api/console/ledger/entries/{entryNo}/reverse` | 红冲一张人工补账凭证：写 `JE-REVERSAL-<原凭证号>`（body 只有原因，仅平台管理员，写 `MANUAL_ENTRY_REVERSE`） |
 | `GET` | `/api/console/manual-reviews?targetType=&status=&conclusion=&from=&to=&unbooked=` | 人工结案台账：按结案记录分页，一行带出单据当前状态、撤销信息、`stopsRetry` 与 `hasLedgerEntry`（`status` 指结案是否生效，不是单据状态；`unbooked=true` 只看线下已了结但账上无凭证） |
 | `GET` | `/api/console/manual-reviews/summary` | 台账汇总：生效 / 已撤销 / 生效且仍悬置 / 生效且已收敛 / 已了结但账上无凭证 |
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
@@ -198,7 +199,17 @@ Swagger Editor、Postman 或 Apifox 调试。
   凭证号 `JE-MANUAL-<单号>`，与 `JE-PAY-` / `JE-REFUND-` 分开前缀，事后能看出是人补的还是渠道回调写的；
   该单在任何前缀下已有凭证则 409（渠道后来回调成功已写 `JE-PAY-`，再补就是重复记账）。
   仅平台管理员——补账动账本，比结案（商户自助）严一档。补账后 `hasLedgerEntry` 转 true、
-  `settledUnbooked` 减一，「未入账」标记自然消失。**没有红冲**：补错了不能撤销这张凭证。
+  `settledUnbooked` 减一，「未入账」标记自然消失。
+- 补账凭证的红冲（ADR 0124）：M81 的已知限制是「补错了不能撤」，唯一办法是进库删凭证——绕过校验、
+  绕过审计，账面余额还会凭空变化。`POST /api/console/ledger/entries/{entryNo}/reverse` 给标准答案：
+  原凭证**不删不改**，追加一张 `JE-REVERSAL-<原凭证号>`，分录条数、科目、金额照抄后
+  `借 ↔ 贷` 互换，净额归零。只有 `JE-MANUAL-` 前缀能被红冲——自动凭证记的是**渠道事实**，
+  人红冲它等于把「钱到底动了没有」从账上抹掉；自动凭证错了走业务路径（退款、重放、状态机）。
+  一张只能冲一次（凭证号由原凭证号确定，第二次写会被主键静默吞掉，所以先查后写直接 409）。
+  **红冲不改变缺口口径**：`hasLedgerEntry` 仍为 true、`settledUnbooked` 不变——把红冲算回「未入账」
+  会造成死路：补账凭证号是 `JE-MANUAL-<单号>`，原凭证还在，重补被 `ON CONFLICT DO NOTHING` 静默吞掉，
+  界面提示成功而账上什么都没写。台账新增 `ledgerEntryNo` / `entryReversed`，界面上把「有落点」与
+  「已红冲、净额归零」分开显示。仅平台管理员，原因必填 1–200 字（超长 400 不截断）。
 - 终局结案退出自动重放（ADR 0121）：结案原先只是记号，四条自动重放/回查的候选 SQL 只认单据状态，
   于是人标完 `CHANNEL_ABSENT` / `MANUAL_SETTLED` 后 Job 仍会把同一张单拾起来——白折腾渠道，更糟的是
   `MANUAL_SETTLED` 会被用原单号再发一次扣款/退款（幂等键有 24 小时窗口，窗口外就是一次真实请求）。

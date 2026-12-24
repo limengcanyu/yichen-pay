@@ -117,6 +117,7 @@
 | M79 | 终局结案退出自动重放 | ✅ 已完成（M79） |
 | M80 | 线下已了结的账本留痕核对 | ✅ 已完成（M80） |
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
+| M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -881,6 +882,28 @@ M8-M19 摘要：
   重放成功后退款单 `SUCCEEDED` + 支付单 `PARTIALLY_REFUNDED` + `refunded_minor` + 凭证一张 + 审计留痕、
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
+
+- M82 补账凭证的红冲（ADR 0124）：M81 的已知限制「补错了不能撤」，唯一办法是进库删凭证——绕过审计，
+  余额还会凭空变化。会计标准做法是**追加反向凭证**：`JE-REVERSAL-<原凭证号>`，分录条数、科目、金额
+  照抄后 `DEBIT ↔ CREDIT` 互换，原凭证不删不改。`PaymentPosting` 加 `REVERSAL_ENTRY_PREFIX` 与
+  `reversal(JournalEntry, Instant)`（反转由原凭证决定，调用方不能传金额）。**只允许 `JE-MANUAL-`**：
+  自动凭证记的是渠道事实，人冲它等于抹掉「钱到底动了没有」，自动凭证错了走业务路径。新增
+  `LedgerEntryRepository`（读凭证 + `isReversed`，只读不进 `core.port`，`LedgerPort` 保持只能写）与
+  `LedgerReversalService`（前缀 409 → 不存在 404 → 已冲 409 → 反转入账），端点
+  `POST /api/console/ledger/entries/{entryNo}/reverse`（`ConsoleLedgerController`，独立前缀而不是塞进
+  `/manual-reviews/**`——红冲对象是凭证不是结案），请求体只有原因（`trim` 后 1–200，超长 400 不截断），
+  审计 `MANUAL_ENTRY_REVERSE`。**安全配置**：`POST /api/console/ledger/**` 必须 `hasRole("PLATFORM_ADMIN")`
+  且排在 `/**` 之前。**最容易做错的一处**：红冲**不**改变缺口口径——`hasLedgerEntry` / `hasAnyEntry`
+  保持原样，否则 `hasAnyEntry` 放行、`ledger.post` 撞 `ON CONFLICT (entry_no) DO NOTHING` 静默成功，
+  出现「界面喊你补、点了说成功、账上什么都没写」的死路（ADR 0124 第 3 条）。台账 `LOG_FROM` 加三个
+  红冲 join（`jrp/jrr/jrm = :reversalPrefix || jp/jr/jm`），`LEDGER_ENTRY_NO` 出参 + `ENTRY_REVERSED`
+  用 `CASE WHEN` 逐候选判断（不能直接 `COALESCE` 布尔：`false AND …` 非 NULL 会让后面的候选永远轮不到）。
+  Flyway `V35` 把 `journal_entry.entry_no` / `journal_line.entry_no` 放宽到 `VARCHAR(128)`——红冲多套
+  一层前缀，`JE-REVERSAL-JE-MANUAL-PO-<uuid>` 会越过原来的 64。前端台账对
+  `isAdmin && hasLedgerEntry && !entryReversed && ledgerEntryNo.startsWith('JE-MANUAL-')` 的行给「红冲」，
+  `ElMessageBox.prompt` 必填原因，成功后刷新；结论列显示「已入账（已红冲）」灰标。测试
+  `LedgerReversalIntegrationTest` 5 例（红冲结构与台账标记且缺口口径不变、重复冲 409、自动凭证 409、
+  404 与原因 400、商户 403 + 未登录 401）；spec 12 例（+2：按钮可见性、确认框带原因提交）。
 
 - M81 线下已结的补账凭证（ADR 0123）：M80 只让缺口**可见**，没有出口——撤销结案语义反了
   （运营明明处理过），补账原来只能直接写库、绕过校验与审计。约束刻意收紧到不能再紧：只接受

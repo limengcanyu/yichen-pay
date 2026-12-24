@@ -688,6 +688,9 @@ public final class ConsoleViews {
     /** 撤销请求体（ADR 0119）：原因必填，1–512 字。 */
     public record RevokeManualReviewRequest(String reason) {}
 
+    /** 红冲的请求体只有原因（ADR 0124）：金额、科目、方向都照抄原凭证后反转，人不能填。 */
+    public record ReverseLedgerEntryRequest(String reason) {}
+
     public record ManualReviewSummary(
             String id,
             String targetType,
@@ -719,8 +722,12 @@ public final class ConsoleViews {
             boolean stillStuck,
             /** 这条结案是否让单据退出了后台自动重放（生效 + 终局结论，ADR 0121）。 */
             boolean stopsRetry,
-            /** 账上有没有落点（`JE-PAY-<单号>` / `JE-REFUND-<单号>`，ADR 0122）。 */
+            /** 账上有没有落点（`JE-PAY-<单号>` / `JE-REFUND-<单号>` / `JE-MANUAL-<单号>`，ADR 0122 / 0123）。 */
             boolean hasLedgerEntry,
+            /** 当前生效的凭证号；没有落点时为 null。红冲按钮要靠它指向具体对象（ADR 0124）。 */
+            String ledgerEntryNo,
+            /** 该凭证是否已被红冲：原凭证仍在，但净额已归零（ADR 0124）。 */
+            boolean entryReversed,
             Long amountMinor,
             String currency,
             String merchantId) {}
@@ -752,6 +759,21 @@ public final class ConsoleViews {
             long activeSettled,
             /** 生效 `MANUAL_SETTLED` 但账上无凭证的单数：人说了结、账上没有这笔（ADR 0122）。 */
             long settledUnbooked) {}
+
+    /**
+     * 红冲人工补账凭证的结果（ADR 0124）。
+     *
+     * @param entryNo 红冲凭证号 `JE-REVERSAL-<原凭证号>`
+     * @param reversedEntryNo 被冲掉的原凭证号
+     * @param amountMinor 冲销总额（= 原凭证借方合计），照抄不是人填的
+     */
+    public record LedgerReversalView(
+            String entryNo,
+            String reversedEntryNo,
+            String reason,
+            long amountMinor,
+            String currency,
+            Instant occurredAt) {}
 
     /**
      * 订阅详情：本体 + 当前支付方式 + 账单统计 + 最近账单与扣款尝试（各 5 条，ADR 0045）。

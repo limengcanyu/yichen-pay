@@ -153,13 +153,25 @@ public class ManualReviewRepository {
             LEFT JOIN journal_entry jr ON mr.target_type = 'REFUND'
                                       AND jr.entry_no = :refundPrefix || mr.target_id
             LEFT JOIN journal_entry jm ON jm.entry_no = :manualPrefix || mr.target_id
+            LEFT JOIN journal_entry jrp ON jrp.entry_no = :reversalPrefix || jp.entry_no
+            LEFT JOIN journal_entry jrr ON jrr.entry_no = :reversalPrefix || jr.entry_no
+            LEFT JOIN journal_entry jrm ON jrm.entry_no = :reversalPrefix || jm.entry_no
             """;
 
     /**
      * 这条结案在账上有没有落点（ADR 0122 / 0123）：支付链 `JE-PAY-<单号>`、退款链 `JE-REFUND-<单号>`，
      * 以及人工补账的 `JE-MANUAL-<单号>`——补账之后缺口就该消失。
      */
-    private static final String HAS_LEDGER_ENTRY = "COALESCE(jp.entry_no, jr.entry_no, jm.entry_no) IS NOT NULL";
+    private static final String LEDGER_ENTRY_NO = "COALESCE(jp.entry_no, jr.entry_no, jm.entry_no)";
+
+    private static final String HAS_LEDGER_ENTRY = LEDGER_ENTRY_NO + " IS NOT NULL";
+
+    /** 生效凭证是否已被红冲：红冲不删原凭证，所以「有落点」与「净额为零」是两件事（ADR 0124）。 */
+    private static final String ENTRY_REVERSED = "CASE"
+            + " WHEN jp.entry_no IS NOT NULL THEN jrp.entry_no IS NOT NULL"
+            + " WHEN jr.entry_no IS NOT NULL THEN jrr.entry_no IS NOT NULL"
+            + " WHEN jm.entry_no IS NOT NULL THEN jrm.entry_no IS NOT NULL"
+            + " ELSE false END";
 
     /** 单据是否仍停在对应跑道的未完成状态；支付 {@code PAYING}、退款 {@code PROCESSING}。 */
     private static final String STILL_STUCK = "COALESCE(po.status = 'PAYING', ro.status = 'PROCESSING', false)";
@@ -186,7 +198,15 @@ public class ManualReviewRepository {
                    """
                     + HAS_LEDGER_ENTRY
                     + """
-                     AS has_ledger_entry
+                     AS has_ledger_entry,
+                   """
+                    + LEDGER_ENTRY_NO
+                    + """
+                     AS ledger_entry_no,
+                   """
+                    + ENTRY_REVERSED
+                    + """
+                     AS entry_reversed
             """;
 
     /**
@@ -201,6 +221,7 @@ public class ManualReviewRepository {
         params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
         params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
         params.put("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX);
+        params.put("reversalPrefix", PaymentPosting.REVERSAL_ENTRY_PREFIX);
         long total = jdbc.sql("SELECT COUNT(*) " + LOG_FROM + where)
                 .params(params)
                 .query(Long.class)
@@ -235,6 +256,7 @@ public class ManualReviewRepository {
         params.put("payPrefix", PaymentPosting.PAYMENT_ENTRY_PREFIX);
         params.put("refundPrefix", PaymentPosting.REFUND_ENTRY_PREFIX);
         params.put("manualPrefix", PaymentPosting.MANUAL_ENTRY_PREFIX);
+        params.put("reversalPrefix", PaymentPosting.REVERSAL_ENTRY_PREFIX);
         String sql = "SELECT COUNT(*) FILTER (WHERE mr.revoked_at IS NULL) AS active,"
                 + " COUNT(*) FILTER (WHERE mr.revoked_at IS NOT NULL) AS revoked,"
                 + " COUNT(*) FILTER (WHERE mr.revoked_at IS NULL AND "
@@ -335,6 +357,8 @@ public class ManualReviewRepository {
                 rs.getBoolean("still_stuck"),
                 rs.getBoolean("stops_retry"),
                 rs.getBoolean("has_ledger_entry"),
+                rs.getString("ledger_entry_no"),
+                rs.getBoolean("entry_reversed"),
                 amountMinor,
                 rs.getString("currency"),
                 rs.getString("merchant_id"));

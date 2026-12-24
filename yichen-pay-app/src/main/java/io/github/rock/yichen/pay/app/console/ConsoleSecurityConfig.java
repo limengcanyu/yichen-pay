@@ -127,6 +127,9 @@ public class ConsoleSecurityConfig {
                         // 必须排在下一条 manual-reviews/*/revoke 的 authenticated 组之前：Spring 按声明顺序匹配
                         .requestMatchers(HttpMethod.POST, "/api/console/manual-reviews/*/ledger-entry")
                         .hasRole("PLATFORM_ADMIN")
+                        // 红冲同样动账本，与补账同档（ADR 0124）；单独前缀，也必须在 /** 之前
+                        .requestMatchers(HttpMethod.POST, "/api/console/ledger/**")
+                        .hasRole("PLATFORM_ADMIN")
                         // 人工结案只记「人核过了」，不动单据状态、不动钱，商户自助；
                         // 撤销同理，撤销后告警自动恢复（ADR 0119）
                         .requestMatchers(

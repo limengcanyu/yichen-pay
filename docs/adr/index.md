@@ -126,6 +126,7 @@
 | [0121](0121-terminal-review-stops-retry.md) | 终局结案退出自动重放：按结论分级（`CHANNEL_ABSENT` / `MANUAL_SETTLED` 终局），四条重放/回查候选 SQL 加 `NOT EXISTS`、撤销即恢复、不落 `stop_retry` 列、积压计数口径不跟着变、台账给 `stopsRetry`（M79） | 已采纳 |
 | [0122](0122-settled-unbooked.md) | 线下已了结的账本留痕核对：只核 `MANUAL_SETTLED`（唯一声称资金动过的结论），台账加 `hasLedgerEntry` / `unbooked` 过滤 / 汇总 `settledUnbooked`，凭证号复用记账端前缀常量、与 M49 巡检同源，只回答「有没有」不自动补账（M80） | 已采纳 |
 | [0123](0123-manual-ledger-entry.md) | 线下已结的补账凭证：只接受 `MANUAL_SETTLED`，金额科目方向照抄单据、请求体无参数，凭证号 `JE-MANUAL-<单号>` 独立前缀，已有凭证即 409，仅平台管理员、审计 `MANUAL_ENTRY_POST`，不做红冲（M81） | 已采纳 |
+| [0124](0124-ledger-entry-reversal.md) | 补账凭证的红冲：只冲 `JE-MANUAL-`、追加 `JE-REVERSAL-<原凭证号>` 反向凭证、原凭证不删不改、一张只能冲一次、不改变缺口口径（避免重补静默失败）、仅平台管理员、审计 `MANUAL_ENTRY_REVERSE`；`entry_no` 扩到 128（M82） | 已采纳 |
 | [0120](0120-manual-review-log.md) | 人工结案台账：按结案记录而非按单据组织、`stillStuck` 服务端算、汇总用 `activeStuck`/`activeSettled` 表达「结案有没有用」、`status` 专指结案有效性、商户归属沿单据不冗余列、只读但行内保留撤销、不写审计不做导出（M78） | 已采纳 |
 
 ## 约定

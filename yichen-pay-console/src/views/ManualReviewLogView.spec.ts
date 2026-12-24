@@ -3,13 +3,16 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { listMock, summaryMock, revokeMock, postEntryMock, pushMock } = vi.hoisted(() => ({
-  listMock: vi.fn(),
-  summaryMock: vi.fn(),
-  revokeMock: vi.fn(),
-  postEntryMock: vi.fn(),
-  pushMock: vi.fn()
-}))
+const { listMock, summaryMock, revokeMock, postEntryMock, reverseEntryMock, pushMock } = vi.hoisted(
+  () => ({
+    listMock: vi.fn(),
+    summaryMock: vi.fn(),
+    revokeMock: vi.fn(),
+    postEntryMock: vi.fn(),
+    reverseEntryMock: vi.fn(),
+    pushMock: vi.fn()
+  })
+)
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn() }),
@@ -21,6 +24,7 @@ vi.mock('@/api/console', () => ({
   getManualReviewLogSummary: summaryMock,
   revokeManualReview: revokeMock,
   postManualLedgerEntry: postEntryMock,
+  reverseLedgerEntry: reverseEntryMock,
   login: vi.fn(),
   logout: vi.fn(),
   fetchMe: vi.fn()
@@ -229,6 +233,58 @@ describe('ManualReviewLogView', () => {
       expect.anything()
     )
     expect(postEntryMock).toHaveBeenCalledWith('8')
+    expect(listMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('只有「人工补账 + 未红冲」且是管理员才给「红冲」按钮', async () => {
+    const posted = {
+      ...settledRow,
+      hasLedgerEntry: true,
+      ledgerEntryNo: 'JE-MANUAL-RF-1',
+      entryReversed: false
+    }
+    listMock.mockResolvedValue(
+      page([
+        posted,
+        // 已冲过：账上仍算有落点，但不再给按钮（重复红冲接口会 409）
+        { ...posted, id: '9', ledgerEntryNo: 'JE-MANUAL-RF-2', entryReversed: true },
+        // 自动记账凭证：渠道事实不归人改
+        { ...posted, id: '10', ledgerEntryNo: 'JE-PAY-PO-1' },
+        // 没有凭证：无对象可冲
+        { ...posted, id: '11', hasLedgerEntry: false, ledgerEntryNo: null }
+      ])
+    )
+    const wrapper = mountView(true)
+    await flushPromises()
+    expect(wrapper.findAll('button').filter((btn) => btn.text() === '红冲')).toHaveLength(1)
+
+    const merchant = mountView(false)
+    await flushPromises()
+    expect(merchant.findAll('button').filter((btn) => btn.text() === '红冲')).toHaveLength(0)
+  })
+
+  it('红冲要填原因，提交后带原因与凭证号调用并刷新', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '金额记错了单' } as never)
+    reverseEntryMock.mockResolvedValue({ entryNo: 'JE-REVERSAL-JE-MANUAL-RF-1' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const posted = {
+      ...settledRow,
+      hasLedgerEntry: true,
+      ledgerEntryNo: 'JE-MANUAL-RF-1',
+      entryReversed: false
+    }
+    const vm = wrapper.vm as unknown as { reverseEntry: (row: typeof posted) => Promise<void> }
+    await vm.reverseEntry(posted)
+    await flushPromises()
+
+    expect(ElMessageBox.prompt).toHaveBeenCalledWith(
+      expect.stringContaining('JE-MANUAL-RF-1'),
+      '红冲补账凭证',
+      expect.anything()
+    )
+    expect(reverseEntryMock).toHaveBeenCalledWith('JE-MANUAL-RF-1', '金额记错了单')
     expect(listMock).toHaveBeenCalledTimes(2)
   })
 
