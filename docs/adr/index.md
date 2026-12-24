@@ -128,6 +128,7 @@
 | [0123](0123-manual-ledger-entry.md) | 线下已结的补账凭证：只接受 `MANUAL_SETTLED`，金额科目方向照抄单据、请求体无参数，凭证号 `JE-MANUAL-<单号>` 独立前缀，已有凭证即 409，仅平台管理员、审计 `MANUAL_ENTRY_POST`，不做红冲（M81） | 已采纳 |
 | [0124](0124-ledger-entry-reversal.md) | 补账凭证的红冲：只冲 `JE-MANUAL-`、追加 `JE-REVERSAL-<原凭证号>` 反向凭证、原凭证不删不改、一张只能冲一次、不改变缺口口径（避免重补静默失败）、仅平台管理员、审计 `MANUAL_ENTRY_REVERSE`；`entry_no` 扩到 128（M82） | 已采纳 |
 | [0125](0125-ledger-integrity-manual-entries.md) | 账本巡检承认人工凭证与红冲：单据的凭证候选变成集合（`JE-PAY-`/`JE-REFUND-`/`JE-MANUAL-`/各自 `JE-REVERSAL-`）、判定改成「净借方」、新增 `REVERSED_ENTRY` 排在金额不符之前、商户净额同样认人工与红冲、孤儿扫描留到 M83-2（M83-1） | 已采纳 |
+| [0126](0126-auto-posting-avoid-manual-entry.md) | 自动记账避让已生效的补账凭证：`LedgerPort` 增加 `exists(entryNo)`、回调成功分支先判「人工凭证存在且未被红冲」才跳过记账、状态推进与 Outbox 照常、红冲后允许自动记账（净额口径与 ADR 0125 一致）、支付与退款两处都改、`yichen.ledger.posting_skipped{reason}`；补账与回调并发窗口留作后续（M83-2） | 已采纳 |
 | [0120](0120-manual-review-log.md) | 人工结案台账：按结案记录而非按单据组织、`stillStuck` 服务端算、汇总用 `activeStuck`/`activeSettled` 表达「结案有没有用」、`status` 专指结案有效性、商户归属沿单据不冗余列、只读但行内保留撤销、不写审计不做导出（M78） | 已采纳 |
 
 ## 约定

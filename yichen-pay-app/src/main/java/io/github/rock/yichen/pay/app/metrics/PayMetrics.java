@@ -114,6 +114,20 @@ public class PayMetrics {
                 .increment();
     }
 
+    /**
+     * 本该记账却跳过的次数（ADR 0126），按原因分桶。
+     *
+     * <p>避让是正确行为，所以不配告警规则；但没有计数就无法把「有意跳过」和「bug 导致没记」分开，
+     * 账本少一笔时人要先能看见这条线索。</p>
+     */
+    public void ledgerPostingSkipped(String reason) {
+        Counter.builder("yichen.ledger.posting_skipped")
+                .description("自动记账被跳过的次数")
+                .tag("reason", reason)
+                .register(registry)
+                .increment();
+    }
+
     /** 渠道调用异常，按渠道与是否可重试区分。 */
     public void channelError(String provider, boolean retryable) {
         Counter.builder("yichen.channel.errors")

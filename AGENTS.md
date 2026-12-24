@@ -118,7 +118,7 @@
 | M80 | 线下已了结的账本留痕核对 | ✅ 已完成（M80） |
 | M81 | 线下已结的补账凭证 | ✅ 已完成（M81） |
 | M82 | 补账凭证的红冲 | ✅ 已完成（M82） |
-| M83 | 账本视图承认人工凭证 | 🟡 M83-1 已完成（ADR 0125）；M83-2 回调避让与重新补账待做 |
+| M83 | 账本视图承认人工凭证 | 🟡 M83-1（ADR 0125）、M83-2（ADR 0126）已完成；红冲后重新补账与孤儿扫描覆盖人工凭证待做 |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -884,6 +884,25 @@ M8-M19 摘要：
   重复重放 `SKIPPED` 且凭证仍一张、他商户 404 且那张单仍 `PROCESSING` 无审计、不存在 404、未登录 401 需先取
   CSRF），`RefundListView.spec.ts` +3。openapi 加 path + `RefundReplayResult` schema，path 110 → **111**
 
+- M83-2 自动记账避让已生效的补账凭证（ADR 0126）：M81 只拦「先回调、后补账」（`hasAnyEntry` → 409），
+  反方向「先补账、渠道后回调成功」在 `applyNotification` / `doCompleteRefund` 的成功分支没有守卫，
+  两条分支都无条件 `ledger.post(...)`，同一笔钱变成 `JE-MANUAL-` + `JE-PAY-` 双记，`1101` / `2201`
+  翻倍、商户待结算净额一起抬高，会真的多付钱。改法：`LedgerPort` 增加只读 `exists(entryNo)`
+  （`JdbcLedgerRepository` 主键点查，端口的语义只是「凭证在不在」，前缀规则留在 `PaymentPosting`），
+  两条成功分支记账前调 `manualEntryEffective(targetType, targetId)` = `exists(JE-MANUAL-<单号>)` 且
+  `!exists(JE-REVERSAL-JE-MANUAL-<单号>)`，成立则跳过记账并计
+  `yichen.ledger.posting_skipped{reason=manual_entry}`（`PayMetrics.ledgerPostingSkipped`）+ WARN。
+  **只跳过记账一行**：`markSucceeded` / `applyRefund`、Outbox、`markInvoicePaid`、订阅恢复、
+  `yichen.payments{result=succeeded}` 照常——回调送达的是资金事实，因为账记过就让单卡在 `PAYING`
+  比原问题更难收拾。**已红冲不避让**：人工那张净额已被冲成 0，自动凭证正好把账补回来，判的是净额
+  而不是凭证存在，与 M83-1 巡检同一口径（否则把双记修成漏记）。退款侧一处改动覆盖三条入口
+  （自动补偿、控制台重放、扣款回查都走 `doCompleteRefund`）。M81 的 `hasAnyEntry` 反向拦截保持原样，
+  两个方向合起来才闭环。已知限制：避让是「先查再写」，两侧都没对支付单行加锁，补账与回调同时命中
+  同一单的极小窗口内仍会双记，靠巡检 `AMOUNT_MISMATCH` + 人工红冲兜底；红冲后重新补账（`JE-MANUAL-`
+  号被占、`hasAnyEntry` 仍 true）与孤儿扫描覆盖人工/红冲凭证留作后续。测试
+  `ManualEntryAutoPostingIntegrationTest` 4 例（补账后回调不写 `JE-PAY-` 且净额仍一笔、红冲后回调
+  补回 `JE-PAY-`、无人工凭证照常记账、退款侧重放避让），断言口径用 `1101` / `2201` 净借方与
+  `yichen.ledger.posting_skipped` 计数差值；契约与前端零改动
 - M83-1 账本巡检承认人工凭证与红冲（ADR 0125）：M81 的 `JE-MANUAL-` 与 M82 的 `JE-REVERSAL-` 都不在逐笔链
   的三个前缀里，于是「台账说已入账、巡检说凭证缺失」「账本欠商户一笔、商户净额说没有」两处矛盾同时存在。
   改法是把「凭证是否存在」换成「借贷净额」：支付链候选 `JE-PAY-` / `JE-MANUAL-` / 各自 `JE-REVERSAL-`，
@@ -895,7 +914,7 @@ M8-M19 摘要：
   商户待结算净额同样改：`2201` 分录增加 `MANUAL` / `MANUAL_REVERSAL` 两类，归属靠 join `payment_order` /
   `refund_order` 命中判断（不看单号前缀），四类压成有符号金额求和，红冲靠借贷方向自然相抵。
   已知限制：孤儿扫描仍不看人工与红冲凭证；「先补账、后渠道回调」仍会写出一张 `JE-PAY-` 造成双记，
-  回调避让与红冲后重新补账留到 M83-2。测试 `LedgerIntegrityManualEntryIntegrationTest` 5 例
+  回调避让（M83-2 已补）、红冲后重新补账留作后续。测试 `LedgerIntegrityManualEntryIntegrationTest` 5 例
   （补账后不再报缺失、红冲报 `REVERSED_ENTRY` 且金额给净额 0、人工凭证被改坏报不平、退款链同样认、
   六类分桶顺序），`LedgerIntegrityIntegrationTest` 的分桶断言 5 → 6
 - M82 补账凭证的红冲（ADR 0124）：M81 的已知限制「补错了不能撤」，唯一办法是进库删凭证——绕过审计，

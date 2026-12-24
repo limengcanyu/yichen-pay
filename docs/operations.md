@@ -43,6 +43,7 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_refund_processing_unreviewed` | Gauge | 其中还没人工结案的退款单数（ADR 0119） |
 | `yichen_refund_processing_unreviewed_oldest_seconds` | Gauge | 其中还没人工结案的最老等待秒数；卡单告警读这个 |
 | `yichen_refund_manual_replay_total{outcome}` | Counter | 控制台手动重放退款的次数，按结论分桶（ADR 0117） |
+| `yichen_ledger_posting_skipped_total{reason}` | Counter | 自动记账被跳过的次数，按原因分桶；目前只有 `manual_entry`（账上已有生效的人工补账，ADR 0126） |
 
 `PROCESSING` 超过 `yichen.refund.processing-timeout-seconds`（默认 60 秒）视为卡单，后台补偿任务
 会重放渠道调用；Gauge 用于确认补偿是否真的在推进，而不是只看日志。

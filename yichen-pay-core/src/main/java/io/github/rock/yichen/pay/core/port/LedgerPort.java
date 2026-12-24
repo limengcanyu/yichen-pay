@@ -11,6 +11,14 @@ public interface LedgerPort {
 
     void post(JournalEntry entry);
 
+    /**
+     * 这张凭证是否已在账上（ADR 0126）。
+     *
+     * <p>只回答「凭证存在」这一事实，不回答「这笔钱记没记」——那是调用方按凭证号规则拼出候选后的判断。
+     * 端口不认识 {@code JE-MANUAL-} 这类前缀，凭证号规则的归属在 {@code PaymentPosting}。</p>
+     */
+    boolean exists(String entryNo);
+
     enum Direction {
         DEBIT,
         CREDIT

@@ -478,7 +478,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
         if (succeeded) {
             refund.markSucceeded(channelRefundNo, now);
             payment.applyRefund(refund.amount(), now);
-            ledger.post(PaymentPosting.refundSucceeded(refund.id(), refund.amount(), now));
+            if (manualEntryEffective("退款", refund.id())) {
+                metrics.ledgerPostingSkipped("manual_entry");
+            } else {
+                ledger.post(PaymentPosting.refundSucceeded(refund.id(), refund.amount(), now));
+            }
             outbox.append(refundEvent(refund, payment, "refund.succeeded", now));
             metrics.refundSucceeded();
         } else {
@@ -644,7 +648,11 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             String tradeNo =
                     notification.channelTradeNo() != null ? notification.channelTradeNo() : order.channelTradeNo();
             order.markSucceeded(tradeNo, now);
-            ledger.post(PaymentPosting.paymentSucceeded(order.id(), order.amount(), now));
+            if (manualEntryEffective("支付", order.id())) {
+                metrics.ledgerPostingSkipped("manual_entry");
+            } else {
+                ledger.post(PaymentPosting.paymentSucceeded(order.id(), order.amount(), now));
+            }
             outbox.append(paymentEvent(order, "payment.succeeded", now));
             paymentOrders.update(order);
             markInvoicePaid(order.id(), now);
@@ -655,6 +663,25 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
             paymentOrders.update(order);
             metrics.paymentFailed();
         }
+    }
+
+    /**
+     * 人工补账是否已生效（ADR 0126）：补账凭证存在、且没有被红冲。
+     *
+     * <p>两个条件缺一不可。只看「补账凭证存在」时，红冲后的单会永久失去自动记账——账上被冲成 0、
+     * 钱却在渠道，把「双记」换成「漏记」。判的是「账上这块钱还在不在」，与巡检的净借方口径
+     * （ADR 0125）同一个定义。</p>
+     *
+     * <p>只影响记账这一行：状态推进、Outbox 与账单回写照常，渠道回调送达的是资金事实，
+     * 与「这张凭证写过没有」是两件事。</p>
+     */
+    private boolean manualEntryEffective(String targetType, String targetId) {
+        String manual = PaymentPosting.MANUAL_ENTRY_PREFIX + targetId;
+        boolean effective = ledger.exists(manual) && !ledger.exists(PaymentPosting.REVERSAL_ENTRY_PREFIX + manual);
+        if (effective) {
+            log.warn("账上已有生效的人工补账凭证，跳过本次自动记账: targetType={}, targetId={}, entryNo={}", targetType, targetId, manual);
+        }
+        return effective;
     }
 
     /**

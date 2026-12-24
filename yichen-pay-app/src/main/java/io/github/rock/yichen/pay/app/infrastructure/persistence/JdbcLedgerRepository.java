@@ -21,6 +21,16 @@ public class JdbcLedgerRepository implements LedgerPort {
     }
 
     @Override
+    public boolean exists(String entryNo) {
+        // 主键点查：凭证号是 journal_entry 的主键，不需要额外索引
+        return jdbc.sql("SELECT 1 FROM journal_entry WHERE entry_no = :entryNo LIMIT 1")
+                .param("entryNo", entryNo)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    @Override
     public void post(JournalEntry entry) {
         int inserted = jdbc.sql(
                         """
