@@ -11,6 +11,7 @@ import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.LedgerPort;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.ledger.PaymentPosting;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.Currency;
 import java.util.UUID;
@@ -78,6 +79,9 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private MeterRegistry meterRegistry;
+
     private ExecutorService pool;
 
     @BeforeEach
@@ -95,6 +99,8 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
     void reversalGivesUpWhileTargetRowIsLocked() throws Exception {
         String paymentId = createPayment();
         String entryNo = postManualEntry(paymentId);
+        // 同一 Spring 上下文里别的用例也可能超时过，只能记基线再比增量（ADR 0136）
+        double before = lockTimeouts("console", "unknown");
 
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdPaymentRow(paymentId, release);
@@ -108,6 +114,8 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
         assertTrue(waitedMs < 3_000, "必须在预算内放弃，不能挂死，实际 " + waitedMs + "ms");
         assertEquals(paymentId, timeout.targetNo(), "超时要指向被占住的那张单");
         assertEquals(0, entryCount(PaymentPosting.REVERSAL_ENTRY_PREFIX + entryNo), "超时后不能留下半张红冲凭证");
+        // 红冲只知道凭证对应的单号，类型未知：记 console/unknown，不猜成 refund
+        assertEquals(before + 1, lockTimeouts("console", "unknown"), "红冲放弃一次应记一次 console/unknown 超时");
 
         release.countDown();
         holder.get(10, TimeUnit.SECONDS);
@@ -118,6 +126,7 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
     void manualEntryGivesUpWhileTargetRowIsLocked() throws Exception {
         String paymentId = createPayment();
         String reviewId = insertSettledReview(paymentId);
+        double before = lockTimeouts("console", "payment");
 
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdPaymentRow(paymentId, release);
@@ -125,6 +134,7 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThrows(LockTimeoutException.class, () -> manualLedgerEntryService.post(reviewId));
 
         assertEquals(0, entryCount(PaymentPosting.MANUAL_ENTRY_PREFIX + paymentId), "超时后不能补出凭证");
+        assertEquals(before + 1, lockTimeouts("console", "payment"), "补账放弃一次应记一次 console/payment 超时");
 
         release.countDown();
         holder.get(10, TimeUnit.SECONDS);
@@ -135,11 +145,14 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
     void reversalStillWorksWhenRowIsFree() {
         String paymentId = createPayment();
         String entryNo = postManualEntry(paymentId);
+        double before = lockTimeouts("console", "unknown");
 
         var view = reversalService.reverse(entryNo, "填错了");
 
         assertEquals(entryNo, view.reversedEntryNo());
         assertEquals(1, entryCount(view.entryNo()));
+        // 没超时就不该计数：把这个数算进来，它就没法用来判断趋势
+        assertEquals(before, lockTimeouts("console", "unknown"), "正常路径不该产生超时计数");
     }
 
     // ---- 构造与断言辅助 ----
@@ -192,6 +205,16 @@ class LedgerLockTimeoutIntegrationTest extends AbstractPostgresIntegrationTest {
                 Money.ofMinor(AMOUNT, Currency.getInstance(CNY)),
                 "等锁上限",
                 "IDEM-" + UUID.randomUUID()));
+    }
+
+    /** 某个 zone/target 组合的累计超时次数；计数器还没被注册过时按 0 算。 */
+    private double lockTimeouts(String zone, String target) {
+        var counter = meterRegistry
+                .find("yichen.lock.timeouts")
+                .tag("zone", zone)
+                .tag("target", target)
+                .counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private int entryCount(String entryNo) {

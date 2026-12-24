@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.lock.LockScope;
 import io.github.rock.yichen.pay.app.lock.StatementLockTimeout;
 import io.github.rock.yichen.pay.core.port.PaymentOrderRepository;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
@@ -47,21 +48,27 @@ public class LedgerTargetLock {
 
     /** 已知单据类型时直接锁；单据不存在抛 404（调用方据此给出「单号不对」而不是笼统的 409）。 */
     public void lock(String targetType, String targetId) {
+        LockScope scope;
+        if (ManualReviewService.TARGET_PAYMENT.equals(targetType)) {
+            scope = LockScope.CONSOLE_PAYMENT;
+        } else if (ManualReviewService.TARGET_REFUND.equals(targetType)) {
+            scope = LockScope.CONSOLE_REFUND;
+        } else {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "未知的单据类型: " + targetType);
+        }
         lockTimeouts.apply(lockTimeoutMs);
         try {
-            if (ManualReviewService.TARGET_PAYMENT.equals(targetType)) {
+            if (scope == LockScope.CONSOLE_PAYMENT) {
                 paymentOrders
                         .findByIdForUpdate(targetId)
                         .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + targetId));
-            } else if (ManualReviewService.TARGET_REFUND.equals(targetType)) {
+            } else {
                 refundOrders
                         .findByIdForUpdate(targetId)
                         .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + targetId));
-            } else {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "未知的单据类型: " + targetType);
             }
         } catch (DataAccessException ex) {
-            throw lockTimeouts.translate(targetId, lockTimeoutMs, ex);
+            throw lockTimeouts.translate(targetId, lockTimeoutMs, scope, ex);
         }
     }
 
@@ -80,7 +87,8 @@ public class LedgerTargetLock {
             }
             return refundOrders.findByIdForUpdate(orderNo).isPresent();
         } catch (DataAccessException ex) {
-            throw lockTimeouts.translate(orderNo, lockTimeoutMs, ex);
+            // 类型未知（按「支付单 → 退款单」试过来的），不猜，记 unknown（ADR 0136）
+            throw lockTimeouts.translate(orderNo, lockTimeoutMs, LockScope.CONSOLE_UNKNOWN, ex);
         }
     }
 }

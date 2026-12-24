@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app;
 
+import io.github.rock.yichen.pay.app.lock.LockScope;
 import io.github.rock.yichen.pay.app.lock.LockTimeoutException;
 import io.github.rock.yichen.pay.app.lock.StatementLockTimeout;
 import io.github.rock.yichen.pay.app.metrics.PayMetrics;
@@ -455,7 +456,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                         ex.getMessage());
                 return ticket.refundNo();
             }
-            completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage());
+            completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage(), LockScope.API_REFUND);
             throw ex;
         }
 
@@ -464,18 +465,20 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                 ticket,
                 succeeded,
                 channelRefund.channelRefundNo(),
-                succeeded ? null : "渠道退款失败: " + channelRefund.status());
+                succeeded ? null : "渠道退款失败: " + channelRefund.status(),
+                LockScope.API_REFUND);
         return ticket.refundNo();
     }
 
     /** 阶段二：写退款结果、账本与 Outbox。已终态的退款单直接返回，保证幂等。 */
-    private void completeRefund(RefundTicket ticket, boolean succeeded, String channelRefundNo, String failureReason) {
+    private void completeRefund(
+            RefundTicket ticket, boolean succeeded, String channelRefundNo, String failureReason, LockScope scope) {
         transactions.executeWithoutResult(
-                status -> doCompleteRefund(ticket, succeeded, channelRefundNo, failureReason));
+                status -> doCompleteRefund(ticket, succeeded, channelRefundNo, failureReason, scope));
     }
 
     private void doCompleteRefund(
-            RefundTicket ticket, boolean succeeded, String channelRefundNo, String failureReason) {
+            RefundTicket ticket, boolean succeeded, String channelRefundNo, String failureReason, LockScope scope) {
         // 加锁读：与退款补账互斥（ADR 0127）；等待有上限（ADR 0135）——这一轮排不上就下一轮，
         // 不能让一张被人占着的单把补偿任务挂死
         lockTimeouts.apply(refundLockTimeoutMs);
@@ -485,7 +488,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                     .findByIdForUpdate(ticket.refundNo())
                     .orElseThrow(() -> new IllegalStateException("退款单不存在: " + ticket.refundNo()));
         } catch (DataAccessException ex) {
-            throw lockTimeouts.translate(ticket.refundNo(), refundLockTimeoutMs, ex);
+            throw lockTimeouts.translate(ticket.refundNo(), refundLockTimeoutMs, scope, ex);
         }
         if (refund.status() != RefundStatus.PROCESSING) {
             return;
@@ -532,11 +535,15 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                         new PaymentGateway.RefundRequest(payment.id(), refund.id(), refund.amount(), null));
                 boolean succeeded = "SUCCEEDED".equals(result.status());
                 completeRefund(
-                        ticket, succeeded, result.channelRefundNo(), succeeded ? null : "渠道退款失败: " + result.status());
+                        ticket,
+                        succeeded,
+                        result.channelRefundNo(),
+                        succeeded ? null : "渠道退款失败: " + result.status(),
+                        LockScope.RECOVERY_REFUND);
                 recovered++;
             } catch (ChannelException ex) {
                 if (!ex.retryable()) {
-                    completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage());
+                    completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage(), LockScope.RECOVERY_REFUND);
                 }
                 log.warn(
                         "退款补偿未完成，留待下次重试: refundNo={}, retryable={}, reason={}",
@@ -585,7 +592,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                 metrics.refundManualReplay("STILL_PROCESSING");
                 return RefundReplayOutcome.STILL_PROCESSING;
             }
-            completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage());
+            completeRefund(ticket, false, null, "渠道拒绝退款: " + ex.getMessage(), LockScope.CONSOLE_REFUND);
             metrics.refundManualReplay("FAILED");
             return RefundReplayOutcome.FAILED;
         }
@@ -595,7 +602,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
                 ticket,
                 succeeded,
                 channelRefund.channelRefundNo(),
-                succeeded ? null : "渠道退款失败: " + channelRefund.status());
+                succeeded ? null : "渠道退款失败: " + channelRefund.status(),
+                LockScope.CONSOLE_REFUND);
         log.info("手动重放退款完成: refundNo={}, succeeded={}, provider={}", refundId, succeeded, payment.provider());
         metrics.refundManualReplay(succeeded ? "SUCCEEDED" : "FAILED");
         return succeeded ? RefundReplayOutcome.SUCCEEDED : RefundReplayOutcome.FAILED;

@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M88 锁等待超时的计数与告警（ADR 0136）：ADR 0134 / 0135 加了三处等锁上限却没有计数——补偿任务的 WARN
+  混在几千行日志里，「跳过两张」和「跳过五十张」长得一样；控制台的 409 被前端消化成 toast，服务端不留痕。
+  而锁超时的价值在**频率**：偶发是撞上，持续是有事务长期持锁（忘了提交，或把渠道 HTTP 调用包进了事务），
+  `recovery` 侧每轮都超时意味着卡单永不收敛。现在计数器 `yichen.lock.timeouts` 带 `zone`
+  （`api` / `console` / `recovery`，按驱动方分——三者处置不同）与 `target`（`payment` / `refund` / `unknown`，
+  红冲按「支付单 → 退款单」试时类型未知不猜），基数固定 5 组；计数点放在
+  `app.lock.StatementLockTimeout.translate`，所有上限都从这里过，且只在命中 SQLState `55P03` / `40P01` 时
+  计数（否则「连接断了」也算成一次锁等待）；`completeRefund` / `doCompleteRefund` 加 `LockScope` 参数，
+  同一条回写路径靠调用点区分 `API_REFUND` / `RECOVERY_REFUND` / `CONSOLE_REFUND`；新增告警
+  `YichenLockTimeouts`（`increase(yichen_lock_timeouts_total[10m]) > 20`、`for: 5m`、warning）。不记录
+  「谁在占着」——需 `pg_locks` 联查，属运维视角。已知限制：进程内累计重启归零（故用 `increase`）、
+  只统计放弃不统计慢等、多实例各自求和、阈值不区分 zone
 - M87 退款卡单重放的等锁上限（ADR 0135）：ADR 0134 的排除清单漏了「本地定时器」这一类驱动方。
   退款补偿任务每 60 秒扫一次卡在 `PROCESSING` 的退款单，回写时要锁退款单行，而这一行同时被退款补账争；
   在此之前它是无限等的——一张被占住的单能让整轮调度挂在 `SELECT … FOR UPDATE` 上，下一轮不会开始，

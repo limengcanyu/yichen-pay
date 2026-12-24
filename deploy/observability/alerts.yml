@@ -118,3 +118,14 @@ groups:
         annotations:
           summary: "订阅扣款超出重放窗口仍停在支付中且没人核对"
           description: "幂等键已过期，自动重放不再安全。控制台「扣款尝试」页定位支付中的行：缺支付方式的去绑卡，有支付方式的去渠道后台核对后人工重扣；核对清楚但仍需等对账的，用行内「标记已核对」停止催办。"
+
+      - alert: YichenLockTimeouts
+        # 偶发超时是「正好撞上」，持续增长才是有事务长期持锁（ADR 0136）
+        # 按 zone 定位：recovery 侧连续超时说明卡单永远不会收敛，优先查这一侧
+        expr: increase(yichen_lock_timeouts_total[10m]) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "10 分钟内等行锁超时超过 20 次"
+          description: "先看 zone 标签：console 多是人工重复点击或两个操作互相占用，提示到位即可；api 看是否多实例并发撞同一张单；recovery 最需要处理——定时补偿每轮都撞上限，说明有事务长期持着这一行（忘了提交，或把渠道 HTTP 调用包进了事务），卡单不会自己收敛。查当前持锁：pg_stat_activity 里 state='idle in transaction' 的会话。"

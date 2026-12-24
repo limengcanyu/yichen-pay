@@ -123,6 +123,7 @@
 | M85 | 红冲与回调并发串行化 | ✅ 已完成（M85 ADR 0133） |
 | M86 | 人工入口锁等待上限 | ✅ 已完成（M86 ADR 0134） |
 | M87 | 退款重放等锁上限 | ✅ 已完成（M87 ADR 0135） |
+| M88 | 锁等待超时计数与告警 | ✅ 已完成（M88 ADR 0136） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -905,6 +906,34 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M88 锁等待超时的计数与告警（ADR 0136）：ADR 0134 / 0135 加了三处上限却没有任何计数——补偿任务的 WARN
+  混在几千行日志里，「这一轮跳过两张」和「跳过五十张」长得一样；控制台的 409 被前端消化成一句 toast，
+  服务端除了那行 `log.warn` 什么也没留下。而锁超时的价值恰恰在**频率**：偶发是正好撞上，持续是**有事务
+  长期持锁**（忘了提交，或把渠道 HTTP 调用包进了事务——M4-0 明确禁止的形态又回来了），`recovery` 侧每轮
+  都超时意味着卡单永不收敛。现在：
+  ① 新 `app.metrics.LockMetrics`，计数器 `yichen.lock.timeouts` 带两个标签——`zone`（`api` / `console` /
+  `recovery`，**按驱动方分不按项目分**：三者处置完全不同）与 `target`（`payment` / `refund` / `unknown`），
+  基数固定 5 种组合；② 新 `app.lock.LockScope` 枚举把这 5 组固定下来（`API_REFUND` / `CONSOLE_PAYMENT` /
+  `CONSOLE_REFUND` / `CONSOLE_UNKNOWN` / `RECOVERY_REFUND`），红冲只知道单号、按「支付单 → 退款单」试时
+  类型未知**不猜**，记 `CONSOLE_UNKNOWN`；③ 计数点放在 `StatementLockTimeout.translate` 而不放各调用点——
+  所有上限都从这一个方法过，将来加第四处自动带上计数（M87 抽这个组件时没想过指标，正好是它该发挥作用
+  的地方），且只在命中 SQLState `55P03` / `40P01` 时才计数，否则「连接断了」也会被算成一次锁等待；
+  ④ `LedgerTargetLock` 去掉了对 `JdbcClient` / `@Value` 的直接依赖，改注入 `StatementLockTimeout`（上限值仍由
+  它自己从 `yichen.console.ledger.lock-timeout-ms` 读），`lock` 先判 scope 再 apply；⑤ `completeRefund` /
+  `doCompleteRefund` 加 `LockScope` 参数，同一段回写靠调用点区分 `API_REFUND` / `RECOVERY_REFUND` /
+  `CONSOLE_REFUND`——这正是「按驱动方分」的落地：同一条代码路径，补偿在等和人在等要分开看；
+  ⑥ `alerts.yml` 加 `YichenLockTimeouts`：`increase(yichen_lock_timeouts_total[10m]) > 20`、`for: 5m`、
+  warning（20 次的依据：一次人工点击最多产生 1 次，10 分钟 20 次就是「二十次点不进去」或「二十张单被跳过」；
+  再加 5 分钟确认避开一次批量点击）；⑦ **不记录「谁在占着」**：要 `pg_locks` 联查 `pg_stat_activity`，
+  属运维视角，DB 账号也未必有权限（ADR 0134 限制 3 已划的边界，这里只补频率不补根因）。
+  已知限制 4 条：进程内累计重启归零（所以用 `increase` 不比绝对值）、只统计「等到上限放弃」不统计「等到了
+  但很慢」、多实例各自计数求和（判断趋势而非数单据）、告警阈值不区分 zone（要看细分去面板按 zone 拆曲线）。
+  测试：`LedgerLockTimeoutIntegrationTest` 三例各加计数断言（红冲 → `console/unknown`、补账 →
+  `console/payment`、不占锁的正常路径断言**不变**），`RefundReplayLockTimeoutIntegrationTest` 三例（补偿 →
+  `recovery/refund`、同批只记一次、手动重放 → `console/refund` 而不是 recovery）；都取「用例开始时的基线
+  （同一 Spring 上下文共享 registry）再比增量」。**反向验证**：把 `metrics.timeout(scope)` 注释掉 →
+  四个带计数的用例全红（`expected: <1.0> but was: <0.0>`），标签也都对。契约与前端零改动；`promtool`
+  规则数 13 → 14；设计取舍见 `docs/adr/0136-lock-timeout-metrics.md`
 - M87 退款卡单重放的等锁上限（ADR 0135）：ADR 0134 把回调排除在等锁上限之外，理由写的是「渠道驱动、
   渠道自己有超时与重试」；漏了一类驱动方——**本地定时器**。`RefundRecoverScheduler` 每 60s 跑
   `recoverStaleRefunds()`，回写时要锁退款单行（与退款补账争同一行，ADR 0127），在此之前它是无限等的：

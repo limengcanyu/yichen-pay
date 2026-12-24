@@ -227,6 +227,12 @@ Swagger Editor、Postman 或 Apifox 调试。
   下一轮自然重试——原来这里是无限等，一张被别人占住的单能让整轮调度挂住、下一轮不开始。
   手动重放遇到被占直接回 409。判据：上限加在「谁在等」这一侧，本地定时器与人工点击都没有上游
   超时兜底，外部渠道回调有（渠道自己会重试），所以只有回调不加。
+- 等锁超时有计数（ADR 0136）：上面三处上限都从 `StatementLockTimeout.translate` 过，命中
+  `55P03` / `40P01` 时累加计数器 `yichen.lock.timeouts`，标签 `zone`（`api` / `console` / `recovery`，
+  按驱动方分——补偿在等和人在等要分开看）与 `target`（`payment` / `refund` / `unknown`，红冲只知道单号、
+  按「支付单 → 退款单」试时类型未知不猜）。`/actuator/prometheus` 侧是 `yichen_lock_timeouts_total`。
+  告警 `YichenLockTimeouts`：`increase(yichen_lock_timeouts_total[10m]) > 20` 持续 5 分钟。没有这个数，
+  「补偿任务每轮都在跳过同一张单」只能靠人事后 grep 日志才不会漏。
 
 - 凭证按业务单号归集（ADR 0128）：`journal_entry` 新增 `subject_no`（V36 回填 + 部分索引），
   支付 / 退款 / 人工及其红冲四类凭证都写。此前「这张凭证属于哪张单」靠 `LIKE` 拼前缀与 `substring`

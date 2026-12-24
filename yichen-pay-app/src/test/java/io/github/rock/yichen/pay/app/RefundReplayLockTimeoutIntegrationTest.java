@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.rock.yichen.pay.app.lock.LockTimeoutException;
 import io.github.rock.yichen.pay.core.money.Money;
 import io.github.rock.yichen.pay.core.port.RefundOrderRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Currency;
@@ -63,6 +64,9 @@ class RefundReplayLockTimeoutIntegrationTest extends AbstractPostgresIntegration
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private MeterRegistry meterRegistry;
+
     private ExecutorService pool;
 
     @BeforeEach
@@ -80,6 +84,8 @@ class RefundReplayLockTimeoutIntegrationTest extends AbstractPostgresIntegration
     void recoveryGivesUpWhileRefundRowIsLocked() throws Exception {
         String paymentId = createPayingPayment();
         String refundId = insertStuckRefund(paymentId);
+        // 同一 Spring 上下文里别的用例也可能超时过，只比增量（ADR 0136）
+        double before = lockTimeouts("recovery", "refund");
 
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdRefundRow(refundId, release);
@@ -93,6 +99,8 @@ class RefundReplayLockTimeoutIntegrationTest extends AbstractPostgresIntegration
         assertTrue(waitedMs < 5_000, "必须在预算内放弃，不能挂死，实际 " + waitedMs + "ms");
         assertEquals("PROCESSING", refundStatus(refundId), "放弃后状态不能半改");
         assertEquals(0, entryCount("JE-REFUND-" + refundId), "放弃后不能留下凭证");
+        // recovery 侧的超时最需要盯：每轮都撞上限说明这一行长期被占，卡单永远不会收敛
+        assertEquals(before + 1, lockTimeouts("recovery", "refund"), "补偿任务跳过一张应记一次 recovery/refund 超时");
 
         release.countDown();
         holder.get(10, TimeUnit.SECONDS);
@@ -105,6 +113,7 @@ class RefundReplayLockTimeoutIntegrationTest extends AbstractPostgresIntegration
         String blockedRefund = insertStuckRefund(blockedPayment);
         String freePayment = createPayingPayment();
         String freeRefund = insertStuckRefund(freePayment);
+        double before = lockTimeouts("recovery", "refund");
 
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdRefundRow(blockedRefund, release);
@@ -115,6 +124,8 @@ class RefundReplayLockTimeoutIntegrationTest extends AbstractPostgresIntegration
         assertEquals("PROCESSING", refundStatus(blockedRefund));
         assertEquals("SUCCEEDED", refundStatus(freeRefund), "整批不能因为一张排队失败就停下");
         assertEquals(1, entryCount("JE-REFUND-" + freeRefund));
+        // 计数只该记被占住的那一张，收敛的那张不产生超时
+        assertEquals(before + 1, lockTimeouts("recovery", "refund"), "同一批只该记一次超时");
 
         release.countDown();
         holder.get(10, TimeUnit.SECONDS);
@@ -125,6 +136,7 @@ class RefundReplayLockTimeoutIntegrationTest extends AbstractPostgresIntegration
     void manualReplaySurfacesTheConflict() throws Exception {
         String paymentId = createPayingPayment();
         String refundId = insertStuckRefund(paymentId);
+        double before = lockTimeouts("console", "refund");
 
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = holdRefundRow(refundId, release);
@@ -133,6 +145,8 @@ class RefundReplayLockTimeoutIntegrationTest extends AbstractPostgresIntegration
                 assertThrows(LockTimeoutException.class, () -> service.replayRefund(refundId, null));
         assertEquals(refundId, timeout.targetNo());
         assertEquals("PROCESSING", refundStatus(refundId));
+        // 同一个 doCompleteRefund，靠 zone 区分是补偿在等还是人在等（ADR 0136）
+        assertEquals(before + 1, lockTimeouts("console", "refund"), "手动重放放弃应记 console/refund 而不是 recovery");
 
         release.countDown();
         holder.get(10, TimeUnit.SECONDS);
@@ -194,6 +208,16 @@ class RefundReplayLockTimeoutIntegrationTest extends AbstractPostgresIntegration
                 .param("id", refundId)
                 .query(String.class)
                 .single();
+    }
+
+    /** 某个 zone/target 组合的累计超时次数；计数器还没被注册过时按 0 算。 */
+    private double lockTimeouts(String zone, String target) {
+        var counter = meterRegistry
+                .find("yichen.lock.timeouts")
+                .tag("zone", zone)
+                .tag("target", target)
+                .counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private int entryCount(String entryNo) {

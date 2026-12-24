@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.lock;
 
+import io.github.rock.yichen.pay.app.metrics.LockMetrics;
 import java.sql.SQLException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -28,9 +29,11 @@ public class StatementLockTimeout {
     private static final String DEADLOCK_DETECTED = "40P01";
 
     private final JdbcClient jdbc;
+    private final LockMetrics metrics;
 
-    public StatementLockTimeout(JdbcClient jdbc) {
+    public StatementLockTimeout(JdbcClient jdbc, LockMetrics metrics) {
         this.jdbc = jdbc;
+        this.metrics = metrics;
     }
 
     /** 给本事务设上限；{@code <=0} 表示不加。 */
@@ -43,15 +46,20 @@ public class StatementLockTimeout {
     }
 
     /**
-     * 只把「等锁等超了 / 撞死锁」翻译成人能看懂的话，其他数据访问异常原样返回（由调用方抛出）。
+     * 只把「等锁等超了 / 撞死锁」翻译成人能看懂的话并计数，其他数据访问异常原样返回（由调用方抛出）。
      *
      * <p>不能靠 {@code CannotAcquireLockException} 判断：Spring 的错误码表按 JDBC 的 {@code errorCode}
      * 匹配，而 PostgreSQL 行锁超时的 {@code errorCode} 是 0，实际抛出来的是
      * {@code UncategorizedSQLException}，只有 SQLState 说得清。死锁与超时归成同一句提示：
      * 对操作的人来说都是「这会儿有人在这张单上，稍后再试」。</p>
      */
-    public RuntimeException translate(String targetNo, long timeoutMs, DataAccessException ex) {
-        return isLockConflict(ex) ? new LockTimeoutException(targetNo, timeoutMs, ex) : ex;
+    public RuntimeException translate(String targetNo, long timeoutMs, LockScope scope, DataAccessException ex) {
+        if (!isLockConflict(ex)) {
+            return ex;
+        }
+        // 只有真的等锁超了才计数：把「连接断了」也算进来，这个数就没法用来判断趋势（ADR 0136）
+        metrics.timeout(scope);
+        return new LockTimeoutException(targetNo, timeoutMs, ex);
     }
 
     private static boolean isLockConflict(Throwable ex) {
