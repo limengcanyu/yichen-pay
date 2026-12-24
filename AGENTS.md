@@ -129,6 +129,7 @@
 | M91 | 阈值也是记录规则、告警规则测试全覆盖 | ✅ 已完成（M91 ADR 0139） |
 | M92 | 告警规则、语义测试与运维文档的一致性自检 | ✅ 已完成（M92 ADR 0140） |
 | M93 | 告警与面板引用的指标名可溯源到注册点 | ✅ 已完成（M93 ADR 0141） |
+| M94 | 控制台前端调用的接口路径必须命中契约 | ✅ 已完成（M94 ADR 0142） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -911,6 +912,30 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M94 控制台前端调用的接口路径必须命中契约（ADR 0142）：`OpenApiContractTest` 自 M5-1 起守「控制器
+  映射 ↔ `docs/openapi.yaml`」双向相等，但这条链上**前端这一跳没人守**——`console.ts` 里 103 处
+  `http.get/post/put/patch/delete(...)` 的路径是手写字面量，前端 270 例单测全部 mock 了 `http`，断言的是
+  「拿到响应后页面怎么渲染」，路径对不对完全不在范围内；`lint` / `format:check` / `build` 更不可能知道
+  后端有什么路径。所以「后端把 `/api/console/ledger/entries` 改名、前端忘了跟」可以一路通过 `test` /
+  `docs` / `console` / `docker` 四个 job，上线后才在浏览器里 404——这是 M92/M93 那类「静默失效」在 HTTP
+  接口侧的同一形态。新增 `scripts/check_console_api_paths.py`：前缀**从源码读**（正则取 `http.ts` 的
+  `baseURL`，不写死），扫 `src/api/*.ts` 全部调用的首参，把 `${encodeURIComponent(id)}` 与契约的
+  `{invoiceId}` 都归一化成 `{}` 再抹平斜杠，要求拼上前缀后命中 `openapi.yaml` 的 `paths`（路径键按缩进
+  2 空格的 yaml 行级窄正则取，不引 YAML 解析器）。**第一版写 `(?:<[^>]*>)?\(` 是个坑**：`PageResult<T>`
+  这种嵌套泛型是 `>>`，`[^>]*` 吃到第一个 `>` 后期望 `(` 撞上第二个 `>`，回溯失败，103 处只抓 91 处、
+  12 个分页接口全部静默漏检且照样输出 `[OK]`——改成 `\b[^(]*?\(`（吃到第一个左括号）后全抓。据此给脚本
+  加了 M92/M93 都没有的**空集守卫**：「一个都没扫到」「一个都没解析到」直接 FAIL，因为正则被写坏时最可能
+  的结局是全过。只做「前端 → 契约」一个方向（契约里 92 条控制台路径不必都被前端用到，有些给运维脚本与
+  开放 API），也不从控制器反推前端该调什么（「契约 ↔ 控制器」已被 `OpenApiContractTest` 保证）；不校验
+  方法与路径的搭配、不校验查询参数与 body 字段、不做语义（改成另一个真实存在的路径仍 OK）。CI `console`
+  job 在 `npm run build` 之后加一步（`working-directory: .`）。首跑 `[OK] 103 处控制台调用
+  （DELETE/GET/POST/PUT）全部命中契约：91 个不同路径，前缀 /api/console`，零误报；反向验证五处，四处
+  如期变红（前端拼错 `summery`、契约侧把 `/ledger/entries` 改成 `/ledger/entry`、改 `baseURL` 为
+  `/api/console-v2` 后 103 处全红、两条空集守卫分别报「没有解析到任何 http 调用」「没有解析到任何路径」），
+  一处**无效**如实记录（把调用改成契约里真实存在的 `/payments` 仍 OK，正是「只查存在性」的设计边界）；
+  另单独验了归一化等价性（`${encodeURIComponent(id)}` → `${id}` 仍 OK）。顺带记一笔不修的事：`docs/adr/
+  index.md` 的历史排序是乱的（0136/0135 在 0141 之后、0120 在 0127 之后），本轮只在 0141 后追加一行，
+  不引无关大 diff
 - M93 告警与面板引用的指标名可溯源到注册点（ADR 0141）：ADR 0139 记过「`A > B` 空集让告警永远不响」，
   指标名写错是同一类故障——PromQL 对不存在的指标不报错、只返回空集，指标在 Java 侧改名或删除后告警
   静默不再触发、面板画空线，而 `promtool check rules`（只校语法）、`promtool test rules`（用的是测试

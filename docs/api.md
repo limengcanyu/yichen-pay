@@ -575,3 +575,24 @@ Swagger Editor、Postman 或 Apifox 调试。
   资金差异由对账 `CHANNEL_ONLY` 暴露，走工单处置
 - 控制台入口 `POST /api/console/payments/{id}/close`（ADR 0084）走同一用例，商户可关本商户的单，
   每次动作写审计 `PAYMENT_CLOSE`；支付列表只在 `CREATED` / `PAYING` 行显示「关单」
+
+## 契约与前端调用的守卫（ADR 0142）
+
+契约 `openapi.yaml` 与控制器映射由 `OpenApiContractTest` 双向守着：控制器加了接口不写契约会红，契约里
+写了但控制器删了也会红。剩下的一跳是控制台前端——`console.ts` 里的路径是手写字面量，前端单测全部
+mock 了 `http`，路径写错只会让线上页面 404。
+
+CI 的 `console` 任务在 `npm run build` 之后跑一步：
+
+```
+python3 scripts/check_console_api_paths.py
+```
+
+脚本从 `src/api/http.ts` 的 `baseURL` 读前缀（不写死），扫 `src/api/*.ts` 里全部 `http.<verb>(...)`，
+把 `${encodeURIComponent(id)}` 与契约里的 `{invoiceId}` 都归一化成 `{}`，要求每个调用都能命中
+`docs/openapi.yaml` 的 `paths`。当前 `[OK] 103 处控制台调用（DELETE/GET/POST/PUT）全部命中契约：91 个
+不同路径，前缀 /api/console`。
+
+- 只查「前端 → 契约」一个方向：契约里有 92 条控制台路径，不必都被前端用到（部分给运维脚本与开放 API）
+- 先扫到再说合规：「一个都没扫到」「一个都没解析到」直接 FAIL，防止正则被写坏后全量静默通过
+- 不查语义：调用改成另一个真实存在的路径仍会通过（存在性归脚本，选哪个接口归代码评审）

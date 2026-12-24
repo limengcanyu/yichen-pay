@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M94 控制台前端调用的接口路径必须命中契约（ADR 0142）：`OpenApiContractTest` 自 M5-1 起守「控制器映射
+  ↔ 契约」双向相等，但**前端这一跳没人守**——`console.ts` 里 103 处 `http.get/post/...` 的路径是手写
+  字面量，前端 270 例单测全部 mock 了 `http`，后端改了路径而前端没跟，`test` / `docs` / `console` /
+  `docker` 四个 job 全绿、上线才在浏览器里 404。新增 `scripts/check_console_api_paths.py`：前缀从
+  `http.ts` 的 `baseURL` 读（不写死），扫 `src/api/*.ts` 全部调用的首参，把 `${encodeURIComponent(id)}`
+  与契约的 `{invoiceId}` 都归一化成 `{}`，要求拼上前缀后命中 `docs/openapi.yaml` 的 `paths`；只做
+  「前端 → 契约」一个方向，不查方法与路径的搭配、不查参数与 body、不查语义。第一版正则用 `<[^>]*>`
+  遇到 `PageResult<T>` 的 `>>` 回溯失败，103 处只抓 91 处而输出仍是 `[OK]`（12 个分页接口静默漏检），
+  改成「吃到第一个左括号」后全抓，并加了「一个都没扫到 / 一个都没解析到即 FAIL」的空集守卫。CI
+  `console` job 在 `npm run build` 之后加一步。反向验证四处全红，一处无效如实记录（改成另一个真实存在
+  的路径仍通过，这是「只查存在性」的边界）。
 - M93 告警与面板引用的指标名可溯源到注册点（ADR 0141）：PromQL 对不存在的指标不报错、只返回空集，
   所以指标在 Java 侧改名或删除后，告警会**静默不再触发**、面板画空线，而 `promtool check rules`（只校
   语法）、`promtool test rules`（用的是测试文件里伪造的序列，不知道生产代码注册了什么）、`mkdocs build`
