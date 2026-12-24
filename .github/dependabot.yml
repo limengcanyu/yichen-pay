@@ -28,6 +28,19 @@ updates:
         patterns:
           - "com.fasterxml.jackson*"
           - "tools.jackson*"
+      # 构建与测试工具链一组：这五个各自成 PR 会把 5 个槽位占满，真正重要的运行时依赖反而挤不进来
+      # （M69-1 就是被它们撑满后逐个手工 Close 的）。只聚 minor / patch：
+      # major 仍单独成 PR，插件大版本升级必须人看（spotless 3 曾改过配置项，surefire 3 改过 forkCount 语义）
+      maven-tooling:
+        patterns:
+          - "org.jacoco:*"
+          - "org.apache.maven.plugins:*"
+          - "com.diffplug.spotless:*"
+          - "com.tngtech.archunit:*"
+          - "io.swagger.parser.v3:*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: npm
     directory: "/yichen-pay-console"
