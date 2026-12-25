@@ -101,6 +101,9 @@ jobs:
         run: python3 scripts/check_metric_labels.py
       - name: 校验后端状态取值与前端状态标签一致
         run: python3 scripts/check_status_labels.py
+      # 契约是 SDK 与第三方对接的唯一承诺：后端加状态而契约没跟上，SDK 反序列化直接抛未知值（ADR 0156）
+      - name: 校验契约里的状态枚举与后端状态域一致
+        run: python3 scripts/check_contract_enums.py
       - name: 校验配置项有代码读它
         run: python3 scripts/check_config_keys.py
       # 反方向：配置类的每个字段都要在 yml 里有键、两处默认值一致（ADR 0153）

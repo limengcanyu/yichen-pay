@@ -4562,6 +4562,12 @@ components:
         `CLOSED` 已关闭；`REFUNDING` 退款中；`PARTIALLY_REFUNDED` 部分退款；
         `REFUNDED` 全额退款。迁移只允许白名单路径。
       enum: [CREATED, PAYING, SUCCEEDED, FAILED, CLOSED, REFUNDING, PARTIALLY_REFUNDED, REFUNDED]
+    RefundStatus:
+      type: string
+      description: |
+        `CREATED` 已创建、尚未提交渠道；`PROCESSING` 已提交渠道、等待结果；
+        `SUCCEEDED` 退款成功；`FAILED` 退款失败。迁移只允许白名单路径。
+      enum: [CREATED, PROCESSING, SUCCEEDED, FAILED]
     ResolveRequest:
       type: object
       properties:
@@ -7288,7 +7294,7 @@ components:
         currency:
           type: string
         status:
-          type: string
+          $ref: '#/components/schemas/RefundStatus'
         channelRefundNo:
           type: string
           nullable: true
@@ -7325,7 +7331,7 @@ components:
         currency:
           type: string
         status:
-          type: string
+          $ref: '#/components/schemas/PaymentStatus'
         provider:
           type: string
           nullable: true
@@ -7370,7 +7376,7 @@ components:
         currency:
           type: string
         status:
-          type: string
+          $ref: '#/components/schemas/RefundStatus'
         channelRefundNo:
           type: string
           nullable: true

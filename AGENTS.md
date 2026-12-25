@@ -143,6 +143,7 @@
 | M105 | 配置类字段与 application.yml 的键成对 | ✅ 已完成（M105 ADR 0153） |
 | M106 | 告警与面板用的 label 名可溯源到注册点 | ✅ 已完成（M106 ADR 0154） |
 | M107 | 后端状态取值与前端状态标签双向一致 | ✅ 已完成（M107 ADR 0155） |
+| M108 | 契约里的状态枚举与后端状态域一致 | ✅ 已完成（M108 ADR 0156） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -955,6 +956,20 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M108 契约里的状态枚举与后端状态域一致（ADR 0156）：`docs/openapi.yaml` 是 SDK、文档站与第三方
+  对接的唯一承诺，`OpenApiContractTest` 只校验路径与方法，字段取值一律不管——后端加状态而契约没跟上，
+  SDK 反序列化直接抛未知值、第三方分支落 default；契约里某字段只写 `type: string`，使用方看到的是
+  无约束自由字符串。`scripts/check_contract_enums.py` 直接 `import check_status_labels` 复用 M107 的
+  状态域（补 `SettlementBatch.ItemKind`），**只用取值来源精确的域**比对（advisory 域混着邻域取值，
+  拿来比契约只会误报）：相等即认领、真子集即漏值（有意只开放一部分须在 `EXEMPT` 里按取值集合写理由，
+  不命中即报豁免失效）、每个 `required` 域必须在契约里至少有一处完整枚举；归属域靠「该域独有取值」，
+  `ACTIVE` 这类五域共有值只报「多个域的子集」不硬指；与精确域都不是真子集的枚举（扣款停滞原因、
+  账本体检问题）不参与。守卫 40 处枚举 / 8 处状态枚举。首跑抓到真缺口：退款状态在契约里完全没有 enum
+  （`Refund.status`、`RefundDetail.status` 都是 `type: string`），补 `RefundStatus` schema 并把两处收紧成
+  `$ref`，顺带把 `PaymentBrief.status` 收到 `PaymentStatus`；另修掉 `MerchantStatus` 字面量里混入的
+  `API_KEY_REVOKE`（导致 M107 域不纯）。终态 86 处枚举认出 56 处状态枚举、13 个 `required` 域全覆盖、
+  4 处豁免均命中；六处反向验证全红（退款漏 `FAILED`、套餐只剩 `ACTIVE`、商户枚举删空、豁免失效、
+  正则改坏、后端加 `EXPIRED`）
 - M107 后端状态取值与前端状态标签双向一致（ADR 0155）：状态值有两种存在形式——枚举（`PaymentStatus` /
   `RefundStatus` / `InvoiceStatus` / `InvoiceKind` / `SubscriptionStatus` / `PlanStatus` /
   `PlanPriceStatus` / `PaymentMethodStatus` / `SettlementStatus`）与字符串常量（Outbox、工单、

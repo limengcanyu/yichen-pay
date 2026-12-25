@@ -7,6 +7,13 @@
 
 ### 修复
 
+- M108 契约里的状态枚举与后端状态域对不上（ADR 0156）：`docs/openapi.yaml` 是 SDK 与第三方对接的
+  唯一承诺，后端新增状态而契约没同步，SDK 反序列化直接抛未知值、文档教的取值是旧的；契约里某字段
+  只写 `type: string`，使用方看到的是无约束自由字符串。首跑实测退款状态完全没有 enum
+  （`Refund.status`、`RefundDetail.status`），已补 `RefundStatus` schema（4 值）并把两处收紧成 `$ref`，
+  顺带把 `PaymentBrief.status` 收到 `PaymentStatus`。新增 `scripts/check_contract_enums.py` 复用
+  状态域注册表，只用来源精确的域比对（相等认领 / 真子集报漏值 / `required` 域必须在契约里有完整枚举），
+  有意只开放一部分须在 `EXEMPT` 里写理由且豁免不命中即失效；CI 加在状态标签校验之后。
 - M107 后端状态取值与前端状态标签对不上（ADR 0155）：后端状态有枚举与字符串常量两种形式，控制台展示
   只有 `format.ts` 的 `STATUS_LABELS` 加若干页面局部标签表——新增一个状态前端漏加键，页面直接把
   `PAST_DUE` 原始值印出来；前端键拼错（`PAYED`），标签永远匹配不上；页面局部表只写一部分，其余状态裸奔；

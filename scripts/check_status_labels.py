@@ -60,6 +60,7 @@ DOMAINS = [
             "API_KEY",
             "API_KEY_ISSUE",
             "API_KEY_ROTATE",
+            "API_KEY_REVOKE",
             "MERCHANT",
             "MERCHANT_QUOTA_UPDATE",
             "MERCHANT_STATUS_UPDATE",

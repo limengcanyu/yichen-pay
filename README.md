@@ -432,6 +432,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M106 新增 `scripts/check_metric_labels.py`：ADR 0141 只管指标名，label 名写错时 PromQL 同样只返回空集——面板空白、告警不响、构建全绿。脚本按指标收集注册时的 tag 键，逐个校验 `metric{label=…}` 与 `by/without/on (...)` 里的 label，白名单只放抓取与合成标签；首跑 9 个带 tag 指标、6 个 selector、2 个聚合共 9 个 label 引用全部可溯源（ADR 0154）
 - [x] M107 后端状态取值与前端状态标签双向一致
   - [x] M107 新增 `scripts/check_status_labels.py`：后端状态有枚举与字符串常量两种形式，控制台只有一张标签表——加状态漏加键就把原始值印在页面上，键拼错标签永不匹配，都是构建绿的静默失效。脚本按状态域注册表双向校验（`required` 域每个取值要有中文标签、前端每个键要能溯源）、以 `LABEL(S)` 命名的局部表不许只覆盖某域一部分、颜色映射键必须在标签表内；首跑 19 域 47 个 `required` 取值与 61 个前端键全部对齐，反向验证七处全红（ADR 0155）
+- [x] M108 契约里的状态枚举与后端状态域一致
+  - [x] M108 新增 `scripts/check_contract_enums.py`：契约是 SDK 与第三方对接的唯一承诺，后端加状态而契约没跟上、或某字段只写 `type: string`，都不会让任何构建失败。脚本复用 M107 的状态域只比对来源精确的域：相等即认领、真子集即漏值（有意只开放一部分须写明理由且豁免失效即报错）、每个 `required` 域必须在契约里有完整枚举；首跑抓到退款状态在契约里没有任何 enum，补 `RefundStatus` schema 并收紧三处 `status` 字段，六处反向验证全红（ADR 0156）
 - [x] M105 配置类字段与 application.yml 的键成对
   - [x] M105 新增 `scripts/check_config_properties.py`：ADR 0143 只守「yml → 代码」，反方向没人看——配置类字段在 yml 里没有对应键时 Spring 静默拿代码默认值。脚本按注解前缀递归展开字段，校验「字段 → yml 键存在」「字段默认值 ↔ yml `${ENV:默认}` 一致」「同前缀只许一个配置类」；首跑抓出 `yichen.ledger.integrity` 三个键全缺（而 `docs/operations.md` 早已承诺该开关），补 yml 后 22 个键 22 组默认值全对齐（ADR 0153）
 - [x] M104 控制台写操作请求体三方一致
