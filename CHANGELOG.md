@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### 修复
+
+- M101 发布坐标不一致（ADR 0149）：`README.md` 的镜像地址写成 `ghcr.io/rock/…`、`SECURITY.md` 的漏洞
+  报告入口写成 `github.com/rock/…`，而本仓库是 `limengcanyu/yichen-pay`——照文档 `docker pull` 会 404、
+  安全报告会落到不存在的页面，而 CI 四个 job 与 Release 一直全绿。两处已改为本仓库地址，并加
+  `scripts/check_release_coordinates.py` 守住 `Dockerfile` 的 `APP_VERSION` 默认值 == 根 pom 版本、`release.yml`
+  必须把标签解析出的版本传给 `APP_VERSION`、sdk 派生的 jar 名与 Release 资产两处一致、文档里的 `ghcr.io` 与
+  `github.com/*/yichen-pay` 必须等于 `git remote` 解析出的仓库（不写死 owner，仓库改名时脚本跟着走）。
+
 ### 新增
 
 - M100 观测栈内部的六处引用必须互相咬得上（ADR 0148）：`deploy/observability/` 与 `docker-compose.yml` 之间全靠字符串

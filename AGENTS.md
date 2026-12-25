@@ -136,6 +136,7 @@
 | M98 | compose 与 application.yml 的默认值必须一致 | ✅ 已完成（M98 ADR 0146） |
 | M99 | 控制台前端调用的「方法 + 路径」必须一起命中契约 | ✅ 已完成（M99 ADR 0147） |
 | M100 | 观测栈内部的六处引用必须互相咬得上 | ✅ 已完成（M100 ADR 0148） |
+| M101 | 发布坐标必须一致（仓库 / workflow / Dockerfile / 文档） | ✅ 已完成（M101 ADR 0149） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -948,6 +949,22 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M101 发布坐标必须一致（ADR 0149）：同一条发布链路把名字手抄四五遍——镜像地址（`release.yml` 用
+  `ghcr.io/${GITHUB_REPOSITORY,,}` 动态推导、`README.md` 手写 `ghcr.io/<owner>/yichen-pay`）、`Dockerfile` 的
+  `ARG APP_VERSION` 与根 pom 版本、`release.yml` 的 `build-args`、Release 资产名（`shasum` 与 `files:` **两处**）、
+  `SECURITY.md` 的漏洞报告入口。写错全是静默的：CI 四 job 与 Release 照常绿，只有用户 `docker pull` 404、
+  或安全报告落到不存在的页面——仓库改名后 GHCR 与文档都不会自动跟。**首跑就抓到两处真实缺陷**：README 写
+  `ghcr.io/rock/…`、SECURITY.md 写 `github.com/rock/…`，而本仓库是 `limengcanyu/yichen-pay`
+  （M6-4 手抄之后一直没有校验点），已改成本仓库地址。新增 `scripts/check_release_coordinates.py`：五条判定
+  （Dockerfile 默认 `APP_VERSION` == 根 pom 版本；`release.yml` 必须把标签版本传给 `APP_VERSION`；sdk 派生的 jar 名与
+  release 里两处路径一致；文档里真实 `ghcr.io/…` == `ghcr.io/<origin 的 owner/repo>`；文档里 `github.com/<X>/yichen-pay`
+  的 owner 正确）+ 四条守卫。**期望值从 `git remote get-url origin` 取而不是写死 owner**——写死会让仓库再改名时
+  脚本与文档一起错、依然全绿（与 `release.yml` 的 `GITHUB_REPOSITORY` 同源）；`<owner>`/`*`/`$` 占位符跳过，
+  `github.com` 那条只收 repo 名等于本仓库的链接以免误伤外部仓库。反向验证四处全红（Dockerfile 默认版本改错、
+  删 build-args、sdk 加 `finalName`、文档无真实镜像坐标）；开发中修掉自己的解析错误：sdk pom 的**第一个**
+  `<artifactId>` 是 `<parent>` 里的父 POM 名，首版据此把 release.yml 的正确路径判成失配（同 0142/0143/0146/0148 的
+  「第一版解析器漏东西」）。CI 加在 docs job 的观测栈校验之后；不校验 tag 规则、镜像可启动性、OCI 标签取值、
+  compose 的本地 `image: yichen-pay:local`
 - M97 compose 的环境变量必须被配置读到（ADR 0145）：一条配置穿三跳——`yml 的 ${NAME:默认值}` → `compose 的 environment` → `容器进程环境`，前两跳已有门禁（ADR 0143/0144），**中间这跳没人守**。compose 把 `YICHEN_API_KEY` 拼成 `YICHEN_API_KYE` 时容器照常启动、`/actuator/health` 照常 UP、yml 的占位符取到空默认值，`ApiKeyFilter` 判定密钥为空 → **API 鉴权被静默关闭**，`docker compose config` 与全部 CI 步骤都不报。新增 `scripts/check_compose_env.py`：只取 `app` 服务的 `environment`（`postgres` 的 `POSTGRES_*`、`observability` profile 的变量不进 Spring 环境），每个变量名必须作为 `${NAME}` 出现在 `application*.yml`；**只做 compose → yml 单向**（yml 声明 `${NAME:默认值}` 而 compose 没设，是 spring-boot:run / docker run / k8s 的正常形态）；解析用缩进不引 YAML 解析器，映射与 `- NAME=value` 两种写法都认；三条空集守卫（找不到 `app` 服务、environment 解析到 0 个变量、yml 里 0 个占位符）。当前 18 个变量命中 68 个占位符，零既存问题。反向验证四处三红一绿：拼错 `YICHEN_API_KYE`（报行号）、新增孤儿变量、列表写法仍 OK、服务改名触发守卫；不查两边默认值是否一致、不查反向、不覆盖 env_file 与 k8s manifest。CI 加在 `docs` job（M96 那步之后）
 - M96 无默认值的占位符必须在 yml 里有定义（ADR 0144）：收口 M95「刻意不查反向」的缺口。`${yichen.x}` **不写默认值**时，yml 缺这个键不是静默失效而是**启动直接崩**（`Could not resolve placeholder`），而且失败点在起 `@SpringBootTest` 上下文或 起容器时。`scripts/check_config_keys.py` 扫占位符时多看匹配结束的下一个字符：紧跟 `}` 说明没默认值，进 `no_default`，要求它是 `application*.yml` 的**叶子键**（叶子才可能有值）；`${yichen.x:}` 的空默认值算已定义（键已在 application context 里、启动不会崩，环境变量只管取值）。两条检查共用一个脚本一条 CI 步骤（读同一份 yml 与同一批 Java 文件），但失败信息分两条：孤儿键修法是删 yml 或加读取点，裸键修法是补 yml 定义。当前只有 `yichen.stripe.secret-key`、`yichen.stripe.webhook-secret` 两个裸键，都绑在 `${STRIPE_*:}` 上，零既存问题属提前量。反向验证三处两红一绿：改 `@Value` 键名并去默认值报出具体键、删 yml 的 `secret-key` 行报出精确键名、给裸键补空默认值后裸键计数 2→1
 - M95 application.yml 里的每个配置项都必须有代码读它（ADR 0143）：Spring 对「yml 写了没人读」完全沉默——

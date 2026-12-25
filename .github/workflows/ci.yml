@@ -104,6 +104,9 @@ jobs:
       # 面板 uid / 数据源地址 / 供给路径 / 规则文件 / 抓取 job 名之间是六处字符串引用，写错一处就是「栈起来了但面板空、告警不响」（ADR 0148）
       - name: 校验观测栈内部引用一致
         run: python3 scripts/check_observability_wiring.py
+      # 镜像地址、jar 名、Release 资产名在仓库/workflow/Dockerfile/文档里各手抄一遍，写错只在上线时暴露（ADR 0149）
+      - name: 校验发布坐标一致
+        run: python3 scripts/check_release_coordinates.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
       - name: 构建文档站

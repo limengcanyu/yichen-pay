@@ -12,7 +12,7 @@
 
 请使用 GitHub 的私密漏洞报告：
 
-<https://github.com/rock/yichen-pay/security/advisories/new>
+<https://github.com/limengcanyu/yichen-pay/security/advisories/new>
 
 报告中请尽量包含：
 

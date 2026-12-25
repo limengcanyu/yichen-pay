@@ -428,6 +428,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M99 同一个 `scripts/check_console_api_paths.py` 从路径集合升级为「(方法, 路径) 二元组」：契约侧解析 `paths` 下的 `get:`/`post:` 等方法键，前端 `http.<verb>` 与路径配对；路径存在但方法不对时单独报「只声明了 GET」，并加「每条路径至少一个方法」的解析守卫，拦住「方法写错、四个 job 全绿却上线 405」（ADR 0147）
 - [x] M100 观测栈内部的六处引用必须互相咬得上
   - [x] M100 新增 `scripts/check_observability_wiring.py`：面板数据源 uid、数据源 url 的 host:port、面板供给 path、Prometheus 的配置与规则文件、`${ENV}`、`job` 选择器，六处引用必须指向 compose 与 provisioning 里真实存在的目标；抓取 job 改名而告警没跟时 `up{job=…}` 永不触发，而 `promtool test rules` 用的是伪造序列（ADR 0148）
+- [x] M101 发布坐标必须一致
+  - [x] M101 新增 `scripts/check_release_coordinates.py`：`Dockerfile` 的 `APP_VERSION` 默认值 == 根 pom 版本、`release.yml` 必须把标签版本传进去、sdk 派生的 jar 名与 Release 资产两处一致、文档里的 `ghcr.io` 与 `github.com/*/yichen-pay` 必须等于 remote 解析出的仓库；首跑抓出 README 镜像地址与 SECURITY.md 报告入口都写成 `rock` 的真实缺陷（ADR 0149）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限
@@ -792,7 +794,7 @@ git push origin v0.1.0
 [release.yml](.github/workflows/release.yml) 会校验标签、临时设置 Maven 版本、执行全量测试，
 扫描镜像后发布：
 
-- GHCR：`ghcr.io/rock/yichen-pay:<版本>`（不自动更新 `latest`）
+- GHCR：`ghcr.io/limengcanyu/yichen-pay:<版本>`（不自动更新 `latest`）
 - GitHub Release：自动变更说明、`yichen-pay-sdk-<版本>.jar` 与 `SHA256SUMS`
 - 预发布标签（如 `v0.2.0-rc.1`）会标记为 prerelease
 

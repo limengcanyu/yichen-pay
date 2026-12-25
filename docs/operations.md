@@ -753,6 +753,28 @@ python3 scripts/check_observability_wiring.py
 排障：`compose --profile observability up` 之后面板空 / 告警不响，先跑这个脚本；它报 OK 再去
 Prometheus `/targets` 与 `/rules` 看运行态。
 
+### 发布坐标必须一致（ADR 0149）
+
+一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
+
+```
+python3 scripts/check_release_coordinates.py
+```
+
+| 坐标 | 期望 |
+|---|---|
+| `Dockerfile` 的 `ARG APP_VERSION=` 默认值 | 等于根 `pom.xml` 的 `<version>`（本地 `compose --build` 不传 build-arg） |
+| `release.yml` 的 build-args | 把标签解析出的版本传给 `APP_VERSION` |
+| Release 资产名 | sdk 模块派生的 jar 名与 `shasum`、`files:` **两处**都一致 |
+| 文档里的 `ghcr.io/…` | 等于 `ghcr.io/<origin 的 owner/repo>` |
+| 文档里的 `github.com/…/yichen-pay` | owner 等于 origin 的 owner |
+
+期望值来自 `git remote get-url origin`，与 `release.yml` 的 `GITHUB_REPOSITORY` 同源——这样仓库再改名时
+「脚本跟着仓库走」，而不是脚本和文档一起错。首跑抓到两处真实缺陷：README 的镜像地址与 SECURITY.md 的
+漏洞报告入口都写成 `rock/yichen-pay`（实际仓库是 `limengcanyu/yichen-pay`），已修。
+
+排障：发布后发现镜像拉不到 / Release 资产 404，先跑这个脚本，再核对 GitHub 上仓库的实际全名。
+
 ## 排障捷径
 
 - **指标返回 401**：`YICHEN_ACTUATOR_API_KEY` 与 Prometheus `basic_auth.password` 不一致
