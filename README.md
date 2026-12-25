@@ -428,6 +428,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M99 同一个 `scripts/check_console_api_paths.py` 从路径集合升级为「(方法, 路径) 二元组」：契约侧解析 `paths` 下的 `get:`/`post:` 等方法键，前端 `http.<verb>` 与路径配对；路径存在但方法不对时单独报「只声明了 GET」，并加「每条路径至少一个方法」的解析守卫，拦住「方法写错、四个 job 全绿却上线 405」（ADR 0147）
 - [x] M100 观测栈内部的六处引用必须互相咬得上
   - [x] M100 新增 `scripts/check_observability_wiring.py`：面板数据源 uid、数据源 url 的 host:port、面板供给 path、Prometheus 的配置与规则文件、`${ENV}`、`job` 选择器，六处引用必须指向 compose 与 provisioning 里真实存在的目标；抓取 job 改名而告警没跟时 `up{job=…}` 永不触发，而 `promtool test rules` 用的是伪造序列（ADR 0148）
+- [x] M102 ADR 索引与 ADR 文件双向一致
+  - [x] M102 新增 `scripts/check_adr_index.py`：ADR 文件与 `docs/adr/index.md` 双向一致、行内编号 == 文件名前四位、编号 0001 起连续升序、状态取值合法、正文 `ADR NNNN` 交叉引用可溯源；首跑抓出索引 10 处乱序（0127–0136 倒序、0120 掉到末行）并重排（ADR 0150）
 - [x] M101 发布坐标必须一致
   - [x] M101 新增 `scripts/check_release_coordinates.py`：`Dockerfile` 的 `APP_VERSION` 默认值 == 根 pom 版本、`release.yml` 必须把标签版本传进去、sdk 派生的 jar 名与 Release 资产两处一致、文档里的 `ghcr.io` 与 `github.com/*/yichen-pay` 必须等于 remote 解析出的仓库；首跑抓出 README 镜像地址与 SECURITY.md 报告入口都写成 `rock` 的真实缺陷（ADR 0149）
 - [x] M88 锁等待超时计数与告警

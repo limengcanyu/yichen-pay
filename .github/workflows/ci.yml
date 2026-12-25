@@ -107,6 +107,9 @@ jobs:
       # 镜像地址、jar 名、Release 资产名在仓库/workflow/Dockerfile/文档里各手抄一遍，写错只在上线时暴露（ADR 0149）
       - name: 校验发布坐标一致
         run: python3 scripts/check_release_coordinates.py
+      # 单篇 ADR 不进 nav，mkdocs --strict 不会发现「写了 ADR 忘加索引行」；索引表格的顺序与断号也无人管（ADR 0150）
+      - name: 校验 ADR 索引与文件双向一致
+        run: python3 scripts/check_adr_index.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
       - name: 构建文档站

@@ -7,6 +7,11 @@
 
 ### 修复
 
+- M102 ADR 索引乱序（ADR 0150）：`docs/adr/index.md` 是 ADR 的唯一导航入口（单篇不进 `mkdocs.yml` 的 nav），
+  而 `mkdocs build --strict` 只校验 nav——索引行漏加、文件名手抄错、顺序乱、编号断号、正文 `ADR NNNN`
+  交叉引用失效全都不影响构建。首跑抓到 149 行里 10 处乱序（0092 在 0093 之后、0127–0136 整段倒序堆在
+  0145–0149 之后、0120 掉到末行），已按编号重排；新增 `scripts/check_adr_index.py` 守住双向一致、顺序、
+  断号、状态取值与 1186 处交叉引用，CI 加在 docs job。
 - M101 发布坐标不一致（ADR 0149）：`README.md` 的镜像地址写成 `ghcr.io/rock/…`、`SECURITY.md` 的漏洞
   报告入口写成 `github.com/rock/…`，而本仓库是 `limengcanyu/yichen-pay`——照文档 `docker pull` 会 404、
   安全报告会落到不存在的页面，而 CI 四个 job 与 Release 一直全绿。两处已改为本仓库地址，并加

@@ -137,6 +137,7 @@
 | M99 | 控制台前端调用的「方法 + 路径」必须一起命中契约 | ✅ 已完成（M99 ADR 0147） |
 | M100 | 观测栈内部的六处引用必须互相咬得上 | ✅ 已完成（M100 ADR 0148） |
 | M101 | 发布坐标必须一致（仓库 / workflow / Dockerfile / 文档） | ✅ 已完成（M101 ADR 0149） |
+| M102 | ADR 索引与 ADR 文件双向一致 | ✅ 已完成（M102 ADR 0150） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -965,6 +966,18 @@ M8-M19 摘要：
   `<artifactId>` 是 `<parent>` 里的父 POM 名，首版据此把 release.yml 的正确路径判成失配（同 0142/0143/0146/0148 的
   「第一版解析器漏东西」）。CI 加在 docs job 的观测栈校验之后；不校验 tag 规则、镜像可启动性、OCI 标签取值、
   compose 的本地 `image: yichen-pay:local`
+- M102 ADR 索引与 ADR 文件双向一致（ADR 0150）：`docs/adr/index.md` 是 ADR 的**唯一**导航入口（单篇不塞 nav），
+  而 `mkdocs build --strict` 只校验 nav，「写了 ADR 但忘加索引行」「索引行文件名手抄错」「表格顺序乱」「编号断号」
+  「正文 1186 处 `ADR NNNN` 交叉引用失效」全都不影响构建、exit 0，只是那篇决策在文档站里没人能找到。
+  **首跑抓到真实缺陷**：149 行里 10 处乱序——0092 排在 0093 之后、0127–0136 整段倒序堆在 0145–0149 之后、
+  0120 掉到表格最后一行，都是历次「插新行」时位置算错留下的（「最新决策」看起来停在中途）。
+  新增 `scripts/check_adr_index.py`：六条判定（文件↔索引双向、行内编号 == 文件名前四位、编号 0001 起连续无空洞无重复、
+  表格行严格升序、状态取值在文末声明的四种内、交叉引用可溯源）+ 三条守卫（目录为空 / index 不存在 / 一行表格都解析不出）；
+  **只报不自动修**——排序能自动做，但「编号空洞」只有人知道缺的是索引行还是 ADR 文件；一次性把 10 处乱序按编号重排
+  （只动表格行，表头与文末约定不动）。反向验证五处全红（删 0149 索引行、把 0149 提到表格最前、把 0148 行号改成 0147、
+  在某篇里临时写不存在的编号、临时建 `0999-tmp.md`）。**又一次自指踩坑**：写 ADR 0150 时把验证用的不存在编号原样写成
+  `ADR` 后跟四位数字，被自己的第 6 条判定抓成失效引用，改成「`ADR` 0999」形式后通过——同 ADR 0149「叙述历史错误地址
+  时省略仓库名」。CI 加在 docs job 的发布坐标校验之后；不校验 ADR 正文质量、不要求单篇进 nav、不校验「被替代」关系双向
 - M97 compose 的环境变量必须被配置读到（ADR 0145）：一条配置穿三跳——`yml 的 ${NAME:默认值}` → `compose 的 environment` → `容器进程环境`，前两跳已有门禁（ADR 0143/0144），**中间这跳没人守**。compose 把 `YICHEN_API_KEY` 拼成 `YICHEN_API_KYE` 时容器照常启动、`/actuator/health` 照常 UP、yml 的占位符取到空默认值，`ApiKeyFilter` 判定密钥为空 → **API 鉴权被静默关闭**，`docker compose config` 与全部 CI 步骤都不报。新增 `scripts/check_compose_env.py`：只取 `app` 服务的 `environment`（`postgres` 的 `POSTGRES_*`、`observability` profile 的变量不进 Spring 环境），每个变量名必须作为 `${NAME}` 出现在 `application*.yml`；**只做 compose → yml 单向**（yml 声明 `${NAME:默认值}` 而 compose 没设，是 spring-boot:run / docker run / k8s 的正常形态）；解析用缩进不引 YAML 解析器，映射与 `- NAME=value` 两种写法都认；三条空集守卫（找不到 `app` 服务、environment 解析到 0 个变量、yml 里 0 个占位符）。当前 18 个变量命中 68 个占位符，零既存问题。反向验证四处三红一绿：拼错 `YICHEN_API_KYE`（报行号）、新增孤儿变量、列表写法仍 OK、服务改名触发守卫；不查两边默认值是否一致、不查反向、不覆盖 env_file 与 k8s manifest。CI 加在 `docs` job（M96 那步之后）
 - M96 无默认值的占位符必须在 yml 里有定义（ADR 0144）：收口 M95「刻意不查反向」的缺口。`${yichen.x}` **不写默认值**时，yml 缺这个键不是静默失效而是**启动直接崩**（`Could not resolve placeholder`），而且失败点在起 `@SpringBootTest` 上下文或 起容器时。`scripts/check_config_keys.py` 扫占位符时多看匹配结束的下一个字符：紧跟 `}` 说明没默认值，进 `no_default`，要求它是 `application*.yml` 的**叶子键**（叶子才可能有值）；`${yichen.x:}` 的空默认值算已定义（键已在 application context 里、启动不会崩，环境变量只管取值）。两条检查共用一个脚本一条 CI 步骤（读同一份 yml 与同一批 Java 文件），但失败信息分两条：孤儿键修法是删 yml 或加读取点，裸键修法是补 yml 定义。当前只有 `yichen.stripe.secret-key`、`yichen.stripe.webhook-secret` 两个裸键，都绑在 `${STRIPE_*:}` 上，零既存问题属提前量。反向验证三处两红一绿：改 `@Value` 键名并去默认值报出具体键、删 yml 的 `secret-key` 行报出精确键名、给裸键补空默认值后裸键计数 2→1
 - M95 application.yml 里的每个配置项都必须有代码读它（ADR 0143）：Spring 对「yml 写了没人读」完全沉默——
