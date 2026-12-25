@@ -7,6 +7,14 @@
 
 ### 修复
 
+- M107 后端状态取值与前端状态标签对不上（ADR 0155）：后端状态有枚举与字符串常量两种形式，控制台展示
+  只有 `format.ts` 的 `STATUS_LABELS` 加若干页面局部标签表——新增一个状态前端漏加键，页面直接把
+  `PAST_DUE` 原始值印出来；前端键拼错（`PAYED`），标签永远匹配不上；页面局部表只写一部分，其余状态裸奔；
+  `STATUS_CLASSES` 有标签表没有的键，颜色永远不生效。新增 `scripts/check_status_labels.py` 维护状态域
+  注册表（`enum`/`literals` 两种提取规则、`required`/`advisory` 两档覆盖、`exclude` 豁免须写理由且失效即报错），
+  四条规则双向校验并对以 `LABEL(S)` 命名的局部表查「真子集即漏状态」；守卫 14 域 / 40 值 / 50 前端键 /
+  5 局部表。首跑 19 域、13 个 `required` 共 47 个取值、61 个前端键、12 张局部表全部对齐；CI 加在
+  docs job 的 label 名校验之后。
 - M106 告警与面板用的 label 名不可溯源（ADR 0154）：ADR 0141 守住了指标名，但 selector 里的 label 名
   没人看，而 PromQL 对不存在的 label **只返回空集、不报错**——面板写 `{state="DEAD"}` 而代码注册的是
   `.tags("status", status)`，面板永远空白；告警写 `retriable="true"`，告警永远不响；反方向把代码 tag

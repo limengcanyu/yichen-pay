@@ -142,6 +142,7 @@
 | M104 | 控制台写操作请求体三方一致 | ✅ 已完成（M104 ADR 0152） |
 | M105 | 配置类字段与 application.yml 的键成对 | ✅ 已完成（M105 ADR 0153） |
 | M106 | 告警与面板用的 label 名可溯源到注册点 | ✅ 已完成（M106 ADR 0154） |
+| M107 | 后端状态取值与前端状态标签双向一致 | ✅ 已完成（M107 ADR 0155） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -954,6 +955,22 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M107 后端状态取值与前端状态标签双向一致（ADR 0155）：状态值有两种存在形式——枚举（`PaymentStatus` /
+  `RefundStatus` / `InvoiceStatus` / `InvoiceKind` / `SubscriptionStatus` / `PlanStatus` /
+  `PlanPriceStatus` / `PaymentMethodStatus` / `SettlementStatus`）与字符串常量（Outbox、工单、
+  商户、人工复核结论、差异类型、结算月报、账龄桶），控制台展示只有 `format.ts` 的一张 `STATUS_LABELS`
+  加若干页面局部标签表。后端加状态前端漏加键 → 页面印原始值；前端键拼错 → 标签永不匹配；页面局部表
+  只写一部分 → 其余状态裸奔；`STATUS_CLASSES` 有标签表没有的键 → 颜色永不生效，四种都是构建绿的静默失效。
+  `scripts/check_status_labels.py` 维护状态域注册表（每项声明来源 + `enum`/`literals` 提取规则 +
+  `coverage` + `exclude`）：`required` 域每个取值必须在前端有中文标签，前端每个大写蛇形键必须溯源到某个域；
+  以 `LABEL(S)` 命名的对象视为标签表，键集合是某 `required` 域真子集即报（归属按该域独有取值判定，
+  `ACTIVE` 这类共有值不强行归属）；`STATUS_CLASSES` 键必须是 `STATUS_LABELS` 子集。混合来源域
+  （`ConsoleQueryRepository`、`SettlementMonthStatementServiceImpl`）降为 `advisory` 只做正向校验；
+  `MerchantStatus` 的 `exclude` 逐条写明「审计动作与资源类型不是商户状态」，且**豁免值必须仍出现在源文件里**，
+  否则报豁免失效。守卫 14 域 / 40 值 / 50 前端键 / 5 局部表。首跑先抓到自身域不纯（商户状态把 7 个审计
+  动作与资源类型当状态），收敛后 19 域、13 个 `required` 共 47 个取值、61 个前端键、12 张局部表全部对齐；
+  七处反向验证全红（后端加 `EXPIRED`、前端加 `PAYED`、结算页删 `REVERSED`、颜色表多 `EXPIRED`、
+  域路径写错、前端键正则改坏、豁免值失效）
 - M106 告警与面板用的 label 名可溯源到注册点（ADR 0154）：ADR 0141 守住了 PromQL 里的**指标名**，
   但 selector 的 **label 名**没人看——PromQL 对不存在的 label **同样不报错、只返回空集**：
   面板写 `{state="DEAD"}` 而代码注册的是 `.tags("status", status)` → 面板永远空白；告警写
