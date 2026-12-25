@@ -141,6 +141,7 @@
 | M103 | 控制台前端类型与响应契约字段双向一致 | ✅ 已完成（M103 ADR 0151） |
 | M104 | 控制台写操作请求体三方一致 | ✅ 已完成（M104 ADR 0152） |
 | M105 | 配置类字段与 application.yml 的键成对 | ✅ 已完成（M105 ADR 0153） |
+| M106 | 告警与面板用的 label 名可溯源到注册点 | ✅ 已完成（M106 ADR 0154） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -953,6 +954,26 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M106 告警与面板用的 label 名可溯源到注册点（ADR 0154）：ADR 0141 守住了 PromQL 里的**指标名**，
+  但 selector 的 **label 名**没人看——PromQL 对不存在的 label **同样不报错、只返回空集**：
+  面板写 `{state="DEAD"}` 而代码注册的是 `.tags("status", status)` → 面板永远空白；告警写
+  `retriable="true"`（少个 `a`）→ 告警永远不响；反方向把代码 tag 改名，面板里的旧 label 也不会让任何
+  构建失败；`sum by (provider, retryable)` 里写错则把结果聚成空组、图线消失。`promtool check rules`
+  只校验 YAML 与 PromQL 语法，label 存不存在要真发一次查询才知道。新增
+  `scripts/check_metric_labels.py`（纯 stdlib）：① 建注册表——扫
+  `Counter|Gauge|Timer|DistributionSummary.builder("yichen.x.y")`，从 builder 之后到同一条语句的 `;`
+  （跳过字符串与括号）找 `.tag(...)`/`.tags(...)`，按 Micrometer **键值交替**约定取偶数位作 label 名，
+  同名指标多注册点取并集，指标名沿用 ADR 0141 的类型后缀归一化；② **按指标逐个**校验
+  `metric{label="…"}`（不用全局并集——那会漏掉「`status` 注册在 A 指标却写在 B 指标上」这类复制粘贴错）；
+  ③ 聚合子句 `by/without/on/ignoring/group_left/group_right (...)` 按「同一表达式里的本仓指标 tag 并集」校验。
+  白名单只 5 个：`job`/`instance`（抓取配置）、`le`/`quantile`（histogram/summary 生成）、`__name__`（保留）。
+  守卫 50 指标 / 3 带 tag / 3 selector / 1 聚合，解析器整体失效时直接失败。首跑 65 个注册指标、
+  9 个带 tag（`issue`/`outcome`/`provider`/`reason`/`result`/`retryable`/`status`/`target`/`zone`）、
+  6 个带标签 selector、2 个聚合子句、9 个 label 引用全部可溯源，0 处缺陷；反向验证六处全红
+  （面板 label 改名、聚合 label 拼错、代码 tag 改名连带 5 处面板红、告警 label 改名、
+  tag 解析正则改坏、注册点正则整体改坏）。CI 加在 docs job「校验指标名可溯源」之后——
+  名字与标签是同一次查询的两半。不校验 label 的**取值**（`DEAD` 是否真是代码会写的枚举要跨方法
+  追实参，成本高误报多），不覆盖记录规则/`label_replace` 产生的 label（写进已知限制）
 - M105 配置类字段与 application.yml 的键成对（ADR 0153）：ADR 0143 只守「yml → 代码」（写进 yml 的键必须有人读），
   **反方向（配置类字段 → yml 的键）没人看**——字段没有对应键时 Spring 拿字段初始化器（或 Java 隐式默认值）活着、
   不报任何错。`yichen.ledger.integrity.*` 就是这样：`docs/operations.md` 写着「巡检默认关闭

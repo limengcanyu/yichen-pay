@@ -428,6 +428,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M99 同一个 `scripts/check_console_api_paths.py` 从路径集合升级为「(方法, 路径) 二元组」：契约侧解析 `paths` 下的 `get:`/`post:` 等方法键，前端 `http.<verb>` 与路径配对；路径存在但方法不对时单独报「只声明了 GET」，并加「每条路径至少一个方法」的解析守卫，拦住「方法写错、四个 job 全绿却上线 405」（ADR 0147）
 - [x] M100 观测栈内部的六处引用必须互相咬得上
   - [x] M100 新增 `scripts/check_observability_wiring.py`：面板数据源 uid、数据源 url 的 host:port、面板供给 path、Prometheus 的配置与规则文件、`${ENV}`、`job` 选择器，六处引用必须指向 compose 与 provisioning 里真实存在的目标；抓取 job 改名而告警没跟时 `up{job=…}` 永不触发，而 `promtool test rules` 用的是伪造序列（ADR 0148）
+- [x] M106 告警与面板用的 label 名可溯源到注册点
+  - [x] M106 新增 `scripts/check_metric_labels.py`：ADR 0141 只管指标名，label 名写错时 PromQL 同样只返回空集——面板空白、告警不响、构建全绿。脚本按指标收集注册时的 tag 键，逐个校验 `metric{label=…}` 与 `by/without/on (...)` 里的 label，白名单只放抓取与合成标签；首跑 9 个带 tag 指标、6 个 selector、2 个聚合共 9 个 label 引用全部可溯源（ADR 0154）
 - [x] M105 配置类字段与 application.yml 的键成对
   - [x] M105 新增 `scripts/check_config_properties.py`：ADR 0143 只守「yml → 代码」，反方向没人看——配置类字段在 yml 里没有对应键时 Spring 静默拿代码默认值。脚本按注解前缀递归展开字段，校验「字段 → yml 键存在」「字段默认值 ↔ yml `${ENV:默认}` 一致」「同前缀只许一个配置类」；首跑抓出 `yichen.ledger.integrity` 三个键全缺（而 `docs/operations.md` 早已承诺该开关），补 yml 后 22 个键 22 组默认值全对齐（ADR 0153）
 - [x] M104 控制台写操作请求体三方一致

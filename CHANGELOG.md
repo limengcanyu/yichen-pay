@@ -7,6 +7,12 @@
 
 ### 修复
 
+- M106 告警与面板用的 label 名不可溯源（ADR 0154）：ADR 0141 守住了指标名，但 selector 里的 label 名
+  没人看，而 PromQL 对不存在的 label **只返回空集、不报错**——面板写 `{state="DEAD"}` 而代码注册的是
+  `.tags("status", status)`，面板永远空白；告警写 `retriable="true"`，告警永远不响；反方向把代码 tag
+  改名，面板里的旧 label 也不会让任何构建失败。新增 `scripts/check_metric_labels.py` 按指标收集
+  注册 tag 键，逐个校验 `metric{label=…}` 与聚合子句里的 label，白名单只放 `job`/`instance`/`le`/
+  `quantile`/`__name__`；CI 加在 docs job 的指标名校验之后。
 - M105 配置类字段与 application.yml 的键不成对（ADR 0153）：ADR 0143 只守了「yml → 代码」，
   反方向没人看——`@ConfigurationProperties` 的字段在 yml 里没有对应键时，Spring 拿字段初始化器（或 Java
   隐式默认值）活着、**不报任何错**。实测 `yichen.ledger.integrity.enabled` / `scan-limit` /
