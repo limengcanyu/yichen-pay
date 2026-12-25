@@ -130,6 +130,7 @@
 | M92 | 告警规则、语义测试与运维文档的一致性自检 | ✅ 已完成（M92 ADR 0140） |
 | M93 | 告警与面板引用的指标名可溯源到注册点 | ✅ 已完成（M93 ADR 0141） |
 | M94 | 控制台前端调用的接口路径必须命中契约 | ✅ 已完成（M94 ADR 0142） |
+| M95 | application.yml 里的每个配置项都必须有代码读它 | ✅ 已完成（M95 ADR 0143） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -912,6 +913,34 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M95 application.yml 里的每个配置项都必须有代码读它（ADR 0143）：Spring 对「yml 写了没人读」完全沉默——
+  键名拼错后 `@Value` 的默认值接管，`@ConfigurationProperties`（未加 `@Validated`、`ignoreUnknownFields`
+  默认 `true`）把没对上的键直接忽略、字段停在 Java 侧默认值，于是运维改了 yml、重启、行为没变且没有一行
+  日志。这是 M92（规则/测试/文档名字对齐）、M93（指标名溯源）、M94（前端路径命中契约）之后的第四例
+  「两处该一致的地方没人检查」。新增 `scripts/check_config_keys.py`：扫 `application*.yml` 里所有
+  `yichen.*` **叶子键**（跳过注释、列表项、多行块），要求每个键能被三种读取形态之一解释——任意位置的
+  `${yichen.x}` 占位符（覆盖 `@Value` 与 `@Scheduled`，嵌套 `${yichen.reconciliation.provider:
+  ${yichen.gateway:fake}}` 由同一正则逐次命中）、`@ConditionalOnProperty`（`prefix` + `name` 拼接、
+  `{"a","b"}` 按逗号拆）、`@ConfigurationProperties(prefix)` 下逐段对字段（同文件所有 `private <Type>
+  <name>`，含内部类）。**只做 yml → 代码一个方向**：63 个占位符键里多数在 yml 中并不出现，靠 `@Value`
+  默认值与测试 properties 活着，反向校验会逼着抄第二份真相。**两边都做 camelCase → kebab 归一化**
+  （relaxed binding 两种写法都合法，字段名 → 键名是 camel→kebab 映射，只归一化一侧必然对不上）。
+  沿用 M94 的空集守卫：yml 扫不到 `yichen.*`、Java 扫不到读取点都直接 FAIL；筛选用 `startswith("yichen.")`
+  带点号——把根键改成 `yichenX` 后 kebab 化得到 `yichen-x.…`，带点号才能正确落到守卫而不是报 61 个孤儿。
+  当前 `[OK] 61 个 yml 叶子键全部可溯源：占位符/条件注解 67 个键，@ConfigurationProperties 4 个前缀`，
+  **零既存孤儿，属防回归门禁而非修 bug**；不查反向、不校验值类型与单位、不引 YAML 解析器、
+  不覆盖 `application-test.yml`、不碰 `server.*`/`spring.*`/`management.*`。CI `docs` job 在 M93 那步之后
+  加「校验配置项有代码读它」。反向验证六处：yml 把 `lock-timeout-ms` 写成 `lock-timeout` 红；yml 新增
+  `yichen.refund.max-attempts` 红；**最有价值的一条——Java 侧把 `@Value("${yichen.audit.retention.days:180}")`
+  改成 `...day`（代码改名、yml 没跟）立刻报 `yichen.audit.retention.days` 没人读**；两条空集守卫分别报
+  「没有解析到任何 yichen.* 叶子键」「Java 源码里没有解析到任何配置读取点」；正向一条：yml 写
+  `maxRequestBodyBytes` 仍 OK。另如实记一条**无效验证**：在 `yichen.console` 下加 `username`（比真实键
+  `yichen.console.admin.username` 少一层）仍 OK——`@ConfigurationProperties` 的字段集合是平铺的，
+  层级错误查不出，要堵得做真正的字段树解析，成本与收益不成比例，列为已知限制。首轮还踩了自己的坑：
+  `@ConditionalOnProperty` 的参数已先被 `(prefix|name|value)="([^"]+)"` 取走引号内的值，再用带引号的正则
+  二次提取必然为空，4 个开关键（`dev-endpoints-enabled`/`audit.retention.enabled`/`rate-limit.enabled`/
+  `reconciliation.scheduler-enabled`）被判孤儿，改成「直接按逗号拆 name 的值」后归零——与 ADR 0142 的
+  `>>` 同型：解析器的第一版总是漏东西，而且漏得安静
 - M94 控制台前端调用的接口路径必须命中契约（ADR 0142）：`OpenApiContractTest` 自 M5-1 起守「控制器
   映射 ↔ `docs/openapi.yaml`」双向相等，但这条链上**前端这一跳没人守**——`console.ts` 里 103 处
   `http.get/post/put/patch/delete(...)` 的路径是手写字面量，前端 270 例单测全部 mock 了 `http`，断言的是

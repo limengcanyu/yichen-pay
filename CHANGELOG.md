@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M95 application.yml 里的每个配置项都必须有代码读它（ADR 0143）：Spring 对「yml 写了没人读」完全沉默
+  ——键名拼错后 `@Value` 的默认值接管，`@ConfigurationProperties`（未加 `@Validated`、`ignoreUnknownFields`
+  默认 `true`）把没对上的键直接忽略，运维改了 yml、重启、行为没变且没有一行日志。新增
+  `scripts/check_config_keys.py`：扫 `application*.yml` 的 `yichen.*` 叶子键，要求每个键能被三种读取形态
+  之一解释——任意位置的 `${yichen.x}` 占位符（含嵌套，覆盖 `@Value` 与 `@Scheduled`）、
+  `@ConditionalOnProperty`（`prefix` + `name` 拼接）、`@ConfigurationProperties(prefix)` 下逐段对字段；
+  两边都做 camelCase → kebab 归一化（relaxed binding 两种写法都合法），并沿用空集守卫（yml 扫不到 /
+  Java 扫不到都直接 FAIL）。**只做 yml → 代码一个方向**：多数占位符键在 yml 中并不出现、靠默认值活着，
+  反向校验会逼着抄第二份真相。当前 61 个 yichen 叶子键全部可溯源、零孤儿，属防回归门禁而非修 bug。CI
+  `docs` job 加一步。反向验证六处：yml 拼错、yml 新增孤儿键、**Java 侧键改名而 yml 没跟**、两条空集守卫
+  全红；camelCase 正向通过；另如实记一条无效验证（`@ConfigurationProperties` 的层级错误查不出）。
 - M94 控制台前端调用的接口路径必须命中契约（ADR 0142）：`OpenApiContractTest` 自 M5-1 起守「控制器映射
   ↔ 契约」双向相等，但**前端这一跳没人守**——`console.ts` 里 103 处 `http.get/post/...` 的路径是手写
   字面量，前端 270 例单测全部 mock 了 `http`，后端改了路径而前端没跟，`test` / `docs` / `console` /

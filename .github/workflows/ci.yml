@@ -96,6 +96,8 @@ jobs:
       # PromQL 对不存在的指标不报错、只返回空集：指标改名后告警静默不响、面板空白（ADR 0141）
       - name: 校验告警与面板引用的指标名可溯源
         run: python3 scripts/check_metric_names.py
+      - name: 校验配置项有代码读它
+        run: python3 scripts/check_config_keys.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
       - name: 构建文档站

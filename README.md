@@ -416,6 +416,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M93 新增 `scripts/check_metric_names.py`：扫源码的 `Counter`/`Gauge` 注册点当指标字典，`alerts.yml` 与面板 `expr` 里的每个 `yichen_*` 都要溯源得到，拦住「指标改名后告警静默不响」（ADR 0141）
 - [x] M94 控制台前端调用的接口路径必须命中契约
   - [x] M94 新增 `scripts/check_console_api_paths.py`：前缀从 `http.ts` 的 `baseURL` 读，扫 `src/api/*.ts` 全部 `http.<verb>(...)` 调用，归一化后必须命中 `docs/openapi.yaml` 的 `paths`，拦住「后端改路径、前端没跟、四个 job 全绿却上线 404」；进 CI `console` job（ADR 0142）
+- [x] M95 application.yml 里的每个配置项都必须有代码读它
+  - [x] M95 新增 `scripts/check_config_keys.py`：`yichen.*` 叶子键必须能被 `${…}` 占位符、`@ConditionalOnProperty` 或 `@ConfigurationProperties` 字段解释，两边都做 camel→kebab 归一化，拦住「yml 改了没生效、`@Value` 默认值接管」；进 CI `docs` job（ADR 0143）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限

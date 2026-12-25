@@ -656,6 +656,32 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
   aquasec/trivy:latest image yichen-pay:scan --severity HIGH,CRITICAL --ignore-unfixed
 ```
 
+## 配置项必须有人读
+
+Spring 不会因为「yml 里写了配置但没人读」而报错：`@Value` 拿默认值、`@ConfigurationProperties`
+（未加 `@Validated`、`ignoreUnknownFields` 默认 true）把没对上的键直接忽略——运维改了 yml、重启、
+行为没变，日志里不会有任何提示。所以在 CI 的 `docs` 任务里有一道门禁（ADR 0143）：
+
+```
+python3 scripts/check_config_keys.py
+```
+
+它扫 `yichen-pay-app/src/main/resources/application*.yml` 里所有 `yichen.*` 叶子键，要求每个键能被下面
+三种读取形态之一解释，**只做 yml → 代码一个方向**：
+
+- 任意位置的 `${yichen.x.y}` 占位符（`@Value`、`@Scheduled(cron=…)` 都算；嵌套的
+  `${a:${b:c}}` 两个键都会命中）
+- `@ConditionalOnProperty` 的 `name`（有 `prefix` 时拼起来）
+- `@ConfigurationProperties(prefix = "…")` 下逐段对字段（`maxAttempts` 与 `max-attempts` 是同一个键）
+
+当前 `[OK] 61 个 yml 叶子键全部可溯源：占位符/条件注解 67 个键，@ConfigurationProperties 4 个前缀`。
+
+排障顺序：配置改了不生效时，先跑这个脚本看键有没有人读；通过了再怀疑 `@Value` 的默认值、环境变量名
+（`${YICHEN_…:默认值}` 里的占位符拼错同样静默取默认值）与实际生效的 profile。
+
+已知不覆盖：`@ConfigurationProperties` 的**层级**错误（字段名对得上但套错一层）、值的类型与单位
+（`3000` 写成 `3` 秒）、`src/test/resources/application-test.yml`。
+
 ## 排障捷径
 
 - **指标返回 401**：`YICHEN_ACTUATOR_API_KEY` 与 Prometheus `basic_auth.password` 不一致
