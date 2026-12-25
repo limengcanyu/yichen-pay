@@ -41,7 +41,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/plans/{id}` | 查询套餐（含当前在售价目版本） |
 | `POST` | `/api/plans/{id}/prices` | 改价（退役旧版本 + 新版本生效，不动存量订阅） |
 | `GET` | `/api/plans/{id}/prices?limit=50` | 价目历史（版本号倒序） |
-| `POST` | `/api/subscriptions/{id}/payment-methods` | 绑定支付方式（自动替换旧方法） |
+| `POST` | `/api/subscriptions/{subscriptionId}/payment-methods` | 绑定支付方式（自动替换旧方法） |
 | `GET` | `/api/subscriptions/{id}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
 | `DELETE` | `/api/payment-methods/{id}` | 解绑支付方式（幂等，204） |
 | `GET` | `/api/console/plans?status=&merchantId=` | 控制台查套餐分页（按登录商户切片） |

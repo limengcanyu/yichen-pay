@@ -3033,7 +3033,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-  /api/subscriptions/{id}/payment-methods:
+  /api/subscriptions/{subscriptionId}/payment-methods:
     post:
       tags: [订阅]
       summary: 为订阅绑定支付方式
@@ -3043,7 +3043,7 @@ paths:
       operationId: bindPaymentMethod
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3075,7 +3075,7 @@ paths:
       operationId: listPaymentMethods
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}

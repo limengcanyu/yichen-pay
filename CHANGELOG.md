@@ -7,6 +7,19 @@
 
 ### 修复
 
+- M112 路径变量在契约与后端不同名（ADR 0160）：ADR 0147 锁住了「方法与路径命中契约」、ADR 0159 锁住了
+  query 参数，但两者在比对前都把路径模板 `{xxx}` 抹成 `{}`，名字从来没人管。契约写
+  `/api/subscriptions/{id}/payment-methods`、后端写 `{subscriptionId}`，两边各自自洽、调用都能通，
+  可同一份契约里 `{id}` 出现 30 次、覆盖支付单、退款单、订阅三种完全不同的对象，读契约只能靠位置猜。
+  更危险的是它埋了一颗改名地雷：79 处 `@PathVariable` 全是无参写法，绑定靠「Java 编译参数名 ==
+  路径模板变量名」，谁照着契约把后端模板改掉却忘了同步变量名，Spring 启动不报错、单测多半没覆盖这个
+  端点，线上第一次请求才 500。新增 `scripts/check_path_variables.py` 三段判定（R1 后端内部模板 ↔
+  `@PathVariable` 一一对应、R2 契约 ↔ 后端变量名序列相等、R3 契约内部模板 ↔ `in: path` 参数），
+  CI 加在 query 参数校验之后。关键取舍：不做「前端占位个数」判定——归一化路径相等即段数相等，
+  占位个数必然相等，这条判定恒等，写一条永真的守卫比不写更糟；`$ref` 到 `components/parameters`
+  必须展开（首版没展开，一次性报了 10 处假差异）；不做路径变量语义化重命名，另开一期。
+  修掉 2 处真实缺口：契约 `/api/subscriptions/{id}/payment-methods` 的 GET 与 POST 改为
+  `{subscriptionId}` 与后端对齐，`docs/api.md` 同步。R1/R3 存量全绿；四段反向验证全红。
 - M111 GET 的 query 参数在契约、后端、前端三处对不上（ADR 0159）：ADR 0152 只守住了写操作的请求体，
   GET 的过滤条件走 query 参数、一直没有守卫。同一个过滤条件写在契约的 `parameters`（对 SDK 与第三方的
   承诺）、后端 `@RequestParam`（真被读取的名字与必填性）、前端 `http.get` 的 `params` 键（真发出去的名字）

@@ -174,3 +174,9 @@ jobs:
       - name: 校验 GET query 参数在契约、后端、前端一致
         working-directory: .
         run: python3 scripts/check_contract_query_params.py
+
+      # 路径模板 `{xxx}` 在 M94/M99 的比对里被抹成 `{}`：名字漂移不会红，但 `@PathVariable` 无参写法
+      # 靠「Java 变量名 == 模板变量名」绑定，改错名字线上就是 500（ADR 0160）
+      - name: 校验路径变量在契约与后端同名同序
+        working-directory: .
+        run: python3 scripts/check_path_variables.py
