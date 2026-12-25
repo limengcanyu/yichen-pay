@@ -46,7 +46,7 @@ public class ReconciliationController {
     }
 
     @GetMapping("/batches/{batchId}")
-    public ReconciliationService.BatchDetail get(@PathVariable String batchId) {
+    public ReconciliationService.BatchDetail get(@PathVariable("batchId") String batchId) {
         return service.queryBatch(batchId);
     }
 
@@ -54,14 +54,14 @@ public class ReconciliationController {
      * 删除已有批次并对同一业务日重新对账。补录或修正渠道流水后，用它复算以闭合差错。
      */
     @PostMapping("/batches/{batchId}/rerun")
-    public ReconciliationService.BatchSummary rerun(@PathVariable String batchId) {
+    public ReconciliationService.BatchSummary rerun(@PathVariable("batchId") String batchId) {
         // 开放 API 契约保持 BatchSummary：对比是控制台运营证据，不进开放契约（ADR 0079）
         return service.rerunBatch(batchId).batch();
     }
 
     @PostMapping("/tickets/{ticketId}/resolve")
     public ReconciliationService.ReconTicket resolve(
-            @PathVariable String ticketId, @RequestBody ResolveRequest request) {
+            @PathVariable("ticketId") String ticketId, @RequestBody ResolveRequest request) {
         return service.resolveTicket(ticketId, request.remark());
     }
 

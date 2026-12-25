@@ -7,6 +7,21 @@
 
 ### 修复
 
+- M113 路径变量按业务对象命名、`@PathVariable` 显式绑定（ADR 0161）：ADR 0160 守住了「契约与后端
+  路径变量同名同序」，但当时明确只做了一半。契约里 `{id}` 出现 30 次，覆盖支付单、退款单、订阅、账单、
+  套餐、API Key、Webhook 投递、人工结案标记共十种对象，读契约只能靠路径前缀反推——而 ADR 0160 的 R2
+  管不了这件事，两边都叫 `id` 时它判定一致。另一处更隐蔽：79 处 `@PathVariable` 全是无参写法，绑定靠
+  「Java 编译参数名 == 路径模板变量名」，这条链路只依赖 `maven.compiler.parameters=true` 一个开关，
+  关掉后 Spring 启动照旧成功，第一个请求才抛 `Name for argument of type [java.lang.String] not specified`。
+  做法：**只改模板变量名、不动 URL 形状**，对 HTTP 客户端完全无形。29 个方法按业务对象改名
+  （`orderNo` / `refundNo` / `invoiceId` / `subscriptionId` / `planId` / `paymentMethodId` / `keyId` /
+  `deliveryId` / `reviewId`），`components/parameters` 的 `PaymentId`、`RefundId` 同步；79 个
+  `@PathVariable` 改显式命名，绑定不再读编译期参数名元数据。`scripts/check_path_variables.py` 从三段
+  变四段，新增 R4：契约路径变量命中黑名单 `{id}` 即红——R2 只判「两边一致」，没有 R4 的话下一个新端点
+  会顺手写 `{id}`。关键取舍：前端 102 处调用零改动（`${id}` 是函数形参不是模板变量）、测试 / e2e / SDK
+  零改动（拼的是 URL 字面量，736 例一次通过）、`docs/api.md` 按契约原文归一化回查对齐，顺带修掉 46 处
+  文档与契约不符。踩到的坑：`\bid\b` 会误伤 `revoked.id()`（`.` 与 `id` 之间仍算词边界），改成
+  `revoked.reviewId()` 后编译报「找不到符号」，一处即止——机械替换后必须立刻编译。
 - M112 路径变量在契约与后端不同名（ADR 0160）：ADR 0147 锁住了「方法与路径命中契约」、ADR 0159 锁住了
   query 参数，但两者在比对前都把路径模板 `{xxx}` 抹成 `{}`，名字从来没人管。契约写
   `/api/subscriptions/{id}/payment-methods`、后端写 `{subscriptionId}`，两边各自自洽、调用都能通，

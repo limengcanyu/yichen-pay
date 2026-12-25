@@ -102,7 +102,9 @@ public class ConsolePlanController {
     /** 归档套餐：归档后不能再建新订阅，已归档再归档是非法迁移（400）。 */
     @PostMapping("/{planId}/archive")
     public PlanDetail archive(
-            @PathVariable String planId, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+            @PathVariable("planId") String planId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
         PlanDetail detail = plans.archivePlan(planId, scope);
         auditRecorder.record(
@@ -113,7 +115,7 @@ public class ConsolePlanController {
     /** 价目历史：版本号倒序，商户用户只能看本商户套餐。 */
     @GetMapping("/{planId}/prices")
     public List<PlanPriceDetail> listPrices(
-            @PathVariable String planId,
+            @PathVariable("planId") String planId,
             @RequestParam(defaultValue = "50") int limit,
             @AuthenticationPrincipal ConsoleUser user) {
         return plans.listPrices(planId, limit, ConsoleSupport.tenantScope(user));
@@ -127,7 +129,7 @@ public class ConsolePlanController {
     @PostMapping("/{planId}/prices")
     @ResponseStatus(HttpStatus.CREATED)
     public PlanDetail addPrice(
-            @PathVariable String planId,
+            @PathVariable("planId") String planId,
             @RequestBody ConsoleViews.AddPlanPriceConsoleRequest request,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
@@ -147,7 +149,7 @@ public class ConsolePlanController {
     /** 迁移批次历史：版本倒序，商户用户只能看本商户套餐。 */
     @GetMapping("/{planId}/price-migrations")
     public List<MigrationBatchView> listMigrations(
-            @PathVariable String planId,
+            @PathVariable("planId") String planId,
             @RequestParam(defaultValue = "20") int limit,
             @AuthenticationPrincipal ConsoleUser user) {
         return migrations.listMigrations(planId, limit, ConsoleSupport.tenantScope(user));
@@ -160,7 +162,7 @@ public class ConsolePlanController {
      */
     @PostMapping("/{planId}/price-migrations")
     public MigrationResult migratePrices(
-            @PathVariable String planId,
+            @PathVariable("planId") String planId,
             @RequestBody ConsoleViews.MigratePlanPriceConsoleRequest request,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {

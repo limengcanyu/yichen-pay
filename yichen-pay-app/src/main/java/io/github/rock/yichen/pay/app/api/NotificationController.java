@@ -19,7 +19,9 @@ public class NotificationController {
 
     @PostMapping("/api/notifications/{provider}")
     public void notify(
-            @PathVariable String provider, @RequestBody String rawBody, @RequestHeader Map<String, String> headers) {
+            @PathVariable("provider") String provider,
+            @RequestBody String rawBody,
+            @RequestHeader Map<String, String> headers) {
         service.handleNotification(provider, rawBody, headers);
     }
 }

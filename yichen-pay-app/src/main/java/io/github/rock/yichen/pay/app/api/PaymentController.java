@@ -38,33 +38,33 @@ public class PaymentController {
         return new IdResponse(id);
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/{orderNo}")
     public PaymentApplicationService.PaymentDetail get(
-            @PathVariable String id,
+            @PathVariable("orderNo") String orderNo,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.queryPayment(merchantId, id);
+        return service.queryPayment(merchantId, orderNo);
     }
 
-    @PostMapping("/{id}/refunds")
+    @PostMapping("/{orderNo}/refunds")
     @ResponseStatus(HttpStatus.CREATED)
     public IdResponse refund(
-            @PathVariable String id,
+            @PathVariable("orderNo") String orderNo,
             @RequestBody RefundRequest request,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         String refundId = service.refund(new PaymentApplicationService.RefundCommand(
                 merchantId,
-                id,
+                orderNo,
                 Money.ofMinor(request.amountMinor(), Currency.getInstance(request.currency())),
                 request.idempotencyKey(),
                 request.reason()));
         return new IdResponse(refundId);
     }
 
-    @PostMapping("/{id}/close")
+    @PostMapping("/{orderNo}/close")
     public PaymentApplicationService.PaymentDetail close(
-            @PathVariable String id,
+            @PathVariable("orderNo") String orderNo,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.closePayment(merchantId, id);
+        return service.closePayment(merchantId, orderNo);
     }
 
     public record CreatePaymentRequest(

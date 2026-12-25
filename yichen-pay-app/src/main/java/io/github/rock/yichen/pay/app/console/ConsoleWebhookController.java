@@ -51,7 +51,7 @@ public class ConsoleWebhookController {
 
     /** 商户 Webhook 配置；secret 不回显，只返回是否已配置。 */
     @GetMapping("/merchants/{merchantId}/webhook")
-    public ConsoleViews.WebhookConfigView getWebhookConfig(@PathVariable String merchantId) {
+    public ConsoleViews.WebhookConfigView getWebhookConfig(@PathVariable("merchantId") String merchantId) {
         requireMerchant(merchantId);
         return webhookConfigRepository
                 .find(merchantId)
@@ -62,7 +62,7 @@ public class ConsoleWebhookController {
     /** 首次配置必须提供密钥；后续更新密钥留空表示沿用原密钥。 */
     @PutMapping("/merchants/{merchantId}/webhook")
     public ConsoleViews.WebhookConfigView updateWebhookConfig(
-            @PathVariable String merchantId,
+            @PathVariable("merchantId") String merchantId,
             @RequestBody ConsoleViews.UpdateWebhookConfigRequest request,
             Authentication authentication) {
         requireMerchant(merchantId);
@@ -132,12 +132,15 @@ public class ConsoleWebhookController {
     }
 
     /** 重新投递 DEAD 事件；商户用户只能重试本商户事件，越权按不存在处理。 */
-    @PostMapping("/webhook/deliveries/{id}/retry")
+    @PostMapping("/webhook/deliveries/{deliveryId}/retry")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void retryWebhookDelivery(
-            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
-        String merchantId = webhookDeliveryRetryService.retry(id, ConsoleSupport.tenantScope(user));
-        auditRecorder.record(authentication, "WEBHOOK_DELIVERY_RETRY", "OUTBOX_EVENT", id, merchantId, "手动重新入队");
+            @PathVariable("deliveryId") String deliveryId,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
+        String merchantId = webhookDeliveryRetryService.retry(deliveryId, ConsoleSupport.tenantScope(user));
+        auditRecorder.record(
+                authentication, "WEBHOOK_DELIVERY_RETRY", "OUTBOX_EVENT", deliveryId, merchantId, "手动重新入队");
     }
 
     private void requireMerchant(String merchantId) {

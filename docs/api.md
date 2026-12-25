@@ -13,9 +13,9 @@ Swagger Editor、Postman 或 Apifox 调试。
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `POST` | `/api/payments` | 创建支付单（按幂等键去重） |
-| `GET` | `/api/payments/{id}` | 查询支付单 |
-| `POST` | `/api/payments/{id}/refunds` | 发起全额或部分退款 |
-| `POST` | `/api/payments/{id}/close` | 关闭未支付的支付单（先渠道后本地，幂等） |
+| `GET` | `/api/payments/{orderNo}` | 查询支付单 |
+| `POST` | `/api/payments/{orderNo}/refunds` | 发起全额或部分退款 |
+| `POST` | `/api/payments/{orderNo}/close` | 关闭未支付的支付单（先渠道后本地，幂等） |
 | `POST` | `/api/notifications/{provider}` | 接收渠道异步通知（适配器验签） |
 | `POST` | `/api/reconciliation/batches?bizDate=YYYY-MM-DD` | 触发日终对账 |
 | `GET` | `/api/reconciliation/batches/{batchId}` | 查询批次明细与差错工单 |
@@ -25,25 +25,25 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/dev/payments/{orderNo}/pay` | 模拟渠道支付成功（仅调试） |
 | `POST` | `/api/subscriptions` | 创建订阅（创建即 `TRIALING`） |
 | `GET` | `/api/subscriptions?customerId=...&limit=50` | 按客户查询订阅 |
-| `GET` | `/api/subscriptions/{id}` | 查询订阅 |
+| `GET` | `/api/subscriptions/{subscriptionId}` | 查询订阅 |
 | `POST` | `/api/subscriptions/from-plan` | 按套餐编码建订阅（金额与账期由套餐推导） |
-| `GET` | `/api/subscriptions/{id}/plan-quote?planId=...` | 换套餐报价（升级补差 / 降级退款 / 期末生效） |
-| `POST` | `/api/subscriptions/{id}/plan` | 换套餐（试用期与升级立即生效，已付降级立即退款，其余期末生效） |
-| `DELETE` | `/api/subscriptions/{id}/plan-change` | 撤销待生效的换套餐（无登记 409） |
-| `POST` | `/api/subscriptions/{id}/activate` | 结束试用，进入 `ACTIVE` |
-| `POST` | `/api/subscriptions/{id}/cancel` | 取消订阅（`ACTIVE` 登记为到期取消） |
-| `POST` | `/api/subscriptions/{id}/invoices` | 按当前账期出账（同账期幂等） |
-| `GET` | `/api/subscriptions/{id}/invoices?limit=50&kind=PERIOD` | 查询订阅账单，可按类型过滤（ADR 0055） |
-| `GET` | `/api/invoices/{id}` | 查询账单 |
-| `POST` | `/api/invoices/{id}/payments` | 为账单创建支付单（在途单复用，返回 201 + `{id}`） |
+| `GET` | `/api/subscriptions/{subscriptionId}/plan-quote?planId=...` | 换套餐报价（升级补差 / 降级退款 / 期末生效） |
+| `POST` | `/api/subscriptions/{subscriptionId}/plan` | 换套餐（试用期与升级立即生效，已付降级立即退款，其余期末生效） |
+| `DELETE` | `/api/subscriptions/{subscriptionId}/plan-change` | 撤销待生效的换套餐（无登记 409） |
+| `POST` | `/api/subscriptions/{subscriptionId}/activate` | 结束试用，进入 `ACTIVE` |
+| `POST` | `/api/subscriptions/{subscriptionId}/cancel` | 取消订阅（`ACTIVE` 登记为到期取消） |
+| `POST` | `/api/subscriptions/{subscriptionId}/invoices` | 按当前账期出账（同账期幂等） |
+| `GET` | `/api/subscriptions/{subscriptionId}/invoices?limit=50&kind=PERIOD` | 查询订阅账单，可按类型过滤（ADR 0055） |
+| `GET` | `/api/invoices/{invoiceId}` | 查询账单 |
+| `POST` | `/api/invoices/{invoiceId}/payments` | 为账单创建支付单（在途单复用，返回 201 + `{id}`） |
 | `POST` | `/api/plans` | 创建套餐（同商户 `code` 唯一，重复 409） |
 | `GET` | `/api/plans?limit=50` | 套餐列表（商户密钥只返回本商户） |
-| `GET` | `/api/plans/{id}` | 查询套餐（含当前在售价目版本） |
-| `POST` | `/api/plans/{id}/prices` | 改价（退役旧版本 + 新版本生效，不动存量订阅） |
-| `GET` | `/api/plans/{id}/prices?limit=50` | 价目历史（版本号倒序） |
+| `GET` | `/api/plans/{planId}` | 查询套餐（含当前在售价目版本） |
+| `POST` | `/api/plans/{planId}/prices` | 改价（退役旧版本 + 新版本生效，不动存量订阅） |
+| `GET` | `/api/plans/{planId}/prices?limit=50` | 价目历史（版本号倒序） |
 | `POST` | `/api/subscriptions/{subscriptionId}/payment-methods` | 绑定支付方式（自动替换旧方法） |
-| `GET` | `/api/subscriptions/{id}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
-| `DELETE` | `/api/payment-methods/{id}` | 解绑支付方式（幂等，204） |
+| `GET` | `/api/subscriptions/{subscriptionId}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
+| `DELETE` | `/api/payment-methods/{paymentMethodId}` | 解绑支付方式（幂等，204） |
 | `GET` | `/api/console/plans?status=&merchantId=` | 控制台查套餐分页（按登录商户切片） |
 | `POST` | `/api/console/plans` | 控制台创建套餐（归属取登录商户，管理员可指定） |
 | `POST` | `/api/console/plans/{planId}/archive` | 控制台归档套餐（已归档再归档 400） |
@@ -51,22 +51,22 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/plans/{planId}/prices` | 控制台改价（退役旧版本、插新版本，写 `PLAN_REPRICE`） |
 | `GET` | `/api/console/plans/{planId}/price-migrations` | 控制台查迁移批次历史（版本倒序，`limit` 默认 20） |
 | `POST` | `/api/console/plans/{planId}/price-migrations` | 控制台迁移存量订阅到新价目（分批、幂等，写 `PLAN_PRICE_MIGRATE`） |
-| `GET` | `/api/console/billing/subscriptions/{id}` | 订阅详情（支付方式脱敏 + 账单统计 + 最近账单与尝试） |
-| `GET` | `/api/console/billing/invoices/{id}` | 账单详情（来源订阅摘要 + 全部扣款尝试） |
+| `GET` | `/api/console/billing/subscriptions/{subscriptionId}` | 订阅详情（支付方式脱敏 + 账单统计 + 最近账单与尝试） |
+| `GET` | `/api/console/billing/invoices/{invoiceId}` | 账单详情（来源订阅摘要 + 全部扣款尝试） |
 | `GET` | `/api/console/billing/invoices/summary?subscriptionId=&merchantId=&kind=` | 账单金额概览（总计 + 按状态、按类型分桶） |
 | `GET` | `/api/console/billing/charge-attempts?status=&invoiceId=` | 控制台查扣款尝试（按登录商户切片，商户只读） |
 | `GET` | `/api/console/billing/charge-attempts/summary` | 扣款停滞概览（按待收账单去重，按原因分桶，五个原因固定返回） |
 | `GET` | `/api/console/billing/ledger-integrity?limit=` | 账本一致性巡检（凭证缺失/不平/金额不符，仅平台管理员） |
 | `GET` | `/api/console/overview` | 运营总览（今日支付/退款、对账积压、账本巡检、Webhook 积压、扣款停滞、三类悬置，七区块一次返回） |
 | `GET` | `/api/console/stats/daily?from=&to=&merchantId=` | 支付与退款按日趋势（空日补 0，日界同对账时区） |
-| `POST` | `/api/console/payments/{id}/close` | 控制台关单（商户自助，写审计 `PAYMENT_CLOSE`） |
+| `POST` | `/api/console/payments/{orderNo}/close` | 控制台关单（商户自助，写审计 `PAYMENT_CLOSE`） |
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
-| `POST` | `/api/console/refunds/{refundId}/replay` | 手动重放卡在处理中的退款（按退款单号幂等，商户自助；等锁超过上限回 409） |
-| `POST` | `/api/console/payments/{paymentId}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
-| `POST` | `/api/console/refunds/{refundId}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
-| `POST` | `/api/console/manual-reviews/{id}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
-| `POST` | `/api/console/manual-reviews/{id}/ledger-entry` | 为「线下已结」的结案补一张凭证 `JE-MANUAL-<单号>`（无请求体，仅平台管理员，写 `MANUAL_ENTRY_POST`；等锁超过上限回 409） |
+| `POST` | `/api/console/refunds/{refundNo}/replay` | 手动重放卡在处理中的退款（按退款单号幂等，商户自助；等锁超过上限回 409） |
+| `POST` | `/api/console/payments/{orderNo}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
+| `POST` | `/api/console/refunds/{refundNo}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
+| `POST` | `/api/console/manual-reviews/{reviewId}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
+| `POST` | `/api/console/manual-reviews/{reviewId}/ledger-entry` | 为「线下已结」的结案补一张凭证 `JE-MANUAL-<单号>`（无请求体，仅平台管理员，写 `MANUAL_ENTRY_POST`；等锁超过上限回 409） |
 | `POST` | `/api/console/ledger/entries/{entryNo}/reverse` | 红冲一张人工补账凭证：写 `JE-REVERSAL-<原凭证号>`（body 只有原因，仅平台管理员，写 `MANUAL_ENTRY_REVERSE`；等锁超过上限回 409） |
 | `GET` | `/api/console/ledger/entries?entryNos=A,B` | 批量取凭证明细，供巡检行展开下钻（逗号分隔、去重后 1–50 张，未知号安静跳过；仅平台管理员，只读不写审计；`entryNos` 必须整体 URL 编码，`#` 是补账重补序号） |
 | `GET` | `/api/console/manual-reviews?targetType=&status=&conclusion=&from=&to=&unbooked=` | 人工结案台账：按结案记录分页，一行带出单据当前状态、撤销信息、`stopsRetry` 与 `hasLedgerEntry`（`status` 指结案是否生效，不是单据状态；`unbooked=true` 只看线下已了结但账上无凭证） |
@@ -89,12 +89,12 @@ Swagger Editor、Postman 或 Apifox 调试。
   账期按套餐的 `periodUnit` / `periodLength` 推进（`MONTH` 按自然月并在月末钳制，锚定日取 `startAt` 的日号），
 试用期从当前时间起算 `trialDays` 天；只有 `ACTIVE` 套餐可用，
   已归档返回 409，`startAt` 省略为当前时间；订阅同时记下价目来源 `plan_price_id`（ADR 0043 / 0046）
-- 改价（`POST /api/plans/{id}/prices`）在一个事务里退役旧价目、插入新版本并同步套餐投影：金额与币种
+- 改价（`POST /api/plans/{planId}/prices`）在一个事务里退役旧价目、插入新版本并同步套餐投影：金额与币种
   校验失败、新价与当前价相同、套餐已归档均 409，金额非正数 400；**续费出账仍按订阅金额快照**，
   改价只影响之后新建的订阅，`effectiveFrom` 仅作记录（ADR 0046）
 - 创建订阅即 `TRIALING`；激活是显式动作，不因 `trialEnd` 到点自动触发
 - 出账按 `(subscriptionId, periodStart)` 幂等，重复调用返回既有账单号；`dueAt` 省略时为账期结束 + 7 天
-- 账单收款：`POST /api/invoices/{id}/payments` 校验账单为 `OPEN`，已有在途支付单（`CREATED` / `PAYING`）
+- 账单收款：`POST /api/invoices/{invoiceId}/payments` 校验账单为 `OPEN`，已有在途支付单（`CREATED` / `PAYING`）
   时直接返回该单号，不重复下单；账单非 `OPEN` 返回 409，账单不存在返回 404
 - 支付成功回调在同一事务内把账单置 `PAID` 并回写支付单号；重复通知幂等，退款不回退账单状态
 - 账单逾期：`InvoiceOverdueJob` 扫描 `OPEN` 且 `due_at <= now` 的账单，把对应 `ACTIVE` 订阅置
@@ -112,11 +112,11 @@ Swagger Editor、Postman 或 Apifox 调试。
   耗尽把 `ACTIVE` 订阅转 `PAST_DUE`
 - 手动重扣：控制台对一条 `FAILED` 尝试重扣一次，要求账单仍 `OPEN`、订阅未 `CANCELED`、有有效支付方式，
   幂等键 `PAY-<账单号>-M<n>`；不重置阶梯，重扣失败后自动任务的序号自然 +1
-- 账单作废：`POST /api/console/billing/invoices/{id}/void` 带 `{"reason": "..."}`（去首尾空白后 1–200 字），
+- 账单作废：`POST /api/console/billing/invoices/{invoiceId}/void` 带 `{"reason": "..."}`（去首尾空白后 1–200 字），
   账单转 `VOID` 并写入 `voidReason`。账单存在在途支付单（`CREATED` / `PAYING`）返回 409，已支付或已作废
   返回 400 —— 回调回写对非 `OPEN` 账单静默跳过，先作废再扣款会让资金与应收脱钩。作废只作用于账单，
   不动订阅与账本，作废后该账单退出逾期与扣款扫描（ADR 0042）
-- 订阅暂停（ADR 0057）：控制台 `POST /api/console/billing/subscriptions/{id}/pause|resume` 暂停与恢复。
+- 订阅暂停（ADR 0057）：控制台 `POST /api/console/billing/subscriptions/{subscriptionId}/pause|resume` 暂停与恢复。
   只有未登记到期取消的 `ACTIVE` 订阅能暂停（`TRIALING` 与到期取消中返回 400），暂停后状态为 `PAUSED`、
   记 `paused_at`，账期冻结、不再自动出账，**也不发起扣款**（ADR 0058 修订了 ADR 0057 的「已出账单照常收」）。
   恢复只接受 `PAUSED`，当前账期按 `max(0, now - paused_at)` 整体平移，不重开当期、不折算、不补出暂停期间账单；
@@ -138,7 +138,7 @@ Swagger Editor、Postman 或 Apifox 调试。
   阶梯长度与扣款任务共用 `parseStages`，解析只有一份。扣款尝试列表与订阅/账单详情的尝试链共用同一组
   select 列（`CHARGE_ATTEMPT_COLUMNS`），新增投影字段不会再漏改详情链
 - 归因到动作（ADR 0061，纯前端）：扣款尝试的操作列按 `stallReason` 给一个主按钮——`PAUSED` 给
-  「恢复订阅」（复用 `POST .../subscriptions/{id}/resume`，商户自助，只影响账期）、`NO_PAYMENT_METHOD` 给
+  「恢复订阅」（复用 `POST .../subscriptions/{subscriptionId}/resume`，商户自助，只影响账期）、`NO_PAYMENT_METHOD` 给
   「去绑卡」（跳订阅详情并带 `?rebind=1` 自动打开换卡对话框，token 仍人工输入）、`EXHAUSTED` 保留「重扣」；
   `RETRY_WAIT` / `IN_FLIGHT` 只给灰字提示，不提供绕过任务节奏的入口。开放 API 无变化
 - 扣款未知单的手动回查（ADR 0116）：`POST /api/console/billing/charge-attempts/{paymentOrderId}/recover`
@@ -166,8 +166,8 @@ Swagger Editor、Postman 或 Apifox 调试。
   那层阈值是「自动机制该不该接手」的界限，这里问的是「动过之后有没有走出去」，所以会掺入刚点完、
   渠道还没回话的单，这是当下快照的固有代价。商户切片沿**单据归属**而不是 `audit_log.merchant_id`
   （管理员操作时后者是空串），平台代商户动过的手在商户视角里也可见
-- 悬置单的人工结案（ADR 0119）：`POST /api/console/payments/{id}/manual-review` 与
-  `POST /api/console/refunds/{refundId}/manual-review` 给单据盖一条结案标记，**不改单据状态**——支付单仍
+- 悬置单的人工结案（ADR 0119）：`POST /api/console/payments/{orderNo}/manual-review` 与
+  `POST /api/console/refunds/{refundNo}/manual-review` 给单据盖一条结案标记，**不改单据状态**——支付单仍
   `PAYING`、退款单仍 `PROCESSING`。这不是保守而是必须：把支付单置失败会释放账单在途名额、把退款单置失败会释放
   支付单的退款额度，两者都会让「本地结论」与渠道事实脱节（ADR 0035 / 0117）。结案只是运营视角的收口记号，
   撤销零成本。前置条件是单据仍在对应跑道的未完成状态，否则 409；重复结案同样 409（`uk_manual_review_active`
@@ -194,7 +194,7 @@ Swagger Editor、Postman 或 Apifox 调试。
   `CHANNEL_CONFIRMED` / `OTHER` 不是终局、收敛靠回写。接口只回答「有没有」，不生成调整凭证——
   补账是人的决定，自动平账等于把一句备注写进账本。
 - 线下已结的补账凭证（ADR 0123）：M80 只让缺口**可见**，撤销结案又语义反了（运营明明处理过），于是
-  补账只能直接写库、绕过所有校验。`POST /api/console/manual-reviews/{id}/ledger-entry` 给出口，
+  补账只能直接写库、绕过所有校验。`POST /api/console/manual-reviews/{reviewId}/ledger-entry` 给出口，
   但约束收紧到不能再紧：只接受 `MANUAL_SETTLED`；**金额、科目、方向全部照抄单据、请求体无参数**
   （支付记借 `1101` / 贷 `2201`，退款相反，与自动记账同一套规则，规则集中在 `PaymentPosting`）；
   凭证号 `JE-MANUAL-<单号>`，与 `JE-PAY-` / `JE-REFUND-` 分开前缀，事后能看出是人补的还是渠道回调写的；
@@ -300,13 +300,13 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 商户待结算净额同样认人工凭证与红冲（ADR 0125）：`2201` 分录按「支付 / 退款 / 出账 / 冲红 / 人工补账 /
   人工红冲」六类归档后取有符号金额求和，人工凭证的归属靠 join 业务表命中判断（不看单号前缀），
   红冲靠借贷方向自然相抵。漏掉人工凭证会让商户净额比账本少一笔
-- 退款单详情（ADR 0065）：`GET /api/console/refunds/{id}` 返回退款本体、来源支付单摘要（金额、累计退款、
+- 退款单详情（ADR 0065）：`GET /api/console/refunds/{refundNo}` 返回退款本体、来源支付单摘要（金额、累计退款、
   可退余额、状态、渠道与渠道交易号）与凭证摘要（凭证号 `JE-REFUND-<退款单号>`、发生时间、借贷合计）。
   退款单没有 `merchant_id`，商户归属沿 `payment_order_id` 继承，越权与不存在统一 404；
   `ledger` 为 `null` 只表示「未入账」——只有退款成功才记账，处理中与失败本来就没有凭证，
   该不该有凭证由账本一致性巡检统一判定，详情不做判定。凭证号前缀与记账端共用
   `PaymentPosting` 的常量，巡检 SQL 改用参数绑定同一个前缀
-- 退款卡单的手动重放（ADR 0117）：`POST /api/console/refunds/{refundId}/replay`。退款走两阶段，阶段一落
+- 退款卡单的手动重放（ADR 0117）：`POST /api/console/refunds/{refundNo}/replay`。退款走两阶段，阶段一落
   `PROCESSING` 就提交，卡在这一状态只能等 `RefundRecoveryJob` 每分钟重放；这个端点让运营现在就能催一次。
   与补偿任务共用执行路径（按原退款单号构造 `RefundRequest` → 渠道 → `completeRefund`），**按退款单号幂等，
   不会退两次钱**，所以对商户开放，越权与不存在统一 404（先按 `findRefundDetail` 查单）。`outcome` 四态：
@@ -315,7 +315,7 @@ Swagger Editor、Postman 或 Apifox 调试。
   `STILL_PROCESSING` 与 `FAILED` 必须分开：前者是渠道还没给话，后者不能再换个方式退。
   重复点击靠 `doCompleteRefund` 的终态守卫收敛，不会多记账、不多出凭证；写审计 `REFUND_REPLAY`，
   指标 `yichen.refund.manual_replay{outcome}`（`STILL_PROCESSING` 长期占多数说明渠道本身不稳）
-- 支付详情带退款记录（ADR 0066）：`GET /api/console/payments/{id}` 在原有支付本体字段之外追加
+- 支付详情带退款记录（ADR 0066）：`GET /api/console/payments/{orderNo}` 在原有支付本体字段之外追加
   `refunds`，是**向后兼容的扩展**（契约里 `ConsolePaymentDetail` = `ConsolePayment` + `refunds`）。
   只返回本支付单的退款，按创建时间倒序，最多 200 条；无退款时是空数组而不是 `null`。
   退款行与退款列表共用同一份 SQL 投影，加字段不会只改一处。空态分两种：累计退款为 0 是「还没退过款」，
@@ -431,7 +431,7 @@ Swagger Editor、Postman 或 Apifox 调试。
   列表**不设跨度上限**（分页已限返回量，限制跨度反而挡住按月翻查）。退款按退款自身的创建日归日，
   不跟着支付日。控制台把区间读成锁定标签（单日只显示一天），关闭时只清日期这一项并保留 `paymentId` 等
   其它锁定；趋势柱本身是入口：点实收柱进当天支付列表、点退款柱进当天退款列表，没有数据的那天不可点
-- 控制台写操作：`POST /api/console/billing/subscriptions/{id}/cancel|activate|invoices` 分别取消订阅、
+- 控制台写操作：`POST /api/console/billing/subscriptions/{subscriptionId}/cancel|activate|invoices` 分别取消订阅、
   结束试用与按当前账期手动出账，三者都只要求登录、商户用户只能操作本商户订阅（越权与不存在统一 404），
   且都不扣款。取消语义完全交给聚合：`ACTIVE` 只登记到期取消（订阅仍 `ACTIVE`、`cancelAtPeriodEnd=true`），
   `TRIALING` 与 `PAST_DUE` 立即转 `CANCELED`；对非试用订阅调 `activate` 是非法迁移，返回 400。
@@ -439,9 +439,9 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 控制台列表：`GET /api/console/billing/subscriptions` 与 `GET /api/console/billing/invoices` 只读返回
   订阅与账单分页，商户用户只能看到本商户数据，平台管理员默认全平台、可传 `merchantId` 收窄
   （ADR 0040）。账单的商户与客户沿 `subscription_id` 继承，`invoice` 表不冗余这两列
-- 控制台详情：`GET /api/console/billing/subscriptions/{id}` 一次返回订阅本体、当前支付方式（脱敏，
+- 控制台详情：`GET /api/console/billing/subscriptions/{subscriptionId}` 一次返回订阅本体、当前支付方式（脱敏，
   不含 token）、账单统计（总数 / 待支付 / 已支付 / 已作废 / 失败扣款数）与最近 5 张账单、最近 5 次扣款尝试；
-  `GET /api/console/billing/invoices/{id}` 返回账单本体（含 `issuedAt` / `paidAt` / `voidReason` /
+  `GET /api/console/billing/invoices/{invoiceId}` 返回账单本体（含 `issuedAt` / `paidAt` / `voidReason` /
   `paymentOrderId`）、来源订阅摘要与该账单**全部**扣款尝试（按时间正序、带尝试序号）。两个接口都按登录
   商户切片，越权与不存在统一 404，只读不写审计；需要全量片段时用列表接口带 `subscriptionId` /
   `invoiceId` 过滤（ADR 0045）
@@ -458,27 +458,27 @@ Swagger Editor、Postman 或 Apifox 调试。
   同一事务内吊销旧的 `ACTIVE`（绑定即替换），`provider` 必须是已注册渠道（404 之外唯一的前置校验，
   不合法返回 400）；响应为脱敏 `SubscriptionPaymentMethod`，**永不返回 token**；写审计
   `PAYMENT_METHOD_BIND`（detail 只记渠道与 `brand **** last4`）。控制台不提供解绑，解绑仍走开放 API
-  `DELETE /api/payment-methods/{id}`；商户用户只能给本商户订阅换卡，越权与不存在统一 404
+  `DELETE /api/payment-methods/{paymentMethodId}`；商户用户只能给本商户订阅换卡，越权与不存在统一 404
 - 控制台换套餐（ADR 0051）：`POST /api/console/billing/subscriptions/{subscriptionId}/plan`，body
   `{planId}`。与开放 API 同一用例：`TRIALING` 立即替换 `planCode` / 金额 / 价目并清空待生效登记，
   试用到期按新金额出账；`ACTIVE` 只登记待生效（`pendingPlanCode` / `pendingAmountMinor` /
   `pendingEffectiveAt`），到当前账期结束后由计费任务切换并按新金额出账，**不折算、不退款、不重开账单**；
   `PAST_DUE` / `CANCELED`、归档套餐、缺在售价目、币种不一致、与当前套餐等价均 409。目标金额取套餐
   在售价目快照；目标套餐必须与订阅同商户，商户用户越权与不存在统一 404；写审计
-- 撤销待生效（ADR 0053）：`DELETE /api/subscriptions/{id}/plan-change` 与控制台
+- 撤销待生效（ADR 0053）：`DELETE /api/subscriptions/{subscriptionId}/plan-change` 与控制台
   `DELETE /api/console/billing/subscriptions/{subscriptionId}/plan-change` 清空
   `pendingPlanCode` / `pendingAmountMinor` / `pendingEffectiveAt`，套餐、金额、账期都不变，不产生账单与退款；
   没有待生效登记（或状态不允许）返回 409，让前端把它当「状态已变化」处理；控制台写审计
   `SUBSCRIPTION_PLAN_CHANGE_CANCEL`
-- 换套餐报价（ADR 0052）：`GET /api/subscriptions/{id}/plan-quote?planId=...` 与控制台
+- 换套餐报价（ADR 0052）：`GET /api/subscriptions/{subscriptionId}/plan-quote?planId=...` 与控制台
   `GET /api/console/billing/subscriptions/{subscriptionId}/plan-quote?planId=...` 共用同一段按秒折算，
   返回 `effective`（`NOW` / `NOW_REFUND` / `NEXT_PERIOD`）、`currentAmountMinor`、`newAmountMinor`、
   `prorationAmountMinor`、`refundAmountMinor`、`currency`、`effectiveAt`；新价更高返回 `NOW` 与补差，
   降级且当期账单已支付返回 `NOW_REFUND` 与应退金额，降级但账单未支付与等价返回 `NEXT_PERIOD` 且两个金额都为 0。升级执行时按同一金额生成独立补差账单（`kind=PRORATION`，账期
   `[变更时刻, 当前账期结束)`，`dueAt` 为变更时刻交给自动扣款），补差为 0 时不落账单但套餐照常切换；
-  `GET /api/subscriptions/{id}/invoices` 与控制台账单列表、详情均带 `kind` 区分正常账期账单与补差账单
+  `GET /api/subscriptions/{subscriptionId}/invoices` 与控制台账单列表、详情均带 `kind` 区分正常账期账单与补差账单
   `SUBSCRIPTION_PLAN_CHANGE`
-- 账单按类型过滤（ADR 0055）：开放 API `GET /api/subscriptions/{id}/invoices?kind=PERIOD|PRORATION`
+- 账单按类型过滤（ADR 0055）：开放 API `GET /api/subscriptions/{subscriptionId}/invoices?kind=PERIOD|PRORATION`
   与控制台 `GET /api/console/billing/invoices?kind=` 都支持可选 `kind`，不传即不过滤；过滤在查询层
   （端口 `InvoiceRepository.findBySubscriptionId(subscriptionId, kind, limit)`，JDBC 下推到 SQL），
   不是前端过滤，`limit` 在过滤之后生效；非法枚举值由框架转 400。控制台账单页新增「类型」列与筛选。
@@ -565,7 +565,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 
 ## 关单（ADR 0083）
 
-`POST /api/payments/{id}/close` 把放弃支付的单收敛到 `CLOSED`：
+`POST /api/payments/{orderNo}/close` 把放弃支付的单收敛到 `CLOSED`：
 
 - 只处理 `CREATED` / `PAYING`；`FAILED` / `CLOSED` 幂等返回当前单；已支付或退款中返回 409，应走退款
 - 顺序是**先渠道、后本地**：渠道取消成功才落本地 `CLOSED`；渠道拒绝取消返回 409，本地保持原状；
@@ -573,7 +573,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 - `CREATED` 且无渠道交易号时直接本地关闭，不调渠道
 - 关单成功后迟到的成功通知**不会让单据复活**，只记 WARN 与 `yichen_payments_late_callbacks_total`；
   资金差异由对账 `CHANNEL_ONLY` 暴露，走工单处置
-- 控制台入口 `POST /api/console/payments/{id}/close`（ADR 0084）走同一用例，商户可关本商户的单，
+- 控制台入口 `POST /api/console/payments/{orderNo}/close`（ADR 0084）走同一用例，商户可关本商户的单，
   每次动作写审计 `PAYMENT_CLOSE`；支付列表只在 `CREATED` / `PAYING` 行显示「关单」
 
 ## 契约与前端调用的守卫（ADR 0142 / ADR 0147）
@@ -597,5 +597,5 @@ python3 scripts/check_console_api_paths.py
 - 先扫到再说合规：「一个都没扫到」「一个都没解析到」「有路径但一个方法都没解析到」直接 FAIL，
   防止正则被写坏后全量静默通过，也防止解析器的锅被报成前端方法不匹配
 - 方法不匹配单独报：「路径存在，但契约里只声明了 GET」——同一路径 GET/POST 成对出现时（`/api/console/plans`、
-  `.../plans/{id}/prices`、`.../settlements`），把写当成读不是「换个接口」而是权限与审计都变
+  `.../plans/{planId}/prices`、`.../settlements`），把写当成读不是「换个接口」而是权限与审计都变
 - 不查语义：调用改成另一个真实存在、方法也正确的接口仍会通过（存在性归脚本，选哪个接口归代码评审）

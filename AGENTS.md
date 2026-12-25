@@ -148,6 +148,7 @@
 | M110 | 控制台菜单、路由门禁与后端角色三方一致 | ✅ 已完成（M110 ADR 0158） |
 | M111 | GET query 参数在契约、后端、前端三方一致 | ✅ 已完成（M111 ADR 0159） |
 | M112 | 路径变量在契约与后端同名同序 | ✅ 已完成（M112 ADR 0160） |
+| M113 | 路径变量按业务对象命名、`@PathVariable` 显式绑定 | ✅ 已完成（M113 ADR 0161） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -980,6 +981,30 @@ M8-M19 摘要：
   （79 方法 / 79 个 `@PathVariable` / 79 个带变量的契约操作）。四段反向验证全红（改 `@PathVariable`
   变量名、模板多一个变量、契约改回 `{id}`、删掉 `in: path` 声明），契约改动后 `OpenApiContractTest`
   仍通过；十七脚本变十八个
+- M113 路径变量按业务对象命名、`@PathVariable` 显式绑定（ADR 0161）：ADR 0160 守住了「名字一致」，但当时
+  明确只做了一半，留下两个具体问题。**其一，`{id}` 没有信息量**：契约里 `{id}` 出现 30 次，覆盖支付单、
+  退款单、订阅、账单、套餐、API Key、Webhook 投递、人工结案标记等十种对象，读契约的人只能靠「路径前面是
+  `/payments`」反推；ADR 0160 的 R2 对此无能为力——两边都叫 `id` 时它判定一致，这正是 30 处 `{id}`
+  长期存活的原因。**其二，79 处 `@PathVariable` 全是无参写法**，绑定靠「Java 编译参数名 == 路径模板变量名」，
+  而这条链路只依赖 `maven.compiler.parameters=true` 一个开关，谁关掉它或换一套不带 `-parameters` 的增量编译，
+  Spring 启动照旧成功，直到第一个请求才抛 `Name for argument of type [java.lang.String] not specified`。
+  做法：**只改模板变量名、不动 URL 形状**（路径段数与字面量一个不动，客户端零感知），29 个方法按 10 种业务
+  对象改名 —— `orderNo`（`/api/payments/…`、`/api/console/payments/…`）、`refundNo`（`/api/console/refunds/…`）、
+  `invoiceId`、`subscriptionId`、`planId`、`paymentMethodId`、`keyId`、`deliveryId`、`reviewId`；
+  `components/parameters` 两个复用定义同步（`PaymentId.name` `id → orderNo`，7 处引用；`RefundId.name`
+  `id → refundNo`，3 处）。79 个 `@PathVariable` 改显式命名 `@PathVariable("x")`，绑定不再读编译期参数名
+  元数据，改名也从「两处必须同时改对」变成「一处改错 R1 立即报红」。`scripts/check_path_variables.py`
+  从三段变四段，新增 **R4：契约路径变量命中黑名单 `{id}` 即红** —— 这条不是重复而是必要补充，R2 只管
+  「两边一致」，没有 R4 下一个新端点会顺手写 `{id}`，一年后回到原点。关键取舍：**不改前端**——
+  `console.ts` 里 `` `/payments/${encodeURIComponent(id)}` `` 的 `id` 是函数形参、不是路径模板变量，
+  与契约变量名无绑定关系，102 处控制台调用零改动、ADR 0147 脚本照旧全绿（两侧都归一化成 `{}`）；
+  **测试 / e2e / SDK 零改动**——它们拼的是 URL 字面量，形状没变，736 例一次通过；`docs/api.md` 按契约
+  原文归一化回查对齐而非按前缀套模板，顺带修掉 46 处文档与契约不符的写法；响应体字段 `IdResponse.id`
+  与 `revoked.id()` 这类 record 访问器不动。踩到的坑：`\bid\b` 会误伤 `revoked.id()`（`.` 与 `id` 之间
+  仍有词边界），被改成 `revoked.reviewId()` 后编译报「找不到符号 reviewId()」，一处即止 —— 机械替换后必须
+  立刻编译，顺序是「先编译，再看脚本绿不绿」。存量终态：79 个方法 / 79 个 `@PathVariable` 逐一对应，
+  契约 79 个路径变量同名同序、全部声明 `in: path`、无一叫 `{id}`；四段反向验证全红（R4 单独构造
+  「两边一致但都叫 `{id}`」的场景，仅 R4 红，证明它独立生效）；脚本仍十八条
 - M111 GET 的 query 参数三方一致（ADR 0159）：ADR 0152 只守住写操作的请求体，GET 的过滤条件走
   query 参数、一直没人比——同一个过滤条件写在契约的 `parameters`（对 SDK 与第三方的承诺）、后端
   `@RequestParam`（真被读取的名字、是否必填、有没有默认值）、前端 `http.get` 的 `params` 键（真发出去的

@@ -51,12 +51,12 @@ public class PlanController {
         return new IdResponse(id);
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/{planId}")
     public PlanDetail get(
-            @PathVariable String id,
+            @PathVariable("planId") String planId,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.queryPlan(id, ApiMerchantScope.of(merchantKey, merchantId));
+        return service.queryPlan(planId, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     @GetMapping
@@ -72,27 +72,27 @@ public class PlanController {
      * <p>
      * {@code effectiveFrom} 可省略，只作记录，不影响已有订阅的续费金额。
      */
-    @PostMapping("/{id}/prices")
+    @PostMapping("/{planId}/prices")
     @ResponseStatus(HttpStatus.CREATED)
     public PlanDetail addPrice(
-            @PathVariable String id,
+            @PathVariable("planId") String planId,
             @RequestBody AddPriceRequest request,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         return service.addPrice(
-                id,
+                planId,
                 new AddPriceCommand(request.amountMinor(), request.currency(), request.effectiveFrom()),
                 ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     /** 价目历史，版本号倒序。 */
-    @GetMapping("/{id}/prices")
+    @GetMapping("/{planId}/prices")
     public List<PlanPriceDetail> listPrices(
-            @PathVariable String id,
+            @PathVariable("planId") String planId,
             @RequestParam(defaultValue = "50") int limit,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.listPrices(id, limit, ApiMerchantScope.of(merchantKey, merchantId));
+        return service.listPrices(planId, limit, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     /**

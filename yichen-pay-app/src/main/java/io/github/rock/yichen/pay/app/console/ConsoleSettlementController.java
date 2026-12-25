@@ -70,7 +70,7 @@ public class ConsoleSettlementController {
     /** 批次详情：批次头 + 逐凭证明细。 */
     @GetMapping("/settlements/{batchId}")
     public ConsoleViews.SettlementDetailView detail(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("batchId") String batchId) {
         return toDetail(settlements.detail(batchId, ConsoleSupport.tenantScope(user)));
     }
 
@@ -106,7 +106,9 @@ public class ConsoleSettlementController {
     /** 确认这批数：{@code DRAFT → CONFIRMED}。确认后该批次才允许进入出账（M62-2）。 */
     @PostMapping("/settlements/{batchId}/confirm")
     public ConsoleViews.SettlementView confirm(
-            @AuthenticationPrincipal ConsoleUser user, Authentication authentication, @PathVariable String batchId) {
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication,
+            @PathVariable("batchId") String batchId) {
         SettlementBatch batch = settlements.confirm(batchId, ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication,
@@ -126,7 +128,9 @@ public class ConsoleSettlementController {
      */
     @PostMapping("/settlements/{batchId}/settle")
     public ConsoleViews.SettlementView settle(
-            @AuthenticationPrincipal ConsoleUser user, Authentication authentication, @PathVariable String batchId) {
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication,
+            @PathVariable("batchId") String batchId) {
         SettlementBatch batch = settlements.settle(batchId, ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication,
@@ -149,7 +153,7 @@ public class ConsoleSettlementController {
     public ConsoleViews.SettlementView reverse(
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication,
-            @PathVariable String batchId,
+            @PathVariable("batchId") String batchId,
             @RequestBody(required = false) ConsoleViews.ReverseSettlementRequest request) {
         SettlementBatch batch = settlements.reverse(
                 batchId, request == null ? null : request.reason(), ConsoleSupport.tenantScope(user));
@@ -170,7 +174,7 @@ public class ConsoleSettlementController {
     public ConsoleViews.SettlementView voidBatch(
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication,
-            @PathVariable String batchId,
+            @PathVariable("batchId") String batchId,
             @RequestBody ConsoleViews.VoidSettlementRequest request) {
         SettlementBatch batch = settlements.voidBatch(
                 batchId, request == null ? null : request.reason(), ConsoleSupport.tenantScope(user));

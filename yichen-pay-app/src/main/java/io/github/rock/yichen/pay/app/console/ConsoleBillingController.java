@@ -157,7 +157,7 @@ public class ConsoleBillingController {
     /** 订阅详情：本体 + 当前支付方式 + 账单统计 + 最近账单与扣款尝试；越权与不存在统一 404（ADR 0045）。 */
     @GetMapping("/billing/subscriptions/{subscriptionId}")
     public ConsoleViews.SubscriptionDetailView getSubscription(
-            @PathVariable String subscriptionId, @AuthenticationPrincipal ConsoleUser user) {
+            @PathVariable("subscriptionId") String subscriptionId, @AuthenticationPrincipal ConsoleUser user) {
         return queryRepository
                 .findSubscriptionDetail(subscriptionId, ConsoleSupport.tenantScope(user))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "订阅不存在"));
@@ -183,7 +183,7 @@ public class ConsoleBillingController {
     /** 账单详情：本体 + 来源订阅摘要 + 该账单全部扣款尝试；越权与不存在统一 404（ADR 0045）。 */
     @GetMapping("/billing/invoices/{invoiceId}")
     public ConsoleViews.InvoiceDetailView getInvoice(
-            @PathVariable String invoiceId, @AuthenticationPrincipal ConsoleUser user) {
+            @PathVariable("invoiceId") String invoiceId, @AuthenticationPrincipal ConsoleUser user) {
         return queryRepository
                 .findInvoiceDetail(invoiceId, ConsoleSupport.tenantScope(user))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "账单不存在"));
@@ -195,7 +195,7 @@ public class ConsoleBillingController {
      */
     @PostMapping("/billing/subscriptions/{subscriptionId}/cancel")
     public SubscriptionDetail cancelSubscription(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
@@ -214,7 +214,7 @@ public class ConsoleBillingController {
     /** 结束试用进入正常计费；重复激活对非试用订阅是非法迁移，返回 400。 */
     @PostMapping("/billing/subscriptions/{subscriptionId}/activate")
     public SubscriptionDetail activateSubscription(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
@@ -230,7 +230,7 @@ public class ConsoleBillingController {
      */
     @PostMapping("/billing/subscriptions/{subscriptionId}/pause")
     public SubscriptionDetail pauseSubscription(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
@@ -249,7 +249,7 @@ public class ConsoleBillingController {
     /** 恢复订阅：按暂停时长顺延账期，只允许 {@code PAUSED}（ADR 0057）。 */
     @PostMapping("/billing/subscriptions/{subscriptionId}/resume")
     public SubscriptionDetail resumeSubscription(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
@@ -268,7 +268,7 @@ public class ConsoleBillingController {
     /** 按订阅当前账期手动出账；同账期重复调用返回既有账单，不产生第二张。 */
     @PostMapping("/billing/subscriptions/{subscriptionId}/invoices")
     public InvoiceDetail issueInvoice(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
@@ -290,7 +290,7 @@ public class ConsoleBillingController {
      */
     @PostMapping("/billing/subscriptions/{subscriptionId}/payment-method")
     public PaymentMethodDetail bindPaymentMethod(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @RequestBody ConsoleViews.BindPaymentMethodRequest request,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
@@ -320,7 +320,7 @@ public class ConsoleBillingController {
     /** 撤销待生效的换套餐登记：没有登记时 409，不产生账单与退款（ADR 0053）。 */
     @DeleteMapping("/billing/subscriptions/{subscriptionId}/plan-change")
     public SubscriptionDetail cancelPendingPlanChange(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
@@ -338,7 +338,7 @@ public class ConsoleBillingController {
     /** 换套餐报价：升级返回立即生效与补差金额，降级返回下一账期生效（ADR 0052）。 */
     @GetMapping("/billing/subscriptions/{subscriptionId}/plan-quote")
     public SubscriptionApplicationService.PlanChangeQuote quotePlanChange(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @RequestParam String planId,
             @AuthenticationPrincipal ConsoleUser user) {
         return subscriptions.quotePlanChange(subscriptionId, planId, ConsoleSupport.tenantScope(user));
@@ -350,7 +350,7 @@ public class ConsoleBillingController {
      */
     @PostMapping("/billing/subscriptions/{subscriptionId}/plan")
     public SubscriptionDetail changePlan(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @RequestBody ConsoleViews.ChangePlanRequest request,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
@@ -373,7 +373,7 @@ public class ConsoleBillingController {
     /** 作废账单：需填原因，存在在途支付单时拒绝；已支付与已作废不可再作废（ADR 0042）。 */
     @PostMapping("/billing/invoices/{invoiceId}/void")
     public InvoiceDetail voidInvoice(
-            @PathVariable String invoiceId,
+            @PathVariable("invoiceId") String invoiceId,
             @RequestBody ConsoleViews.VoidInvoiceRequest request,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
@@ -392,7 +392,7 @@ public class ConsoleBillingController {
      */
     @PostMapping("/billing/charge-attempts/{paymentOrderId}/recover")
     public ConsoleViews.ChargeRecoverResult recoverChargeAttempt(
-            @PathVariable String paymentOrderId,
+            @PathVariable("paymentOrderId") String paymentOrderId,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
@@ -416,7 +416,7 @@ public class ConsoleBillingController {
     /** 对失败的扣款尝试立即重扣一次，返回新支付单号与状态。 */
     @PostMapping("/billing/charge-attempts/{paymentOrderId}/retry")
     public ConsoleViews.ChargeRetryResponse retryChargeAttempt(
-            @PathVariable String paymentOrderId, Authentication authentication) {
+            @PathVariable("paymentOrderId") String paymentOrderId, Authentication authentication) {
         ChargeAttemptRetryService.RetryResult result = retryService.retry(paymentOrderId);
         auditRecorder.record(
                 authentication,

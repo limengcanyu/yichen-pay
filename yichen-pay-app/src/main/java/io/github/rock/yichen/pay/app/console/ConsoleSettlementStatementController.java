@@ -46,7 +46,9 @@ public class ConsoleSettlementStatementController {
     @PostMapping("/settlements/{batchId}/statements")
     @ResponseStatus(HttpStatus.CREATED)
     public ConsoleViews.SettlementStatementDetailView generate(
-            @AuthenticationPrincipal ConsoleUser user, Authentication authentication, @PathVariable String batchId) {
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication,
+            @PathVariable("batchId") String batchId) {
         SettlementStatement.Detail created = statements.generate(
                 batchId, authentication == null ? null : authentication.getName(), ConsoleSupport.tenantScope(user));
         SettlementStatement statement = created.statement();
@@ -65,7 +67,7 @@ public class ConsoleSettlementStatementController {
     @GetMapping("/settlements/{batchId}/statements")
     public List<ConsoleViews.SettlementStatementView> list(
             @AuthenticationPrincipal ConsoleUser user,
-            @PathVariable String batchId,
+            @PathVariable("batchId") String batchId,
             @RequestParam(defaultValue = "20") int limit) {
         return statements.list(batchId, ConsoleSupport.tenantScope(user), limit).stream()
                 .map(this::toView)
@@ -75,14 +77,14 @@ public class ConsoleSettlementStatementController {
     /** 对账单详情：快照头 + 明细。 */
     @GetMapping("/statements/{statementId}")
     public ConsoleViews.SettlementStatementDetailView detail(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String statementId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("statementId") String statementId) {
         return toDetail(statements.detail(statementId, ConsoleSupport.tenantScope(user)));
     }
 
     /** 导出 CSV：一行一条明细，元信息逐行冗余，任何一行都能独立解释自己（ADR 0096 决策 3）。 */
     @GetMapping("/statements/{statementId}/export.csv")
     public ResponseEntity<byte[]> exportCsv(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String statementId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("statementId") String statementId) {
         SettlementStatement.Detail detail = statements.detail(statementId, ConsoleSupport.tenantScope(user));
         String filename = "settlement-statement-" + statementId + ".csv";
         return ResponseEntity.ok()

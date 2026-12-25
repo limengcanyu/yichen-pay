@@ -58,7 +58,7 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '502':
           $ref: '#/components/responses/ChannelError'
-  /api/payments/{id}:
+  /api/payments/{orderNo}:
     get:
       tags: [支付]
       summary: 查询支付单
@@ -74,7 +74,7 @@ paths:
                 $ref: '#/components/schemas/PaymentDetail'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/payments/{id}/refunds:
+  /api/payments/{orderNo}/refunds:
     post:
       tags: [支付]
       summary: 发起退款
@@ -109,7 +109,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '502':
           $ref: '#/components/responses/ChannelError'
-  /api/payments/{id}/close:
+  /api/payments/{orderNo}/close:
     post:
       tags: [支付]
       summary: 关闭未支付的支付单
@@ -456,7 +456,7 @@ paths:
                 $ref: '#/components/schemas/PaymentPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/console/payments/{id}:
+  /api/console/payments/{orderNo}:
     get:
       tags: [控制台]
       summary: 查询支付单详情
@@ -480,12 +480,12 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/console/payments/{id}/close:
+  /api/console/payments/{orderNo}/close:
     post:
       tags: [控制台]
       summary: 关闭未支付的支付单
       description: |
-        与开放 API `POST /api/payments/{id}/close` 同一用例（ADR 0083）：先在渠道侧取消，成功后才落本地
+        与开放 API `POST /api/payments/{orderNo}/close` 同一用例（ADR 0083）：先在渠道侧取消，成功后才落本地
         `CLOSED`；`FAILED` / `CLOSED` 幂等返回，已支付与退款中返回 409。关单不动钱，商户用户可关本商户的单，
         越权与不存在统一 404。每次动作写审计 `PAYMENT_CLOSE`。
       operationId: consoleClosePayment
@@ -532,7 +532,7 @@ paths:
                 $ref: '#/components/schemas/StalledPaymentSummary'
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/console/payments/{id}/recover:
+  /api/console/payments/{orderNo}/recover:
     post:
       tags: [控制台]
       summary: 手动回查悬置支付单
@@ -744,7 +744,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /api/console/api-keys/{id}/revoke:
+  /api/console/api-keys/{keyId}/revoke:
     post:
       tags: [控制台]
       summary: 吊销商户 API Key
@@ -753,7 +753,7 @@ paths:
       security:
         - ConsoleSession: []
       parameters:
-        - name: id
+        - name: keyId
           in: path
           required: true
           schema: {type: string}
@@ -792,7 +792,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /api/console/api-keys/{id}/rotate:
+  /api/console/api-keys/{keyId}/rotate:
     post:
       tags: [控制台]
       summary: 轮换商户 API Key
@@ -801,7 +801,7 @@ paths:
       security:
         - ConsoleSession: []
       parameters:
-        - name: id
+        - name: keyId
           in: path
           required: true
           schema: {type: string}
@@ -942,7 +942,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /api/console/webhook/deliveries/{id}/retry:
+  /api/console/webhook/deliveries/{deliveryId}/retry:
     post:
       tags: [控制台]
       summary: 重新投递失败的 Webhook 事件
@@ -951,7 +951,7 @@ paths:
       security:
         - ConsoleSession: []
       parameters:
-        - name: id
+        - name: deliveryId
           in: path
           required: true
           schema: {type: string}
@@ -1511,7 +1511,7 @@ paths:
         绑定新的支付方式，同一事务内吊销旧的 `ACTIVE`，部分唯一索引保证同订阅只有一个有效方法。
         平台不接触卡号：`token` 必须由渠道侧（渠道 SDK 或渠道后台）签发。响应只回脱敏信息，永不返回
         token；写 `PAYMENT_METHOD_BIND` 审计。只绑定不解绑，解绑仍走开放 API
-        `DELETE /api/payment-methods/{id}`（ADR 0048）。
+        `DELETE /api/payment-methods/{paymentMethodId}`（ADR 0048）。
       operationId: consoleBindPaymentMethod
       security:
         - ConsoleSession: []
@@ -2211,7 +2211,7 @@ paths:
                 $ref: '#/components/schemas/RefundPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/console/refunds/{id}:
+  /api/console/refunds/{refundNo}:
     get:
       tags: [控制台]
       summary: 查询退款单详情
@@ -2236,7 +2236,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/console/payments/{id}/manual-review:
+  /api/console/payments/{orderNo}/manual-review:
     post:
       tags: [控制台]
       summary: 给悬置支付单盖「已核对」
@@ -2280,7 +2280,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /api/console/refunds/{id}/manual-review:
+  /api/console/refunds/{refundNo}/manual-review:
     post:
       tags: [控制台]
       summary: 给卡在处理中的退款盖「已核对」
@@ -2521,7 +2521,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: 不是人工补账凭证（自动凭证不可冲）/ 该凭证已红冲
-  /api/console/manual-reviews/{id}/ledger-entry:
+  /api/console/manual-reviews/{reviewId}/ledger-entry:
     post:
       tags: [控制台]
       summary: 为线下已结的结案补一张记账凭证
@@ -2542,7 +2542,7 @@ paths:
       security:
         - ConsoleSession: []
       parameters:
-        - name: id
+        - name: reviewId
           in: path
           required: true
           description: 结案标记主键（不是单据号）
@@ -2563,7 +2563,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: 结案已撤销 / 结论不是 `MANUAL_SETTLED` / 账上已有凭证 / 单据金额为 0
-  /api/console/manual-reviews/{id}/revoke:
+  /api/console/manual-reviews/{reviewId}/revoke:
     post:
       tags: [控制台]
       summary: 撤销一条人工结案标记
@@ -2575,7 +2575,7 @@ paths:
       security:
         - ConsoleSession: []
       parameters:
-        - name: id
+        - name: reviewId
           in: path
           required: true
           description: 结案标记主键（结案响应里的 `id`）
@@ -2610,7 +2610,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /api/console/refunds/{id}/replay:
+  /api/console/refunds/{refundNo}/replay:
     post:
       tags: [控制台]
       summary: 手动重放卡在处理中的退款
@@ -3006,7 +3006,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /api/invoices/{id}/payments:
+  /api/invoices/{invoiceId}/payments:
     post:
       tags: [订阅]
       summary: 为账单创建支付单
@@ -3016,7 +3016,7 @@ paths:
       operationId: createInvoicePayment
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: invoiceId
           in: path
           required: true
           schema: {type: string}
@@ -3095,7 +3095,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/payment-methods/{id}:
+  /api/payment-methods/{paymentMethodId}:
     delete:
       tags: [订阅]
       summary: 解绑支付方式
@@ -3103,7 +3103,7 @@ paths:
       operationId: revokePaymentMethod
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: paymentMethodId
           in: path
           required: true
           schema: {type: string}
@@ -3164,7 +3164,7 @@ paths:
                   $ref: '#/components/schemas/PlanDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/plans/{id}:
+  /api/plans/{planId}:
     get:
       tags: [套餐]
       summary: 查询套餐
@@ -3172,7 +3172,7 @@ paths:
       operationId: getPlan
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: planId
           in: path
           required: true
           schema: {type: string}
@@ -3187,7 +3187,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/plans/{id}/prices:
+  /api/plans/{planId}/prices:
     post:
       tags: [套餐]
       summary: 改价（写入新价目版本）
@@ -3199,7 +3199,7 @@ paths:
       operationId: addPlanPrice
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: planId
           in: path
           required: true
           schema: {type: string}
@@ -3231,7 +3231,7 @@ paths:
       operationId: listPlanPrices
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: planId
           in: path
           required: true
           schema: {type: string}
@@ -3338,7 +3338,7 @@ paths:
                   $ref: '#/components/schemas/SubscriptionDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/subscriptions/{id}:
+  /api/subscriptions/{subscriptionId}:
     get:
       tags: [订阅]
       summary: 查询订阅
@@ -3347,7 +3347,7 @@ paths:
       operationId: getSubscription
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3362,7 +3362,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/subscriptions/{id}/plan:
+  /api/subscriptions/{subscriptionId}/plan:
     post:
       tags: [订阅]
       summary: 换套餐
@@ -3373,7 +3373,7 @@ paths:
       operationId: changeSubscriptionPlan
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3398,7 +3398,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-  /api/subscriptions/{id}/plan-quote:
+  /api/subscriptions/{subscriptionId}/plan-quote:
     get:
       tags: [订阅]
       summary: 换套餐报价
@@ -3409,7 +3409,7 @@ paths:
       operationId: quoteSubscriptionPlanChange
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3432,7 +3432,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-  /api/subscriptions/{id}/plan-change:
+  /api/subscriptions/{subscriptionId}/plan-change:
     delete:
       tags: [订阅]
       summary: 撤销待生效的换套餐
@@ -3442,7 +3442,7 @@ paths:
       operationId: cancelSubscriptionPlanChange
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3461,7 +3461,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-  /api/subscriptions/{id}/activate:
+  /api/subscriptions/{subscriptionId}/activate:
     post:
       tags: [订阅]
       summary: 结束试用
@@ -3469,7 +3469,7 @@ paths:
       operationId: activateSubscription
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3482,7 +3482,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-  /api/subscriptions/{id}/cancel:
+  /api/subscriptions/{subscriptionId}/cancel:
     post:
       tags: [订阅]
       summary: 取消订阅
@@ -3491,7 +3491,7 @@ paths:
       operationId: cancelSubscription
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3504,7 +3504,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-  /api/subscriptions/{id}/invoices:
+  /api/subscriptions/{subscriptionId}/invoices:
     post:
       tags: [订阅]
       summary: 按当前账期出账
@@ -3512,7 +3512,7 @@ paths:
       operationId: issueInvoice
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3542,7 +3542,7 @@ paths:
       operationId: listInvoices
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: subscriptionId
           in: path
           required: true
           schema: {type: string}
@@ -3570,14 +3570,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/invoices/{id}:
+  /api/invoices/{invoiceId}:
     get:
       tags: [订阅]
       summary: 查询账单
       operationId: getInvoice
       security: [{ApiKeyAuth: []}]
       parameters:
-        - name: id
+        - name: invoiceId
           in: path
           required: true
           schema: {type: string}
@@ -4342,7 +4342,7 @@ components:
       description: 控制台登录后建立的会话 Cookie
   parameters:
     PaymentId:
-      name: id
+      name: orderNo
       in: path
       required: true
       description: 支付单号
@@ -4350,7 +4350,7 @@ components:
         type: string
         example: PO-0123456789abcdef
     RefundId:
-      name: id
+      name: refundNo
       in: path
       required: true
       description: 退款单号

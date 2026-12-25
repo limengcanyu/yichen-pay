@@ -182,7 +182,7 @@ public class ConsoleSettlementMonthStatementController {
     /** 单据详情：快照头 + 事件行。 */
     @GetMapping("/month-statements/{statementId}")
     public ConsoleViews.SettlementMonthStatementDetailView detail(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String statementId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("statementId") String statementId) {
         return toDetail(statements.detail(statementId, ConsoleSupport.tenantScope(user)));
     }
 
@@ -195,7 +195,7 @@ public class ConsoleSettlementMonthStatementController {
      */
     @GetMapping("/month-statements/{statementId}/drift")
     public ConsoleViews.SettlementMonthStatementDriftView drift(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String statementId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("statementId") String statementId) {
         return toDriftView(statements.drift(statementId, ConsoleSupport.tenantScope(user)));
     }
 
@@ -392,7 +392,7 @@ public class ConsoleSettlementMonthStatementController {
     /** 导出 CSV：一行一条事件，元信息逐行冗余，任何一行都能独立解释自己（同 ADR 0096 决策 3）。 */
     @GetMapping("/month-statements/{statementId}/export.csv")
     public ResponseEntity<byte[]> exportCsv(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String statementId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("statementId") String statementId) {
         SettlementMonthStatement.Detail detail = statements.detail(statementId, ConsoleSupport.tenantScope(user));
         String filename = "settlement-month-statement-" + statementId + ".csv";
         return ResponseEntity.ok()

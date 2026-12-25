@@ -28,7 +28,7 @@ public class PaymentMethodController {
     @PostMapping("/api/subscriptions/{subscriptionId}/payment-methods")
     @ResponseStatus(HttpStatus.CREATED)
     public IdResponse bind(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @RequestBody BindPaymentMethodRequest request,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
@@ -47,20 +47,20 @@ public class PaymentMethodController {
 
     @GetMapping("/api/subscriptions/{subscriptionId}/payment-methods")
     public List<PaymentMethodDetail> list(
-            @PathVariable String subscriptionId,
+            @PathVariable("subscriptionId") String subscriptionId,
             @RequestParam(defaultValue = "50") int limit,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         return service.list(subscriptionId, limit, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
-    @DeleteMapping("/api/payment-methods/{id}")
+    @DeleteMapping("/api/payment-methods/{paymentMethodId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void revoke(
-            @PathVariable String id,
+            @PathVariable("paymentMethodId") String paymentMethodId,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        service.revoke(id, ApiMerchantScope.of(merchantKey, merchantId));
+        service.revoke(paymentMethodId, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     /** 绑定请求：token 由渠道支付方式接口签发，平台不接触卡号。 */

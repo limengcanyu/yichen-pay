@@ -19,6 +19,9 @@ query 参数。但两者都在比对前把路径模板 `{xxx}` 抹成了 `{}` �
   R2 契约 ↔ 后端：同一「方法 + 路径（归一化后）」的路径变量名**序列**必须相等（顺序也管：
      `/{x}/b/{y}` 与 `/{y}/b/{x}` 位置互换会让语义整个错位）。
   R3 契约内部：模板变量 ↔ 该操作的 `in: path` 参数（inline 与 `$ref` 都要展开）。
+  R4 契约命名：路径变量不许叫 `{id}`（ADR 0161：按业务对象命名，orderNo / refundNo / subscriptionId…）。
+    这一段是必要的补充而不是重复：R2 只判「两边一致」，两边都写 `{id}` 它照样绿，正是 `{id}` 能长期
+    存活的原因。R4 管的是「这个名字本身有没有信息量」。
 
 **前端不单独判（故意的）**：`http.get(`/payments/${id}`)` 的占位个数看起来值得比，但它恒等——
 路径归一化后相等（M99 已在守）就意味着段数相等、每段一个 `{}`，占位个数必然相等；反过来占位个数
@@ -46,6 +49,9 @@ MIN_BACKEND_METHODS = 70
 
 METHODS = ("get", "post", "put", "patch", "delete")
 TEMPLATE_VAR = re.compile(r"\{(\w+)(?::[^}]*)?\}")
+
+# R4 黑名单：这些名字不含任何语义，读契约的人只能靠路径前缀反推
+MEANINGLESS_VARS = {"id"}
 
 def norm_path(path: str) -> str:
     """把 `{xxx}` 与 `${...}` 都抹成 `{}`，只留位置。"""
@@ -167,7 +173,7 @@ def main() -> int:
         if sorted(template_vars) != sorted(bound):
             problems.append(
                 f"R1 后端 {method} {template} 的模板变量 {template_vars} 与 @PathVariable {bound} 对不上"
-                f"（{file}）：无参写法靠「Java 变量名 == 模板变量名」绑定，名字不符线上就是 500"
+                f"（{file}）：@PathVariable 显式名必须与模板变量一致，名字不符线上就是 500"
             )
 
     # R2：契约 ↔ 后端，变量名序列
@@ -195,6 +201,15 @@ def main() -> int:
                 f"（模板写了却漏声明参数，Swagger 校验器与代码生成器都会报错）"
             )
 
+    # R4：命名要有语义，{id} 不许回来（ADR 0161）
+    for key, (cpath, cvars, _params) in sorted(contract.items()):
+        for var in cvars:
+            if var in MEANINGLESS_VARS:
+                problems.append(
+                    f"R4 契约 {key[0]} {cpath} 的路径变量 {{{var}}} 没有语义"
+                    f"（ADR 0161：按业务对象命名，如 orderNo / refundNo / invoiceId / subscriptionId）"
+                )
+
     if problems:
         print(f"[FAIL] 路径变量在契约、后端、前端对不上，共 {len(problems)} 处：")
         for p in problems:
@@ -205,7 +220,7 @@ def main() -> int:
     print(
         f"[OK] 路径变量契约与后端一致：后端 {len(backend)} 个方法、{sum(len(b[3]) for b in backend)} 个 "
         f"@PathVariable 与各自模板逐一对应；契约 {len(with_vars)} 个操作 / {total_vars} 个路径变量与后端同名同序，"
-        f"且都已声明 in: path"
+        f"且都已声明 in: path，无一叫 {{id}}"
     )
     return 0
 

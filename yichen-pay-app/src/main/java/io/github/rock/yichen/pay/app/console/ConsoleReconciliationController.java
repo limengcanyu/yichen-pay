@@ -142,7 +142,7 @@ public class ConsoleReconciliationController {
 
     @GetMapping("/reconciliation/batches/{batchId}")
     public ReconciliationService.BatchDetail getReconciliationBatch(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("batchId") String batchId) {
         return reconciliationService.queryBatch(batchId, ConsoleSupport.tenantScope(user));
     }
 
@@ -199,7 +199,7 @@ public class ConsoleReconciliationController {
      */
     @PostMapping("/reconciliation/batches/{batchId}/rerun")
     public ReconciliationService.RerunResult rerunReconciliationBatch(
-            @PathVariable String batchId, Authentication authentication) {
+            @PathVariable("batchId") String batchId, Authentication authentication) {
         ReconciliationService.RerunResult result = reconciliationService.rerunBatch(batchId, authentication.getName());
         ReconciliationService.RerunComparison comparison = result.comparison();
         auditRecorder.record(
@@ -231,7 +231,7 @@ public class ConsoleReconciliationController {
     /** 平台管理员处理差错工单；已处理的工单重复提交不会再次变更。 */
     @PostMapping("/reconciliation/tickets/{ticketId}/resolve")
     public ReconciliationService.ReconTicket resolveReconciliationTicket(
-            @PathVariable String ticketId,
+            @PathVariable("ticketId") String ticketId,
             @RequestBody ConsoleViews.ResolveTicketRequest request,
             Authentication authentication) {
         ReconciliationService.ReconTicket ticket =
@@ -265,7 +265,7 @@ public class ConsoleReconciliationController {
      */
     @GetMapping("/reconciliation/tickets/{ticketId}")
     public ConsoleViews.ReconTicketDetail reconTicketDetail(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String ticketId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("ticketId") String ticketId) {
         return queryRepository
                 .findReconTicketDetail(ticketId, ConsoleSupport.tenantScope(user))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "工单不存在"));
@@ -312,7 +312,7 @@ public class ConsoleReconciliationController {
     /** 导出批次明细 CSV，按登录用户租户范围切片；带 BOM 便于 Excel 识别 UTF-8。 */
     @GetMapping("/reconciliation/batches/{batchId}/items.csv")
     public ResponseEntity<byte[]> exportReconciliationItems(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String batchId) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("batchId") String batchId) {
         ReconciliationService.BatchDetail detail =
                 reconciliationService.queryBatch(batchId, ConsoleSupport.tenantScope(user));
         String filename = "reconciliation-" + batchId + ".csv";

@@ -42,15 +42,15 @@ public class ConsoleManualReviewController {
     }
 
     /** 撤销一条生效的人工结案标记；已撤销再撤销返回 409，越权与不存在统一 404。 */
-    @PostMapping("/manual-reviews/{id}/revoke")
+    @PostMapping("/manual-reviews/{reviewId}/revoke")
     public ConsoleViews.ManualReviewSummary revoke(
-            @PathVariable String id,
+            @PathVariable("reviewId") String reviewId,
             @RequestBody ConsoleViews.RevokeManualReviewRequest request,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
         ConsoleViews.ManualReviewSummary revoked =
-                manualReviews.revoke(id, request.reason(), authentication.getName(), scope);
+                manualReviews.revoke(reviewId, request.reason(), authentication.getName(), scope);
         auditRecorder.record(
                 authentication,
                 "MANUAL_REVIEW_REVOKE",
@@ -67,9 +67,10 @@ public class ConsoleManualReviewController {
      * <p>金额、科目、方向全部照抄单据，请求体无参数——人能决定的只有「补不补」。仅平台管理员可调用
      * （补账动账本，比结案严一档），审计 `MANUAL_ENTRY_POST`。</p>
      */
-    @PostMapping("/manual-reviews/{id}/ledger-entry")
-    public ConsoleViews.ManualLedgerEntryView postLedgerEntry(@PathVariable String id, Authentication authentication) {
-        ConsoleViews.ManualLedgerEntryView view = ledgerEntries.post(id);
+    @PostMapping("/manual-reviews/{reviewId}/ledger-entry")
+    public ConsoleViews.ManualLedgerEntryView postLedgerEntry(
+            @PathVariable("reviewId") String reviewId, Authentication authentication) {
+        ConsoleViews.ManualLedgerEntryView view = ledgerEntries.post(reviewId);
         auditRecorder.record(
                 authentication,
                 "MANUAL_ENTRY_POST",

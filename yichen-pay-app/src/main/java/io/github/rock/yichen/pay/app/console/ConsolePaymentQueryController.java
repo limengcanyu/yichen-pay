@@ -95,21 +95,23 @@ public class ConsolePaymentQueryController {
      * 手动回查一张悬置支付单（ADR 0113）：只读查渠道，不动钱、不发起新扣款。
      * 对商户开放（与关单同档，ADR 0083），越权与不存在统一 404；单已不在 {@code PAYING} 时返回 {@code SKIPPED}。
      */
-    @PostMapping("/payments/{id}/recover")
+    @PostMapping("/payments/{orderNo}/recover")
     public ConsoleViews.PaymentRecoverResult recoverPayment(
-            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+            @PathVariable("orderNo") String orderNo,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
-        queryRepository.findPayment(id, scope).orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
-        PaymentApplicationService.SettlementOutcome outcome = payments.recoverUnknownCharge(id);
-        String status = payments.queryPayment(id).status();
+        queryRepository.findPayment(orderNo, scope).orElseThrow(() -> new NoSuchElementException("支付单不存在: " + orderNo));
+        PaymentApplicationService.SettlementOutcome outcome = payments.recoverUnknownCharge(orderNo);
+        String status = payments.queryPayment(orderNo).status();
         auditRecorder.record(
                 authentication,
                 "PAYMENT_RECOVER",
                 "PAYMENT_ORDER",
-                id,
+                orderNo,
                 scope,
                 "控制台手动回查，结果=" + outcome + "，状态=" + status);
-        return new ConsoleViews.PaymentRecoverResult(id, outcome.name(), status);
+        return new ConsoleViews.PaymentRecoverResult(orderNo, outcome.name(), status);
     }
 
     /** 悬置阈值时间点：安静到这一刻之前才算悬置。 */
@@ -118,12 +120,12 @@ public class ConsolePaymentQueryController {
     }
 
     /** 支付详情带该单的退款记录（ADR 0066），字段向后兼容 {@code ConsolePayment}。 */
-    @GetMapping("/payments/{id}")
+    @GetMapping("/payments/{orderNo}")
     public ConsoleViews.PaymentDetailView getPayment(
-            @AuthenticationPrincipal ConsoleUser user, @PathVariable String id) {
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("orderNo") String orderNo) {
         return queryRepository
-                .findPaymentDetail(id, ConsoleSupport.tenantScope(user))
-                .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + id));
+                .findPaymentDetail(orderNo, ConsoleSupport.tenantScope(user))
+                .orElseThrow(() -> new NoSuchElementException("支付单不存在: " + orderNo));
     }
 
     /**
@@ -131,16 +133,18 @@ public class ConsolePaymentQueryController {
      * 已支付与退款中由用例层抛 {@code PaymentCloseRejectedException} → 409。
      * 幂等重复关单也会各记一条审计：审计记的是「动作发生」，不是「状态变化」。
      */
-    @PostMapping("/payments/{id}/close")
+    @PostMapping("/payments/{orderNo}/close")
     public PaymentApplicationService.PaymentDetail closePayment(
-            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+            @PathVariable("orderNo") String orderNo,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
-        PaymentApplicationService.PaymentDetail detail = payments.closePayment(scope, id);
+        PaymentApplicationService.PaymentDetail detail = payments.closePayment(scope, orderNo);
         auditRecorder.record(
                 authentication,
                 "PAYMENT_CLOSE",
                 "PAYMENT_ORDER",
-                id,
+                orderNo,
                 scope,
                 "控制台关单，结果状态=" + detail.status() + "，渠道=" + detail.provider());
         return detail;
@@ -181,40 +185,40 @@ public class ConsolePaymentQueryController {
      * <p>不动单据状态、不动账本，只是记下「人已经核对过渠道」。标记之后这张单从悬置的未结案口径里退出，
      * 告警与总览不再催；撤销后自动回来。商户自助，越权 404。</p>
      */
-    @PostMapping("/payments/{id}/manual-review")
+    @PostMapping("/payments/{orderNo}/manual-review")
     public ConsoleViews.ManualReviewSummary markPaymentReviewed(
-            @PathVariable String id,
+            @PathVariable("orderNo") String orderNo,
             @RequestBody ConsoleViews.MarkManualReviewRequest request,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
-        ConsoleViews.ManualReviewSummary marked =
-                manualReviews.markPayment(id, request.conclusion(), request.note(), authentication.getName(), scope);
+        ConsoleViews.ManualReviewSummary marked = manualReviews.markPayment(
+                orderNo, request.conclusion(), request.note(), authentication.getName(), scope);
         auditRecorder.record(
                 authentication,
                 "MANUAL_REVIEW_MARK",
                 "PAYMENT_ORDER",
-                id,
+                orderNo,
                 scope,
                 "控制台标记人工结案，结论=" + marked.conclusion() + "，备注=" + marked.note());
         return marked;
     }
 
     /** 给一张停在 {@code PROCESSING} 的退款单标记人工结案（ADR 0119），语义同上。 */
-    @PostMapping("/refunds/{id}/manual-review")
+    @PostMapping("/refunds/{refundNo}/manual-review")
     public ConsoleViews.ManualReviewSummary markRefundReviewed(
-            @PathVariable String id,
+            @PathVariable("refundNo") String refundNo,
             @RequestBody ConsoleViews.MarkManualReviewRequest request,
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
-        ConsoleViews.ManualReviewSummary marked =
-                manualReviews.markRefund(id, request.conclusion(), request.note(), authentication.getName(), scope);
+        ConsoleViews.ManualReviewSummary marked = manualReviews.markRefund(
+                refundNo, request.conclusion(), request.note(), authentication.getName(), scope);
         auditRecorder.record(
                 authentication,
                 "MANUAL_REVIEW_MARK",
                 "REFUND_ORDER",
-                id,
+                refundNo,
                 scope,
                 "控制台标记人工结案，结论=" + marked.conclusion() + "，备注=" + marked.note());
         return marked;
@@ -227,31 +231,36 @@ public class ConsolePaymentQueryController {
      * 它会真实发起渠道退款调用（结果未知时那张单本来就该退），因此是写操作，但仍对商户开放：
      * 后台补偿任务本来每分钟就在做同一件事，人工只是提前触发。
      */
-    @PostMapping("/refunds/{id}/replay")
+    @PostMapping("/refunds/{refundNo}/replay")
     public ConsoleViews.RefundReplayResult replayRefund(
-            @PathVariable String id, @AuthenticationPrincipal ConsoleUser user, Authentication authentication) {
+            @PathVariable("refundNo") String refundNo,
+            @AuthenticationPrincipal ConsoleUser user,
+            Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
-        queryRepository.findRefundDetail(id, scope).orElseThrow(() -> new NoSuchElementException("退款单不存在: " + id));
-        PaymentApplicationService.RefundReplayOutcome outcome = payments.replayRefund(id, scope);
+        queryRepository
+                .findRefundDetail(refundNo, scope)
+                .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + refundNo));
+        PaymentApplicationService.RefundReplayOutcome outcome = payments.replayRefund(refundNo, scope);
         String status = queryRepository
-                .findRefundDetail(id, scope)
+                .findRefundDetail(refundNo, scope)
                 .map(ConsoleViews.RefundDetailView::status)
-                .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + id));
+                .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + refundNo));
         auditRecorder.record(
                 authentication,
                 "REFUND_REPLAY",
                 "REFUND_ORDER",
-                id,
+                refundNo,
                 scope,
                 "控制台手动重放退款，结果=" + outcome + "，状态=" + status);
-        return new ConsoleViews.RefundReplayResult(id, outcome.name(), status);
+        return new ConsoleViews.RefundReplayResult(refundNo, outcome.name(), status);
     }
 
     /** 退款详情（ADR 0065）：商户用户访问其他商户的退款单返回 404，不泄露存在性。 */
-    @GetMapping("/refunds/{id}")
-    public ConsoleViews.RefundDetailView getRefund(@AuthenticationPrincipal ConsoleUser user, @PathVariable String id) {
+    @GetMapping("/refunds/{refundNo}")
+    public ConsoleViews.RefundDetailView getRefund(
+            @AuthenticationPrincipal ConsoleUser user, @PathVariable("refundNo") String refundNo) {
         return queryRepository
-                .findRefundDetail(id, ConsoleSupport.tenantScope(user))
-                .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + id));
+                .findRefundDetail(refundNo, ConsoleSupport.tenantScope(user))
+                .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + refundNo));
     }
 }

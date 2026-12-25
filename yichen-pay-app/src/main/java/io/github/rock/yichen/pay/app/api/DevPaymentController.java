@@ -28,7 +28,7 @@ public class DevPaymentController {
     }
 
     @PostMapping("/api/dev/payments/{orderNo}/pay")
-    public void pay(@PathVariable String orderNo) {
+    public void pay(@PathVariable("orderNo") String orderNo) {
         gateway.markPaid(orderNo);
         service.handleNotification("fake", "orderNo=" + orderNo + "&status=SUCCEEDED", Map.of());
     }

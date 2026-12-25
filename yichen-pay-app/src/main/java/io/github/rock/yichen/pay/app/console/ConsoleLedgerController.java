@@ -62,7 +62,7 @@ public class ConsoleLedgerController {
      */
     @PostMapping("/entries/{entryNo}/reverse")
     public ConsoleViews.LedgerReversalView reverse(
-            @PathVariable String entryNo,
+            @PathVariable("entryNo") String entryNo,
             @RequestBody ConsoleViews.ReverseLedgerEntryRequest request,
             Authentication authentication) {
         ConsoleViews.LedgerReversalView view = reversals.reverse(entryNo, request.reason());

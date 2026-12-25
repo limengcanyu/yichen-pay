@@ -25,22 +25,22 @@ public class InvoiceController {
         this.invoicePayments = invoicePayments;
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/{invoiceId}")
     public InvoiceDetail get(
-            @PathVariable String id,
+            @PathVariable("invoiceId") String invoiceId,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.queryInvoice(id, ApiMerchantScope.of(merchantKey, merchantId));
+        return service.queryInvoice(invoiceId, ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     /** 为账单创建支付单；账单已有在途单时返回既有单号。 */
-    @PostMapping("/{id}/payments")
+    @PostMapping("/{invoiceId}/payments")
     @ResponseStatus(HttpStatus.CREATED)
     public IdResponse createPayment(
-            @PathVariable String id,
+            @PathVariable("invoiceId") String invoiceId,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return new IdResponse(invoicePayments.createPayment(id, ApiMerchantScope.of(merchantKey, merchantId)));
+        return new IdResponse(invoicePayments.createPayment(invoiceId, ApiMerchantScope.of(merchantKey, merchantId)));
     }
 
     public record IdResponse(String id) {}
