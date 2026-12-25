@@ -704,7 +704,21 @@ python3 scripts/check_compose_env.py
 - `docker compose config` 不报错，其余四个 CI job 也全绿。
 
 排障：`compose up` 之后行为与本地 `spring-boot:run` 不一致时，先跑这个脚本，再看 `docker compose
-config` 里那个变量在不在。已知不覆盖：`env_file`、Kubernetes manifest，以及「两边默认值写得不一致」。
+config` 里那个变量在不在。已知不覆盖：`env_file`、Kubernetes manifest。
+
+同一个脚本的第二段查**两边默认值是否一致**（ADR 0146）。同一条配置在 yml 与 compose 各写一遍默认值时，
+两处不一致会让 `spring-boot:run` 与 `compose up` 行为不同，而两边的测试都是绿的：
+
+```
+[OK] 比较了 15 个变量：14 个两边默认值一致，1 处已申明差异，3 个是字面量或非同引用形态不比较
+```
+
+- 只比 `${同一变量:-默认值}` 这种形态；`DB_URL` 之类字面量（容器里主机名是 `postgres`）与
+  `${OTHER:-x}` 只计数不比较。
+- 嵌套默认值会先展开：`${YICHEN_GATEWAYS:${YICHEN_GATEWAY:fake}}` 算作 `fake`。
+- 故意的差异（例如本地演示把 `dev-endpoints` 放宽成 `true`）必须在该行**上一行**写
+  `# compose-default-ok: 理由`；理由留空不算豁免，标了豁免但两边其实一致会报「多余的标记」——
+  参数已经改成一致、标记还留着，下次真漂移时它会替新问题挡住门禁。
 
 排障顺序：配置改了不生效时，先跑这个脚本看键有没有人读；通过了再怀疑 `@Value` 的默认值、环境变量名
 （`${YICHEN_…:默认值}` 里的占位符拼错同样静默取默认值）与实际生效的 profile。

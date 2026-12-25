@@ -422,6 +422,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M96 同一个 `scripts/check_config_keys.py` 加窄化反向：`${yichen.x}` 没写默认值时 yml 缺定义会让应用启动直接崩，这类键必须是 yml 叶子键；`${yichen.x:}` 的空默认值算已定义。当前 2 个裸键（stripe 两个密钥）都在 yml 里有定义；CI 步骤不变（ADR 0144）
 - [x] M97 docker-compose.yml 给 app 设的环境变量必须被配置读到
   - [x] M97 新增 `scripts/check_compose_env.py`：`app` 服务的每个 `environment` 变量名必须作为 `${NAME}` 出现在 `application*.yml`，只查 compose → yml 单向；compose 把 `YICHEN_API_KEY` 拼错时容器照样起、鉴权被静默关闭，四个 job 全绿（ADR 0145）
+- [x] M98 compose 与 application.yml 的默认值必须一致
+  - [x] M98 同一脚本加第二段：只比「compose `${同名:-默认值}` ↔ yml `${同名:默认值}`」，嵌套默认值递归展开，故意差异写明 `# compose-default-ok: 理由`，多余的豁免标记也报错；首跑即抓出 `YICHEN_DEV_ENDPOINTS_ENABLED` 的真实差异（ADR 0146）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限

@@ -26,7 +26,7 @@ services:
       DB_PASSWORD: yichen
       YICHEN_GATEWAYS: ${YICHEN_GATEWAYS:-fake}
       YICHEN_GATEWAY: ${YICHEN_GATEWAY:-fake}
-      # 本地演示需要 /api/dev 模拟渠道回调；生产部署必须设为 false
+      # compose-default-ok: 本地演示需要 /api/dev 模拟渠道回调，生产部署必须设为 false
       YICHEN_DEV_ENDPOINTS_ENABLED: ${YICHEN_DEV_ENDPOINTS_ENABLED:-true}
       YICHEN_API_KEY: ${YICHEN_API_KEY:-}
       YICHEN_ACTUATOR_API_KEY: ${YICHEN_ACTUATOR_API_KEY:-}

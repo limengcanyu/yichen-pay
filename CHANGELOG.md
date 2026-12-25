@@ -7,6 +7,14 @@
 
 ### 新增
 
+- M98 compose 与 application.yml 的默认值必须一致（ADR 0146）：同一条配置在两处各写一遍默认值，不一致时
+  `spring-boot:run` 与 `compose up` 行为不同、两边测试都绿，问题只在「本地复现不出来」时暴露。
+  `scripts/check_compose_env.py` 加第二段：只比较「compose 是 `${同一变量:-默认值}` 且 yml 有
+  `${同名:默认值}`」这一形态，字面量（`DB_URL` 等）与 `${OTHER:-x}` 只计数不比较；嵌套默认值先用
+  括号配对扫描 + 递归展开再比（首版正则会在第一个 `}` 截断、把 `YICHEN_GATEWAYS` 误报成漂移）。
+  故意的差异必须在上一行写 `# compose-default-ok: 理由`，理由为空不算豁免，标了豁免但两边其实一致
+  报「多余的标记」以防标记腐烂。首跑即抓出真实的那一处：`YICHEN_DEV_ENDPOINTS_ENABLED` yml `false` /
+  compose `true`，已加豁免注释。反向验证五处全红。CI 步骤不变（复用 M97 那步）。
 - M97 docker-compose.yml 给 app 设的环境变量必须被配置读到（ADR 0145）：一条配置要穿过 `yml 的
   ${NAME:默认值}` → `compose 的 environment` → `容器进程环境` 三跳，前两跳已有门禁（M95/M96），
   **中间这跳没人守**。compose 把 `YICHEN_API_KEY` 拼成 `YICHEN_API_KYE` 后：容器照常启动、
