@@ -141,3 +141,7 @@ jobs:
       - name: 校验前端调用的方法与路径命中接口契约
         working-directory: .
         run: python3 scripts/check_console_api_paths.py
+      # 路径对了不代表字段对了：types.ts 的字段名与契约 schema 字段名两边都靠人肉对齐
+      - name: 校验前端类型与控制台响应契约字段一致
+        working-directory: .
+        run: python3 scripts/check_console_types_contract.py

@@ -7,6 +7,13 @@
 
 ### 修复
 
+- M103 控制台前端类型与响应契约字段不一致（ADR 0151）：前端 270 例单测全量 mock 掉 `http`（返回测试自己按 TS
+  类型手写的对象）、`vue-tsc` 只校验前端自洽、`OpenApiContractTest` 与 M94 / M99 只比「路径 + 方法」，
+  于是「后端返回了契约没写」「契约写了前端没写」「前端靠 `extends` 带上后端不返回的字段」三种漂移四道关卡全绿、
+  线上取字段拿到 `undefined`。首跑抓到 3 处真实缺陷：`Invoice` 缺 `kind`、`LedgerIntegrityFinding` 缺
+  `redundantEntryNo` 与 `entryNos`、`PaymentDetail` 缺 `refunds` 与 `merchantId`；前端 `PaymentDetail` 原本
+  `extends ConsolePayment`，把列表行才有的 `manualReview` 带进了详情（后端不返回），已改为显式 12 字段。
+  新增 `scripts/check_console_types_contract.py` 守住同名结构的字段双向一致，CI 加在 console job。
 - M102 ADR 索引乱序（ADR 0150）：`docs/adr/index.md` 是 ADR 的唯一导航入口（单篇不进 `mkdocs.yml` 的 nav），
   而 `mkdocs build --strict` 只校验 nav——索引行漏加、文件名手抄错、顺序乱、编号断号、正文 `ADR NNNN`
   交叉引用失效全都不影响构建。首跑抓到 149 行里 10 处乱序（0092 在 0093 之后、0127–0136 整段倒序堆在

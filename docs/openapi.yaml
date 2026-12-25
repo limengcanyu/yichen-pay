@@ -4515,6 +4515,9 @@ components:
         id:
           type: string
           example: PO-0123456789abcdef
+        merchantId:
+          type: string
+          example: MRC-DEFAULT
         merchantOrderNo:
           type: string
           example: M-1001
@@ -4547,6 +4550,11 @@ components:
         updatedAt:
           type: string
           format: date-time
+        refunds:
+          type: array
+          description: 该支付单下的全部退款行（含人工结案标记）；详情页据此渲染退款表
+          items:
+            $ref: '#/components/schemas/Refund'
     PaymentStatus:
       type: string
       description: |
@@ -6096,6 +6104,10 @@ components:
           type: string
         subscriptionId:
           type: string
+        kind:
+          type: string
+          enum: [PERIOD, PRORATION]
+          description: "`PERIOD` 正常账期账单，`PRORATION` 升级补差账单（ADR 0052）"
         customerId:
           type: string
           nullable: true
@@ -6194,6 +6206,15 @@ components:
           type: string
           nullable: true
           description: 人可读补充说明；金额类差异为 null，`SETTLED_WITH_DIFFS` 写差异条数与类型
+        redundantEntryNo:
+          type: string
+          nullable: true
+          description: 多余的那张凭证号，只在 `DUPLICATE_ENTRY` 时非空（ADR 0130 决策 5）；前端据此给一键红冲
+        entryNos:
+          type: array
+          description: 这一行涉及的全部凭证号，服务端聚合、按号升序（ADR 0131）；缺凭证的行是空数组
+          items:
+            type: string
         occurredAt:
           type: string
           format: date-time

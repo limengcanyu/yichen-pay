@@ -138,6 +138,7 @@
 | M100 | 观测栈内部的六处引用必须互相咬得上 | ✅ 已完成（M100 ADR 0148） |
 | M101 | 发布坐标必须一致（仓库 / workflow / Dockerfile / 文档） | ✅ 已完成（M101 ADR 0149） |
 | M102 | ADR 索引与 ADR 文件双向一致 | ✅ 已完成（M102 ADR 0150） |
+| M103 | 控制台前端类型与响应契约字段双向一致 | ✅ 已完成（M103 ADR 0151） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -950,6 +951,19 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M103 控制台前端类型与响应契约字段双向一致（ADR 0151）：前端 270 例单测把 `http` 全量 mock（返回的是测试自己
+  按 TS 类型手写的对象）、`vue-tsc` 只校验前端自洽、`OpenApiContractTest` 与 M94 / M99 只比「路径 + 方法」——
+  「后端返回了契约没写」「契约写了前端没写」「前端靠 `extends` 带上后端不返回的字段」三种漂移四道关卡全绿，
+  线上取字段拿到 `undefined`。**首跑抓到 3 处真实缺陷**：`Invoice` 缺 `kind`（`ConsoleViews.InvoiceRow` 第三字段就是它）、
+  `LedgerIntegrityFinding` 缺 `redundantEntryNo` + `entryNos`、`PaymentDetail` 契约缺 `refunds` / `merchantId` 且前端
+  `PaymentDetail extends ConsolePayment` 多出后端详情不返回的 `manualReview`。新增
+  `scripts/check_console_types_contract.py`：契约侧只在 `properties:` 块内取缩进 8 的字段（**兼容 `name: {type: string}`
+  行内 flow**——契约里大量这种写法，首版只认独占一行导致 80 个同名结构里误报 20 处「契约多」）、前端侧 `extends`
+  递归合并后逐个结构双向差集、两类差异分开措辞，三条守卫（schema ≥ 100 / interface ≥ 80 / 同名 ≥ 70）防解析器静默退化；
+  **只比同名结构**（`Refund` ↔ `ConsoleRefund` 自动配对不可靠）、**只比字段名不比类型与可空性**、不展开 `allOf`。
+  前端 `PaymentDetail` 改为显式 12 字段不继承（已确认 `PaymentDetailView.vue` 不读 `manualReview`，只有列表页读）。
+  反向验证四处全红（契约删 `Invoice.kind`、TS 删 `PaymentDetail.merchantId`、恢复 `extends`、interface 全改名触发守卫）。
+  CI 加在 console job 的路径校验之后（带 `working-directory: .`，脚本在仓库根）；不校验字段类型、枚举取值、`allOf` 组合
 - M101 发布坐标必须一致（ADR 0149）：同一条发布链路把名字手抄四五遍——镜像地址（`release.yml` 用
   `ghcr.io/${GITHUB_REPOSITORY,,}` 动态推导、`README.md` 手写 `ghcr.io/<owner>/yichen-pay`）、`Dockerfile` 的
   `ARG APP_VERSION` 与根 pom 版本、`release.yml` 的 `build-args`、Release 资产名（`shasum` 与 `files:` **两处**）、

@@ -63,8 +63,25 @@ export interface ConsoleRefund {
   manualReview?: ManualReviewSummary | null
 }
 
-/** 支付详情（ADR 0066）：ConsolePayment 的兼容扩展，多一段本单退款记录。 */
-export interface PaymentDetail extends ConsolePayment {
+/**
+ * 支付详情（ADR 0066）：列表行投影外加本单退款记录。
+ *
+ * <p>**不继承 `ConsolePayment`**：列表行带的 `manualReview`（人工结案标记，ADR 0119）不在详情响应里
+ * （`ConsoleViews.PaymentDetailView` 没有该字段），继承会让类型说谎——取到的是 `undefined`
+ * 而编译期看不出来。字段与契约 `PaymentDetail` 逐个对齐，由 `scripts/check_console_types_contract.py` 守住。</p>
+ */
+export interface PaymentDetail {
+  id: string
+  merchantId: string
+  merchantOrderNo: string
+  amountMinor: number
+  currency: string
+  status: string
+  provider?: string | null
+  channelTradeNo?: string | null
+  refundedMinor: number
+  createdAt: string
+  updatedAt: string
   refunds: ConsoleRefund[]
 }
 
