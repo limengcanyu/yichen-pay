@@ -98,6 +98,9 @@ jobs:
         run: python3 scripts/check_metric_names.py
       - name: 校验配置项有代码读它
         run: python3 scripts/check_config_keys.py
+      # compose 把变量名拼错时容器照样起、健康检查照样 UP，只是占位符取默认值（ADR 0145）
+      - name: 校验 compose 的环境变量被配置读到
+        run: python3 scripts/check_compose_env.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
       - name: 构建文档站

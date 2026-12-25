@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M97 docker-compose.yml 给 app 设的环境变量必须被配置读到（ADR 0145）：一条配置要穿过 `yml 的
+  ${NAME:默认值}` → `compose 的 environment` → `容器进程环境` 三跳，前两跳已有门禁（M95/M96），
+  **中间这跳没人守**。compose 把 `YICHEN_API_KEY` 拼成 `YICHEN_API_KYE` 后：容器照常启动、
+  `/actuator/health` 照常 UP、yml 占位符取到空默认值，`ApiKeyFilter` 判定密钥为空——**API 鉴权
+  被静默关闭**，而 `docker compose config` 与全部 CI 步骤都不报。新增 `scripts/check_compose_env.py`：
+  只取 `app` 服务的 `environment`（`postgres` 的 `POSTGRES_*`、`observability` profile 的变量不进
+  Spring 环境），每个变量名必须作为 `${NAME}` 出现在 `application*.yml`；只做 compose → yml 单向；
+  映射与 `- NAME=value` 两种写法都认，三条空集守卫。当前 18 个变量全部命中 68 个占位符，零既存问题。
+  CI `docs` job 加一步。反向验证四处三红一绿：拼错 `YICHEN_API_KYE`、新增孤儿变量、列表写法仍 OK、
+  服务改名触发守卫。
 - M96 无默认值的占位符必须在 application.yml 里有定义（ADR 0144）：收口 M95「刻意不查反向」留下的缺口。
   `${yichen.x}` 这类**不写默认值**的占位符，在 yml 里缺这个键时不是静默失效，而是应用**启动直接崩**
   （`Could not resolve placeholder`），失败点还落在起 `@SpringBootTest` 上下文或起容器的时候。

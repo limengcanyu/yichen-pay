@@ -685,6 +685,27 @@ python3 scripts/check_config_keys.py
 `${STRIPE_SECRET_KEY:}` / `${STRIPE_WEBHOOK_SECRET:}` 上。新增这类 `@Value` 时忘了在 yml 补键，CI 会直接报出
 键名；真要一个必填项，把它写成 `${ENV:}` 并在 yml 里定义，语义一样但本地启动不会崩。
 
+### compose 的环境变量必须被配置读到（ADR 0145）
+
+同一道门禁还有第二个脚本，守的是「yml 的 `${NAME}` ↔ compose 的 `environment`」这一跳：
+
+```
+python3 scripts/check_compose_env.py
+```
+
+`docker-compose.yml` 里 `app` 服务设的每个变量名，都必须作为 `${NAME}` 出现在 `application*.yml`。
+只查这个方向：yml 声明了 `${NAME:默认值}` 而 compose 没设是正常的（`./mvnw spring-boot:run`、
+`docker run`、k8s 都不经过这份 compose）。当前 `app` 的 18 个变量全部命中，yml 共 68 个占位符。
+
+这一步为什么必须有：compose 把 `YICHEN_API_KEY` 拼成 `YICHEN_API_KYE` 时——
+
+- 容器照常启动，`/actuator/health` 照常 `UP`；
+- yml 的 `${YICHEN_API_KEY:}` 取到空默认值，`ApiKeyFilter` 判定密钥为空 → **API 鉴权被静默关闭**；
+- `docker compose config` 不报错，其余四个 CI job 也全绿。
+
+排障：`compose up` 之后行为与本地 `spring-boot:run` 不一致时，先跑这个脚本，再看 `docker compose
+config` 里那个变量在不在。已知不覆盖：`env_file`、Kubernetes manifest，以及「两边默认值写得不一致」。
+
 排障顺序：配置改了不生效时，先跑这个脚本看键有没有人读；通过了再怀疑 `@Value` 的默认值、环境变量名
 （`${YICHEN_…:默认值}` 里的占位符拼错同样静默取默认值）与实际生效的 profile。
 
