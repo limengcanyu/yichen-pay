@@ -426,6 +426,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M98 同一脚本加第二段：只比「compose `${同名:-默认值}` ↔ yml `${同名:默认值}`」，嵌套默认值递归展开，故意差异写明 `# compose-default-ok: 理由`，多余的豁免标记也报错；首跑即抓出 `YICHEN_DEV_ENDPOINTS_ENABLED` 的真实差异（ADR 0146）
 - [x] M99 控制台前端调用的「方法 + 路径」必须一起命中契约
   - [x] M99 同一个 `scripts/check_console_api_paths.py` 从路径集合升级为「(方法, 路径) 二元组」：契约侧解析 `paths` 下的 `get:`/`post:` 等方法键，前端 `http.<verb>` 与路径配对；路径存在但方法不对时单独报「只声明了 GET」，并加「每条路径至少一个方法」的解析守卫，拦住「方法写错、四个 job 全绿却上线 405」（ADR 0147）
+- [x] M100 观测栈内部的六处引用必须互相咬得上
+  - [x] M100 新增 `scripts/check_observability_wiring.py`：面板数据源 uid、数据源 url 的 host:port、面板供给 path、Prometheus 的配置与规则文件、`${ENV}`、`job` 选择器，六处引用必须指向 compose 与 provisioning 里真实存在的目标；抓取 job 改名而告警没跟时 `up{job=…}` 永不触发，而 `promtool test rules` 用的是伪造序列（ADR 0148）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限

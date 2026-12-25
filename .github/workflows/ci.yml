@@ -101,6 +101,9 @@ jobs:
       # compose 把变量名拼错时容器照样起、健康检查照样 UP，只是占位符取默认值（ADR 0145）
       - name: 校验 compose 的环境变量被配置读到
         run: python3 scripts/check_compose_env.py
+      # 面板 uid / 数据源地址 / 供给路径 / 规则文件 / 抓取 job 名之间是六处字符串引用，写错一处就是「栈起来了但面板空、告警不响」（ADR 0148）
+      - name: 校验观测栈内部引用一致
+        run: python3 scripts/check_observability_wiring.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
       - name: 构建文档站

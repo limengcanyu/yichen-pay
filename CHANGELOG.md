@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M100 观测栈内部的六处引用必须互相咬得上（ADR 0148）：`deploy/observability/` 与 `docker-compose.yml` 之间全靠字符串
+  引用——面板 `datasource.uid` → provisioning 的 uid、数据源 `url` 的 `host:port` → compose 该服务的容器端口、面板供给
+  `path` → grafana 卷挂载与宿主 JSON、`--config.file` 与 `rule_files` → prometheus 卷挂载与宿主文件、`prometheus.yml`
+  的 `${ENV}` → 该服务的 `environment`、告警与面板的 `job="…"` → 抓取 `job_name`。写错任一处都是静默的：compose
+  `--profile observability up` 成功、容器都 Up、`promtool check rules` 只看语法、`promtool test rules` 用的是测试文件里
+  **伪造的序列**（`job` 标签由测试自己写）、`mkdocs` 与 Java 测试都不碰这层——表现只有「面板一片空白」或「应用真的挂了
+  而 `up{job="yichen-pay"} == 0` 永不触发」。新增 `scripts/check_observability_wiring.py`（纯 stdlib：行级解析
+  compose/provisioning + `json` 读面板），六条判定各报后果，另有五条守卫。开发中踩到同型坑第六次：`environment:`
+  子项缩进 6 空格，首版按 4 空格解析导致误报。反向验证十处：九红一处无效（面板 `datasource` 是多行 JSON，单行 `sed`
+  没命中）。CI 加在 docs job 的 compose 校验之后。
 - M99 控制台前端调用的「方法 + 路径」必须一起命中契约（ADR 0147）：收口 ADR 0142「不做什么」第 1 条。
   ADR 0142 只查路径存在性，于是 `http.get` 打到一个只声明了 `post` 的路径上时，前端 270 例单测（全 mock `http`）、
   `lint` / `format:check` / `build`、M94 的契约守卫、后端 `OpenApiContractTest`（比的是「控制器映射 ↔ 契约」，

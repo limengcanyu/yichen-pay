@@ -135,6 +135,7 @@
 | M97 | docker-compose.yml 给 app 设的环境变量必须被配置读到 | ✅ 已完成（M97 ADR 0145） |
 | M98 | compose 与 application.yml 的默认值必须一致 | ✅ 已完成（M98 ADR 0146） |
 | M99 | 控制台前端调用的「方法 + 路径」必须一起命中契约 | ✅ 已完成（M99 ADR 0147） |
+| M100 | 观测栈内部的六处引用必须互相咬得上 | ✅ 已完成（M100 ADR 0148） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -932,6 +933,21 @@ M8-M19 摘要：
   `103 处调用 / 103 个二元组 / 91 个路径 / 契约里控制台 104 个操作`，零误报（103 处调用无重复二元组）。
   反向验证四处全红：前端 `get`→`post`、路径拼错仍走原分支、契约侧方法键失效被空方法守卫抓住、全部 GET 缩进改错报 51 个空路径。
   CI 步骤改名（`校验前端调用的方法与路径命中接口契约`），脚本名与位置不变；不做 body 字段、语义、契约→前端反向、`OPTIONS`/`HEAD`
+- M100 观测栈内部的六处引用必须互相咬得上（ADR 0148）：`deploy/observability/` 与 `docker-compose.yml` 之间不是类型连接，
+  而是六处字符串引用——面板 `datasource.uid` → provisioning 的 `uid`；数据源 `url` 的 `host:port` → compose 该服务的容器端口；
+  面板供给 `path` → grafana 卷挂载 + 宿主目录有 JSON；`--config.file` 与 `rule_files` → prometheus 卷挂载 + 宿主文件；
+  `prometheus.yml` 的 `${ENV}` → 该服务的 `environment`；告警与面板的 `job="…"` → 抓取 `job_name`。写错任一处都是静默的：
+  `compose --profile observability up` 成功、两个容器都 Up、`/actuator/health` 正常，而 `promtool check rules` 只校语法、
+  `promtool test rules` 用的是**测试文件里伪造的序列**（`job` 标签由测试自己写）、`mkdocs` 与 Java 测试都不碰这层——
+  表现只有「面板一片空白」或「应用真的挂了而 `up{job="yichen-pay"} == 0` 永不触发」。新增
+  `scripts/check_observability_wiring.py`（纯 stdlib：行级解析 compose 与 provisioning、`json` 读面板），六条判定各报
+  「哪处咬不上、会造成什么后果」，另有五条守卫（服务解析不到、面板 target 为 0、provisioning uid 空、`job_name` 空、
+  `environment` 空）——解析器的锅不许报成引用错。**开发中踩到第六次同型坑**：`environment:` 的子项缩进是 6 空格
+  （其它服务键是 4 空格），首版按 4 空格解析，判定 5 误报「compose 没设这个变量」（前五次：0142 的 `>>`、0143 的引号
+  二次提取、0146 的嵌套 `}` 截断、0146 的空方法集合、0147 的空方法集合报成前端方法错）。反向验证十处：九红一处无效
+  （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
+  首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
+  告警语义、容器运行态与抓取可达性
 - M97 compose 的环境变量必须被配置读到（ADR 0145）：一条配置穿三跳——`yml 的 ${NAME:默认值}` → `compose 的 environment` → `容器进程环境`，前两跳已有门禁（ADR 0143/0144），**中间这跳没人守**。compose 把 `YICHEN_API_KEY` 拼成 `YICHEN_API_KYE` 时容器照常启动、`/actuator/health` 照常 UP、yml 的占位符取到空默认值，`ApiKeyFilter` 判定密钥为空 → **API 鉴权被静默关闭**，`docker compose config` 与全部 CI 步骤都不报。新增 `scripts/check_compose_env.py`：只取 `app` 服务的 `environment`（`postgres` 的 `POSTGRES_*`、`observability` profile 的变量不进 Spring 环境），每个变量名必须作为 `${NAME}` 出现在 `application*.yml`；**只做 compose → yml 单向**（yml 声明 `${NAME:默认值}` 而 compose 没设，是 spring-boot:run / docker run / k8s 的正常形态）；解析用缩进不引 YAML 解析器，映射与 `- NAME=value` 两种写法都认；三条空集守卫（找不到 `app` 服务、environment 解析到 0 个变量、yml 里 0 个占位符）。当前 18 个变量命中 68 个占位符，零既存问题。反向验证四处三红一绿：拼错 `YICHEN_API_KYE`（报行号）、新增孤儿变量、列表写法仍 OK、服务改名触发守卫；不查两边默认值是否一致、不查反向、不覆盖 env_file 与 k8s manifest。CI 加在 `docs` job（M96 那步之后）
 - M96 无默认值的占位符必须在 yml 里有定义（ADR 0144）：收口 M95「刻意不查反向」的缺口。`${yichen.x}` **不写默认值**时，yml 缺这个键不是静默失效而是**启动直接崩**（`Could not resolve placeholder`），而且失败点在起 `@SpringBootTest` 上下文或 起容器时。`scripts/check_config_keys.py` 扫占位符时多看匹配结束的下一个字符：紧跟 `}` 说明没默认值，进 `no_default`，要求它是 `application*.yml` 的**叶子键**（叶子才可能有值）；`${yichen.x:}` 的空默认值算已定义（键已在 application context 里、启动不会崩，环境变量只管取值）。两条检查共用一个脚本一条 CI 步骤（读同一份 yml 与同一批 Java 文件），但失败信息分两条：孤儿键修法是删 yml 或加读取点，裸键修法是补 yml 定义。当前只有 `yichen.stripe.secret-key`、`yichen.stripe.webhook-secret` 两个裸键，都绑在 `${STRIPE_*:}` 上，零既存问题属提前量。反向验证三处两红一绿：改 `@Value` 键名并去默认值报出具体键、删 yml 的 `secret-key` 行报出精确键名、给裸键补空默认值后裸键计数 2→1
 - M95 application.yml 里的每个配置项都必须有代码读它（ADR 0143）：Spring 对「yml 写了没人读」完全沉默——

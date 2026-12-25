@@ -727,6 +727,32 @@ config` 里那个变量在不在。已知不覆盖：`env_file`、Kubernetes man
 （`3000` 写成 `3` 秒）、`src/test/resources/application-test.yml`、用字符串拼出来的占位符键
 （`"${yichen." + name + "}"`，当前 0 处）。
 
+### 观测栈内部的引用必须互相咬得上（ADR 0148）
+
+`deploy/observability/` 与 `docker-compose.yml` 之间全是字符串引用，第六个脚本把它们钉在一起：
+
+```
+python3 scripts/check_observability_wiring.py
+```
+
+六条判定，每条写错都是「栈起来了但某处静默空/静默不响」：
+
+| 引用 | 被引用 | 写错的后果 |
+|---|---|---|
+| 面板 `datasource.uid` | provisioning 的 `uid` | 面板全报 Datasource not found，一片空 |
+| 数据源 `url` 的 `host:port` | compose 该服务的容器端口 | 面板 connection refused |
+| 面板供给 `path` | grafana 卷挂载 + 宿主目录有 JSON | 面板不出现，Dashboards 页空 |
+| `--config.file` / `rule_files` | prometheus 卷挂载 + 宿主文件 | Prometheus 起不来（这条是显性失败） |
+| `prometheus.yml` 的 `${ENV}` | prometheus 服务的 `environment` | 容器启动失败（显性） |
+| `job="…"` / `instance="…"` | `job_name` / 静态 targets | **告警永不触发、面板画空线** |
+
+最后一条最要紧：全栈只有 `YichenAppDown`（`up{job="yichen-pay"} == 0`）一条「应用整体不可用」的告警，
+抓取 job 改名而告警没跟，这条就哑了——而 `promtool test rules` 用的序列是测试文件里自己写的 `job` 标签，
+它照样绿。
+
+排障：`compose --profile observability up` 之后面板空 / 告警不响，先跑这个脚本；它报 OK 再去
+Prometheus `/targets` 与 `/rules` 看运行态。
+
 ## 排障捷径
 
 - **指标返回 401**：`YICHEN_ACTUATOR_API_KEY` 与 Prometheus `basic_auth.password` 不一致
