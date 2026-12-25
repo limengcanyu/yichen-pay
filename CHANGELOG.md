@@ -7,6 +7,15 @@
 
 ### 修复
 
+- M105 配置类字段与 application.yml 的键不成对（ADR 0153）：ADR 0143 只守了「yml → 代码」，
+  反方向没人看——`@ConfigurationProperties` 的字段在 yml 里没有对应键时，Spring 拿字段初始化器（或 Java
+  隐式默认值）活着、**不报任何错**。实测 `yichen.ledger.integrity.enabled` / `scan-limit` /
+  `alert-threshold` 三个键在 `application.yml` 里全缺，而 `docs/operations.md` 早已写着
+  「巡检默认关闭（`yichen.ledger.integrity.enabled=false`）」，运维照文档改 yml 改不动。
+  新增 `scripts/check_config_properties.py` 按注解前缀递归展开字段，校验「字段 → yml 键存在」
+  「字段默认值 ↔ yml `${ENV:默认}` 一致」「同前缀只许一个 `@ConfigurationProperties` 类」，
+  并咬合 ADR 0143 的口径（前缀下的非字段键必须被 `@Value` 精确读到）；补 yml 三键（默认值与代码一致，
+  行为不变）；CI 加在 docs job。
 - M104 控制台写操作请求体三方不一致（ADR 0152）：`@RequestBody` 绑定 record 时 Spring 对不认识的键**直接忽略**
   ——前端把键名写错、或契约文档与后端 record 叫法不同，HTTP 全绿、页面提示成功、后端字段是 `null`。
   新增 `scripts/check_console_request_fields.py` 以「方法 + 路径」为锚点对齐前端发出的键、契约 schema 字段、

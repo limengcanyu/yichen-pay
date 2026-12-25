@@ -140,6 +140,7 @@
 | M102 | ADR 索引与 ADR 文件双向一致 | ✅ 已完成（M102 ADR 0150） |
 | M103 | 控制台前端类型与响应契约字段双向一致 | ✅ 已完成（M103 ADR 0151） |
 | M104 | 控制台写操作请求体三方一致 | ✅ 已完成（M104 ADR 0152） |
+| M105 | 配置类字段与 application.yml 的键成对 | ✅ 已完成（M105 ADR 0153） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -952,6 +953,27 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M105 配置类字段与 application.yml 的键成对（ADR 0153）：ADR 0143 只守「yml → 代码」（写进 yml 的键必须有人读），
+  **反方向（配置类字段 → yml 的键）没人看**——字段没有对应键时 Spring 拿字段初始化器（或 Java 隐式默认值）活着、
+  不报任何错。`yichen.ledger.integrity.*` 就是这样：`docs/operations.md` 写着「巡检默认关闭
+  （`yichen.ledger.integrity.enabled=false`）」，而 `application.yml` 里连 `yichen.ledger` 这段都没有，
+  运维照文档改 yml 改不动、只能猜环境变量名。新增 `scripts/check_config_properties.py`（纯 stdlib，
+  yml 叶子解析与 ADR 0143 同一口径）按注解前缀递归展开字段成键路径（嵌套静态类按字段类型展开，
+  `List`/`Map`/`Set`/枚举/`Duration` 当叶子；`private static` 常量跳过），做三件事：
+  ① **字段 → yml 键存在**；② **默认值一致**——字段有初始化器取字面量、`boolean`/整型无初始化器按隐式
+  `false`/`0`、`String`/对象无初始化器跳过（`null` 与空串不可比），yml 侧取 `${ENV:默认}` 的默认值
+  （嵌套占位符按花括号配对取最外层，`${ENV}` 无默认值不参与，归 ADR 0144 管）；③ **同前缀只许一个
+  `@ConfigurationProperties` 类**（两个类抢一个前缀时未知键按 `ignoreUnknownFields` 静默丢弃）。
+  前缀下不属于字段的键（`@Value`/`@Scheduled` 用，如 `yichen.webhook.poll-interval-ms`、
+  `yichen.console.ledger.lock-timeout-ms`）合法，但必须都能被 `@Value` 精确读到——与 ADR 0143 的口径咬合，
+  两边不一致就会一边漏判一边误报。守卫 4 类 / 20 键 / 50 叶子键；豁免 `ALLOWED_MISSING` 必须写理由且
+  **未命中差异即报失效**（同 ADR 0146 的 `compose-default-ok` 精神）。首跑报 **3 条真实缺口**
+  （`yichen.ledger.integrity.enabled`/`scan-limit`/`alert-threshold` 三个键全缺），补 yml
+  （默认值与代码一致：`false`/`200`/`1`，行为不变、可用 `YICHEN_LEDGER_INTEGRITY_*` 覆盖）后
+  终态 22 个键、22 组默认值全对齐、前缀无冲突、10 个非字段键都由 `@Value` 读到；反向验证六处全红。
+  CI 加在 docs job 的「校验配置项有代码读它」之后；`docs/operations.md` 同步说明三个键的位置与环境变量名。
+  不校验类型（类型错会 BindException 启动即失败，属「会炸」不属「静默」），不引入
+  `spring-boot-configuration-processor`（只给 IDE 提示、不解决一致性）
 - M104 控制台写操作请求体三方一致（ADR 0152）：`@RequestBody` 绑定 record 时 Spring 对**不认识的键直接忽略**——
   前端把 `reason` 写成 `note`、或契约写 `reason` 而后端叫 `note`，HTTP 全绿、页面提示成功、后端字段是 `null`；
   前端 270 例单测全 mock `http`（断言自己构造的对象）、`vue-tsc` 只保证前端自洽、`OpenApiContractTest` 只比路径与方法。

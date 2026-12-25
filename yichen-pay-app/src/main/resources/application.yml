@@ -47,6 +47,15 @@ yichen:
     actuator-api-key: ${YICHEN_ACTUATOR_API_KEY:}
     # 所有接口的请求体上限，包括 chunked / 未知长度请求；<=0 表示关闭
     max-request-body-bytes: ${YICHEN_MAX_REQUEST_BODY_BYTES:1048576}
+  # 账本一致性巡检（ADR 0063）：默认关闭，手动接口不受影响
+  ledger:
+    integrity:
+      # 是否启用后台定时巡检；关闭时控制台的手动巡检接口仍可用
+      enabled: ${YICHEN_LEDGER_INTEGRITY_ENABLED:false}
+      # 单次扫描条数上限（支付链与退款链各算），接口同为默认 200、最大 1000
+      scan-limit: ${YICHEN_LEDGER_INTEGRITY_SCAN_LIMIT:200}
+      # 差异总数达到该值即告警；1 表示任何差异都告警
+      alert-threshold: ${YICHEN_LEDGER_INTEGRITY_ALERT_THRESHOLD:1}
   console:
     # 开放 API 创建的支付单默认归属商户，需与 V7 迁移中的默认商户一致
     default-merchant-id: ${YICHEN_DEFAULT_MERCHANT_ID:MRC-DEFAULT}

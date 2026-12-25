@@ -97,6 +97,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 （钱记了有没有单据）——业务单被误删时只有这一类会报出来（ADR 0089）。
 巡检默认关闭（`yichen.ledger.integrity.enabled=false`），cron 每天 04:40，单次只扫最近
 `scan-limit`（默认 200、上限 1000）条成功单据——更老的差异属于历史数据核查，不在每日任务范围内。
+三个键都在 `application.yml` 的 `yichen.ledger.integrity` 段（`enabled` / `scan-limit` /
+`alert-threshold`），分别可用 `YICHEN_LEDGER_INTEGRITY_ENABLED` / `_SCAN_LIMIT` / `_ALERT_THRESHOLD` 覆盖（ADR 0153）。
 巡检只发现不处置：不补账、不开工单、不改单据状态，处置走控制台 `/billing/ledger-integrity`（ADR 0063、0088）。
 
 **结算链也在这套巡检里**：`JE-SETTLE-<批次号>` 凭证与批次净额逐笔比对（ADR 0094），覆盖面只算净额大于 0 的
