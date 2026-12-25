@@ -145,3 +145,7 @@ jobs:
       - name: 校验前端类型与控制台响应契约字段一致
         working-directory: .
         run: python3 scripts/check_console_types_contract.py
+      # 响应字段对了不代表请求体对了：@RequestBody 对不认识的键直接忽略，写错一个键名是静默的
+      - name: 校验控制台写操作请求体三方一致
+        working-directory: .
+        run: python3 scripts/check_console_request_fields.py

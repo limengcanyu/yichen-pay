@@ -428,6 +428,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M99 同一个 `scripts/check_console_api_paths.py` 从路径集合升级为「(方法, 路径) 二元组」：契约侧解析 `paths` 下的 `get:`/`post:` 等方法键，前端 `http.<verb>` 与路径配对；路径存在但方法不对时单独报「只声明了 GET」，并加「每条路径至少一个方法」的解析守卫，拦住「方法写错、四个 job 全绿却上线 405」（ADR 0147）
 - [x] M100 观测栈内部的六处引用必须互相咬得上
   - [x] M100 新增 `scripts/check_observability_wiring.py`：面板数据源 uid、数据源 url 的 host:port、面板供给 path、Prometheus 的配置与规则文件、`${ENV}`、`job` 选择器，六处引用必须指向 compose 与 provisioning 里真实存在的目标；抓取 job 改名而告警没跟时 `up{job=…}` 永不触发，而 `promtool test rules` 用的是伪造序列（ADR 0148）
+- [x] M104 控制台写操作请求体三方一致
+  - [x] M104 新增 `scripts/check_console_request_fields.py`：以「方法 + 路径」为锚点，前端 `http.post/put/patch` 的第二实参（字面量取键 / 标识符回溯形参类型 / `X[]` 取元素）、契约 `requestBody` 的 schema `properties`、后端 `@RequestBody` 的 record 组件三方两两相等 + 形态一致；`@RequestBody` 对不认识的键静默忽略，写错一个键名页面照样提示成功；首跑 3 处核完为 0 缺陷（rotate 是 `required: false`、plans 的 `periodDays` 是旧字段兼容并落显式豁免）（ADR 0152）
 - [x] M103 控制台前端类型与响应契约字段双向一致
   - [x] M103 新增 `scripts/check_console_types_contract.py`：`docs/openapi.yaml` 的同名 schema 与 `yichen-pay-console/src/api/types.ts` 的同名 interface 字段集合必须双向相等（TS 侧 `extends` 递归合并）；首跑抓出 `Invoice` 缺 `kind`、`LedgerIntegrityFinding` 缺 `redundantEntryNo`/`entryNos`、`PaymentDetail` 缺 `refunds`/`merchantId` 且前端多出后端不返回的 `manualReview`；只比同名结构、只比字段名（ADR 0151）
 - [x] M102 ADR 索引与 ADR 文件双向一致

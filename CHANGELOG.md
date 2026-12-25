@@ -7,6 +7,12 @@
 
 ### 修复
 
+- M104 控制台写操作请求体三方不一致（ADR 0152）：`@RequestBody` 绑定 record 时 Spring 对不认识的键**直接忽略**
+  ——前端把键名写错、或契约文档与后端 record 叫法不同，HTTP 全绿、页面提示成功、后端字段是 `null`。
+  新增 `scripts/check_console_request_fields.py` 以「方法 + 路径」为锚点对齐前端发出的键、契约 schema 字段、
+  后端 record 组件三方（不猜类型名），并支持 `required: false` 的可选体与写明理由的显式豁免（豁免未命中差异即报失效）；
+  CI 加在 console job。首跑 3 处核完为 0 处真实缺陷，同时修掉脚本自身两处解析错误
+  （GET/DELETE 的 axios config 被当成请求体、换行分隔的对象类型只取到首键）。
 - M103 控制台前端类型与响应契约字段不一致（ADR 0151）：前端 270 例单测全量 mock 掉 `http`（返回测试自己按 TS
   类型手写的对象）、`vue-tsc` 只校验前端自洽、`OpenApiContractTest` 与 M94 / M99 只比「路径 + 方法」，
   于是「后端返回了契约没写」「契约写了前端没写」「前端靠 `extends` 带上后端不返回的字段」三种漂移四道关卡全绿、

@@ -139,6 +139,7 @@
 | M101 | 发布坐标必须一致（仓库 / workflow / Dockerfile / 文档） | ✅ 已完成（M101 ADR 0149） |
 | M102 | ADR 索引与 ADR 文件双向一致 | ✅ 已完成（M102 ADR 0150） |
 | M103 | 控制台前端类型与响应契约字段双向一致 | ✅ 已完成（M103 ADR 0151） |
+| M104 | 控制台写操作请求体三方一致 | ✅ 已完成（M104 ADR 0152） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -951,6 +952,23 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M104 控制台写操作请求体三方一致（ADR 0152）：`@RequestBody` 绑定 record 时 Spring 对**不认识的键直接忽略**——
+  前端把 `reason` 写成 `note`、或契约写 `reason` 而后端叫 `note`，HTTP 全绿、页面提示成功、后端字段是 `null`；
+  前端 270 例单测全 mock `http`（断言自己构造的对象）、`vue-tsc` 只保证前端自洽、`OpenApiContractTest` 只比路径与方法。
+  以**「方法 + 路径」为唯一锚点**对齐三方（不猜类型名：`ConsoleLoginRequest` ↔ `LoginRequest`、同一
+  `AddPlanPriceRequest` ↔ 控制台 `AddPlanPriceConsoleRequest` 与开放 API `AddPriceRequest` 两个不同 record 都真实存在）：
+  前端取 `http.post/put/patch` 的第二实参（对象字面量取键、标识符回溯所属函数形参类型——内联对象类型取键、
+  类型名查 `types.ts` 递归合并 `extends`、`X[]` 取元素并标记数组形态；`get`/`delete` 第二参是 axios config 不算体），
+  契约取该操作 `requestBody` 的 schema `properties`（数组取 `items`，读 `required: false`），后端取
+  `@RequestBody Type` 的 record 组件名（`List<X>` 取 `X`，`@RequestBody String` 原始报文是唯一白名单）。
+  三方两两字段相等 + 形态一致；契约有 `requestBody` ⇔ 后端有 `@RequestBody`；`required: false` 时前端不传为合法；
+  前端传了体而契约没写也报。四条解析守卫（调用 ≥ 80 / 带体写调用 ≥ 20 / 契约控制台 requestBody ≥ 20 /
+  后端控制台 @RequestBody ≥ 20）。**显式豁免** `ALLOWED_FRONTEND_OMIT` 必须写理由且**未命中差异即报失效**
+  （同 ADR 0146 的 `compose-default-ok` 精神）。首跑 3 处核完为 **0 缺陷**：rotate 是 `required: false`（落成通用规则）、
+  plans 的 `periodDays` 是 ADR 0046 起的账期旧字段兼容（显式豁免，前端只发 `periodUnit + periodLength`）；
+  自修两处解析器错：① GET/DELETE 的第二实参是 axios config 被当成请求体（42 处误判有体）、
+  ② 对象类型换行分隔字段 `code: string; name: string` 只取到首键。反向验证六处全红。CI 加在 console job 的
+  响应字段校验之后；不校验字段类型 / `required` / 可空 / Java 校验注解，不做开放 API（前端不在本仓）
 - M103 控制台前端类型与响应契约字段双向一致（ADR 0151）：前端 270 例单测把 `http` 全量 mock（返回的是测试自己
   按 TS 类型手写的对象）、`vue-tsc` 只校验前端自洽、`OpenApiContractTest` 与 M94 / M99 只比「路径 + 方法」——
   「后端返回了契约没写」「契约写了前端没写」「前端靠 `extends` 带上后端不返回的字段」三种漂移四道关卡全绿，
