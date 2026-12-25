@@ -418,6 +418,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M94 新增 `scripts/check_console_api_paths.py`：前缀从 `http.ts` 的 `baseURL` 读，扫 `src/api/*.ts` 全部 `http.<verb>(...)` 调用，归一化后必须命中 `docs/openapi.yaml` 的 `paths`，拦住「后端改路径、前端没跟、四个 job 全绿却上线 404」；进 CI `console` job（ADR 0142）
 - [x] M95 application.yml 里的每个配置项都必须有代码读它
   - [x] M95 新增 `scripts/check_config_keys.py`：`yichen.*` 叶子键必须能被 `${…}` 占位符、`@ConditionalOnProperty` 或 `@ConfigurationProperties` 字段解释，两边都做 camel→kebab 归一化，拦住「yml 改了没生效、`@Value` 默认值接管」；进 CI `docs` job（ADR 0143）
+- [x] M96 无默认值的占位符必须在 application.yml 里有定义
+  - [x] M96 同一个 `scripts/check_config_keys.py` 加窄化反向：`${yichen.x}` 没写默认值时 yml 缺定义会让应用启动直接崩，这类键必须是 yml 叶子键；`${yichen.x:}` 的空默认值算已定义。当前 2 个裸键（stripe 两个密钥）都在 yml 里有定义；CI 步骤不变（ADR 0144）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限

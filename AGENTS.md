@@ -131,6 +131,7 @@
 | M93 | 告警与面板引用的指标名可溯源到注册点 | ✅ 已完成（M93 ADR 0141） |
 | M94 | 控制台前端调用的接口路径必须命中契约 | ✅ 已完成（M94 ADR 0142） |
 | M95 | application.yml 里的每个配置项都必须有代码读它 | ✅ 已完成（M95 ADR 0143） |
+| M96 | 无默认值的占位符必须在 application.yml 里有定义 | ✅ 已完成（M96 ADR 0144） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -913,6 +914,7 @@ M8-M19 摘要：
   `DUPLICATE_ENTRY` 在末尾的位置断言；测试 `LedgerDuplicateEntryIntegrationTest` 6 例（双记识别与多余凭证号、
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
+- M96 无默认值的占位符必须在 yml 里有定义（ADR 0144）：收口 M95「刻意不查反向」的缺口。`${yichen.x}` **不写默认值**时，yml 缺这个键不是静默失效而是**启动直接崩**（`Could not resolve placeholder`），而且失败点在起 `@SpringBootTest` 上下文或 起容器时。`scripts/check_config_keys.py` 扫占位符时多看匹配结束的下一个字符：紧跟 `}` 说明没默认值，进 `no_default`，要求它是 `application*.yml` 的**叶子键**（叶子才可能有值）；`${yichen.x:}` 的空默认值算已定义（键已在 application context 里、启动不会崩，环境变量只管取值）。两条检查共用一个脚本一条 CI 步骤（读同一份 yml 与同一批 Java 文件），但失败信息分两条：孤儿键修法是删 yml 或加读取点，裸键修法是补 yml 定义。当前只有 `yichen.stripe.secret-key`、`yichen.stripe.webhook-secret` 两个裸键，都绑在 `${STRIPE_*:}` 上，零既存问题属提前量。反向验证三处两红一绿：改 `@Value` 键名并去默认值报出具体键、删 yml 的 `secret-key` 行报出精确键名、给裸键补空默认值后裸键计数 2→1
 - M95 application.yml 里的每个配置项都必须有代码读它（ADR 0143）：Spring 对「yml 写了没人读」完全沉默——
   键名拼错后 `@Value` 的默认值接管，`@ConfigurationProperties`（未加 `@Validated`、`ignoreUnknownFields`
   默认 `true`）把没对上的键直接忽略、字段停在 Java 侧默认值，于是运维改了 yml、重启、行为没变且没有一行

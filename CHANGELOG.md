@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M96 无默认值的占位符必须在 application.yml 里有定义（ADR 0144）：收口 M95「刻意不查反向」留下的缺口。
+  `${yichen.x}` 这类**不写默认值**的占位符，在 yml 里缺这个键时不是静默失效，而是应用**启动直接崩**
+  （`Could not resolve placeholder`），失败点还落在起 `@SpringBootTest` 上下文或起容器的时候。
+  `scripts/check_config_keys.py` 扫占位符时多看匹配结束的下一个字符：紧跟 `}` 说明没默认值，这类键
+  要求出现在 `application*.yml` 的叶子键里（叶子才可能有值）；`${yichen.x:}` 的空默认值算已定义——
+  键已在 application context 里、启动不会崩，环境变量只影响取值。两条检查共用一个脚本、一条 CI 步骤，
+  但失败信息分两条（孤儿键修法是删 yml 或加读取点，裸键修法是补 yml 定义）。当前只有
+  `yichen.stripe.secret-key` 与 `yichen.stripe.webhook-secret` 两个裸键，都绑在 `${STRIPE_*:}` 上，
+  零既存问题、属提前量。反向验证三处两红一绿：改 `@Value` 键名并去掉默认值报出具体键、从 yml 删掉
+  `secret-key` 一行报出精确键名、给裸键补空默认值后裸键计数从 2 变 1。
 - M95 application.yml 里的每个配置项都必须有代码读它（ADR 0143）：Spring 对「yml 写了没人读」完全沉默
   ——键名拼错后 `@Value` 的默认值接管，`@ConfigurationProperties`（未加 `@Validated`、`ignoreUnknownFields`
   默认 `true`）把没对上的键直接忽略，运维改了 yml、重启、行为没变且没有一行日志。新增

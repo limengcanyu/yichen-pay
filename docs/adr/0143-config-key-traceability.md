@@ -56,6 +56,8 @@ Spring 接受 `maxAttempts` 与 `max-attempts` 两种写法，字段名 → 键�
 ## 不做什么
 
 1. 不查反向（见决策 1）。代码引用 yml 没写的键由 `@Value` 默认值兜底，这是设计而非缺陷。
+   例外是**没写默认值的占位符**——`${yichen.x}` 缺定义会让应用启动失败，这一窄化的反向校验由
+   [ADR 0144](0144-required-placeholder-keys.md) 补在同一个脚本里。
 2. 不校验**值的类型与范围**。`yichen.audit.retention.days: 一百八十` 这种只有启动绑定时才炸；
    给 `@ConfigurationProperties` 加 `@Validated` 是另一件事（会改变启动失败的语义），不在本轮。
 3. 不校验**单位**。`lock-timeout-ms: 3000` 写成 `3`（当成秒）语法上完全合法，脚本无从判断。

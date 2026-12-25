@@ -64,13 +64,19 @@ def java_sources() -> list[Path]:
     return files
 
 
-def read_keys() -> tuple[set[str], list[tuple[str, frozenset[str]]]]:
-    """返回 (精确键集合, [(prefix, 字段集合)])；字段名都已 kebab 化。"""
+def read_keys() -> tuple[set[str], set[str], list[tuple[str, frozenset[str]]]]:
+    """返回 (精确键集合, 无默认值的键集合, [(prefix, 字段集合)])；键名都已 kebab 化。"""
     exact: set[str] = set()
+    no_default: set[str] = set()
     properties: list[tuple[str, frozenset[str]]] = []
     for path in java_sources():
         text = path.read_text(encoding="utf-8")
-        exact.update(PLACEHOLDER.findall(text))
+        for match in PLACEHOLDER.finditer(text):
+            exact.add(match.group(1))
+            # `${yichen.x}` 后面紧跟 `}` 说明没有写默认值：yml 里缺这个键，启动就会
+            # `Could not resolve placeholder` 直接失败（`${yichen.x:}` 的空默认值不算）
+            if text[match.end():match.end() + 1] == "}":
+                no_default.add(match.group(1))
         for body in CONDITIONAL.findall(text):
             # prefix + name 要拼起来；name 可能是 {"a","b"}，ATTR 已经去过引号，这里只按逗号拆
             prefix = ""
@@ -85,7 +91,9 @@ def read_keys() -> tuple[set[str], list[tuple[str, frozenset[str]]]]:
         for prefix in CONFIG_PROPS.findall(text):
             fields = {kebab(name) for name in FIELD.findall(text)}
             properties.append((prefix, frozenset(fields)))
-    return {kebab(k) for k in exact}, [(kebab(p), f) for p, f in properties]
+    return {kebab(k) for k in exact}, {kebab(k) for k in no_default}, [
+        (kebab(p), f) for p, f in properties
+    ]
 
 
 def explain(key: str, properties: list[tuple[str, frozenset[str]]]) -> bool:
@@ -104,11 +112,19 @@ def main() -> int:
     if not leaves:
         sys.exit(f"[FAIL] {RESOURCES.relative_to(ROOT)} 里没有解析到任何 yichen.* 叶子键（格式变了？）")
 
-    exact, properties = read_keys()
+    exact, no_default, properties = read_keys()
     if not exact and not properties:
         sys.exit("[FAIL] Java 源码里没有解析到任何配置读取点（正则或写法变了？）")
 
+    defined = {k for _, k in leaves}
+    unresolved = sorted(no_default - defined)
     orphans = [(f, k) for f, k in leaves if k not in exact and not explain(k, properties)]
+    if unresolved:
+        print(f"[FAIL] {len(unresolved)} 个占位符没有默认值，yml 里也没定义（启动会解析失败）：")
+        for key in unresolved:
+            print(f"  - {key}")
+        print("\n在 application.yml 补上该键（可以绑定到环境变量，例如 ${ENV_NAME:}）")
+        return 1
     if orphans:
         print(f"[FAIL] {len(orphans)} 个 yml 配置项没有代码读它：")
         for file, key in orphans:
@@ -118,7 +134,8 @@ def main() -> int:
 
     print(
         f"[OK] {len(leaves)} 个 yml 叶子键全部可溯源："
-        f"占位符/条件注解 {len(exact)} 个键，`@ConfigurationProperties` {len(properties)} 个前缀"
+        f"占位符/条件注解 {len(exact)} 个键，`@ConfigurationProperties` {len(properties)} 个前缀；"
+        f"{len(no_default)} 个无默认值占位符都在 yml 里有定义"
     )
     return 0
 

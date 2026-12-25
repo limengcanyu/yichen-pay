@@ -667,20 +667,30 @@ python3 scripts/check_config_keys.py
 ```
 
 它扫 `yichen-pay-app/src/main/resources/application*.yml` 里所有 `yichen.*` 叶子键，要求每个键能被下面
-三种读取形态之一解释，**只做 yml → 代码一个方向**：
+三种读取形态之一解释，**只做 yml → 代码一个方向**（唯一例外是文末那条窄化反向）：
 
 - 任意位置的 `${yichen.x.y}` 占位符（`@Value`、`@Scheduled(cron=…)` 都算；嵌套的
   `${a:${b:c}}` 两个键都会命中）
 - `@ConditionalOnProperty` 的 `name`（有 `prefix` 时拼起来）
 - `@ConfigurationProperties(prefix = "…")` 下逐段对字段（`maxAttempts` 与 `max-attempts` 是同一个键）
 
-当前 `[OK] 61 个 yml 叶子键全部可溯源：占位符/条件注解 67 个键，@ConfigurationProperties 4 个前缀`。
+当前 `[OK] 61 个 yml 叶子键全部可溯源：占位符/条件注解 67 个键，@ConfigurationProperties 4 个前缀；
+2 个无默认值占位符都在 yml 里有定义`。
+
+同一个脚本还有一条**窄化反向**（ADR 0144）：**没写默认值的占位符**必须在 yml 里有定义。区别在后果——
+`@Value("${yichen.x:默认值}")` 缺 yml 只是静默取默认值，而 `@Value("${yichen.x}")` 缺 yml 会让应用
+**启动就崩**（`Could not resolve placeholder`），且报错要到起上下文或起容器时才出现。脚本看匹配结束的
+下一个字符：紧跟 `}` 就是没写默认值，`${yichen.x:}` 的空默认值算已定义（键已在 context 里、环境变量
+只管取值）。当前只有 `yichen.stripe.secret-key` 与 `yichen.stripe.webhook-secret` 两个这样的键，都绑在
+`${STRIPE_SECRET_KEY:}` / `${STRIPE_WEBHOOK_SECRET:}` 上。新增这类 `@Value` 时忘了在 yml 补键，CI 会直接报出
+键名；真要一个必填项，把它写成 `${ENV:}` 并在 yml 里定义，语义一样但本地启动不会崩。
 
 排障顺序：配置改了不生效时，先跑这个脚本看键有没有人读；通过了再怀疑 `@Value` 的默认值、环境变量名
 （`${YICHEN_…:默认值}` 里的占位符拼错同样静默取默认值）与实际生效的 profile。
 
 已知不覆盖：`@ConfigurationProperties` 的**层级**错误（字段名对得上但套错一层）、值的类型与单位
-（`3000` 写成 `3` 秒）、`src/test/resources/application-test.yml`。
+（`3000` 写成 `3` 秒）、`src/test/resources/application-test.yml`、用字符串拼出来的占位符键
+（`"${yichen." + name + "}"`，当前 0 处）。
 
 ## 排障捷径
 
