@@ -424,6 +424,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M97 新增 `scripts/check_compose_env.py`：`app` 服务的每个 `environment` 变量名必须作为 `${NAME}` 出现在 `application*.yml`，只查 compose → yml 单向；compose 把 `YICHEN_API_KEY` 拼错时容器照样起、鉴权被静默关闭，四个 job 全绿（ADR 0145）
 - [x] M98 compose 与 application.yml 的默认值必须一致
   - [x] M98 同一脚本加第二段：只比「compose `${同名:-默认值}` ↔ yml `${同名:默认值}`」，嵌套默认值递归展开，故意差异写明 `# compose-default-ok: 理由`，多余的豁免标记也报错；首跑即抓出 `YICHEN_DEV_ENDPOINTS_ENABLED` 的真实差异（ADR 0146）
+- [x] M99 控制台前端调用的「方法 + 路径」必须一起命中契约
+  - [x] M99 同一个 `scripts/check_console_api_paths.py` 从路径集合升级为「(方法, 路径) 二元组」：契约侧解析 `paths` 下的 `get:`/`post:` 等方法键，前端 `http.<verb>` 与路径配对；路径存在但方法不对时单独报「只声明了 GET」，并加「每条路径至少一个方法」的解析守卫，拦住「方法写错、四个 job 全绿却上线 405」（ADR 0147）
 - [x] M88 锁等待超时计数与告警
   - [x] M88 计数器 `yichen.lock.timeouts{zone,target}` 落在 `StatementLockTimeout.translate`，超 20 次/10 分钟告警（ADR 0136）
 - [x] M87 退款重放等锁上限

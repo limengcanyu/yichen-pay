@@ -129,6 +129,6 @@ jobs:
       - name: 类型检查与构建
         run: npm run build
       # 前端单测全部 mock 了 http，路径写错也能全绿；这一步拿 docs/openapi.yaml 校验调用路径
-      - name: 校验前端调用路径命中接口契约
+      - name: 校验前端调用的方法与路径命中接口契约
         working-directory: .
         run: python3 scripts/check_console_api_paths.py

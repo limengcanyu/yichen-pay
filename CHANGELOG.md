@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M99 控制台前端调用的「方法 + 路径」必须一起命中契约（ADR 0147）：收口 ADR 0142「不做什么」第 1 条。
+  ADR 0142 只查路径存在性，于是 `http.get` 打到一个只声明了 `post` 的路径上时，前端 270 例单测（全 mock `http`）、
+  `lint` / `format:check` / `build`、M94 的契约守卫、后端 `OpenApiContractTest`（比的是「控制器映射 ↔ 契约」，
+  两边都是 `POST`）四道关卡全绿，真机点页面是 405。`scripts/check_console_api_paths.py` 从「路径集合」升级为
+  「(方法, 路径) 二元组集合」：契约侧按行扫描 `^  (/api/…):$` 与 `^    (get|post|put|patch|delete):$` 建立
+  `{路径: {方法}}`，前端 `http.<verb>` 的 verb 大写后与之配对；路径不存在与路径存在但方法不对分别报错。新增
+  **「每条路径至少一个方法」守卫**——实测把 `^    get:` 的缩进改掉后，第一版会把 56 处报成「只声明了 （空）」，
+  等于把解析器的锅甩给前端。这条不是理论缺口：`/api/console/plans`、`.../plans/{id}/prices`、`.../settlements`、
+  `.../reconciliation/statements` 都是 GET/POST 成对，把写当读不是「换个接口」而是权限、CSRF 豁免与审计留痕全变。
+  首跑 `103 处调用 / 103 个二元组 / 91 个路径 / 契约里控制台 104 个操作`，零误报。反向验证四处全红。CI 步骤改名。
 - M98 compose 与 application.yml 的默认值必须一致（ADR 0146）：同一条配置在两处各写一遍默认值，不一致时
   `spring-boot:run` 与 `compose up` 行为不同、两边测试都绿，问题只在「本地复现不出来」时暴露。
   `scripts/check_compose_env.py` 加第二段：只比较「compose 是 `${同一变量:-默认值}` 且 yml 有

@@ -134,6 +134,7 @@
 | M96 | 无默认值的占位符必须在 application.yml 里有定义 | ✅ 已完成（M96 ADR 0144） |
 | M97 | docker-compose.yml 给 app 设的环境变量必须被配置读到 | ✅ 已完成（M97 ADR 0145） |
 | M98 | compose 与 application.yml 的默认值必须一致 | ✅ 已完成（M98 ADR 0146） |
+| M99 | 控制台前端调用的「方法 + 路径」必须一起命中契约 | ✅ 已完成（M99 ADR 0147） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -917,6 +918,20 @@ M8-M19 摘要：
   红冲后不报、补少仍金额不符、两张补账仍金额不符、只有补账不误报、退款链同样识别）+ 前端 2 例；
   设计取舍见 `docs/adr/0130-duplicate-entry-detection.md`
 - M98 compose 与 yml 的默认值必须一致（ADR 0146）：收口 ADR 0145「不做什么」第 1 条。同一条配置在 `application.yml` 与 `docker-compose.yml` 各写一遍默认值，不一致时 `spring-boot:run` 与 `compose up` 行为不同、两边测试都绿，只在「本地复现不出来」时暴露。`scripts/check_compose_env.py` 加第二段：只比较「compose 是 `${同一变量:-默认值}` 且 yml 有 `${同名:默认值}`」这一形态（15 个），字面量（`DB_URL`/`DB_USER`/`DB_PASSWORD`，容器内主机名与 yml 的 localhost 本就不同）与 `${OTHER:-x}` 只计数不比较；**嵌套默认值先用括号配对扫描 + 递归展开再比**（首版用「变量名 + 冒号 + 非花括号」的正则，在第一个 `}` 处就截断，把 `YICHEN_GATEWAYS` 误报成漂移，同 ADR 0142/0143 的「第一版解析器总漏东西」）；`:-` 与 `-` 两种 compose 写法都剥掉 `-`；故意的差异必须在**上一行**写 `# compose-default-ok: 理由`，理由为空不算豁免，**标了豁免但两边其实一致报「多余的标记」**（防标记腐烂）。首跑即抓出真实的那一处：`YICHEN_DEV_ENDPOINTS_ENABLED` yml `false` / compose `true`（本地演示需要 `/api/dev`），已加豁免注释。反向验证五处全红：yml 120→121、删豁免、空理由、给一致项加豁免、嵌套改 `prod`。CI 步骤不变（复用 M97 那步）
+- M99 前端调用的「方法 + 路径」必须一起命中契约（ADR 0147）：收口 ADR 0142「不做什么」第 1 条。ADR 0142 只查路径存在性，
+  于是 `http.get` 打到一个只声明了 `post` 的路径上时：前端 270 例单测全 mock `http`、`lint`/`format:check`/`build`、
+  M94 的契约守卫、后端 `OpenApiContractTest`（比的是「控制器映射 ↔ 契约」，两边都是 `POST`）四道关卡全绿，真机点页面 405。
+  `scripts/check_console_api_paths.py` 从「路径集合」升级为「(方法, 路径) 二元组集合」：契约侧按行扫描
+  `^  (/api/…):$` 确立当前路径、`^    (get|post|put|patch|delete):$` 记一个操作，得 `{(方法, 归一化路径)}` 与
+  `{路径: {方法}}`；前端 `http.<verb>` 的 verb 大写后与之配对。两条独立的失败分支——「路径不存在」沿用原文案，
+  「路径存在但方法不在集合里」报 `路径存在，但契约里只声明了 GET`（**不判语义、不猜意图**）。
+  **新增「每条路径至少一个方法」守卫**：实测把 `^    get:` 的缩进改掉后，第一版只有「全部为空才 FAIL」这道守卫，
+  结果 56 处被报成「只声明了 （空）」——把解析器的锅甩给前端；现在路径有、方法集合空即单独 FAIL 并列出路径。
+  这条不是理论缺口：`/api/console/plans`、`.../plans/{id}/prices`、`.../settlements`、`.../reconciliation/statements`
+  都是 GET/POST 成对，把写当读不是「换个接口」而是权限、CSRF 豁免与审计留痕全变。首跑
+  `103 处调用 / 103 个二元组 / 91 个路径 / 契约里控制台 104 个操作`，零误报（103 处调用无重复二元组）。
+  反向验证四处全红：前端 `get`→`post`、路径拼错仍走原分支、契约侧方法键失效被空方法守卫抓住、全部 GET 缩进改错报 51 个空路径。
+  CI 步骤改名（`校验前端调用的方法与路径命中接口契约`），脚本名与位置不变；不做 body 字段、语义、契约→前端反向、`OPTIONS`/`HEAD`
 - M97 compose 的环境变量必须被配置读到（ADR 0145）：一条配置穿三跳——`yml 的 ${NAME:默认值}` → `compose 的 environment` → `容器进程环境`，前两跳已有门禁（ADR 0143/0144），**中间这跳没人守**。compose 把 `YICHEN_API_KEY` 拼成 `YICHEN_API_KYE` 时容器照常启动、`/actuator/health` 照常 UP、yml 的占位符取到空默认值，`ApiKeyFilter` 判定密钥为空 → **API 鉴权被静默关闭**，`docker compose config` 与全部 CI 步骤都不报。新增 `scripts/check_compose_env.py`：只取 `app` 服务的 `environment`（`postgres` 的 `POSTGRES_*`、`observability` profile 的变量不进 Spring 环境），每个变量名必须作为 `${NAME}` 出现在 `application*.yml`；**只做 compose → yml 单向**（yml 声明 `${NAME:默认值}` 而 compose 没设，是 spring-boot:run / docker run / k8s 的正常形态）；解析用缩进不引 YAML 解析器，映射与 `- NAME=value` 两种写法都认；三条空集守卫（找不到 `app` 服务、environment 解析到 0 个变量、yml 里 0 个占位符）。当前 18 个变量命中 68 个占位符，零既存问题。反向验证四处三红一绿：拼错 `YICHEN_API_KYE`（报行号）、新增孤儿变量、列表写法仍 OK、服务改名触发守卫；不查两边默认值是否一致、不查反向、不覆盖 env_file 与 k8s manifest。CI 加在 `docs` job（M96 那步之后）
 - M96 无默认值的占位符必须在 yml 里有定义（ADR 0144）：收口 M95「刻意不查反向」的缺口。`${yichen.x}` **不写默认值**时，yml 缺这个键不是静默失效而是**启动直接崩**（`Could not resolve placeholder`），而且失败点在起 `@SpringBootTest` 上下文或 起容器时。`scripts/check_config_keys.py` 扫占位符时多看匹配结束的下一个字符：紧跟 `}` 说明没默认值，进 `no_default`，要求它是 `application*.yml` 的**叶子键**（叶子才可能有值）；`${yichen.x:}` 的空默认值算已定义（键已在 application context 里、启动不会崩，环境变量只管取值）。两条检查共用一个脚本一条 CI 步骤（读同一份 yml 与同一批 Java 文件），但失败信息分两条：孤儿键修法是删 yml 或加读取点，裸键修法是补 yml 定义。当前只有 `yichen.stripe.secret-key`、`yichen.stripe.webhook-secret` 两个裸键，都绑在 `${STRIPE_*:}` 上，零既存问题属提前量。反向验证三处两红一绿：改 `@Value` 键名并去默认值报出具体键、删 yml 的 `secret-key` 行报出精确键名、给裸键补空默认值后裸键计数 2→1
 - M95 application.yml 里的每个配置项都必须有代码读它（ADR 0143）：Spring 对「yml 写了没人读」完全沉默——
