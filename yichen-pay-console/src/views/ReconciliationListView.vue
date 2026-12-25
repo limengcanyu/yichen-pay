@@ -260,6 +260,10 @@ function openTrigger(): void {
 }
 
 async function submitTrigger(): Promise<void> {
+  // 手动触发对账是平台管理员专属动作（入口按钮已按 isAdmin 隐藏，ADR 0158）
+  if (!auth.isAdmin) {
+    return
+  }
   triggering.value = true
   try {
     const batch = await triggerReconciliation(triggerDate.value)

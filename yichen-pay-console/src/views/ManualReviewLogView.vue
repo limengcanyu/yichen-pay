@@ -372,6 +372,11 @@ function openTarget(targetType: string, targetId: string): void {
 
 /** 补账：确认框把「要写什么凭证」讲清楚，用户点之前就知道会落到哪两个科目。 */
 async function postEntry(row: ManualReviewLogRow): Promise<void> {
+  // 补记账凭证会真实写入账本，后端只给平台管理员（ADR 0123）；入口已按 isAdmin 隐藏，
+  // 这里再挡一层，否则绕过按钮就是一个 403（ADR 0158）
+  if (!auth.isAdmin) {
+    return
+  }
   const side =
     row.targetType === 'PAYMENT'
       ? '借 1101 渠道应收 / 贷 2201 商户待结算'
@@ -403,6 +408,10 @@ async function postEntry(row: ManualReviewLogRow): Promise<void> {
  * 原因必填——这是唯一需要人说话的字段，冲销不是日常操作。
  */
 async function reverseEntry(row: ManualReviewLogRow): Promise<void> {
+  // 红冲同样动账本，与补账同档只给平台管理员（ADR 0124、ADR 0158）
+  if (!auth.isAdmin) {
+    return
+  }
   const entryNo = row.ledgerEntryNo ?? ''
   const amount = formatAmount(row.amountMinor ?? 0, row.currency || 'CNY')
   let reason = ''

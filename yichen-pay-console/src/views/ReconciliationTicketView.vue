@@ -3,6 +3,7 @@
     <PageHeader title="差异工单" description="跨批次看待处理的对账差异，可勾选当前页批量处理">
       <template #actions>
         <el-button
+          v-if="isAdmin"
           type="primary"
           :icon="Check"
           :disabled="selected.length === 0"
@@ -198,6 +199,7 @@ import { Check, CopyDocument, Refresh } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { getTicketAging, listTickets, resolveTickets } from '@/api/console'
 import { errorMessage } from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
 import type { ReconTicketAgingView, ReconTicketRow } from '@/api/types'
 import { copyText } from '@/utils/clipboard'
 import { formatAmount, formatTime, statusClass, statusLabel } from '@/utils/format'
@@ -207,6 +209,13 @@ const diffTypes = ['LOCAL_ONLY', 'CHANNEL_ONLY', 'AMOUNT_MISMATCH', 'STATUS_MISM
 
 const route = useRoute()
 const router = useRouter()
+/**
+ * 批量处理工单是平台管理员专属：勾几行一次关掉，等于替商户认可差异，
+ * 后端 `POST /api/console/reconciliation/tickets/resolve` 只给 PLATFORM_ADMIN（ADR 0073）。
+ * 这个页面对商户开放（单条工单详情仍可看），所以入口按钮要按 isAdmin 收起（ADR 0158）。
+ */
+const auth = useAuthStore()
+const isAdmin = computed(() => auth.isAdmin)
 /** 状态初值来自 URL（ADR 0078）：运营总览的「对账积压」带 `status=OPEN` 进来。 */
 const status = ref(typeof route.query.status === 'string' ? route.query.status : '')
 const diffType = ref('')
@@ -306,6 +315,11 @@ function openResolve(): void {
 }
 
 async function submitResolve(): Promise<void> {
+  // 与后端 PLATFORM_ADMIN 对齐：按钮已按 isAdmin 收起，这里再挡一层，
+  // 否则绕过按钮就是一个只有后端才拦得住的 403（ADR 0158）
+  if (!auth.isAdmin) {
+    return
+  }
   const text = remark.value.trim()
   if (!text) {
     ElMessage.warning('处理说明必填')

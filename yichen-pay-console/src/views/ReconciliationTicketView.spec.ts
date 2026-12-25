@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import { nextTick } from 'vue'
 import ReconciliationTicketView from '@/views/ReconciliationTicketView.vue'
+import { useAuthStore } from '@/stores/auth'
 import type { ReconTicketRow } from '@/api/types'
 
 const { listTicketsMock, resolveTicketsMock, ticketAgingMock, pushMock, routeState } = vi.hoisted(
@@ -75,9 +76,20 @@ const tickets: ReconTicketRow[] = [
   }
 ]
 
-function mountView() {
+/**
+ * 默认按平台管理员挂载：批量处理是 PLATFORM_ADMIN 专属动作（ADR 0073），
+ * 商户用户根本看不到入口（ADR 0158）。
+ */
+function mountView(platformAdmin = true) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  useAuthStore().user = {
+    id: platformAdmin ? 'USR-ADMIN' : 'USR-MERCHANT',
+    username: platformAdmin ? 'admin' : 'merchant',
+    role: platformAdmin ? 'PLATFORM_ADMIN' : 'MERCHANT_USER',
+    merchantId: platformAdmin ? null : 'MRC-1',
+    platformAdmin
+  }
   return {
     pinia,
     wrapper: mount(ReconciliationTicketView, {
@@ -340,6 +352,37 @@ describe('ReconciliationTicketView', () => {
 
     const batchButton = wrapper.findAll('button').find((item) => item.text().includes('批量处理'))
     expect(batchButton!.attributes('disabled')).toBeDefined()
+  })
+
+  it('商户用户看不到批量处理入口：后端只给平台管理员（ADR 0158）', async () => {
+    const { wrapper } = mountView(false)
+    await vi.dynamicImportSettled()
+
+    expect(wrapper.findAll('button').some((item) => item.text().includes('批量处理'))).toBe(false)
+    // 列表照常可看：商户仍能看到自己商户的差异，只是不能批量关掉
+    expect(wrapper.text()).toContain('PO-1')
+  })
+
+  it('商户用户即使绕过按钮触发提交也不发请求', async () => {
+    const { wrapper } = mountView(false)
+    await vi.dynamicImportSettled()
+    const table = wrapper.findAllComponents({ name: 'ElTable' })[0]
+    table.vm.$emit('selection-change', [tickets[0]])
+    await nextTick()
+
+    const vm = wrapper.vm as unknown as {
+      openResolve: () => void
+      submitResolve: () => Promise<void>
+    }
+    vm.openResolve()
+    await nextTick()
+    const textarea = wrapper.findAllComponents({ name: 'ElInput' }).at(-1)!
+    textarea.vm.$emit('update:modelValue', '渠道账单已核对')
+    await nextTick()
+    await vm.submitResolve()
+    await flushPromises()
+
+    expect(resolveTicketsMock).not.toHaveBeenCalled()
   })
 
   it('没有工单时展示空状态', async () => {

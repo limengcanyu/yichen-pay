@@ -1166,6 +1166,10 @@ function parseMerchantIds(text: string): string[] | undefined {
 }
 
 async function submitBatch(): Promise<void> {
+  // 批量出单是跨商户的运营动作，只有平台管理员能触发（ADR 0101 决策 4、ADR 0158）
+  if (!auth.isAdmin) {
+    return
+  }
   if (!batchForm.month) {
     ElMessage.warning('先选月份')
     return
@@ -1263,6 +1267,10 @@ async function refreshCoverage(): Promise<void> {
 async function repairCoverageRow(
   row: SettlementMonthStatementCoverage['rows'][number]
 ): Promise<void> {
+  // 出单覆盖里的补发同样是批量出单，只有平台管理员能触发（ADR 0103 决策 2、ADR 0158）
+  if (!auth.isAdmin) {
+    return
+  }
   if (!coverage.value) {
     return
   }
@@ -1734,6 +1742,11 @@ function openGenerate(): void {
 }
 
 async function submitGenerate(): Promise<void> {
+  // 生成结算批次是平台管理员专属动作：入口按钮已按 isAdmin 隐藏，这里再挡一层，
+  // 免得绕过按钮直接触发时只能看到后端的 403（ADR 0158）
+  if (!auth.isAdmin) {
+    return
+  }
   if (!form.merchantId.trim() || !form.currency.trim() || !form.periodStart || !form.periodEnd) {
     ElMessage.warning('商户、币种与起止日都必须填写')
     return

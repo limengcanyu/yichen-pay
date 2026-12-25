@@ -145,6 +145,7 @@
 | M107 | 后端状态取值与前端状态标签双向一致 | ✅ 已完成（M107 ADR 0155） |
 | M108 | 契约里的状态枚举与后端状态域一致 | ✅ 已完成（M108 ADR 0156） |
 | M109 | 契约必填与前端类型可选性一致 | ✅ 已完成（M109 ADR 0157） |
+| M110 | 控制台菜单、路由门禁与后端角色三方一致 | ✅ 已完成（M110 ADR 0158） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -957,6 +958,28 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M110 控制台菜单、路由门禁与后端角色三方一致（ADR 0158）：「只给平台管理员」写在三个互不相识的地方——
+  路由的 `meta: { admin: true }`（`beforeEach` 静默重定向）、`ConsoleLayout.vue` 的 `tradeNav`/`accessNav`
+  （商户可见）与 `adminNav`（仅管理员）、`ConsoleSecurityConfig` 的规则序列。三处任一处挪动而另两处不动，
+  构建全绿、线上失效：菜单把管理员页面放进商户可见组 → 商户点了地址栏闪一下被弹回；页面挂在商户可见
+  路由上却调管理员专属接口 → 商户填完表单提交才 403。新增 `scripts/check_console_route_guard.py` 三段判定：
+  R1 商户可见菜单项不得指向带门禁的路由（且必须命中某条路由）；R2 `adminNav` 项必须 `meta.admin`、
+  反过来每条 `meta.admin` 路由必须挂在某个 `adminNav` 项下（允许父项前缀，容纳详情页）；
+  R3 非 admin 路由的页面里，把每个 `console.ts` 接口反查成方法+路径、按安全配置**顺序取第一条命中规则**，
+  判定为 `PLATFORM_ADMIN` 时要求前端真有守卫：调用所在的包裹函数体内出现 `isAdmin`，或触发该函数的
+  模板按钮带 `isAdmin`。关键取舍：必须按顺序取第一条规则——末尾 `/api/console/**` 的 `authenticated()`
+  兜底会让「出现过就判开放」彻底失效；自带 Spring 的 `*`/`**` 路径段匹配；`HttpMethod` 限定参与匹配
+  （订阅列表 GET 对商户开放、同前缀 POST 只给管理员）；守卫只认 `isAdmin` 标识符（换名字宁可不绿）；
+  不追模板事件链（`openX` → 对话框 → `submitY` 两层以上跳转易误判）。守卫下限 20 路由 / 15 菜单项 /
+  20 规则 / 90 接口函数 / 10 处管理员专属调用。首跑 R1/R2 全绿、R3 报 8 处缺口落在 5 个页面的 8 个函数
+  （`ReconciliationTicketView.submitResolve`、`SettlementListView.submitGenerate`/`submitBatch`/
+  `repairCoverageRow`、`ManualReviewLogView.postEntry`/`reverseEntry`、`ReconciliationListView.submitTrigger`、
+  `ReconciliationDetailView.resolveTicketRow`），其中差异工单页的批量处理是商户真能点到的（入口按钮
+  漏了 `v-if="isAdmin"`，后端只给管理员，ADR 0073）；八处统一补函数体首行 `if (!auth.isAdmin) return`
+  做纵深防御，工单页另把入口按钮收起；前端补 2 例 spec（商户看不到入口、绕过按钮直接调也不发请求），
+  `ReconciliationTicketView.spec.ts` 挂载函数补 `platformAdmin` 参数；后端零改动。七处反向验证全红
+  （去掉 `meta.admin`、把 `/merchants` 塞进商户组、撤掉 `submitResolve` 守卫、把人工结案列表收紧成
+  管理员专属、把管理路由移出 `adminNav`、菜单项写成不存在的路径、抬高守卫下限）
 - M109 契约必填与前端类型可选性一致（ADR 0157）：契约的 `required` 说「这个键一定在」、前端
   `field?` 说「这个键可能不在」，两者必须一致但无人比对——契约必填而前端标可选，前端到处 `?.`
   与 `|| '-'`，上游真坏了页面显示占位符；契约可缺而前端当必填，真机一缺字段就是 `TypeError`，

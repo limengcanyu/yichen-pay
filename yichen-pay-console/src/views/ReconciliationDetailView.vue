@@ -324,6 +324,10 @@ async function rerun(): Promise<void> {
 }
 
 async function resolveTicketRow(ticket: ReconTicket): Promise<void> {
+  // 处理差错工单是平台管理员专属（操作列已按 isAdmin 隐藏，ADR 0158）
+  if (!auth.isAdmin) {
+    return
+  }
   let remark = ''
   try {
     const { value } = await ElMessageBox.prompt(
