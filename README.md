@@ -434,6 +434,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M107 新增 `scripts/check_status_labels.py`：后端状态有枚举与字符串常量两种形式，控制台只有一张标签表——加状态漏加键就把原始值印在页面上，键拼错标签永不匹配，都是构建绿的静默失效。脚本按状态域注册表双向校验（`required` 域每个取值要有中文标签、前端每个键要能溯源）、以 `LABEL(S)` 命名的局部表不许只覆盖某域一部分、颜色映射键必须在标签表内；首跑 19 域 47 个 `required` 取值与 61 个前端键全部对齐，反向验证七处全红（ADR 0155）
 - [x] M108 契约里的状态枚举与后端状态域一致
   - [x] M108 新增 `scripts/check_contract_enums.py`：契约是 SDK 与第三方对接的唯一承诺，后端加状态而契约没跟上、或某字段只写 `type: string`，都不会让任何构建失败。脚本复用 M107 的状态域只比对来源精确的域：相等即认领、真子集即漏值（有意只开放一部分须写明理由且豁免失效即报错）、每个 `required` 域必须在契约里有完整枚举；首跑抓到退款状态在契约里没有任何 enum，补 `RefundStatus` schema 并收紧三处 `status` 字段，六处反向验证全红（ADR 0156）
+- [x] M109 契约必填与前端类型可选性一致
+  - [x] M109 新增 `scripts/check_contract_required.py`：契约的 `required` 说「键一定在」、前端 `field?` 说「键可能不在」，不一致时一边页面显示占位符、一边真机 `TypeError`，而单测全 mock、lint 与 build 全绿。只比同名结构，把 `required`/`nullable` 与 `?`/`| null` 当两维分别判；首跑修掉契约漏列 required 16 处、缺 nullable 3 处、前端过保守 1 处，六处反向验证全红（ADR 0157）
 - [x] M105 配置类字段与 application.yml 的键成对
   - [x] M105 新增 `scripts/check_config_properties.py`：ADR 0143 只守「yml → 代码」，反方向没人看——配置类字段在 yml 里没有对应键时 Spring 静默拿代码默认值。脚本按注解前缀递归展开字段，校验「字段 → yml 键存在」「字段默认值 ↔ yml `${ENV:默认}` 一致」「同前缀只许一个配置类」；首跑抓出 `yichen.ledger.integrity` 三个键全缺（而 `docs/operations.md` 早已承诺该开关），补 yml 后 22 个键 22 组默认值全对齐（ADR 0153）
 - [x] M104 控制台写操作请求体三方一致

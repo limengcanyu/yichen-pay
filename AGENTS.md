@@ -144,6 +144,7 @@
 | M106 | 告警与面板用的 label 名可溯源到注册点 | ✅ 已完成（M106 ADR 0154） |
 | M107 | 后端状态取值与前端状态标签双向一致 | ✅ 已完成（M107 ADR 0155） |
 | M108 | 契约里的状态枚举与后端状态域一致 | ✅ 已完成（M108 ADR 0156） |
+| M109 | 契约必填与前端类型可选性一致 | ✅ 已完成（M109 ADR 0157） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -956,6 +957,21 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M109 契约必填与前端类型可选性一致（ADR 0157）：契约的 `required` 说「这个键一定在」、前端
+  `field?` 说「这个键可能不在」，两者必须一致但无人比对——契约必填而前端标可选，前端到处 `?.`
+  与 `|| '-'`，上游真坏了页面显示占位符；契约可缺而前端当必填，真机一缺字段就是 `TypeError`，
+  而单测 270 例全部 mock 掉 `http`、lint / build / 契约守卫四道关卡全绿。`scripts/check_contract_required.py`
+  沿用 M103 的「只比同名结构」，**把 `required`/`nullable` 与 `?`/`| null` 当两个维度分别判定**
+  （`| null` 是「键在、值可 null」，`?` 是「键可能不在」，混成一个宽松标志就判不准）；
+  只比显式声明了 `required` 的结构——契约没写 `required` 不等于「所有字段都可缺」，拿它当基准会
+  一次性打红 24 处「契约没表态」。守卫 100 schema / 80 interface / 70 同名 / 60 声明 required。
+  首跑修掉：契约漏列 required 16 处（`PaymentDetail.merchantId`/`refunds`、`Invoice.kind`、
+  `LedgerIntegrityFinding.entryNos`、`Subscription`/`SubscriptionBrief` 的 `cancelAtPeriodEnd`、
+  `OverviewReconStats.oldestOpenSeconds`、月度对账单与月报的六处可空字段）、契约缺 nullable 3 处
+  （`PaymentDetail.provider` 在 `CREATED` 未路由时为 null；两处 `merchantName` 是
+  `orElse(null)`）、前端过保守 1 处（`SubscriptionDetail.trialEnd` 其实 `NOT NULL`）。
+  终态 428 个必填字段逐个核对、12 个 `required + nullable`；六处反向验证全红（改成可选、加 `| null`、
+  移出 required、去 nullable、`| null` 改 `?`、`required` 全拆触发守卫）
 - M108 契约里的状态枚举与后端状态域一致（ADR 0156）：`docs/openapi.yaml` 是 SDK、文档站与第三方
   对接的唯一承诺，`OpenApiContractTest` 只校验路径与方法，字段取值一律不管——后端加状态而契约没跟上，
   SDK 反序列化直接抛未知值、第三方分支落 default；契约里某字段只写 `type: string`，使用方看到的是

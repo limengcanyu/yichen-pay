@@ -4510,7 +4510,8 @@ components:
           example: 用户取消
     PaymentDetail:
       type: object
-      required: [id, merchantOrderNo, amountMinor, currency, status, provider, refundedMinor, createdAt, updatedAt]
+      required: [id, merchantId, merchantOrderNo, amountMinor, currency, status, provider, refundedMinor, createdAt,
+                 updatedAt, refunds]
       properties:
         id:
           type: string
@@ -4532,7 +4533,8 @@ components:
           $ref: '#/components/schemas/PaymentStatus'
         provider:
           type: string
-          description: 实际受理的渠道
+          nullable: true
+          description: 实际受理的渠道；创建后还没路由到渠道（`CREATED`）时为 `null`，不是空串
           example: fake
         channelTradeNo:
           type: string
@@ -5815,7 +5817,8 @@ components:
     Subscription:
       type: object
       description: 订阅只读投影，金额为最小货币单位的整数。
-      required: [id, customerId, planCode, amountMinor, currency, status, currentPeriodStart, currentPeriodEnd, createdAt, updatedAt]
+      required: [id, customerId, planCode, amountMinor, currency, status, currentPeriodStart, currentPeriodEnd,
+                 cancelAtPeriodEnd, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -6029,7 +6032,8 @@ components:
     SubscriptionBrief:
       type: object
       description: 账单详情里的订阅摘要。
-      required: [id, planCode, status, customerId, amountMinor, currency, currentPeriodStart, currentPeriodEnd]
+      required: [id, planCode, status, customerId, amountMinor, currency, currentPeriodStart, currentPeriodEnd,
+                 cancelAtPeriodEnd]
       properties:
         id:
           type: string
@@ -6104,7 +6108,7 @@ components:
     Invoice:
       type: object
       description: 账单只读投影；paidAt 与 paymentOrderId 为空表示尚未收款。
-      required: [id, subscriptionId, amountMinor, currency, status, periodStart, periodEnd, dueAt, createdAt]
+      required: [id, subscriptionId, kind, amountMinor, currency, status, periodStart, periodEnd, dueAt, createdAt]
       properties:
         id:
           type: string
@@ -6178,7 +6182,8 @@ components:
     LedgerIntegrityFinding:
       type: object
       required:
-        [orderType, orderId, expectedAmountMinor, actualAmountMinor, currency, issue, occurredAt]
+        [orderType, orderId, expectedAmountMinor, actualAmountMinor, currency, issue, entryNos,
+         occurredAt]
       properties:
         orderType:
           type: string
@@ -6614,11 +6619,12 @@ components:
     SettlementMonthlyEvent:
       type: object
       required:
-        [batchId, merchantId, currency, periodStart, periodEnd, netMinor, direction, batchStatus, occurredAt]
+        [batchId, merchantId, merchantName, currency, periodStart, periodEnd, netMinor, direction,
+         batchStatus, journalEntryNo, reversalEntryNo, occurredAt]
       properties:
         batchId: {type: string}
         merchantId: {type: string}
-        merchantName: {type: string, description: 实时取商户名，仅用于展示}
+        merchantName: {type: string, nullable: true, description: 实时取商户名，仅用于展示}
         currency: {type: string}
         periodStart: {type: string, format: date}
         periodEnd: {type: string, format: date}
@@ -6667,13 +6673,13 @@ components:
       type: object
       description: 月度对账单快照头（ADR 0100）：一张单据 = 商户 + 币种 + 月份，只增不改。
       required:
-        [id, merchantId, currency, month, monthStart, monthEndExclusive, settledCount, settledMinor,
-         reversedCount, reversedMinor, netMinor, eventCount, generatedAt, generatedBy, versionNo,
+        [id, merchantId, merchantName, currency, month, monthStart, monthEndExclusive, settledCount,
+         settledMinor, reversedCount, reversedMinor, netMinor, eventCount, generatedAt, generatedBy, versionNo,
          versionCount]
       properties:
         id: {type: string, example: MS-1A2B3C4D}
         merchantId: {type: string}
-        merchantName: {type: string, description: 实时取商户名，仅用于展示，不进快照}
+        merchantName: {type: string, nullable: true, description: 实时取商户名，仅用于展示，不进快照}
         currency: {type: string}
         month: {type: string, description: '`YYYY-MM`'}
         monthStart: {type: string, format: date}
@@ -6700,7 +6706,8 @@ components:
     SettlementMonthStatementItemRow:
       type: object
       description: 月度对账单的一行事件：出账或冲红，金额恒为正，方向由 direction 表达。
-      required: [lineNo, direction, batchId, batchStatus, currency, periodStart, periodEnd, netMinor, occurredAt]
+      required: [lineNo, direction, batchId, batchStatus, currency, periodStart, periodEnd, netMinor,
+                 journalEntryNo, reversalEntryNo, occurredAt]
       properties:
         lineNo: {type: integer, description: 行号，从 1 连续递增}
         direction:
@@ -6818,7 +6825,7 @@ components:
     SettlementMonthStatementBatchItem:
       type: object
       description: 批量出单里的一户结论（ADR 0101）。
-      required: [merchantId, status]
+      required: [merchantId, status, statementId, netMinor, message]
       properties:
         merchantId: {type: string}
         status:
@@ -7063,7 +7070,7 @@ components:
           description: 只累加成功单据的金额，最小货币单位
     OverviewReconStats:
       type: object
-      required: [openTickets]
+      required: [openTickets, oldestOpenSeconds]
       properties:
         openTickets:
           type: integer

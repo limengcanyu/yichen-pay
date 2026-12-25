@@ -7,6 +7,15 @@
 
 ### 修复
 
+- M109 契约的必填与前端类型的可选性对不上（ADR 0157）：契约说「这个键一定在」、前端
+  `field?` 说「这个键可能不在」，一致时没问题，不一致时两种方向都静默——前端标可选会导致
+  上游真坏了页面只显示占位符，前端当必填会导致真机一缺字段就 `TypeError`，而单测全 mock 掉
+  `http`、lint / build / 契约守卫四道关卡全绿。首跑修掉契约漏列 `required` 16 处
+  （`PaymentDetail.merchantId`/`refunds`、`Invoice.kind`、月度对账单与月报的六处可空字段等）、
+  契约缺 `nullable` 3 处（`PaymentDetail.provider` 在 `CREATED` 未路由时为 null，两处
+  `merchantName` 是 `orElse(null)`）、前端过保守 1 处（`SubscriptionDetail.trialEnd` 实际
+  `NOT NULL`）。新增 `scripts/check_contract_required.py`（复用 M103 的同名结构口径，
+  `required`/`nullable` 与 `?`/`| null` 分两维判定），CI 加在契约枚举校验之后。
 - M108 契约里的状态枚举与后端状态域对不上（ADR 0156）：`docs/openapi.yaml` 是 SDK 与第三方对接的
   唯一承诺，后端新增状态而契约没同步，SDK 反序列化直接抛未知值、文档教的取值是旧的；契约里某字段
   只写 `type: string`，使用方看到的是无约束自由字符串。首跑实测退款状态完全没有 enum

@@ -77,7 +77,8 @@ export interface PaymentDetail {
   amountMinor: number
   currency: string
   status: string
-  provider?: string | null
+  /** 实际受理渠道；创建后尚未路由时为 null（契约里是 required + nullable）。 */
+  provider: string | null
   channelTradeNo?: string | null
   refundedMinor: number
   createdAt: string
@@ -692,7 +693,7 @@ export interface SubscriptionDetail {
   status: string
   periodStart: string
   periodEnd: string
-  trialEnd?: string | null
+  trialEnd: string
   /** 账期规则快照，存量订阅为空（ADR 0049）。 */
   periodUnit?: string | null
   periodLength?: number | null
