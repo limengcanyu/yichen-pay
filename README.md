@@ -437,6 +437,8 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
 - [x] M109 契约必填与前端类型可选性一致
 - [x] M110 控制台菜单、路由门禁与后端角色三方一致
   - [x] M110 新增 `scripts/check_console_route_guard.py`：「只给平台管理员」写在路由 `meta.admin`、侧边菜单分组与 `ConsoleSecurityConfig` 三处，任一处挪动另两处不动就是「点了被静默弹回」或「填完表单才 403」。R1 商户可见菜单项不得指向带门禁的路由、R2 管理员菜单与门禁双向对齐、R3 商户可见页面的管理员专属接口调用必须有 `isAdmin` 守卫；按顺序取第一条命中规则（末尾 `/api/console/**` 兜底会让「出现过就判开放」失效），自带 Spring `*`/`**` 段匹配；首跑报 8 处缺口，差异工单页的批量处理是商户真能点到的，八处补函数体硬守卫并补 2 例 spec，七处反向验证全红（ADR 0158）
+- [x] M111 GET query 参数在契约、后端、前端三方一致
+  - [x] M111 新增 `scripts/check_contract_query_params.py`：ADR 0152 只守住写操作的请求体，GET 的过滤条件走 query 参数、一直没人比——契约的 `parameters`、后端 `@RequestParam`、前端 `http.get` 的 `params` 键三处任一处单方面改名，Spring 都静默丢弃并回落默认值，分页永远停在 20 条、翻页永远停在第一页，而页面不报错。R1 契约 ↔ 后端名字与必填性双向相等（`defaultValue` 等价于「可不传」）、R2 契约声明的参数必须真有人读、R3 前端发出的键必须落在契约里且必填的一个不漏；不比类型（`format: date` 与 `LocalDate` 无可靠映射），路径变量名归一化，`@RequestParam` 后跟 `@DateTimeFormat` 时剥掉注解再取变量名，三元 `params` 只取会发出的那一支；首跑存量三处已完全一致、零改动，修的是解析器自己的四类假差异，五段反向验证全红（ADR 0159）
   - [x] M109 新增 `scripts/check_contract_required.py`：契约的 `required` 说「键一定在」、前端 `field?` 说「键可能不在」，不一致时一边页面显示占位符、一边真机 `TypeError`，而单测全 mock、lint 与 build 全绿。只比同名结构，把 `required`/`nullable` 与 `?`/`| null` 当两维分别判；首跑修掉契约漏列 required 16 处、缺 nullable 3 处、前端过保守 1 处，六处反向验证全红（ADR 0157）
 - [x] M105 配置类字段与 application.yml 的键成对
   - [x] M105 新增 `scripts/check_config_properties.py`：ADR 0143 只守「yml → 代码」，反方向没人看——配置类字段在 yml 里没有对应键时 Spring 静默拿代码默认值。脚本按注解前缀递归展开字段，校验「字段 → yml 键存在」「字段默认值 ↔ yml `${ENV:默认}` 一致」「同前缀只许一个配置类」；首跑抓出 `yichen.ledger.integrity` 三个键全缺（而 `docs/operations.md` 早已承诺该开关），补 yml 后 22 个键 22 组默认值全对齐（ADR 0153）

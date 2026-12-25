@@ -7,6 +7,20 @@
 
 ### 修复
 
+- M111 GET 的 query 参数在契约、后端、前端三处对不上（ADR 0159）：ADR 0152 只守住了写操作的请求体，
+  GET 的过滤条件走 query 参数、一直没有守卫。同一个过滤条件写在契约的 `parameters`（对 SDK 与第三方的
+  承诺）、后端 `@RequestParam`（真被读取的名字与必填性）、前端 `http.get` 的 `params` 键（真发出去的名字）
+  三处，三种漂移都不让构建失败：后端单方面改名而契约与前端不动，Spring 认不出 `size`、静默按默认值处理，
+  分页永远停在 20 条且页面不报错；前端把 `page` 写成 `pageNo`，翻页永远停在第一页；契约 `required: true`
+  而后端其实有 `defaultValue`，接入方被文档逼着多传无用参数，反过来则第一次调用就 400。新增
+  `scripts/check_contract_query_params.py` 三段判定（R1 契约 ↔ 后端名字与必填性双向相等、R2 契约声明的
+  参数必须真有人读、R3 前端发出的键必须落在契约里且契约必填的一个不漏），CI 加在控制台门禁校验之后。
+  关键取舍：不比类型（`format: date` 与 `LocalDate`、TS `string` 无可靠映射）、路径变量名归一化
+  （`{id}` vs `{subscriptionId}`）、`defaultValue` 等价于「可不传」、`@RequestParam` 后跟
+  `@DateTimeFormat` 时须剥掉后续注解再取变量名、三元 `params: flag ? {...} : undefined` 只取会发出去的
+  那一支。首跑契约 43 个操作 / 119 个参数、后端 43 个方法、前端 55 个 GET 调用三处已完全一致，存量零改动；
+  修掉的是解析器自己的四类假差异（叠注解漏读 8 处、`defaultValue = "0"` 把字符串当参数名 27 处、三元
+  `params` 取不到对象、内联类型跨行把 `number` 当键），五段反向验证全红。后端与前端源码零改动。
 - M110 控制台的菜单入口、路由门禁与后端角色三方对不上（ADR 0158）：「只给平台管理员」分别写在
   路由的 `meta: { admin: true }`、`ConsoleLayout.vue` 的三组菜单与 `ConsoleSecurityConfig` 的规则序列里，
   没有任何构建会比对它们。菜单把管理员页面放进商户可见组，商户点进去地址栏闪一下就被静默重定向回

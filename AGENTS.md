@@ -146,6 +146,7 @@
 | M108 | 契约里的状态枚举与后端状态域一致 | ✅ 已完成（M108 ADR 0156） |
 | M109 | 契约必填与前端类型可选性一致 | ✅ 已完成（M109 ADR 0157） |
 | M110 | 控制台菜单、路由门禁与后端角色三方一致 | ✅ 已完成（M110 ADR 0158） |
+| M111 | GET query 参数在契约、后端、前端三方一致 | ✅ 已完成（M111 ADR 0159） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -958,6 +959,26 @@ M8-M19 摘要：
   （面板 `datasource` 是**多行 JSON**，用单行 `sed` 改没命中、脚本仍 OK；改用 python 改 JSON 后才报 Datasource not found）。
   首跑六行明细全绿；CI 加在 docs job 的 compose 环境变量校验之后；不校验 Prometheus 取值、Grafana `GF_*` 契约、
   告警语义、容器运行态与抓取可达性
+- M111 GET 的 query 参数三方一致（ADR 0159）：ADR 0152 只守住写操作的请求体，GET 的过滤条件走
+  query 参数、一直没人比——同一个过滤条件写在契约的 `parameters`（对 SDK 与第三方的承诺）、后端
+  `@RequestParam`（真被读取的名字、是否必填、有没有默认值）、前端 `http.get` 的 `params` 键（真发出去的
+  名字）三处。三种漂移都不让构建失败：后端单方面改名而契约与前端不动，Spring 认不出、静默回落默认值，
+  分页永远停在 20 条且页面不报错；前端拼错一个键，翻页永远停在第一页；必填性不一致则接入方被文档逼着
+  多传无用参数，或漏传直接 400。新增 `scripts/check_contract_query_params.py` 三段判定：R1 契约 ↔ 后端
+  名字与必填性双向相等（后端「没写 `required = false` 且没有 `defaultValue`」才算必填，`defaultValue`
+  的语义就是「不传也有值」）；R2 契约里声明的 query 参数必须真有人读，且「路径就对不上」与「参数命名
+  对不上」要分开报，否则修的人会去改名字；R3 前端发出的键必须落在契约里、契约必填的一个不漏。关键取舍：
+  不比类型（`format: date` 与 `LocalDate`、TS `string` 之间无可靠映射，类型错第一次联调就暴露）、
+  路径变量名归一化（契约 `{id}` vs 后端 `{subscriptionId}`，不归一化会凭空多出两条）、`@RequestParam`
+  后跟 `@DateTimeFormat` 时须剥掉后续注解再取「类型 变量名」（本仓库常见写法，不剥会把所有日期参数
+  判成「契约有、后端没读」）、前端三元 `params: flag ? {...} : undefined` 只取会发出去的那一支、
+  标识符 `params: query` 回溯形参类型（接口可能定义在 `console.ts` 也可能在 `types.ts`，内联类型字面量
+  直接取键）、解析退化的下限 35 操作 / 90 参数 / 45 前端调用。首跑数字：契约 43 个带 query 的操作 /
+  119 个参数、后端 43 个方法、前端 55 个 GET 调用，三处**存量已完全一致、零改动**（路径与写操作早被
+  M94/M99/M104 锁住，query 是照着契约写的）；修的全是解析器自己的四类假差异——叠注解漏读
+  （`from`/`to`/`bizDate` 8 处）、`defaultValue = "0"` 把字符串当参数名（27 处）、三元 `params` 取不到
+  对象、内联类型跨行把 `number` 当键。五段反向验证全红（后端改 `size`→`sizeX`、去掉 `required = false`、
+  把 `@RequestParam` 改名让方法消失、前端改 `size`→`sizeX`、删内联类型的 `month`），十六脚本变十七个
 - M110 控制台菜单、路由门禁与后端角色三方一致（ADR 0158）：「只给平台管理员」写在三个互不相识的地方——
   路由的 `meta: { admin: true }`（`beforeEach` 静默重定向）、`ConsoleLayout.vue` 的 `tradeNav`/`accessNav`
   （商户可见）与 `adminNav`（仅管理员）、`ConsoleSecurityConfig` 的规则序列。三处任一处挪动而另两处不动，

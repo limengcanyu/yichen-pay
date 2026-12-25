@@ -168,3 +168,9 @@ jobs:
       - name: 校验控制台菜单、路由门禁与后端角色一致
         working-directory: .
         run: python3 scripts/check_console_route_guard.py
+
+      # GET 的过滤条件写在契约 parameters、后端 @RequestParam、前端 http.get 的 params 三处：
+      # 任一处单方面改名，Spring 都会静默丢弃、回落默认值，分页与过滤「看着能用」但永远不对（ADR 0159）
+      - name: 校验 GET query 参数在契约、后端、前端一致
+        working-directory: .
+        run: python3 scripts/check_contract_query_params.py
