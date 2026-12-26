@@ -19,7 +19,8 @@
           v-model="action"
           placeholder="动作（可选）"
           clearable
-          style="width: 180px"
+          filterable
+          style="width: 240px"
           @change="search"
         >
           <el-option
@@ -94,14 +95,58 @@ import { errorMessage } from '@/api/http'
 import type { AuditLogRow } from '@/api/types'
 import { formatTime } from '@/utils/format'
 
+// 动作清单必须与后端 ConsoleAuditRecorder.record(...) 的第 2 个参数、契约 AuditLogRow.action 的 enum
+// 三处一致（ADR 0162，scripts/check_audit_actions.py 会校验）。按业务域分组，新增动作时同步补标签。
 const ACTION_OPTIONS = [
+  // 对账
   { value: 'RECON_BATCH_TRIGGER', label: '触发对账' },
   { value: 'RECON_BATCH_RERUN', label: '重跑批次' },
   { value: 'RECON_TICKET_RESOLVE', label: '处理工单' },
   { value: 'RECON_STATEMENT_IMPORT', label: '导入流水' },
+  // 商户与密钥
+  { value: 'MERCHANT_STATUS_UPDATE', label: '启停商户' },
+  { value: 'MERCHANT_QUOTA_UPDATE', label: '调整配额' },
   { value: 'API_KEY_ISSUE', label: '签发密钥' },
+  { value: 'API_KEY_ROTATE', label: '轮换密钥' },
   { value: 'API_KEY_REVOKE', label: '吊销密钥' },
-  { value: 'WEBHOOK_CONFIG_UPDATE', label: '更新 Webhook' }
+  // Webhook
+  { value: 'WEBHOOK_CONFIG_UPDATE', label: '更新 Webhook' },
+  { value: 'WEBHOOK_DELIVERY_RETRY', label: '重发投递' },
+  // 支付、退款与扣款
+  { value: 'PAYMENT_CLOSE', label: '关闭支付单' },
+  { value: 'PAYMENT_RECOVER', label: '回查支付单' },
+  { value: 'REFUND_REPLAY', label: '重放退款' },
+  { value: 'CHARGE_RETRY', label: '手动重扣' },
+  { value: 'CHARGE_RECOVER', label: '回查扣款' },
+  // 人工结案与补账
+  { value: 'MANUAL_REVIEW_MARK', label: '标记人工结案' },
+  { value: 'MANUAL_REVIEW_REVOKE', label: '撤销人工结案' },
+  { value: 'MANUAL_ENTRY_POST', label: '补记账凭证' },
+  { value: 'MANUAL_ENTRY_REVERSE', label: '红冲补账凭证' },
+  // 账单、订阅与套餐
+  { value: 'INVOICE_ISSUE', label: '出账' },
+  { value: 'INVOICE_VOID', label: '作废账单' },
+  { value: 'SUBSCRIPTION_ACTIVATE', label: '激活订阅' },
+  { value: 'SUBSCRIPTION_CANCEL', label: '取消订阅' },
+  { value: 'SUBSCRIPTION_PAUSE', label: '暂停订阅' },
+  { value: 'SUBSCRIPTION_RESUME', label: '恢复订阅' },
+  { value: 'SUBSCRIPTION_PLAN_CHANGE', label: '换套餐' },
+  { value: 'SUBSCRIPTION_PLAN_CHANGE_CANCEL', label: '撤销换套餐' },
+  { value: 'PLAN_CREATE', label: '新建套餐' },
+  { value: 'PLAN_ARCHIVE', label: '归档套餐' },
+  { value: 'PLAN_REPRICE', label: '套餐改价' },
+  { value: 'PLAN_PRICE_MIGRATE', label: '迁移价目' },
+  { value: 'PAYMENT_METHOD_BIND', label: '换卡绑定' },
+  // 结算
+  { value: 'SETTLEMENT_GENERATE', label: '生成结算批次' },
+  { value: 'SETTLEMENT_CONFIRM', label: '确认结算批次' },
+  { value: 'SETTLEMENT_SETTLE', label: '结算出账' },
+  { value: 'SETTLEMENT_REVERSE', label: '冲红结算批次' },
+  { value: 'SETTLEMENT_VOID', label: '作废结算批次' },
+  { value: 'SETTLEMENT_STATEMENT', label: '生成结算对账单' },
+  { value: 'SETTLEMENT_MONTH_STATEMENT', label: '生成月度对账单' },
+  { value: 'SETTLEMENT_MONTH_STATEMENT_BATCH', label: '月度批量出单' },
+  { value: 'SETTLEMENT_MONTH_STATEMENT_EXPORT', label: '导出月度对账单' }
 ]
 
 const actor = ref('')

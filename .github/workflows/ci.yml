@@ -180,3 +180,9 @@ jobs:
       - name: 校验路径变量同名同序且命名有语义
         working-directory: .
         run: python3 scripts/check_path_variables.py
+
+      # 审计动作名是裸字符串：后端 42 个登记点、前端标签表、契约 enum 三处任一处漂移都不报错，
+      # 但审计页会显示生串、筛选下拉里没有的动作根本筛不出来（ADR 0162）
+      - name: 校验审计动作名三方一致
+        working-directory: .
+        run: python3 scripts/check_audit_actions.py

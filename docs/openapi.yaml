@@ -4905,7 +4905,51 @@ components:
           description: 操作人用户名
         action:
           type: string
+          description: 审计动作名。与后端 `ConsoleAuditRecorder.record(...)` 的登记点、控制台审计页的标签表三方一致（ADR 0162）
           example: RECON_BATCH_RERUN
+          enum:
+            - RECON_BATCH_TRIGGER
+            - RECON_BATCH_RERUN
+            - RECON_TICKET_RESOLVE
+            - RECON_STATEMENT_IMPORT
+            - MERCHANT_STATUS_UPDATE
+            - MERCHANT_QUOTA_UPDATE
+            - API_KEY_ISSUE
+            - API_KEY_ROTATE
+            - API_KEY_REVOKE
+            - WEBHOOK_CONFIG_UPDATE
+            - WEBHOOK_DELIVERY_RETRY
+            - PAYMENT_CLOSE
+            - PAYMENT_RECOVER
+            - REFUND_REPLAY
+            - CHARGE_RETRY
+            - CHARGE_RECOVER
+            - MANUAL_REVIEW_MARK
+            - MANUAL_REVIEW_REVOKE
+            - MANUAL_ENTRY_POST
+            - MANUAL_ENTRY_REVERSE
+            - INVOICE_ISSUE
+            - INVOICE_VOID
+            - SUBSCRIPTION_ACTIVATE
+            - SUBSCRIPTION_CANCEL
+            - SUBSCRIPTION_PAUSE
+            - SUBSCRIPTION_RESUME
+            - SUBSCRIPTION_PLAN_CHANGE
+            - SUBSCRIPTION_PLAN_CHANGE_CANCEL
+            - PLAN_CREATE
+            - PLAN_ARCHIVE
+            - PLAN_REPRICE
+            - PLAN_PRICE_MIGRATE
+            - PAYMENT_METHOD_BIND
+            - SETTLEMENT_GENERATE
+            - SETTLEMENT_CONFIRM
+            - SETTLEMENT_SETTLE
+            - SETTLEMENT_REVERSE
+            - SETTLEMENT_VOID
+            - SETTLEMENT_STATEMENT
+            - SETTLEMENT_MONTH_STATEMENT
+            - SETTLEMENT_MONTH_STATEMENT_BATCH
+            - SETTLEMENT_MONTH_STATEMENT_EXPORT
         targetType:
           type: string
           example: RECON_BATCH
