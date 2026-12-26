@@ -27,6 +27,9 @@ M126（ADR 0174）只守了 `status` 一列。但迁移里以 `CHECK (col IN (..
    状态域（有 CHECK 时集合还要相等）；写成 `free:` 而该列其实有域承载的，说明域存在却没接上；
    反过来，状态域绑定的列必须被列守卫看见——域读了 CHECK、列守卫却说这列允许裸列，就是两边
    各说各话。
+5. R7 列映射↔状态域（ADR 0179）：ENUM_BY_COLUMN 引用的每个枚举必须落到同名 enum 域、经
+   DOMAIN_ALIAS 解析到域（取值还要相等）、或登记进 NO_DOMAIN（值 `free:<理由>`，取值不得等于
+   任何 enum 域）。缺了这一段，同一份 `.java` 在两个脚本里可以各叫一个名字，而两边都不报。
 
 退出码：0 全部通过；1 有缺口；2 脚本自身解析不出预期结构（守卫）。
 """
@@ -130,6 +133,26 @@ NO_CHECK: dict[tuple[str, str], str] = {
     ("outbox_event", "aggregate_type"): "domain:OutboxAggregateType",
 }
 
+# 同一份 Java 枚举在两个脚本里的两个名字（ADR 0179）。列守卫按枚举类名写，域表按短名写；
+# 两边读的是同一个 .java 文件，但没有任何东西保证这两个名字指的是同一份枚举。
+DOMAIN_ALIAS = {
+    "ReconTicketStatus": "TicketStatus",
+    "ReconciliationDiffType": "DiffType",
+}
+
+# 被列映射引用、但不当状态域的枚举。值必须是 free:<理由>，理由是「为什么不必建域」而不是
+# 「为什么可以跳过」：域的用途是驱动前端状态标签与契约枚举溯源，分类型取值（借贷方向、
+# 明细来源、账期单位）在前端走局部映射（check_status_labels 的 frontend_blocks 守），
+# 建成域会与真正的状态标签抢同一批键（ADR 0179）。
+NO_DOMAIN = {
+    "Direction": "free:借贷方向是账本内部口径，只有 LedgerIntegrityView 的分录行以三元显示，"
+    "没有对外作为状态成对展示的接口",
+    "ItemKind": "free:PAYMENT/REFUND 借用支付状态的中文标签渲染明细来源，"
+    "建成域会与 PaymentStatus 抢同一批前端键",
+    "Kind": "free:渠道流水类型是渠道侧口径，本地只用于比对入账，前端仅作筛选条件",
+    "PeriodUnit": "free:账期单位只出现在套餐表单的单选按钮上，属于选项而非状态展示",
+}
+
 # 自由取值列：列名像枚举，但取值域由别的机制守，或本身就是开放的资源名。
 FREE_DOMAIN = {
     ("audit_log", "target_type"): "资源名集合由 AuditAction 的动作-资源配对表决定（ADR 0171/0173 的 "
@@ -181,6 +204,9 @@ hit_unresolved: set[tuple[str, str, str]] = set()
 # 防空真下限：解析到的域太少、字面量太少、枚举太少，都说明脚本读错了结构而不是仓库变干净了
 MIN_DOMAINS = 22
 MIN_DOMAIN_BOUND = 7
+# 列映射引用的枚举里，落到状态域（同名或经别名）的条数下限：全进 NO_DOMAIN 也能通过，
+# 下限让「把豁免当默认值」立刻暴露（ADR 0179）。实测 15 个里 11 个落域（9 同名 + 2 别名）。
+MIN_DOMAIN_LINKED = 11
 MIN_ENUM_DOMAINS = 14
 MIN_LITERALS = 150
 MIN_ENUM_TYPES = 8
@@ -789,6 +815,71 @@ def main() -> int:
     if domain_bound < MIN_DOMAIN_BOUND:
         fail(f"只有 {domain_bound} 处白名单指向状态域，低于守卫下限 {MIN_DOMAIN_BOUND}")
 
+    # R7 列映射的枚举必须能对上状态域（ADR 0179）：R6 守的是「域 → 列」，这里守「列 → 域」。
+    # 两份登记各自完整但名字可能对不上，缺了这一段，域读的枚举与列守的枚举就会各自漂移。
+    enum_domain_names = {d["name"] for d in status_labels.DOMAINS if d["rule"] == "enum"}
+    for name, target in sorted(DOMAIN_ALIAS.items()):
+        if name == target:
+            fail(f"DOMAIN_ALIAS 里 {name} 指向了自己，别名没有意义")
+        if name in NO_DOMAIN:
+            fail(f"{name} 同时出现在 DOMAIN_ALIAS 与 NO_DOMAIN 里：要么它有域（写别名），要么没有（写豁免）")
+        if target not in enum_domain_names:
+            fail(f"DOMAIN_ALIAS 把 {name} 指向 {target}，但域表里没有名为 {target} 的枚举域")
+            continue
+        values = enums.get(name)
+        if values is None:
+            fail(f"DOMAIN_ALIAS 里的 {name} 在仓库里找不到该枚举")
+        elif values != status_domains.get(target):
+            missing = sorted((status_domains.get(target) or set()) - values)
+            extra = sorted(values - (status_domains.get(target) or set()))
+            fail(
+                f"DOMAIN_ALIAS 说 {name} 就是 {target}，但取值不同："
+                f"{name} 多 {extra}、域多 {missing}（ADR 0179）"
+            )
+    used_enums = set(ENUM_BY_COLUMN.values())
+    for name in sorted(NO_DOMAIN):
+        note = NO_DOMAIN[name]
+        if name not in used_enums:
+            fail(f"NO_DOMAIN 豁免的枚举 {name} 没有被任何列映射引用，豁免已失效，请删掉这一行")
+            continue
+        if name in DOMAIN_ALIAS:
+            continue  # 互斥已在上面的别名循环里报过
+        if name in enum_domain_names:
+            fail(f"NO_DOMAIN 里的 {name} 本身就是状态域的名字：有域的枚举不该豁免")
+            continue
+        if not note.startswith("free:"):
+            fail(f"NO_DOMAIN 里 {name} 的理由必须以 free: 开头：豁免的是「不当状态域」，不是「不用管」")
+            continue
+        if len(note.partition(":")[2].strip()) < 10:
+            fail(f"NO_DOMAIN 里 {name} 的豁免理由太短，写清为什么不必建域")
+        values = enums.get(name)
+        if values is None:
+            fail(f"NO_DOMAIN 里的 {name} 在仓库里找不到该枚举")
+            continue
+        # 取值等于某个 enum 域，说明它就是该域的另一名字，应该写别名而不是豁免。
+        # 只比 enum 域：explicit 域里有 PAYMENT/REFUND 这类同值不同义的登记（ADR 0177）。
+        for domain_name in sorted(enum_domain_names):
+            if status_domains.get(domain_name) == values:
+                fail(
+                    f"{name} 的取值与状态域 {domain_name} 完全相同，说明它就是该域的另一名字："
+                    f"应写进 DOMAIN_ALIAS 指向 {domain_name}（ADR 0179）"
+                )
+    linked = 0
+    alias_hits = 0
+    for name in sorted(used_enums):
+        if name in enum_domain_names:
+            linked += 1
+        elif name in DOMAIN_ALIAS:
+            linked += 1
+            alias_hits += 1
+        elif name not in NO_DOMAIN:
+            fail(
+                f"列映射引用的枚举 {name} 既没有同名状态域、也没有 DOMAIN_ALIAS、也没进 NO_DOMAIN："
+                "新增枚举列时必须二者选一（ADR 0179）"
+            )
+    if linked < MIN_DOMAIN_LINKED:
+        fail(f"只有 {linked} 个列映射枚举落到状态域，低于守卫下限 {MIN_DOMAIN_LINKED}")
+
     if total < MIN_LITERALS:
         print(f"[FAIL] 只解析出 {total} 处枚举列字面量，少于 {MIN_LITERALS}，脚本读错了结构")
         return 2
@@ -804,6 +895,8 @@ def main() -> int:
         f"（{len(ENUM_BY_COLUMN)} 条映射），{len(NO_ENUM)} 组无枚举进白名单，"
         f"{len(NO_CHECK)} 列允许裸列、{len(FREE_DOMAIN)} 列自由取值，白名单全部命中；"
         f"其中 {domain_bound} 处白名单指向状态域、{len(bound)} 个状态域绑定到真实列且被列守卫看见；"
+        f"{len(used_enums)} 个列映射枚举里 {linked} 个落到状态域（{alias_hits} 个经别名）、"
+        f"{len(NO_DOMAIN)} 个显式豁免；"
         f"主代码 {total} 处枚举列字面量全部落在所属列的有效域内"
         f"（{exempted} 处拼接片段与 CTE/派生表别名按登记核对，未解析 {unresolved} 处）"
     )

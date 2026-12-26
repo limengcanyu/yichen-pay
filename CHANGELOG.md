@@ -7,6 +7,15 @@
 
 ### 修复
 
+- M131 列守卫的枚举名必须能对上状态域，对不上的要显式豁免（ADR 0179）：
+  ADR 0178 守的是「域声明的列必须被列守卫看见」，反方向的「列引用的枚举是不是某个域」仍是空白。
+  `check_column_domains.ENUM_BY_COLUMN` 的 19 条映射按枚举类名写，
+  `check_status_labels.DOMAINS` 的 12 个 enum 域按短名写，两份登记各自完整却无一处比对。
+  实测 15 个被引用的枚举里 6 个在域表找不到同名域：`ReconTicketStatus`↔`TicketStatus`、
+  `ReconciliationDiffType`↔`DiffType` 是同一份 `.java` 的两个名字，两边取值恰好相等所以谁都不报，
+  一旦只改一侧的 `source` 或枚举名，域与列的取值就各自漂移；`Direction`、`ItemKind`、`Kind`、
+  `PeriodUnit` 则根本没有域，`journal_line.direction` 虽被 CHECK 与后端枚举双重上锁，
+  前端标签与契约溯源都不覆盖它。
 - M130 白名单必须给出取值域来源、域绑定的列必须被列守卫看见（ADR 0178）：
   `check_column_domains` 的 `NO_ENUM` / `NO_CHECK` 两本白名单准入条件只是「(表, 列) 在迁移里
   存在」，值是一句话——「有 CHECK 没枚举」与「有枚举没 CHECK」靠人话通过。更严重的是它与状态域
