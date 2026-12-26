@@ -7,6 +7,17 @@
 
 ### 修复
 
+- M127 枚举列的值域从 `status` 扩到全部带 CHECK 的列（ADR 0175）：ADR 0174 的守卫只认一个列名，
+  而迁移里以 `CHECK (col IN (...))` 上锁的列有 10 个。三列有枚举语义却一条 CHECK 都没有：
+  `channel_statement.kind`（写进第三个值会让 `(provider, kind, biz_no)` 唯一键多出一条永远匹配
+  不上的流水、对账变 `CHANNEL_ONLY`）、`recon_diff_ticket.diff_type`（建工单时抄写，抄错一个字母
+  工单照建但差异面板查不到）、`settlement_month_statement_item.batch_status`（月报与批次台账数字
+  不合而两侧都「钱没错」）。新增 `V39__add_enum_column_checks.sql` 补三条 CHECK（月报行取
+  SETTLED/REVERSED 的运行时子集，不用 NOT VALID）；`check_status_literals.py` 删除、新增
+  `check_column_domains.py`：域键从「表」改成 (表, 列)（`direction` 与 `target_type` 都是同名
+  不同域，按列名挂必然错配）、R1 定义侧支持 CREATE 内联 / ALTER ADD / 可空列 / DROP 按约束名反查、
+  R1b 缺约束侧（有枚举列却没 CHECK 必须进白名单，正是它报出上述三列）、R2 引用侧覆盖 178 处字面量、
+  CTE 名与派生表别名与聚合投影伪列必须逐条登记。六段反向验证全红（ADR 0175）
 - M126 状态列的值域以建表 CHECK 为单一来源（ADR 0174）：状态取值有三份口径——建表
   `CHECK (status IN (...))`、后端状态枚举、SQL 字面量（100 处、22 个取值），而只有枚举被守过。
   `payment_order` / `refund_order` 是 V1 元老表，状态列一直没有 CHECK（同期及之后的 11 张表全都有），

@@ -162,6 +162,7 @@
 | M124 | 审计落库失败的可见化与列宽守卫 | ✅ 已完成（M124 ADR 0172） |
 | M125 | 审计动作的引用侧纳入守卫（契约查询参数、SQL 字面量） | ✅ 已完成（M125 ADR 0173） |
 | M126 | 状态列的值域以建表 CHECK 为单一来源（DDL 上锁、SQL 字面量校验） | ✅ 已完成（M126 ADR 0174） |
+| M127 | 枚举列的值域从 `status` 扩到全部带 CHECK 的列 | ✅ 已完成（M127 ADR 0175） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1040,6 +1041,35 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M127 枚举列的值域从 `status` 扩到全部带 CHECK 的列（ADR 0175）：ADR 0174 的守卫只认一个列名，
+  而迁移里以 `CHECK (col IN (...))` 上锁的列有 10 个——`kind`（`recon_item` / `settlement_item` /
+  `settlement_statement_item` / `channel_statement`）、`direction`（`journal_line` /
+  `settlement_month_statement_item`）、`period_unit`（`plan` / `subscription`）、`invoice_kind`、
+  `diff_type`（`recon_item` / `recon_diff_ticket`）、`conclusion`、`role`、`target_type`
+  （`manual_review`）、`batch_status`（`settlement_statement` / `settlement_month_statement_item`）。
+  三处真缺口：`channel_statement.kind` 写进第三个值会让 `(provider, kind, biz_no)` 唯一键多出一条
+  永远匹配不上的流水（对账时变成 `CHANNEL_ONLY`）；`recon_diff_ticket.diff_type` 建工单时从明细
+  抄写、抄错一个字母工单照建但按 `= 'AMOUNT_MISMATCH'` 统计的差异面板查不到它；
+  `journal_line.direction` 的 40 处字面量把 `'DEBIT'` 写成 `'SETTLE'`（另一个同名域的取值）仍然
+  合法、SQL 仍然能跑，只是那一项恒 0。**列名不是键**：`direction` 在 `journal_line` 是 DEBIT/CREDIT、
+  在 `settlement_month_statement_item` 是 SETTLE/REVERSE；`target_type` 在 `manual_review` 是
+  PAYMENT/REFUND、在 `audit_log` 是任意资源名（引用里出现过 `RECON_TICKET`）。决策：V39 补
+  `ck_channel_statement_kind` / `ck_recon_ticket_diff` / `ck_settlement_month_statement_item_batch_status`
+  （月报行取 SETTLED/REVERSED，因为 `SettlementMonthlyQuery` 只取 `settled_at` / `reversed_at`
+  落在当月内的批次；不用 NOT VALID）；`check_status_literals.py` 删除，新增
+  `check_column_domains.py`，域键 `(table, column)`、枚举按短名引用且**只对被映射的名字**要求唯一
+  （仓库里 `Outcome` 是两个 Job 各自私有的内部枚举，同名无妨）；R1 定义侧支持 CREATE 内联、
+  ALTER ADD、可空列 `CHECK (col IS NULL OR col IN (...))`、DROP 按「约束名 → (表, 列)」反查清空；
+  **R1b 缺约束侧**——有枚举列的定义却没 CHECK 必须进 `NO_CHECK` 白名单，正是它第一次运行就报出
+  上述三列；R2 引用侧；CTE 名 / 派生表别名 / 聚合投影伪列（`CASE … END AS kind` 算出的
+  SETTLE/UNSETTLE/MANUAL）三类非表作用域必须逐条登记进 `NON_TABLE_SCOPE` 且登记必须命中。
+  实测 29 组域、19 组有枚举、178 处字面量（status 100 / direction 40 / target_type 20 / kind 10 /
+  diff_type 6 / conclusion 2）、16 处登记命中、0 处未解析；防空真 22 组 / 14 枚举组 / 8 枚举 /
+  150 处。踩到的坑：约束名必须取「这条 CHECK 之前**最近**的一个 `CONSTRAINT`」，用 `search` 永远
+  拿到第一条，`DROP CONSTRAINT` 就清错了列（`subscription.status` 因此报「两个不同域」）；
+  `tagged` 这类 CTE 名会被 `FROM tagged t` 当成表名解析出来，于是走「域为空」分支而不是「别名解析
+  失败」分支，两处必须查同一张登记表。六段反向验证全红且各自独立（CHECK 少一个 kind 取值、多一个
+  diff_type 取值、去掉月报行约束触发白名单互锁、方向串域写成 SETTLE、差异类型拼错、删掉派生表登记）
 - M126 状态列的值域以建表 CHECK 为单一来源（ADR 0174）：状态取值有三份口径——建表
   `CHECK (status IN (...))`（11 张表有）、后端状态枚举（9 个）、SQL 里 `'SUCCEEDED'` 之类的字面量
   （100 处、22 个取值、9 个别名，其中 **60 处不带别名**）。只有枚举被守过（0164 守文档、0155 守
