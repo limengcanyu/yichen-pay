@@ -192,3 +192,9 @@ jobs:
       - name: 校验审计动作名三方一致
         working-directory: .
         run: python3 scripts/check_audit_actions.py
+
+      # docs/api.md 的错误码表承诺「哪些码会出现」和「响应体长什么样」，示例文案还被客户端拿去匹配：
+      # 403 整行漏写、409/502 的示例文案在代码里根本不存在，都属于构建全绿但客户端按文档写就错（ADR 0166）
+      - name: 校验错误码表与后端出口双向一致
+        working-directory: .
+        run: python3 scripts/check_error_codes.py

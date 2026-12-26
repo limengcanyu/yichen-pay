@@ -817,6 +817,32 @@ python3 scripts/check_release_coordinates.py
 真实值自动更新，那会把守卫变成「自己给自己发合格证」；变异只换 `re.compile` 的 pattern，对手写缩进栈
 解析 yml 的脚本（如 `check_timing_config`）不适用，得逐常量人工补。
 
+## 错误码契约（ADR 0166）
+
+`docs/api.md` 的「错误码」表是客户端唯一的错误约定，它承诺两件事：**哪些码会出现**、
+**响应体长什么样**。示例里的 message 不是装饰——客户端会拿它匹配和展示，写了代码里不存在的文案，
+就是在教调用方等一个永远不会来的字符串。
+
+```
+python3 scripts/check_error_codes.py
+```
+
+| 检查 | 口径 |
+|---|---|
+| R1 文档 → 后端 | 表里每个码，必须在 `ApiExceptionHandler` 的 `HttpStatus.X` / `badRequest()`，或过滤器与 `ConsoleSecurityConfig` 的 `setStatus(SC_X)` / `writeJson` 里存在 |
+| R2 后端 → 文档 | handler 与过滤器会返回的每个码，表里必须有行（403 就是这么发现的：商户停用 / Key 无权 / 控制台越权三个出口一直没有对应行） |
+| R3 示例真实性 | 每个示例 message 按前缀命中「可回传 message 池」 |
+| R4 下限 | 表≥7 行、示例≥8 个、后端码≥1 个、池≥8 条；解析侧扫空直接报缺口 |
+
+「可回传 message 池」= handler 写死的 `Map.of("message", "…")` + 过滤器写出的 `{"message":"…"}`
+（含 `_BODY` 常量）+ **handler 原样回传 `ex.getMessage()` 的异常**在代码里真实构造的字符串
+（`new XxxException("…")` 与异常类自身的 `super("…")`，例：登录失败限流的文案只写在构造器里）。
+示例里 `: PO-xxx` 这类变量与省略号只比前缀。
+
+502 要特别注意：`ChannelException` 携带的「所有渠道下单失败: …」**不会**回给调用方，
+`channelError` 刻意替换成固定的「支付渠道暂时不可用，请稍后重试」（`docs/security-audit.md`
+的错误响应脱敏取舍）。文档写这条内部文案当示例，会误导客户端以为能拿到失败原因。
+
 ## 定时任务清单（ADR 0163）
 
 20 个定时配置键全部列在这里：`application.yml` 里有定义、`@Scheduled` 占位符里的默认值与之一致、
