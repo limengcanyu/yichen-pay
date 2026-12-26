@@ -7,6 +7,16 @@
 
 ### 修复
 
+- M126 状态列的值域以建表 CHECK 为单一来源（ADR 0174）：状态取值有三份口径——建表
+  `CHECK (status IN (...))`、后端状态枚举、SQL 字面量（100 处、22 个取值），而只有枚举被守过。
+  `payment_order` / `refund_order` 是 V1 元老表，状态列一直没有 CHECK（同期及之后的 11 张表全都有），
+  最贵的两张反而能写入任意字符串：写进 `'SUCCESS'` 后 `valueOf` 抛 500，或按 `= 'SUCCEEDED'`
+  过滤的面板查不到它、单据静默从视图里消失；枚举改名时 SQL 字面量不为所动，运行时恒 0 或恒空。
+  新增 `V38__add_payment_refund_status_check.sql` 给两张表补 `ck_payment_status` /
+  `ck_refund_status`（刻意不用 NOT VALID，历史脏值应让迁移失败）；新增第 25 个校验脚本
+  `check_status_literals.py`：R1 按版本顺序解析 CHECK 有效域并与后端枚举双向比对（无枚举的表进
+  白名单逐条写理由），R2 校验主代码 100 处 status 字面量落在所属表域内（作用域优先取所在 Java
+  字符串字面量，无别名的 60 处靠字面量内最近表解析）；接入 CI 的 docs job。
 - M125 审计动作的引用侧纳入守卫（ADR 0173）：动作名除调用点外还有两处引用落点没有守卫。
   ① 契约里同一个枚举出现两次，`AuditLogRow.action` 是 42 值，而 `GET /api/console/audit-logs` 的
   `action` 查询参数停在 13 值——按契约校验的调用方永远筛不出另外 29 个动作，且返回 200 + 空列表；

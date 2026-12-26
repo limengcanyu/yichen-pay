@@ -130,6 +130,9 @@ jobs:
       # 单篇 ADR 不进 nav，mkdocs --strict 不会发现「写了 ADR 忘加索引行」；索引表格的顺序与断号也无人管（ADR 0150）
       - name: 校验 ADR 索引与文件双向一致
         run: python3 scripts/check_adr_index.py
+      # 建表 CHECK、后端枚举、SQL 字面量是同一取值域的三份口径，只有枚举被守过（ADR 0174）
+      - name: 校验状态值域：CHECK ↔ 枚举 ↔ SQL 字面量
+        run: python3 scripts/check_status_literals.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
       - name: 构建文档站
