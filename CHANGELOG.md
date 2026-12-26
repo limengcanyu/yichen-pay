@@ -7,6 +7,13 @@
 
 ### 修复
 
+- M132 CHECK_COLUMNS 必须与迁移双向对齐，解析器不得依赖词表（ADR 0180）：
+  `CHECK_COLUMNS` 是 10 个列名的手写集合，同时又是解析器的输入——两处
+  `if col not in CHECK_COLUMNS: continue` 过滤掉词表外的列，`COLUMN_DEF` 又从词表派生的
+  `COLUMN_ALT` 拼出，于是漏收一列会让这一列在 `live` 与 `has_column` 里同时消失，
+  R1 / R1b 一起看不见。漏收已登记列会被 R6 与状态域守卫间接抓住，但**新增一列带 CHECK、
+  只加迁移不加词表**时脚本原地 `[OK]`（临时迁移实测）。改为解析器返回全部带 CHECK 的列、
+  词表只做关注范围，并新增 R8 双向对账与 `MIN_CHECK_COLUMN_NAMES=8`。
 - M131 列守卫的枚举名必须能对上状态域，对不上的要显式豁免（ADR 0179）：
   ADR 0178 守的是「域声明的列必须被列守卫看见」，反方向的「列引用的枚举是不是某个域」仍是空白。
   `check_column_domains.ENUM_BY_COLUMN` 的 19 条映射按枚举类名写，

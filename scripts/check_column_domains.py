@@ -30,6 +30,9 @@ M126（ADR 0174）只守了 `status` 一列。但迁移里以 `CHECK (col IN (..
 5. R7 列映射↔状态域（ADR 0179）：ENUM_BY_COLUMN 引用的每个枚举必须落到同名 enum 域、经
    DOMAIN_ALIAS 解析到域（取值还要相等）、或登记进 NO_DOMAIN（值 `free:<理由>`，取值不得等于
    任何 enum 域）。缺了这一段，同一份 `.java` 在两个脚本里可以各叫一个名字，而两边都不报。
+6. R8 词表↔迁移（ADR 0180）：解析器返回迁移里**全部**带 CHECK 的 (表, 列)，CHECK_COLUMNS 只做
+   关注范围；迁移里有带 CHECK 而词表没有的列、或词表里点了迁移中不存在的列，都报红。缺了这一段，
+   新增一列带 CHECK 却不加词表，这一列在 `live` 与 `has_column` 里同时不存在，R1/R1b/R2 全不涉及。
 
 退出码：0 全部通过；1 有缺口；2 脚本自身解析不出预期结构（守卫）。
 """
@@ -48,8 +51,9 @@ CORE_MAIN = REPO / "yichen-pay-core/src/main/java"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_status_labels as status_labels  # noqa: E402  域表的单一来源（ADR 0178）
 
-# 关注列：凡在建表/改表里以 `CHECK (col IN (...))` 上锁的枚举列。新增带 IN 约束的列必须加进来，
-# 否则 R1 看不到它，也就不会要求它与枚举对齐。
+# 关注列：凡在建表/改表里以 `CHECK (col IN (...))` 上锁的枚举列。
+# 这张表现在只是「关注范围」，不再是解析输入（ADR 0180）：parse_check_domains() 返回迁移里全部带
+# CHECK 的列，R8 负责双向对账——漏收一列会立刻报红，而不是像 M131 之前那样让这一列在脚本里消失。
 CHECK_COLUMNS = {
     "status",
     "kind",
@@ -210,6 +214,8 @@ MIN_DOMAIN_LINKED = 11
 MIN_ENUM_DOMAINS = 14
 MIN_LITERALS = 150
 MIN_ENUM_TYPES = 8
+# 迁移里解析出的「带 CHECK 值域的列名」数下限：词表漏收或解析器读空都会让 R1 变成空真（ADR 0180）。
+MIN_CHECK_COLUMN_NAMES = 8
 
 COLUMN_ALT = "|".join(sorted(CHECK_COLUMNS, key=len, reverse=True))
 
@@ -305,11 +311,15 @@ def paren_values(text: str, open_paren: int) -> tuple[list[str], int]:
 
 
 def parse_check_domains() -> tuple[dict[tuple[str, str], set[str]], set[tuple[str, str]]]:
-    """返回（每个 (表, 列) 的有效域，有该列定义但可能没约束的 (表, 列) 集合）。
+    """返回（**全部**带 IN/NULL-CHECK 的 (表, 列) 有效域，有该列定义但可能没约束的 (表, 列) 集合）。
 
     按版本顺序累积：CREATE 内联 CHECK 登记、ALTER ADD 覆盖、ALTER DROP 按约束名反查清空。
     DROP 必须按约束名反查列：`DROP CONSTRAINT ck_settlement_status` 只给约束名，
     不给列名，不知道它管的是哪一列就没法清空。
+
+    这里不再按 CHECK_COLUMNS 过滤（ADR 0180）：此前两处 `if col not in CHECK_COLUMNS: continue`
+    让「词表漏收一列」等于「这一列没人守」，而词表本身只靠 docstring 一句约定维护。现在解析器
+    返回迁移里真实存在的全部 CHECK 列，词表退化为「关注范围」，由 R8 双向对账。
     """
     live: dict[tuple[str, str], set[str]] = {}
     owner: dict[tuple[str, str], tuple[str, str]] = {}
@@ -326,8 +336,6 @@ def parse_check_domains() -> tuple[dict[tuple[str, str], set[str]], set[tuple[st
                 for pattern in (CHECK_IN, CHECK_NULLABLE):
                     for m in pattern.finditer(body):
                         col = m.group(1).lower()
-                        if col not in CHECK_COLUMNS:
-                            continue
                         values, _ = paren_values(body, m.end())
                         live[(table, col)] = set(values)
                         # 约束名取「这条 CHECK 之前最近的一个 CONSTRAINT」：body 里有多条约束，
@@ -354,8 +362,6 @@ def parse_check_domains() -> tuple[dict[tuple[str, str], set[str]], set[tuple[st
                     if not m:
                         continue
                     col = m.group(1).lower()
-                    if col not in CHECK_COLUMNS:
-                        continue
                     values, _ = paren_values(stmt, m.end())
                     key = (table, col)
                     if key in live and live[key] != set(values):
@@ -681,7 +687,27 @@ def all_columns() -> set[tuple[str, str]]:
 
 
 def main() -> int:
-    domains, has_column = parse_check_domains()
+    all_domains, has_column = parse_check_domains()
+
+    # R8 词表与迁移双向对账（ADR 0180）：CHECK_COLUMNS 是关注范围，不是解析输入。
+    # 漏收一列 = R1 静默跳过它；词表里点一个不存在的列 = 僵尸条目让人以为还有守卫。
+    declared = {col for (_table, col) in all_domains}
+    stray = sorted(declared - CHECK_COLUMNS)
+    zombie = sorted(CHECK_COLUMNS - {col for (_table, col) in all_columns()})
+    if stray or zombie:
+        for col in stray:
+            print(
+                f"[FAIL] 迁移里有列 {col} 带 CHECK (… IN (…)) 值域，但不在 CHECK_COLUMNS 里："
+                "R1 会静默跳过它（ADR 0180）"
+            )
+        for col in zombie:
+            print(f"[FAIL] CHECK_COLUMNS 里的 {col} 在迁移里没有任何列定义，词表条目已失效，请删掉（ADR 0180）")
+        print(f"\n共 {len(stray) + len(zombie)} 处缺口")
+        return 1
+    if len(declared) < MIN_CHECK_COLUMN_NAMES:
+        print(f"[FAIL] 只解析出 {len(declared)} 个带 CHECK 的列名，少于 {MIN_CHECK_COLUMN_NAMES}，脚本读错了结构")
+        return 2
+    domains = {key: values for key, values in all_domains.items() if key[1] in CHECK_COLUMNS}
     enums = parse_enums()
 
     if len(domains) < MIN_DOMAINS:

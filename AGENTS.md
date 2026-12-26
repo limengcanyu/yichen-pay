@@ -167,6 +167,7 @@
 | M129 | 契约枚举溯源到状态域、白名单不得是伪装的自定义 | ✅ 已完成（M129 ADR 0177） |
 | M130 | 白名单必须给出取值域来源、域绑定的列必须被列守卫看见 | ✅ 已完成（M130 ADR 0178） |
 | M131 | 列守卫的枚举名必须能对上状态域，对不上的要显式豁免 | ✅ 已完成（M131 ADR 0179） |
+| M132 | CHECK_COLUMNS 必须与迁移双向对齐，解析器不得依赖词表 | ✅ 已完成（M132 ADR 0180） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1045,6 +1046,23 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M132 CHECK_COLUMNS 必须与迁移双向对齐，解析器不得依赖词表（ADR 0180）：`CHECK_COLUMNS` 是 10 个
+  列名的手写集合，却同时是解析器的**输入**——`parse_check_domains()` 里两处
+  `if col not in CHECK_COLUMNS: continue` 把词表外的列滤掉，`COLUMN_ALT` 由它拼出、
+  `COLUMN_DEF` / `ALTER_ADD_COLUMN` 再从 `COLUMN_ALT` 派生；于是「漏收一列」等于这一列在
+  `live` 与 `has_column` 里同时不存在，R1 的定义侧与 R1b 的缺约束侧一起看不见，词表只靠 docstring
+  一句约定维护。实测把这条通道的真假分清了：漏收「已登记列」并不静默（`conclusion` 从词表删掉会被
+  `NO_ENUM` 的 R6 与 `ManualReviewConclusion` 的空域守卫间接抓住），真正静默的是**全新列**——
+  新增一列带 CHECK、只加迁移不加词表，它不在脚本任何一侧，R1/R1b/R2 全不涉及，脚本原地 `[OK]`
+  （用临时迁移 `V99__tmp_probe.sql` 实测：旧解析器绿、新解析器红）。决策：① 解析器不再依赖词表，
+  去掉两处列过滤、返回迁移里全部带 CHECK 的 (表, 列)，`CHECK_COLUMNS` 退化为「关注范围」，
+  `main()` 里切分出 `domains`；② 新增 R8 双向对账——漏收 `declared - CHECK_COLUMNS`、僵尸
+  `CHECK_COLUMNS - all_columns()`；③ R8 必须在 `MIN_DOMAINS` 之前 return 1：被切掉的 stray 列会让
+  下限检查以「脚本读错了结构」exit 2 退出，把真错盖成假错（同 ADR 0178 的假错形状）；
+  ④ `MIN_CHECK_COLUMN_NAMES=8` 防解析读空。**刻意不做**：不让 `COLUMN_DEF` 脱离词表——那会要求每个
+  VARCHAR 列都写 CHECK 或进 `NO_CHECK`，业务上大多数列没有枚举语义，只会换来一张巨大白名单。
+  反向验证五段突变全红（删真实列、加假列、两者同时、下限调大、临时迁移新增带 CHECK 列）+ 两段对照
+  （旧解析器同场景静默）；恢复后输出与改动前逐字一致，说明没有改变任何既有判定。
 - M131 列守卫的枚举名必须能对上状态域，对不上的要显式豁免（ADR 0179）：ADR 0178 补齐的是
   「域声明的列必须被列守卫看见」（域 → 列），反方向「列引用的枚举是不是某个域」仍是空白。
   `check_column_domains.ENUM_BY_COLUMN` 的 19 条映射按枚举类名写、`check_status_labels.DOMAINS`

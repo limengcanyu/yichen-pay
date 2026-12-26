@@ -134,6 +134,7 @@ jobs:
       # 建表 CHECK、后端枚举、SQL 字面量是同一取值域的三份口径；status 之外还有 9 个枚举列（ADR 0175）
       # 白名单只写一句理由不算数：NO_ENUM / NO_CHECK 必须指向状态域或明确自由，域绑定的列必须被这里看见（ADR 0178）
       # 列映射引用的枚举必须落到同名状态域或经别名对齐：同一份 .java 在两个脚本里各叫一个名字，两边都不报（ADR 0179）
+      # 关注列表不再是解析输入：迁移里带 CHECK 的列漏收进 CHECK_COLUMNS，或词表点了不存在的列，都立刻红（ADR 0180）
       - name: 校验枚举列值域：CHECK ↔ 枚举 ↔ SQL 字面量
         run: python3 scripts/check_column_domains.py
       - name: 安装依赖
