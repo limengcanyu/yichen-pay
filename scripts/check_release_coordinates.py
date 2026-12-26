@@ -39,6 +39,9 @@ REMOTE = re.compile(r"github\.com[:/]([^/]+)/(.+?)(?:\.git)?$")
 GHCR = re.compile(r"ghcr\.io/([A-Za-z0-9_.\-<>*{}$]+)/([A-Za-z0-9_.\-<>*{}$]+)")
 # 只收「repo 名就是本仓库」的链接，避免误伤指向外部仓库的地址；owner 单独捕获
 GITHUB_REPO = re.compile(r"github\.com/([A-Za-z0-9_.\-<>*{}$]+)/yichen-pay\b")
+# 文档里指向本仓库的链接下限（真实值 2：贡献指引与安全报告入口）。
+# 同段代码里镜像坐标那侧已有「一处都没扫到」的检查，这一侧漏了——0 处时「owner 均为 X」是空真（ADR 0165）。
+MIN_REPO_LINKS = 1
 ARG_VERSION = re.compile(r"^ARG APP_VERSION=(\S+)\s*$", re.MULTILINE)
 POM_VERSION = re.compile(r"<version>([^<]+)</version>")
 POM_ARTIFACT = re.compile(r"<artifactId>([^<]+)</artifactId>")
@@ -154,6 +157,11 @@ def main() -> int:
             repo_links += 1
             if name.lower() != owner:
                 problems.append(f"{path.relative_to(ROOT)} 里的 `github.com/{name}/{repo}` 与本仓库 `{owner}/{repo}` 不一致")
+    if repo_links < MIN_REPO_LINKS:
+        problems.append(
+            f"文档里指向本仓库的 github.com 链接只扫到 {repo_links} 处（下限 {MIN_REPO_LINKS}）——"
+            "要么贡献指引/安全报告入口被删了，要么链接写法变了；0 处时「owner 均正确」是空真"
+        )
     lines.append(f"仓库链接：文档里 {repo_links} 处指向 `github.com/*/{repo}`，owner 均为 `{owner}`")
 
     if problems:

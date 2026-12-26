@@ -33,6 +33,10 @@ ROW = re.compile(r"^\| \[(\d{4})\]\(([^)]+)\) \| (.+?) \| (.+?) \|\s*$")
 ADR_REF_WORD = re.compile(r"ADR\s*(\d{4}(?:[、,，]\s*\d{4})*)")
 ADR_REF_PATH = re.compile(r"adr/(\d{4})-")
 STATUSES = ("提议", "已采纳", "已废弃", "被替代")
+# 交叉引用两种写法各自的下限（真实值 1318 / 109）：合并计数会把「少了一半」伪装成正常，
+# 只有两个都失配才掉到 0、才看得见 —— 所以分开守，见 ADR 0165。
+MIN_WORD_REFS = 1200
+MIN_PATH_REFS = 60
 
 
 def adr_files() -> dict[str, str]:
@@ -87,21 +91,34 @@ def main() -> int:
     if gaps:
         problems.append(f"index.md 编号不连续，缺 {', '.join(gaps)}——ADR 编号是只增的，空洞说明漏了索引行")
 
-    # 6：交叉引用
-    refs = 0
+    # 5：交叉引用
+    # 两种写法分别计数、分别设下限：合并成一个总数时，任一正则失配都会被另一侧掩盖
+    # （1318 或 109 看着都像正常值），只有两个都失配才掉到 0 —— 空真守卫见 ADR 0165。
+    word_refs = 0
+    path_refs = 0
     for path in list(ADR_DIR.glob("*.md")) + sorted((ROOT / "docs").glob("*.md")) + [ROOT / "AGENTS.md", ROOT / "README.md"]:
         if not path.exists():
             continue
         body = path.read_text(encoding="utf-8")
         for group in ADR_REF_WORD.findall(body):
             for ref in re.split(r"[、,，]\s*", group):
-                refs += 1
+                word_refs += 1
                 if ref not in files:
                     problems.append(f"{path.relative_to(ROOT)} 引用了不存在的 ADR {ref}")
         for ref in ADR_REF_PATH.findall(body):
-            refs += 1
+            path_refs += 1
             if ref not in files:
                 problems.append(f"{path.relative_to(ROOT)} 引用了不存在的 adr/{ref}")
+    if word_refs < MIN_WORD_REFS:
+        problems.append(
+            f"`ADR NNNN` 这种写法只数到 {word_refs} 处（下限 {MIN_WORD_REFS}）——"
+            "要么正文里的引用被删空，要么写法变了；0 处时「全部指向存在的记录」是空真"
+        )
+    if path_refs < MIN_PATH_REFS:
+        problems.append(
+            f"`adr/NNNN` 这种写法只数到 {path_refs} 处（下限 {MIN_PATH_REFS}）——"
+            "要么链接被改成纯文本，要么路径格式变了"
+        )
 
     # 状态取值（index.md 文末声明的四种）
     statuses = {status.strip() for _, _, status in rows}
@@ -118,7 +135,7 @@ def main() -> int:
     print("[OK] ADR 索引与文件双向一致：")
     print(f"  ADR 文件：{len(files)} 篇，index.md {len(rows)} 行，编号 0001–{nums[-1]} 连续升序")
     print(f"  状态取值：{len(statuses)} 种，均在 {' / '.join(STATUSES)} 之内")
-    print(f"  交叉引用：{refs} 处 `ADR NNNN` / `adr/NNNN` 全部指向存在的记录")
+    print(f"  交叉引用：`ADR NNNN` {word_refs} 处、`adr/NNNN` {path_refs} 处，全部指向存在的记录")
     return 0
 
 

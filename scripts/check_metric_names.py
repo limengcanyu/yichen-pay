@@ -27,6 +27,12 @@ SOURCE_DIRS = [ROOT / "yichen-pay-app/src/main", ROOT / "yichen-pay-core/src/mai
 ALERTS = ROOT / "deploy/observability/alerts.yml"
 DASHBOARD = ROOT / "deploy/observability/grafana/dashboards/yichen-pay-overview.json"
 
+# 引用侧也要有下限：注册侧为空会红（见 main），但「两侧引用都扫到 0 条」会让 problems 恒空——
+# 「67 个注册指标：alerts.yml 的 0 个、面板的 0 个引用全部可溯源」是空真，不是通过（ADR 0165）。
+# 下限取真实值（17 / 9）的量级留白，不取精确值：真实值随指标增减变化，精确值会让守卫自己失效。
+MIN_ALERT_REFS = 12
+MIN_DASHBOARD_REFS = 5
+
 METER_BUILDER = re.compile(
     r"\b(?:Counter|Gauge|Timer|DistributionSummary)\.builder\(\s*\"([A-Za-z0-9._]+)\"", re.DOTALL
 )
@@ -89,14 +95,27 @@ def main() -> int:
     if not registered:
         sys.exit("[FAIL] 源码里没有解析到任何指标注册点（正则或目录结构变了？）")
 
+    alerts = yaml_metrics()
+    dashboard = dashboard_metrics()
+    # 引用侧下限：空真守卫，见文件头 MIN_ALERT_REFS 的说明（ADR 0165）
+    if len(alerts) < MIN_ALERT_REFS:
+        sys.exit(
+            f"[FAIL] alerts.yml 里只扫到 {len(alerts)} 个 `yichen_*` 引用（下限 {MIN_ALERT_REFS}）——"
+            "要么告警被删空，要么 expr 换了写法导致正则没咬住；先确认是哪种，再谈可溯源"
+        )
+    if len(dashboard) < MIN_DASHBOARD_REFS:
+        sys.exit(
+            f"[FAIL] 面板 expr 里只扫到 {len(dashboard)} 个 `yichen_*` 引用（下限 {MIN_DASHBOARD_REFS}）——"
+            "要么面板被删，要么查询挪出了 `expr` 字段；0 条时「全部可溯源」是空真"
+        )
+
     problems: list[str] = []
-    for name, line in sorted(yaml_metrics().items(), key=lambda item: item[1]):
+    for name, line in sorted(alerts.items(), key=lambda item: item[1]):
         if normalize(name) not in registered:
             problems.append(
                 f"alerts.yml:{line} 引用的 {name} 找不到注册点"
                 f"（归一化为 {normalize(name)}，源码里没有这个指标）"
             )
-    dashboard = dashboard_metrics()
     for name in sorted(dashboard):
         if normalize(name) not in registered:
             problems.append(f"面板 expr 引用的 {name} 找不到注册点（归一化为 {normalize(name)}）")
@@ -110,7 +129,7 @@ def main() -> int:
 
     print(
         f"[OK] {len(registered)} 个注册指标："
-        f"alerts.yml 的 {len(yaml_metrics())} 个、面板的 {len(dashboard)} 个引用全部可溯源"
+        f"alerts.yml 的 {len(alerts)} 个、面板的 {len(dashboard)} 个引用全部可溯源"
     )
     return 0
 
