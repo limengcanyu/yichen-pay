@@ -7,6 +7,15 @@
 
 ### 修复
 
+- M119 前端字面量联合与契约字段 enum 双向一致（ADR 0167）：同一个取值域有四处声明（后端枚举、契约
+  `enum`、前端字面量联合、前端标签表），前三处各有守卫，唯独字面量联合的**取值集合**没人比——
+  ADR 0151 只比字段名。首跑抓到 `LedgerIntegrityFinding.orderType`：契约只声明
+  `PAYMENT / REFUND / SETTLEMENT`，后端账本巡检 SQL 里还有 `MANUAL`（人工补账凭证）与 `REVERSAL`
+  （无源红冲），前端写对了五个、契约漏两个。按契约写 `switch` 的外部调用方会把这两类当未知值，
+  而它们正是「账对不上要人介入」的单据。新增 `scripts/check_ts_enum_contract.py` 四段：
+  前端联合 → 契约必须有 enum、两侧取值集合相等（差异按方向说清后果）、前端写宽类型只计数不算错、
+  四个下限防空真（ADR 0165）；契约三种 enum 写法（单行 / flow / 块状数组）都认，`null` 归可空性
+  守卫不参与比较。契约补 `orderType` 的 `MANUAL` / `REVERSAL`。六段反向验证各自独立全红。
 - M118 错误码表与后端异常映射双向一致（ADR 0166）：`docs/api.md` 的「错误码」表同时承诺「哪些码会出现」
   与「响应体长什么样」，两层都没人核对。首跑抓到三处真缺口：403 整行缺失（`ApiKeyFilter` 的「商户已停用，
   API Key 暂不可用」「该 API Key 无权访问此接口」与 `ConsoleSecurityConfig` 的「无权访问」）；409 的示例

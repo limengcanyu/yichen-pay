@@ -843,6 +843,32 @@ python3 scripts/check_error_codes.py
 `channelError` 刻意替换成固定的「支付渠道暂时不可用，请稍后重试」（`docs/security-audit.md`
 的错误响应脱敏取舍）。文档写这条内部文案当示例，会误导客户端以为能拿到失败原因。
 
+## 前端取值域与契约 enum（ADR 0167）
+
+同一个取值域在仓里有四处声明：后端枚举、契约 `enum`、前端 `types.ts` 的字面量联合、前端标签表。
+前三处各有人守，唯独**字面量联合的取值集合**没人比——ADR 0151 只比字段名，联合写成两个字面量
+还是写成宽 `string`，在它眼里一样。
+
+```
+python3 scripts/check_ts_enum_contract.py
+```
+
+| 检查 | 口径 |
+|---|---|
+| R1 前端 → 契约 | `types.ts` 写成字面量联合的字段，契约同名字段必须有 `enum`，否则前端取值域是孤证 |
+| R2 取值集合相等 | 差异按方向报后果：契约缺 = 后端真会返回、外部当未知；前端缺 = TS 收窄、`switch` 走不到 |
+| R3 宽类型只计数 | 契约有 enum、前端写 `string` 不算错（更宽不丢信息），只统计数量盯趋势 |
+| R4 下限 | schema ≥100、带 enum 的字段 ≥40、同名结构 ≥70、前端联合 ≥15，防解析器退化 |
+
+契约的三种 enum 写法都认：字段内单行 `enum: [A, B]`、`properties` 里的 flow 写法
+`{type: string, enum: [A, B]}`、块状数组（`enum:` 后跟 `- VALUE`，`AuditLogRow.action` 是这种）。
+`null` 不参与比较——契约 `enum: [..., null]` 与前端 `| null` 是可空性，由 ADR 0157 守。
+
+首跑抓到的缺口是 `LedgerIntegrityFinding.orderType`：契约只声明 `PAYMENT / REFUND / SETTLEMENT`，
+而后端账本巡检 SQL 里还有 `MANUAL`（人工补账凭证）与 `REVERSAL`（无源红冲），两者都是 ADR 0129
+之后真会进响应的类别。按契约写校验的外部调用方会把这类单据当未知值——而这恰恰是「账对不上要人
+介入」的时候，最不该被静默丢弃。
+
 ## 定时任务清单（ADR 0163）
 
 20 个定时配置键全部列在这里：`application.yml` 里有定义、`@Scheduled` 占位符里的默认值与之一致、

@@ -198,3 +198,9 @@ jobs:
       - name: 校验错误码表与后端出口双向一致
         working-directory: .
         run: python3 scripts/check_error_codes.py
+
+      # 同一个取值域四处声明，ADR 0151 只比字段名：契约只声明 3 个值、后端会返回 5 个（人工补账 / 红冲），
+      # 前端写对了五个却没人核对契约缺两个（ADR 0167）
+      - name: 校验前端字面量联合与契约 enum 双向一致
+        working-directory: .
+        run: python3 scripts/check_ts_enum_contract.py

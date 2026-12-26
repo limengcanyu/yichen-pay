@@ -6231,11 +6231,14 @@ components:
       properties:
         orderType:
           type: string
-          enum: [PAYMENT, REFUND, SETTLEMENT]
-          description: 单据类型（SETTLEMENT 是结算批次，ADR 0094）
+          enum: [PAYMENT, REFUND, SETTLEMENT, MANUAL, REVERSAL]
+          description: >-
+            单据类型（SETTLEMENT 是结算批次，ADR 0094；MANUAL 是人工补账凭证、REVERSAL 是无源红冲，
+            ADR 0129）。巡检把「有凭证没业务单」的孤儿也列出来，人工补账与红冲正是这类凭证，
+            所以这两类一定会出现，不是错误值。
         orderId:
           type: string
-          description: 支付单号、退款单号或结算批次号
+          description: 支付单号、退款单号、结算批次号，或人工补账 / 红冲凭证关联的单号
         merchantId:
           type: string
           description: 归属商户；退款单沿支付单继承，结算取批次商户；孤儿凭证为 null

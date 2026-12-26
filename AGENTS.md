@@ -154,6 +154,7 @@
 | M116 | 状态机文档的迁移表与后端白名单双向一致 | ✅ 已完成（M116 ADR 0164） |
 | M117 | 校验脚本的空真：一侧扫到 0 条不得报 OK | ✅ 已完成（M117 ADR 0165） |
 | M118 | 错误码表与后端异常映射双向一致 | ✅ 已完成（M118 ADR 0166） |
+| M119 | 前端字面量联合与契约字段 enum 双向一致 | ✅ 已完成（M119 ADR 0167） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1032,6 +1033,32 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M119 前端字面量联合与契约字段 enum 双向一致（ADR 0167）：同一个取值域在仓里有四处声明（后端枚举、
+  契约 `enum`、前端 `types.ts` 的字面量联合、前端标签表），前三处各有人守——ADR 0156 守契约 ↔ 后端状态域、
+  ADR 0155 守后端状态 ↔ 前端标签表、ADR 0151 守前端类型 ↔ 契约**字段名**——唯独「字面量联合的取值集合」
+  没人比：ADR 0151 只比字段名，联合写成两个字面量还是写成宽 `string` 在它眼里一样。首跑抓到一处真缺口：
+  `LedgerIntegrityFinding.orderType` 契约只声明 `PAYMENT / REFUND / SETTLEMENT`，前端写
+  `PAYMENT / REFUND / SETTLEMENT / MANUAL / REVERSAL`，而后端 `ConsoleQueryRepository` 的账本巡检 SQL 里
+  确实有五个 `SELECT '…' AS order_type`——`MANUAL` 是人工补账凭证、`REVERSAL` 是无源红冲（ADR 0129），
+  前端对、契约漏两个。按契约写 `switch` 或校验的外部调用方会把这两类当未知值，而它们恰恰是「账对不上要人
+  介入」的单据。新增 `scripts/check_ts_enum_contract.py` 四段：R1 前端联合 → 契约必须有 enum（否则取值域
+  是孤证）、R2 两侧取值集合相等（差异按方向说清后果：契约缺 = 后端会返回、外部当未知；前端缺 = TS 收窄、
+  `switch` 走不到）、R3 契约有 enum 而前端写宽类型只计数不算错（更宽不丢信息，当前 31 处）、R4 四个下限
+  防空真（schema ≥100、带 enum 字段 ≥40、同名结构 ≥70、前端联合 ≥15，ADR 0165）。解析口径：契约三种 enum
+  写法都认（字段内单行、`properties` 里的 flow 写法、块状数组——`AuditLogRow.action` 是 42 值块状），
+  `null` 不参与比较（可空性归 ADR 0157，两件事挤一条判定时报错说不清是哪种漂移）。契约修正：
+  `orderType` 补 `MANUAL` / `REVERSAL` 并写明「一定会出现、不是错误值」，`orderId` 描述也覆盖人工补账与
+  红冲关联的单号。六段反向验证各自独立全红（契约删 `REVERSAL` 只红 R2 该行、契约删 `ConsoleUser.role` 的
+  enum 只红 R1、前端解析正则退化只红 R4、契约 inline enum 解析退化只红 R4、块状 enum 缺一个值只红该行、
+  块状 42 值全等时 `[OK]` 且联合计数由 19 变 20）。已知限制：只比同名结构（改名的 `Refund` ↔ `ConsoleRefund`
+  无法可靠配对）；**不守「同语义字段是否都声明了 enum」**——`ReconTicketTimelineEntry.action` 是工单处置
+  留痕的动作名，直接来自 `audit_log`，语义上就是那 42 个审计动作，但契约只给 `example`、没有 `enum`，
+  而 `AuditLogRow.action` 给了完整块状 enum，这类「声明粒度不同」需要语义匹配，记为下一期候选。
+  踩到的坑：① 反向验证第一版选了前端写宽类型（`string`）的字段去删契约 enum，R1 自然不触发——R1 只在
+  「前端是联合」时才有话可说，验证必须挑前端真是联合的字段（`ConsoleUser.role`）；② 用
+  `t.replace("  action: string\n", …)` 做块状验证时命中的是前面 `ReconTicketTimelineEntry.action`
+  那一行，不是想改的 `AuditLogRow.action`——同名不同结构的替换要按 interface 块定位；③ ADR 索引行里写
+  `'A' | 'B'` 会把竖线当成列分隔符，状态列被切错、报「出现未声明的状态」，描述里不能出现裸 `|`。
 - M118 错误码表与后端异常映射双向一致（ADR 0166）：`docs/api.md` 的「错误码」表是客户端唯一的错误约定，
   它同时承诺「哪些码会出现」与「响应体长什么样」，两层都没人核对。首跑抓到三处真缺口：**403 整行缺失**
   （`ApiKeyFilter` 的「商户已停用，API Key 暂不可用」「该 API Key 无权访问此接口」与 `ConsoleSecurityConfig`
