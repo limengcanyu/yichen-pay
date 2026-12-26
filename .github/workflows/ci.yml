@@ -189,6 +189,10 @@ jobs:
       - name: 校验前端类型与控制台响应契约字段一致
         working-directory: .
         run: python3 scripts/check_console_types_contract.py
+      # 前端类型对上了，后端返回的那个 record 还是另一处手抄：改了 record 组件，契约与页面都不知道（ADR 0185）
+      - name: 校验控制台视图 record 与契约 schema 形状一致
+        working-directory: .
+        run: python3 scripts/check_console_view_shapes.py
       # 响应字段对了不代表请求体对了：@RequestBody 对不认识的键直接忽略，写错一个键名是静默的
       - name: 校验控制台写操作请求体三方一致
         working-directory: .

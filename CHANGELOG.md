@@ -7,6 +7,16 @@
 
 ### 修复
 
+- M137 退款形状三方一致：显式别名配对与后端视图登记表（ADR 0185）：
+  契约 `Refund`、后端 `ConsoleViews.RefundRow`、前端 `types.ts` 的 `ConsoleRefund` 是同一份退款的
+  三处手抄，而 ADR 0151 的类型守卫只比同名结构，`ConsoleRefund` 与 `Refund` 名字不同，从 M103 起
+  没有任何脚本比对过一次；后端 record 侧更是从来没人守。新增显式别名机制
+  `check_console_types_contract.py` 的 `ALIASES = {"ConsoleRefund": "Refund"}`（含四条反证：目标 schema
+  存在、两侧名字不同、TS interface 存在、不与同名配对撞车），新增第 30 个脚本
+  `scripts/check_console_view_shapes.py` 守后端视图 record ↔ 契约 schema（`VIEW_FOR_SCHEMA` 登记
+  `RefundRow → Refund`，字段名双向、标量类型映射、基本类型字段必须在 required 里、两侧必须真实抽到），
+  并把 CI console job 挂上该脚本。六段反向验证全红。
+
 - M136 SDK 数据模型与契约 schema 必须双向一致（ADR 0184）：
   SDK 的四个 record 与契约 `components.schemas` 是两处独立手抄，而 SDK 关掉了
   `FAIL_ON_UNKNOWN_PROPERTIES`，字段改名后基本类型静默变 0。新增 `scripts/check_sdk_models.py`

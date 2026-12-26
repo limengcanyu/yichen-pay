@@ -9,10 +9,16 @@
   真机上页面是空白或 `undefined`。
 
 判定：`docs/openapi.yaml` 的 `components.schemas` 与 `yichen-pay-console/src/api/types.ts` 的
-**同名** `export interface` 之间，字段集合必须双向相等（TS 侧 `extends` 会递归合并父接口）。
+`export interface` 之间，字段集合必须双向相等（TS 侧 `extends` 会递归合并父接口）。
 
-只比同名，是刻意的取舍：名字不同时（`Refund` ↔ `ConsoleRefund`）无法可靠自动配对，
-硬配会误报；同名集合已覆盖控制台响应里绝大多数结构，命名约定由评审守住。
+配对方式有两种：
+
+1. **同名**（默认）：契约 schema 名 == interface 名；
+2. **显式别名**（`ALIASES`）：名字确实不同、但语义是同一份结构时，在脚本里写死一对并注明理由，
+   例如 `ConsoleRefund` ↔ `Refund`。ADR 0151 当初写的是「名字不同无法可靠自动配对，由评审守住」——
+   评审守不住：`ConsoleRefund` 是控制台退款表的每一行，字段错了页面直接空白，而它自始至终没有
+   任何脚本比对过（ADR 0185）。硬配会误报，**显式登记**不会：别名集合有反证——
+   目标 schema 必须存在、两侧名字必须不同、别名的 TS interface 必须存在、且不得与同名配对撞车。
 
 退出码：0 = 一致，1 = 有差异（逐条列出后果）。
 """
@@ -36,6 +42,15 @@ TS_FIELD = re.compile(r"^  ([A-Za-z_][A-Za-z0-9_]*)\??:")
 MIN_SCHEMAS = 100
 MIN_INTERFACES = 80
 MIN_COMMON = 70
+
+# TS interface 名 -> 契约 schema 名。名字不同、结构是同一份的，写在这里并注明理由（ADR 0185）。
+# 不加别名 = 不守；这里放进来 = 逐字段双向比。
+ALIASES: dict[str, str] = {
+    # 控制台退款表的每一行（`ConsoleViews.RefundRow`）。契约里叫 `Refund`，被 `RefundPage.items`
+    # 与 `PaymentDetail.refunds` 两处引用；前端为了让「退款行」与「支付行」在命名上对称才叫
+    # `ConsoleRefund`，字段与契约完全同构。
+    "ConsoleRefund": "Refund",
+}
 
 
 def spec_schemas() -> dict[str, set[str]]:
@@ -128,27 +143,45 @@ def main() -> int:
         print(f"[FAIL] 只有 {len(common)} 个同名结构（预期 ≥ {MIN_COMMON}），命名约定或解析口径变了")
         return 1
 
+    # 配对：同名优先，别名为补充。别名本身也要有反证，否则写错一个名字就等于悄悄不守。
+    pairs: dict[str, str] = {name: name for name in common}
+    for ts_name, schema_name in ALIASES.items():
+        if ts_name == schema_name:
+            problems.append(f"别名 {ts_name} 的两侧同名，应直接生效于同名配对，不该写进 ALIASES")
+            continue
+        if schema_name not in schemas:
+            problems.append(f"别名 {ts_name} 指向的契约 schema {schema_name} 不存在")
+            continue
+        if ts_name not in interfaces:
+            problems.append(f"别名 {ts_name} 在 types.ts 里没有这个 interface")
+            continue
+        if ts_name in common:
+            problems.append(f"{ts_name} 在契约里有同名 schema，别名与同名配对撞车")
+            continue
+        pairs[ts_name] = schema_name
+
     spec_fields = 0
     ts_fields = 0
-    for name in common:
-        spec_side = schemas[name]
-        ts_side = with_parents(name, interfaces, set())
+    for ts_name, schema_name in sorted(pairs.items()):
+        spec_side = schemas[schema_name]
+        ts_side = with_parents(ts_name, interfaces, set())
         spec_fields += len(spec_side)
         ts_fields += len(ts_side)
+        label = ts_name if ts_name == schema_name else f"{ts_name}（契约 {schema_name}）"
         if spec_side == ts_side:
             continue
         if not spec_side:
-            problems.append(f"{name}：契约里一个字段都没解析到（schema 结构异常）")
+            problems.append(f"{label}：契约里一个字段都没解析到（schema 结构异常）")
             continue
         contract_only = sorted(spec_side - ts_side)
         ts_only = sorted(ts_side - spec_side)
         if contract_only:
             problems.append(
-                f"{name}：契约有 {', '.join(contract_only)}，types.ts 没有——后端返回了但前端类型没写，取字段只能靠断言"
+                f"{label}：契约有 {', '.join(contract_only)}，types.ts 没有——后端返回了但前端类型没写，取字段只能靠断言"
             )
         if ts_only:
             problems.append(
-                f"{name}：types.ts 有 {', '.join(ts_only)}，契约没有——外部按契约写代码会漏字段，文档里也查不到"
+                f"{label}：types.ts 有 {', '.join(ts_only)}，契约没有——外部按契约写代码会漏字段，文档里也查不到"
             )
 
     if problems:
@@ -159,6 +192,8 @@ def main() -> int:
 
     print("[OK] 控制台类型与控制台响应契约双向一致：")
     print(f"  同名结构：{len(common)} 个（契约共 {len(schemas)} 个 schema，types.ts 共 {len(interfaces)} 个 interface）")
+    if ALIASES:
+        print(f"  显式别名：{len(ALIASES)} 个（{', '.join(f'{k} → {v}' for k, v in ALIASES.items())}），逐字段双向比")
     print(f"  字段：契约侧 {spec_fields} 个、TS 侧 {ts_fields} 个（TS 含 extends 继承），逐个结构完全相等")
     return 0
 

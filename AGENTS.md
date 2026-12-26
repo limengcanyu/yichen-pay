@@ -172,6 +172,7 @@
 | M134 | e2e 脚本调用的端点必须命中契约 | ✅ 已完成（M134 ADR 0182） |
 | M135 | SDK 与后端之间的协议常量必须两侧一致 | ✅ 已完成（M135 ADR 0183） |
 | M136 | SDK 数据模型与契约 schema 必须双向一致 | ✅ 已完成（M136 ADR 0184） |
+| M137 | 退款形状三方一致：显式别名配对与后端视图登记表 | ✅ 已完成（M137 ADR 0185） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1077,6 +1078,31 @@ M8-M19 摘要：
   刻意不给开放 API 补 `merchantId` 与 `refunds`：那是新增能力（要动应用服务新增按支付单查退款单），
   本期先把契约说成实话。已知限制：不比字段顺序、不比约束注解、不比嵌套数组元素（`Refund` vs `ConsoleRefund`
   另开一期）。七段反向验证全红且文案各自指向该处。
+- M137 退款形状三方一致：显式别名配对与后端视图登记表（ADR 0185）：退款这一条结构有三处独立手抄——
+  契约 `components.schemas.Refund`（12 属性、8 必填，被 `RefundPage.items` 与 `PaymentDetail.refunds` 两处引用）、
+  后端 `ConsoleViews.RefundRow`（12 组件，控制台退款表每行的真实来源）、前端 `types.ts` 的 `ConsoleRefund`
+  （12 字段）。三处都没有守卫：`check_console_types_contract`（ADR 0151）按**同名**取交集，`ConsoleRefund` 与
+  `Refund` 名字不同直接落在交集外，而 ADR 0151 当时把这件事写成取舍「名字不同时无法可靠自动配对，硬配会误报；
+  命名约定由评审守住」——**评审守不住**，`ConsoleRefund` 从 M103 落地至今没有任何脚本比对过一次；后端
+  `RefundRow` 这一侧更从来没人守（`OpenApiContractTest` 只反射控制器路径与方法，不看返回体字段）。静默两个方向：
+  后端改名而契约没改，按契约写代码的调用方拿不到该字段、控制台那列空白；契约改了而后端没改，契约承诺一个
+  永不返回的字段。两边全绿，因为前端单测 mock 掉 `http` 且 mock 数据自带旧字段、`tsc` 只认自己写的类型。
+  决策两条：① 给 ADR 0151 的守卫加**显式别名** `ALIASES`（TS interface 名 → 契约 schema 名，本期登记
+  `ConsoleRefund → Refund`），配对集合同名 ∪ 别名一样逐字段双向比，别名是**登记**不是猜，因此可上四条反证——
+  目标 schema 必须存在、两侧名字必须不同（同名就该走同名配对）、TS interface 必须存在、不得与同名配对撞车，
+  并把 docstring 里「由评审守住」按实情改写；② 新增第 30 个脚本 `scripts/check_console_view_shapes.py` 守后端
+  视图 record ↔ 契约 schema，`VIEW_FOR_SCHEMA` 登记表本期只登记 `RefundRow → Refund`，R1 字段名双向、
+  R2 标量类型映射（`string`/`date-time`/`integer[int64|int32]`/`boolean`/指向字符串枚举的 `$ref`，**表外组合
+  直接报红**）、R3 record 用基本类型（`long`/`int`/`boolean`）的字段必须在 schema `required` 里、R4 两侧都必须
+  真实抽到（ADR 0165）。取舍：不改前端 interface 名（要动两处 `api/console.ts`、两处组件与 spec，收益只是名字
+  更好看，别名只需一行登记且可反证）；后端视图只登记一组（上百个 record 逐个判断对应哪个 schema 会把一期变成
+  重构契约层，多数 schema 是列表页与详情页共用的投影，机械配对必然误报）；复合形状（`allOf` + nullable 的
+  `manualReview`）只判存在不比类型（逐层展开会让脚本变成第二个契约解析器，`ManualReviewSummary` 自己的形状由
+  同名配对守着）；不做「未配对清单」全量整治（契约 172 schema、TS 123 interface，同名 80，未配对的 92 与 43
+  中大半天然不需要——只有请求体才用的 schema、错误体、纯枚举——且要先有「哪些是响应结构」的判断标准）。
+  六段反向验证全红且文案各自指向该处；**第 2、3 段首次未红**是因为组件级锚点在 `ConsoleViews.java` 里不唯一
+  （`String failureReason,` 出现 3 次、`long amountMinor,` 9 次），替换打到别的 record 上、看着红其实测错对象，
+  改成整块 `RefundRow` 锚点并断言 `count == 1` 后才真正命中——反向验证的锚点必须自带唯一性断言。
 - M135 SDK 与后端之间的协议常量必须两侧一致（ADR 0183）：`yichen-pay-sdk` 把与服务端的协议手抄了一遍——
   三个端点（`YichenPayClient` 里 `execute("POST", "/api/payments", …)` 等三处拼接）、API Key 头名
   （SDK `API_KEY_HEADER` ↔ 后端 `ApiKeyFilter.HEADER_NAME`）、Webhook 签名前缀（SDK `PREFIX = "v1="` ↔
