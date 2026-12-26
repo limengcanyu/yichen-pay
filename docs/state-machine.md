@@ -1,7 +1,9 @@
 # 状态机
 
-所有状态迁移以代码中的白名单为准（`PaymentStatus` / `RefundStatus` / `SubscriptionStatus` / `InvoiceStatus`），
-文档与代码不一致时以代码为准，并立即修正文档。
+所有状态迁移以代码中的白名单为准（`PaymentStatus` / `RefundStatus` / `SubscriptionStatus` / `InvoiceStatus` /
+`SettlementStatus` / `PlanStatus` / `PlanPriceStatus`，`PaymentMethodStatus` 是单条迁移、由聚合方法判定），
+文档与代码不一致时以代码为准，并立即修正文档。这句话现在有守卫：`scripts/check_state_machine_doc.py`
+双向比对下面每张迁移表与后端 `ALLOWED` 白名单，并在 CI 里跑（ADR 0164）。
 
 ## 支付单
 
@@ -54,6 +56,9 @@ CREATED ─┬─→ PAYING ─┬─→ SUCCEEDED ──→ REFUNDING ─┬─
 | `PAST_DUE` | `ACTIVE` | 重试扣款成功 |
 | `PAST_DUE` | `CANCELED` | 宽限期收口（ADR 0039）或用户取消 |
 | `ACTIVE` | `CANCELED` | 已登记到期取消，推进账期时生效 |
+| `ACTIVE` | `PAUSED` | 控制台暂停（ADR 0057） |
+| `PAUSED` | `ACTIVE` | 控制台恢复，账期按暂停时长顺延（ADR 0057） |
+| `PAUSED` | `CANCELED` | 暂停中直接取消 |
 
 终态：`CANCELED`。
 
@@ -72,6 +77,12 @@ M42-1 起 `TRIALING → PAST_DUE` 有了自动触发者：`TrialExpiryJob` 每�
 `TRIALING`，超期转 `PAST_DUE`（ADR 0050）。试用期扣款阶梯耗尽时 `SubscriptionChargeJob` 同样
 把 `TRIALING` 转 `PAST_DUE`。
 
+`PAUSED` 只与 `ACTIVE` 互通（ADR 0057）：暂停冻结账期推进与出账，暂停期间已出账单**不扣款、
+不消耗阶梯、不转逾期**（ADR 0058），恢复时账期按暂停时长顺延，重试阶梯从剩余次数继续。
+`TRIALING` 不允许暂停（试用期暂停无商业意义，也会让试用到期任务无从判断），已登记到期取消的
+`ACTIVE` 也不允许（「到期取消」与「暂停顺延」两个时间点会互相打架，先撤销取消再暂停）。
+`PAUSED → CANCELED` 是暂停中直接取消，与 `TRIALING` / `PAST_DUE` 的取消一样立即生效。
+
 ## 账单（M2 已建模）
 
 | 当前状态 | 目标状态 | 触发 |
@@ -89,6 +100,25 @@ M42-1 起 `TRIALING → PAST_DUE` 有了自动触发者：`TrialExpiryJob` 每�
 
 扣款失败不改变账单状态：自动扣款被拒后账单仍是 `OPEN`，只把支付单置 `FAILED`，
 便于继续按阶梯重试或人工收款。
+
+## 结算单（M62 批次 / M62-2 出账）
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `DRAFT` | `CONFIRMED` | 运营确认这批数（`POST …/settlements/{batchId}/confirm`，ADR 0092） |
+| `DRAFT` | `VOID` | 批次作废（未确认，可重新生成） |
+| `CONFIRMED` | `SETTLED` | 出账并记入账本（`POST …/settlements/{batchId}/settle`，ADR 0093） |
+| `CONFIRMED` | `VOID` | 出账前作废 |
+| `SETTLED` | `REVERSED` | 冲红（`POST …/settlements/{batchId}/reverse`，ADR 0095） |
+
+终态：`REVERSED`、`VOID`。
+
+`DRAFT` 不直接出账，必须先 `CONFIRMED`：钱出去之前得有人认过这批数（ADR 0093）。
+`DRAFT` / `CONFIRMED` 还没动钱，因此没有账本凭证，账本巡检与出账前闸门都按设计跳过它们
+（ADR 0094、ADR 0098）。
+
+`SETTLED` 不能作废——钱已经划出去并记了账，改数只能走冲红 `SETTLED → REVERSED`；
+`REVERSED` 同样是终态，一张凭证只能被冲一次（ADR 0095）。作废与冲红都留痕，写审计。
 
 ## 支付方式（M31-1）
 

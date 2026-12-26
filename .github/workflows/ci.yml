@@ -107,6 +107,9 @@ jobs:
       # 契约的 required 是「一定在」的承诺，前端 `field?` 是「可能不在」的承诺，没有东西比对它们（ADR 0157）
       - name: 校验契约必填与前端可选性一致
         run: python3 scripts/check_contract_required.py
+      # 状态迁移白名单与状态机文档是同一份事实的两份抄件，文档漂了构建照绿（ADR 0164）
+      - name: 校验状态机文档与后端白名单一致
+        run: python3 scripts/check_state_machine_doc.py
       - name: 校验配置项有代码读它
         run: python3 scripts/check_config_keys.py
       # 反方向：配置类的每个字段都要在 yml 里有键、两处默认值一致（ADR 0153）
