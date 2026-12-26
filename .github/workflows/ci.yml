@@ -173,6 +173,10 @@ jobs:
       - name: 校验前端调用的方法与路径命中接口契约
         working-directory: .
         run: python3 scripts/check_console_api_paths.py
+      # 前端守住了、文档守住了，发布前那条 e2e 的 URL 仍是手抄的：bash -n 通过，跑起来才是 404（ADR 0182）
+      - name: 校验 e2e 脚本调用的端点命中接口契约
+        working-directory: .
+        run: python3 scripts/check_e2e_endpoints.py
       # 路径对了不代表字段对了：types.ts 的字段名与契约 schema 字段名两边都靠人肉对齐
       - name: 校验前端类型与控制台响应契约字段一致
         working-directory: .

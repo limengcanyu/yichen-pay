@@ -7,6 +7,13 @@
 
 ### 修复
 
+- M134 e2e 脚本调用的端点必须命中契约（ADR 0182）：
+  `scripts/e2e.sh` 是发布前唯一的端到端验收，19 处 `request` 调用的路径是手抄契约的字面量。
+  前端（ADR 0142 / 0147）与文档（ADR 0181）都有守卫，shell 两头不覆盖：方法写错是 405、路径少一段是
+  404、query 键改名是 Spring 静默回落默认值，`bash -n` 全通过，跑起来只看到「期望 200，实际 404」。
+  新增 `scripts/check_e2e_endpoints.py`（第 27 个脚本）：端点命中契约、query 键是参数子集、
+  运行面端点白名单必须真被调用、不许绕过 `request()` 直接 curl，并要求 `request()` 定义存在、
+  调用数与端点数不低于 15 / 8。
 - M133 docs/api.md 的端点表格必须与契约双向一致（ADR 0181）：
   `docs/api.md` 是文档站的 API 参考，正文写着「契约以 `openapi.yaml` 为唯一事实来源」，但它本身是
   手抄的 Markdown 表格。`mkdocs build --strict` 只查链接与导航、`OpenApiContractTest` 反射控制器不比文档、
