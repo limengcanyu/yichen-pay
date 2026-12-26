@@ -99,3 +99,13 @@ ADR 0144 守的是「无默认值的占位符必须有定义」——它只看 `
 - **cron 语义合法性只做形状级判断。** 不实例化 Spring 的 `CronExpression`，因此像
   「2 月 30 日」这种永不触发的表达式拦不住。
 - **文档只要求「键出现」。** 一行里只有中文、没写表达式的，脚本不会报错——覆盖性靠 R1 之后的人工约束。
+
+## 踩到的坑
+
+**脚本不能用 PyYAML。** 第一版 `import yaml` 读 `application.yml`，本机有 PyYAML、二十个脚本全绿；
+推到 CI 后 `docs` job 的第 15 步（本脚本）直接失败，而同一批文件在独立 `docs` workflow 里却是绿的。
+原因：`ci.yml` 的 `docs` job 里 `pip install -r requirements-docs.txt` 排在所有校验脚本**之后**，
+那时环境里没有 yaml 模块，`import yaml` 立即 ImportError。这也解释了为什么既有 19 个脚本全都手写
+缩进栈解析 yml 而不 import 库——不是没想到，是踩过。改法是换成与 `check_config_keys.py` 同一套
+缩进栈解析，并在无 PyYAML 的干净 venv 里复验（`python -m venv` + `ModuleNotFoundError: No module
+named 'yaml'` 的环境里跑通）。后续新增脚本一律纯 stdlib。

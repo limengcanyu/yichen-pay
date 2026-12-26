@@ -25,8 +25,6 @@ import re
 import sys
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parent.parent
 APP_YML = ROOT / "yichen-pay-app/src/main/resources/application.yml"
 JAVA_ROOT = ROOT / "yichen-pay-app/src/main/java"
@@ -51,15 +49,31 @@ MIN_KEYS = 18
 MIN_DOC_VALUES = 15
 
 
-def yml_leaves(data, prefix: str = "") -> dict[str, object]:
-    """按 YAML 结构展开成 `yichen.a.b` 形式的叶子键。"""
-    out: dict[str, object] = {}
-    if isinstance(data, dict):
-        for key, value in data.items():
-            out.update(yml_leaves(value, f"{prefix}{key}."))
-    else:
-        out[prefix[:-1]] = data
-    return out
+def yml_leaves() -> dict[str, str]:
+    """缩进栈解析 application.yml，返回 `yichen.a.b` → 叶子原始文本（已去引号）。
+
+    不用 PyYAML：CI 的 docs job 在 `pip install -r requirements-docs.txt` 之前就跑到本脚本，
+    那时环境里没有 yaml 模块，`import yaml` 会让这一步直接 ImportError 失败（ADR 0163 踩过）。
+    与 check_config_keys.py 同一套手写解析口径：只认 `key: value`，跳过注释、列表项与多行块。
+    """
+    leaves: dict[str, str] = {}
+    stack: list[tuple[int, str]] = []
+    for raw in APP_YML.read_text(encoding="utf-8").split("\n"):
+        body = raw.strip()
+        if not body or body.startswith("#") or body.startswith("- "):
+            continue
+        if ":" not in body:
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        key, _, rest = body.partition(":")
+        key = key.strip().strip("'\"")
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        stack.append((indent, key))
+        value = rest.strip()
+        if value:
+            leaves[".".join(k for _, k in stack)] = value.strip("'\"")
+    return leaves
 
 
 def yml_default(raw: object) -> tuple[str | None, str]:
@@ -127,7 +141,7 @@ def doc_value_after(line: str, key: str) -> str | None:
 
 
 def main() -> int:
-    yml = yml_leaves(yaml.safe_load(APP_YML.read_text(encoding="utf-8")))
+    yml = yml_leaves()
     keys = scheduled_keys()
     doc_lines = OPS_DOC.read_text(encoding="utf-8").splitlines()
 
