@@ -7,6 +7,14 @@
 
 ### 修复
 
+- M136 SDK 数据模型与契约 schema 必须双向一致（ADR 0184）：
+  SDK 的四个 record 与契约 `components.schemas` 是两处独立手抄，而 SDK 关掉了
+  `FAIL_ON_UNKNOWN_PROPERTIES`，字段改名后基本类型静默变 0。新增 `scripts/check_sdk_models.py`
+  （第 29 个脚本）：字段名双向、基本类型字段必须在契约 `required` 里、类型映射逐字段成立、
+  两侧都必须真实抽到，登记表与 `model/` 目录双向齐平。同一期修正三处契约缺陷：新建
+  `OpenPaymentDetail`（10 字段，与实现和 SDK 一致）给三个返回开放支付单详情的端点、
+  删除多承诺 `manualReview` 的 `ConsolePaymentDetail`、控制台详情改引用 `PaymentDetail`
+  （12 字段）——前端 `PaymentDetail` interface 的对齐从同名巧合变成真配对。
 - M135 SDK 与后端之间的协议常量必须两侧一致（ADR 0183）：
   `yichen-pay-sdk` 把与服务端的协议手抄了一遍——三个端点、API Key 头名、Webhook 签名前缀、HMAC 算法。
   两侧都是字符串字面量、无一处比对，而 SDK 的 11 个测试用本地 `HttpServer` 桩、桩对任意路径与头名都返回 200，

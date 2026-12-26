@@ -181,6 +181,10 @@ jobs:
       - name: 校验 SDK 与后端的协议常量两侧一致
         working-directory: .
         run: python3 scripts/check_sdk_protocol.py
+      # 端点对上了，数据形状还是两处手抄：SDK 用关掉未知字段的 ObjectMapper，字段改名静默变 0（ADR 0184）
+      - name: 校验 SDK 数据模型与契约 schema 双向一致
+        working-directory: .
+        run: python3 scripts/check_sdk_models.py
       # 路径对了不代表字段对了：types.ts 的字段名与契约 schema 字段名两边都靠人肉对齐
       - name: 校验前端类型与控制台响应契约字段一致
         working-directory: .

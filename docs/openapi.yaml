@@ -71,7 +71,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaymentDetail'
+                $ref: '#/components/schemas/OpenPaymentDetail'
         '404':
           $ref: '#/components/responses/NotFound'
   /api/payments/{orderNo}/refunds:
@@ -126,7 +126,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaymentDetail'
+                $ref: '#/components/schemas/OpenPaymentDetail'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -475,7 +475,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConsolePaymentDetail'
+                $ref: '#/components/schemas/PaymentDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -499,7 +499,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaymentDetail'
+                $ref: '#/components/schemas/OpenPaymentDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -4540,6 +4540,11 @@ components:
           example: 用户取消
     PaymentDetail:
       type: object
+      description: |
+        控制台支付详情（ADR 0066）：`ConsoleViews.PaymentDetailView` 的形状，列表行投影外加本单退款记录。
+        与列表行 `ConsolePayment` 的差别只有一条——**没有 `manualReview`**（人工结案标记只在列表行上），
+        所以这里不写成 `allOf` 扩展，改独立声明，免得契约承诺一个永不返回的字段（ADR 0184）。
+        开放 API 的支付单详情是 `OpenPaymentDetail`，字段少两个，两者刻意分开。
       required: [id, merchantId, merchantOrderNo, amountMinor, currency, status, provider, refundedMinor, createdAt,
                  updatedAt, refunds]
       properties:
@@ -4587,6 +4592,53 @@ components:
           description: 该支付单下的全部退款行（含人工结案标记）；详情页据此渲染退款表
           items:
             $ref: '#/components/schemas/Refund'
+    OpenPaymentDetail:
+      type: object
+      description: |
+        开放 API 的支付单详情（ADR 0184）：`GET /api/payments/{orderNo}`、`POST /api/payments/{orderNo}/close`
+        与控制台关单 `POST /api/console/payments/{orderNo}/close` 的返回，三处都是
+        `PaymentApplicationService.PaymentDetail`。与 SDK `model.PaymentDetail` 字段逐个一致，
+        由 `scripts/check_sdk_models.py` 守住。
+        比控制台的 `PaymentDetail` 少 `merchantId` 与 `refunds`——开放 API 目前不返回这两项，
+        契约只写实现真会返回的字段。
+      required: [id, merchantOrderNo, amountMinor, currency, status, provider, refundedMinor, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          example: PO-0123456789abcdef
+        merchantOrderNo:
+          type: string
+          example: M-1001
+        amountMinor:
+          type: integer
+          format: int64
+          example: 9900
+        currency:
+          type: string
+          example: CNY
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        provider:
+          type: string
+          nullable: true
+          description: 实际受理的渠道；创建后还没路由到渠道（`CREATED`）时为 `null`，不是空串
+          example: fake
+        channelTradeNo:
+          type: string
+          nullable: true
+          description: 渠道交易号
+          example: fake-PO-0123456789abcdef
+        refundedMinor:
+          type: integer
+          format: int64
+          description: 累计已退款金额
+          example: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     PaymentStatus:
       type: string
       description: |
@@ -5323,20 +5375,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConsoleReconciliationDailyRow'
-    ConsolePaymentDetail:
-      description: |
-        控制台支付详情（ADR 0066）：`ConsolePayment` 的全部字段 + 本单退款记录。
-        字段只做追加，旧的 `ConsolePayment` 消费方可直接沿用。
-      allOf:
-        - $ref: '#/components/schemas/ConsolePayment'
-        - type: object
-          required: [refunds]
-          properties:
-            refunds:
-              type: array
-              description: 本支付单的退款记录，按创建时间倒序，最多 200 条；无退款时为空数组
-              items:
-                $ref: '#/components/schemas/Refund'
     Merchant:
       type: object
       required: [id, code, name, status]

@@ -171,6 +171,7 @@
 | M133 | docs/api.md 的端点表格必须与契约双向一致 | ✅ 已完成（M133 ADR 0181） |
 | M134 | e2e 脚本调用的端点必须命中契约 | ✅ 已完成（M134 ADR 0182） |
 | M135 | SDK 与后端之间的协议常量必须两侧一致 | ✅ 已完成（M135 ADR 0183） |
+| M136 | SDK 数据模型与契约 schema 必须双向一致 | ✅ 已完成（M136 ADR 0184） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1049,6 +1050,33 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M136 SDK 数据模型与契约 schema 必须双向一致（ADR 0184）：ADR 0183 守住了 SDK 的端点与协议字面量，
+  但没管**数据形状**——`yichen-pay-sdk` 的四个 record 与契约 `components.schemas` 是两处独立手抄，
+  而 `YichenPayClient` 的 `ObjectMapper` 显式 `.disable(FAIL_ON_UNKNOWN_PROPERTIES)`（服务端加字段不该炸
+  老客户端，取舍是对的），代价是字段改名或缺失完全静默：`amountMinor` 被改成 `amount`，接入方拿到的
+  `long amountMinor` 就是 `0`，然后按 0 记账；请求方向反着，Spring 默认开未知字段失败，SDK 多送字段被 400，
+  少送 `idempotencyKey` 后端拿到 null、幂等直接失效。实测三处真缺口：① 契约 `PaymentDetail` 被开放 API
+  三端点（`GET /api/payments/{orderNo}`、两个 close）引用，而三处真实返回都是
+  `PaymentApplicationService.PaymentDetail`（10 字段），契约却把 `merchantId` 与 `refunds` 声明为 required
+  ——这两条从控制台详情视图复制过来时没注意 `refunds` 的描述写着「详情页据此渲染退款表」；
+  ② 契约 `ConsolePaymentDetail` 写成 `allOf(ConsolePayment + refunds)`，而 `ConsolePayment` 带
+  `manualReview`（只在列表行上），实际返回的 `ConsoleViews.PaymentDetailView` 没有该字段；
+  ③ 前端 `types.ts` 的 `PaymentDetail` interface（12 字段）描述的是控制台详情，只因与开放 API 的 schema
+  同名同字段集，`check_console_types_contract` 按同名取交集比对时恰好绿了——比的是「控制台前端 ↔ 开放 API
+  的 schema」，语义完全错配。新增第 29 个脚本 `scripts/check_sdk_models.py`：R1 字段名双向（SDK record 组件
+  集合 ↔ schema properties 键集合）、R2 SDK 用基本类型（`long`/`int`/`boolean`）的字段必须在契约 `required`
+  里（反向刻意不做：`String` 本就可空、从类型判定不了）、R3 类型映射
+  （`string`→`String`、`string[date-time]`→`Instant`、`integer[int64|int32]`→`long|int`、`boolean`、
+  `array`→`List<…>`、指向 `type: string` 的 `$ref`→`String`），**表外组合直接报红不静默跳过**、
+  R4 两侧都必须真实抽到（ADR 0165）、R5 `SCHEMA_FOR_CLASS` 登记表与 `model/` 目录双向（新增模型不登记即红）；
+  另显式拒绝 `allOf`/`oneOf`/`anyOf`——**按顶层 `properties` 解析组合 schema 会得到 0 个字段、看上去像空
+  schema**，这个坑本轮先踩到过一次。同一期修正契约（守卫一建就红，三处是同一缺陷的不同侧面）：新建
+  `OpenPaymentDetail`（10 字段）给三个返回开放支付单详情的端点，删除 `ConsolePaymentDetail`，控制台详情改
+  引用 `PaymentDetail`（12 字段）——于是 `PaymentDetail` 名副其实属于控制台，前端 interface 的对齐从巧合变成
+  真的（实测给它加一个字段，`check_console_types_contract` 立刻报红，证明这次是真比对）。
+  刻意不给开放 API 补 `merchantId` 与 `refunds`：那是新增能力（要动应用服务新增按支付单查退款单），
+  本期先把契约说成实话。已知限制：不比字段顺序、不比约束注解、不比嵌套数组元素（`Refund` vs `ConsoleRefund`
+  另开一期）。七段反向验证全红且文案各自指向该处。
 - M135 SDK 与后端之间的协议常量必须两侧一致（ADR 0183）：`yichen-pay-sdk` 把与服务端的协议手抄了一遍——
   三个端点（`YichenPayClient` 里 `execute("POST", "/api/payments", …)` 等三处拼接）、API Key 头名
   （SDK `API_KEY_HEADER` ↔ 后端 `ApiKeyFilter.HEADER_NAME`）、Webhook 签名前缀（SDK `PREFIX = "v1="` ↔
