@@ -54,8 +54,16 @@ M113 手工对齐过一次，当时修掉 46 处与契约不符——说明这�
 ## 实现
 
 - 新增 `scripts/check_api_doc_contract.py`，只读，退出码 0/1/2 与既有脚本一致；
-- `.github/workflows/ci.yml` 的 docs job 里，排在 `check_column_domains` 之后；
+- `.github/workflows/ci.yml` 的 docs job 里，**排在 `pip install -r requirements-docs.txt` 之后**、
+  `mkdocs build --strict` 之前；
 - `docs/adr/index.md` 追加本行。
+
+**为什么必须排在「安装依赖」之后**（首次接进 CI 时踩到）：docs job 用 `actions/setup-python@v7`
+装的是 3.12 的 toolcache 解释器，它**不自带 PyYAML**；这个脚本是本 job 里第一个 `import yaml` 的
+校验脚本，放在 `pip install` 之前会在 import 处直接 `ModuleNotFoundError` 退 1。此前同依赖的
+`check_contract_query_params` / `check_path_variables` / `check_audit_actions` 都在 console job，
+而 console job 没有 setup-python、用的是 runner 系统 python（自带 PyYAML），所以那三个一直没暴露这个前提。
+本地 macOS 的 python3 也自带 PyYAML，本地跑绿完全掩盖了它——`python:3.12-slim` 干净镜像里一跑就现形。
 
 解析细节：
 

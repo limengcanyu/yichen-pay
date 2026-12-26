@@ -1063,7 +1063,10 @@ M8-M19 摘要：
   `MIN_DOC_ROWS=60` / `MIN_OPEN_OPS=30` / `MIN_SPEC_OPS=120`（现状 69 / 32 / 136）。六段反向验证全红——
   首版第 5 段写「方法列去掉反引号」结果**没红**，因为解析器本就不要求反引号，改成中文方法列（`| 新增 |`）
   才命中 `malformed` 分支；这条记在 ADR 的验证段里：反向用例必须打在真实判定分支上，否则「没红」会被误读成
-  守卫失效。CI 挂在 docs job 的 `check_column_domains` 之后，校验脚本总数 25 → 26。
+  守卫失效。CI 挂在 docs job 的 `pip install -r requirements-docs.txt` **之后**（本脚本 import yaml；
+  docs job 的 `setup-python` 3.12 解释器不自带 PyYAML，首次接进 CI 直接 `ModuleNotFoundError` 退 1，
+  而 console job 用 runner 系统 python 自带 yaml、本地 macOS 也自带，两边都掩盖了这个前提），
+  校验脚本总数 25 → 26。
 - M132 CHECK_COLUMNS 必须与迁移双向对齐，解析器不得依赖词表（ADR 0180）：`CHECK_COLUMNS` 是 10 个
   列名的手写集合，却同时是解析器的**输入**——`parse_check_domains()` 里两处
   `if col not in CHECK_COLUMNS: continue` 把词表外的列滤掉，`COLUMN_ALT` 由它拼出、

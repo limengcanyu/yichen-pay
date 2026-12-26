@@ -138,10 +138,12 @@ jobs:
       - name: 校验枚举列值域：CHECK ↔ 枚举 ↔ SQL 字面量
         run: python3 scripts/check_column_domains.py
       # docs/api.md 是手抄契约的 API 参考，mkdocs --strict 只看链接不看表格，契约改名或加端点都不会红（ADR 0181）
-      - name: 校验 docs/api.md 端点表格与契约双向一致
-        run: python3 scripts/check_api_doc_contract.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
+      # 本脚本 import yaml：docs job 用 setup-python 装 3.12，那个解释器不自带 PyYAML，必须排在「安装依赖」之后
+      # （console job 用的是 runner 系统 python，自带 yaml，所以那边几个同依赖脚本一直没踩到）
+      - name: 校验 docs/api.md 端点表格与契约双向一致
+        run: python3 scripts/check_api_doc_contract.py
       - name: 构建文档站
         run: mkdocs build --strict
 
