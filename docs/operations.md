@@ -869,6 +869,45 @@ python3 scripts/check_ts_enum_contract.py
 之后真会进响应的类别。按契约写校验的外部调用方会把这类单据当未知值——而这恰恰是「账对不上要人
 介入」的时候，最不该被静默丢弃。
 
+## 契约枚举溯源（ADR 0168）
+
+ADR 0167 守住了「前端联合 ↔ 契约 `enum`」，ADR 0156 守住了状态域，但契约 61 个带 `enum` 的字段里
+有 38 个是非状态字段——ADR 0156 明确把它们「交给别的检查」，而那个检查此前并不存在。后果是后端的
+取值域与契约的 `enum` 之间没有任何机器可读的绑定：**后端加一个值，契约静默落后**。
+
+```
+python3 scripts/check_enum_sources.py
+```
+
+| 检查 | 口径 |
+|---|---|
+| R1 必须声明来源 | 每个非状态 `enum` 字段（数组标在 `items` 上）都要有 `x-enum-source`，缺了就是「取值域没有溯源」 |
+| R2 `enum:类型` | 后端该枚举（含嵌套、包私有）的常量集合必须与契约值集合相等，差异按方向说后果 |
+| R3 `sql:列名` | 后端 SQL 该别名下的字符串字面量集合必须与契约值集合相等（`'X' AS col` 与 `CASE … END AS col` 都算） |
+| R4 `contract` | 必须进脚本的 `REASONS` 白名单逐条写明「为什么没有 Java 类型承载」与「谁在守」，命不中报豁免失效 |
+| R5 下限 | 字段 ≥30、真溯源 ≥15、`contract` ≥15、后端枚举 ≥15，防解析器退化（ADR 0165） |
+
+状态字段（`status` / `batchStatus` / …）归 ADR 0156，本脚本跳过，不设双头。三种来源写法：
+
+```yaml
+        issue:
+          type: string
+          x-enum-source: enum:LedgerIntegrityIssue
+          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, ...]
+```
+
+首跑抓到的缺口是 `LedgerIntegrityFinding.issue` / `LedgerIntegrityBucket.issue`：后端
+`LedgerIntegrityIssue` 有七个常量，`DUPLICATE_ENTRY`（同一笔钱被独立记了两次，ADR 0130 决策 5）
+会经账本巡检返回到响应里，前端 `types.ts` 的联合、`LedgerIntegrityView` 的标签与一键红冲按钮
+都包含它——**只有对外契约停在六个值**。第三方按契约写 `switch`，这个「最该被人看见」的类型会落到
+`default`。同批修掉的还有 `ChargeRecoverResult.outcome` 与 `RefundReplayResult.outcome`
+（描述点名了 `SettlementOutcome` / `RefundReplayOutcome` 却只有一个 `example`），以及
+`ReconTicketTimelineEntry.action`（与 `AuditLogRow.action` 同源，此前没有任何约束）。
+
+`contract` 里最值得盯的是差异类型（`ReconItem.diffType` 等）：它的取值散在对账 SQL 的过滤条件与
+`ReconciliationServiceImpl` 的字符串里，没有 Java 类型承载。收敛成枚举后可以改标 `enum:`，
+届时这条白名单会自己失效并提醒删掉条目。
+
 ## 定时任务清单（ADR 0163）
 
 20 个定时配置键全部列在这里：`application.yml` 里有定义、`@Scheduled` 占位符里的默认值与之一致、

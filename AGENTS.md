@@ -155,6 +155,7 @@
 | M117 | 校验脚本的空真：一侧扫到 0 条不得报 OK | ✅ 已完成（M117 ADR 0165） |
 | M118 | 错误码表与后端异常映射双向一致 | ✅ 已完成（M118 ADR 0166） |
 | M119 | 前端字面量联合与契约字段 enum 双向一致 | ✅ 已完成（M119 ADR 0167） |
+| M120 | 契约枚举必须溯源到取值域（`x-enum-source`） | ✅ 已完成（M120 ADR 0168） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1033,6 +1034,29 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M120 契约枚举必须溯源到取值域（ADR 0168）：ADR 0167 守住了「前端联合 ↔ 契约 enum」，ADR 0156 守住了
+  状态域，但契约 61 个带 `enum` 的字段里有 38 个是非状态字段——ADR 0156 源码里明写着「根本不是状态枚举，
+  交给别的检查」，而**那个检查此前并不存在**。后果是后端取值域与契约 `enum` 之间没有任何机器可读的绑定：
+  后端加一个值，契约静默落后。三处真实缺口：① `LedgerIntegrityIssue` 后端七个常量（`DUPLICATE_ENTRY`
+  即同一笔钱被独立记了两次，ADR 0130 决策 5，会经 `ConsoleQueryRepository:2250` 返回到响应里），前端
+  `types.ts` 联合、`LedgerIntegrityView` 标签与一键红冲按钮都包含它，**只有对外契约的 `issue` 停在六个值**；
+  ② `ChargeRecoverResult.outcome` / `RefundReplayResult.outcome` 描述点名 `SettlementOutcome` /
+  `RefundReplayOutcome` 却只给 `example`，取值只活在散文里；③ `ReconTicketTimelineEntry.action` 与
+  `AuditLogRow.action` 同源（同一张 `audit_log` 的 action 列）却没有任何约束。决策：非状态 `enum` 字段旁
+  必须写 `x-enum-source`，三种写法——`enum:类型名`（契约值集合必须等于后端该 Java 枚举或常量类的常量集合）、
+  `sql:列名`（等于后端 `'X' AS col` 与 `CASE … END AS col` 的字面量集合）、`contract`（必须进 `REASONS`
+  白名单逐条写「为什么没有 Java 类型承载」与「谁在守」，命不中报豁免失效）。状态字段仍归 ADR 0156，
+  脚本按字段名含 `status` 跳过，不设双头。新增 `scripts/check_enum_sources.py` 五段 + 四个下限
+  （字段 ≥30、真溯源 ≥15、contract ≥15、后端枚举 ≥15）。终态：41 个非状态 enum 字段全部有来源，20 处
+  真溯源（17 enum + 3 sql）、21 处 contract。七段反向验证各自独立全红（契约删 `DUPLICATE_ENTRY` 只报
+  「契约缺 DUPLICATE_ENTRY」、删 `x-enum-source` 报缺溯源、后端 `'MANUAL'` 改 `'MANUALX'` 双向报差、
+  `REASONS` 加命不中的键报豁免失效、后端枚举正则退化报下限、契约结构正则退化报下限、契约多 `UNKNOWN`
+  报「契约多」）。踩到的坑：**Java 枚举最后一个常量后面没有逗号也没有分号**，正则按 `[,;(]` 收会把
+  `UNRESOLVABLE` / `SKIPPED` / `RETRY_WAIT` / `DUPLICATE_ENTRY` 全漏掉——第一版探针因此得出「契约多了值」
+  的反向结论；`re.M` 下 `^\s*` 的 `\s` 会吃掉换行导致 `^` 永不匹配，必须写 `^[ \t]*`。已知限制：`contract`
+  的 21 处仍是人工承诺（脚本只保证登记过、有理由、有人守）；差异类型 `diffType` 散在对账 SQL 过滤条件与
+  `ReconciliationServiceImpl` 的字符串里没有 Java 类型承载，收敛成枚举后可改标 `enum:`；只比取值集合不比
+  语义。
 - M119 前端字面量联合与契约字段 enum 双向一致（ADR 0167）：同一个取值域在仓里有四处声明（后端枚举、
   契约 `enum`、前端 `types.ts` 的字面量联合、前端标签表），前三处各有人守——ADR 0156 守契约 ↔ 后端状态域、
   ADR 0155 守后端状态 ↔ 前端标签表、ADR 0151 守前端类型 ↔ 契约**字段名**——唯独「字面量联合的取值集合」

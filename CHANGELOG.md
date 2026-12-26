@@ -7,6 +7,16 @@
 
 ### 修复
 
+- M120 契约枚举必须溯源到取值域（ADR 0168）：ADR 0167 守住了「前端联合 ↔ 契约 enum」，ADR 0156
+  守住了状态域，但契约 61 个带 `enum` 的字段里 38 个是非状态字段——ADR 0156 明确写着「交给别的检查」，
+  而那个检查并不存在。后果：后端取值域与契约 `enum` 之间没有机器可读的绑定，后端加值、契约静默落后。
+  首跑抓到 `LedgerIntegrityIssue` 七个常量（`DUPLICATE_ENTRY` 同一笔钱被独立记了两次，ADR 0130
+  决策 5）而契约 `issue` / `issue` 停在六个值——前端联合与标签表都包含它，只有对外契约落后。同批补
+  `ChargeRecoverResult.outcome` / `RefundReplayResult.outcome` 的 `enum`（描述早已点名
+  `SettlementOutcome` / `RefundReplayOutcome`）与 `ReconTicketTimelineEntry.action` 的 42 值全集。
+  新增 `scripts/check_enum_sources.py`：非状态 `enum` 字段必须写 `x-enum-source`，取
+  `enum:类型名`（值集合等于后端 Java 枚举常量集合）、`sql:列名`（等于后端 SQL 字面量集合）、
+  `contract`（进 `REASONS` 白名单逐条写理由与守卫，命不中报豁免失效），四个下限防空真。
 - M119 前端字面量联合与契约字段 enum 双向一致（ADR 0167）：同一个取值域有四处声明（后端枚举、契约
   `enum`、前端字面量联合、前端标签表），前三处各有守卫，唯独字面量联合的**取值集合**没人比——
   ADR 0151 只比字段名。首跑抓到 `LedgerIntegrityFinding.orderType`：契约只声明

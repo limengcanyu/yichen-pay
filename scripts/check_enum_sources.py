@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""校验契约枚举能溯源到取值域（ADR 0168）。
+
+契约里给字段写 `enum` 就是在承诺「只有这些值」。状态字段由 ADR 0156 的
+`check_contract_enums.py` 守着（状态域全集 / 子集豁免 / required 覆盖），但 61 个带 `enum`
+的字段里有 38 个不是状态字段——ADR 0156 明确写着「交给别的检查」，而那个检查此前并不存在。
+本期实例：`LedgerIntegrityIssue` 后端七个常量（`DUPLICATE_ENTRY` 来自 ADR 0130 决策 5，
+前端联合与标签表也都有），契约的 `issue` 停在六个值；`ChargeRecoverResult.outcome` 描述点名
+`SettlementOutcome` 却没声明 `enum`。构建全绿，第三方按契约写 `switch` 落到 `default`。
+
+四条：
+
+1. 每个非状态 `enum` 字段必须有 `x-enum-source`（数组字段标在 `items` 上）；
+2. `enum:<类型>`：后端该枚举（含嵌套、包私有）的常量集合必须与契约值集合相等；
+3. `sql:<列名>`：后端 SQL 里该别名下的字符串字面量集合必须与契约值集合相等；
+4. `contract`：必须在 `REASONS` 里逐条写明「为什么没有 Java 类型承载」与「谁在守」，
+   命不中报豁免失效。
+
+另有四个下限防空真（ADR 0165）：字段数、真溯源处数、白名单条数、后端正则解析出的枚举数。
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+CONTRACT = REPO / "docs/openapi.yaml"
+MAIN_DIRS = ("yichen-pay-core/src/main", "yichen-pay-app/src/main")
+
+# 状态字段归 ADR 0156，这里不设双头
+STATE_FIELD = re.compile(r"(?i)status")
+
+# `contract` 白名单：键是「结构.字段」，值是「为什么后端没有单一类型承载 + 谁在守」
+REASONS = {
+    "ReconTicketAgingBucket.bucket": "工单账龄四档由对账 SQL 的 CASE 与查询后的 List.of 两处生成（ADR 0074），没有 Java 类型承载；两侧由对账集成测试守",
+    "RerunDiffChange.fromDiffType": "差异类型散在对账 SQL 的 diff_type 过滤条件与 ReconciliationServiceImpl 的字符串里，没有 Java 枚举；收敛成枚举后改标 enum:",
+    "RerunDiffChange.toDiffType": "同上：重跑前后对比用同一套差异类型，含 MATCHED",
+    "ReconItem.diffType": "同 RerunDiffChange.fromDiffType",
+    "ReconTicket.diffType": "工单只记真实差异，故不含 MATCHED；值域同 ReconItem.diffType",
+    "ReconTicketRow.diffType": "同 ReconTicket.diffType",
+    "AuditLogRow.action": "42 个审计动作散在 44 个 ConsoleAuditRecorder.record(...) 调用点，由 ADR 0162 的 check_audit_actions.py 三方核对",
+    "ReconTicketTimelineEntry.action": "与 AuditLogRow.action 同源（同一张 audit_log 的 action 列），由 ADR 0162 的 check_audit_actions.py 守；本字段声明全集而非本工单子集",
+    "ConsoleUser.role": "角色名散在 hasRole(\"PLATFORM_ADMIN\") 等字符串里，菜单 / 路由门禁 / 后端角色三方一致由 ADR 0158 的 check_console_route_guard.py 守",
+    "ConsoleUserRow.role": "同 ConsoleUser.role",
+    "WebhookDelivery.aggregateType": "聚合对象类型只有支付与退款两种，由 outbox_event 的 aggregate_type 取值决定，没有 Java 类型承载",
+    "ManualReviewLogRow.targetType": "人工结案的对象类型，取自 ConsoleViews 的 target 前缀常量，与迁移 CHECK 约束同源",
+    "ManualLedgerEntryView.targetType": "同 ManualReviewLogRow.targetType",
+    "ManualReviewSummary.targetType": "同 ManualReviewLogRow.targetType",
+    "ManualReviewLogRow.conclusion": "核对结论四值由迁移脚本的 CHECK 约束定义（ADR 0125），Java 侧直接透传字符串",
+    "ManualReviewSummary.conclusion": "同 ManualReviewLogRow.conclusion",
+    "MarkManualReviewRequest.conclusion": "同 ManualReviewLogRow.conclusion，这是写入口",
+    "SettlementBlockerView.diffTypes": "结算差异闸门直接取对账工单的 diff_type，值域同 ReconTicket.diffType",
+    "SettlementMonthStatementDriftField.field": "月报漂移体检的字段名（eventCount / netMinor 等），是体检 SQL 的列别名集合，不是业务枚举",
+    "PlanChangeQuote.effective": "生效时机三值来自订阅变更的计价分支（NEXT_PERIOD / NOW / NOW_REFUND），后端以 EFFECTIVE_ 前缀常量表达，名称与契约不同形",
+    "InvoiceDetail.kind": "详情页的 kind 是「账单类型 + 状态」合并展示口径（PERIOD / PRORATION / DRAFT / OPEN / PAID / VOID），不是单一取值域",
+}
+
+# 防空真下限（ADR 0165）
+MIN_FIELDS = 30
+MIN_SOURCED = 15
+MIN_CONTRACT = 15
+MIN_ENUMS = 15
+
+SCHEMA_KEY = re.compile(r"^    ([A-Za-z][A-Za-z0-9_]*):\s*$")
+PROP_KEY = re.compile(r"^        ([A-Za-z][A-Za-z0-9_]*):\s*$")
+SRC_LINE = re.compile(r"^\s+x-enum-source:\s*(\S+)\s*$")
+INLINE_ENUM = re.compile(r"enum:\s*\[(.*?)\]")
+BLOCK_ENUM_OPEN = re.compile(r"enum:\s*$")
+CONST_NAME = re.compile(r"^[ \t]{2,}([A-Z][A-Z0-9_]*)[ \t]*(?:[,;]|\()?[ \t]*$", re.M)
+JAVA_ENUM = re.compile(r"^[ \t]*(?:public |private |protected )?enum (\w+)\s*\{(.*?)^[ \t]*\}", re.S | re.M)
+JAVA_CONST = re.compile(r'static final String (\w+)\s*=\s*"([^"]+)"')
+SQL_ALIAS = re.compile(r"AS\s+([a-z][a-z0-9_]*)\s*(?=[,)`\"]|\s*$)", re.M)
+LITERAL = re.compile(r"'([A-Z][A-Z0-9_]{1,})'")
+
+
+def parse_contract() -> list[dict]:
+    """切出契约里带 enum 的字段，跳过状态字段。"""
+    lines = CONTRACT.read_text(encoding="utf-8").splitlines()
+    fields: list[dict] = []
+    schema = prop = None
+    in_items = False
+    state = None
+    for line in lines:
+        m = SCHEMA_KEY.match(line)
+        if m:
+            schema, prop, in_items, state = m.group(1), None, False, None
+            continue
+        m = PROP_KEY.match(line)
+        if m and schema:
+            prop, in_items, state = m.group(1), False, None
+            continue
+        if not (schema and prop):
+            continue
+        stripped = line.strip()
+        if re.match(r"^          items:\s*$", line):
+            in_items = True
+            continue
+        if re.match(r"^          \S", line) and not re.match(r"^            ", line):
+            in_items = False
+        target = fields[-1] if (fields and fields[-1]["schema"] == schema
+                                and fields[-1]["field"] == prop
+                                and fields[-1]["items"] == in_items) else None
+        if target is None:
+            target = {"schema": schema, "field": prop, "items": in_items,
+                      "values": set(), "source": None, "position": f"{schema}.{prop}"}
+            fields.append(target)
+        m = SRC_LINE.match(line)
+        if m:
+            target["source"] = m.group(1)
+            continue
+        m = INLINE_ENUM.search(line)
+        if m:
+            target["values"] |= {v.strip().strip("'\"") for v in m.group(1).split(",") if v.strip()}
+            state = None
+            continue
+        if BLOCK_ENUM_OPEN.search(line):
+            state = "enum"
+            continue
+        if state == "enum":
+            if stripped.startswith("- "):
+                target["values"].add(stripped[2:].strip().strip("'\""))
+            else:
+                state = None
+    out = [f for f in fields if f["values"] and not STATE_FIELD.search(f["field"])]
+    for f in out:
+        f["values"].discard("null")
+    return [f for f in out if f["values"]]
+
+
+def java_enums() -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for d in MAIN_DIRS:
+        for path in (REPO / d).rglob("*.java"):
+            text = path.read_text(encoding="utf-8")
+            for m in JAVA_ENUM.finditer(text):
+                name = m.group(1)
+                body = m.group(2)
+                # 最后一个常量后面没有分隔符直接换行，必须按「缩进 + 全大写标识符」收
+                values = {v for v in CONST_NAME.findall(body)
+                          if v not in {"RETURN", "CASE", "IF", "ELSE", "BREAK", "CONTINUE", "DEFAULT"}}
+                if values:
+                    found.setdefault(name, set()).update(values)
+    return found
+
+
+def java_consts() -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for d in MAIN_DIRS:
+        for path in (REPO / d).rglob("*.java"):
+            for m in JAVA_CONST.finditer(path.read_text(encoding="utf-8")):
+                found.setdefault(m.group(1), set()).add(m.group(2))
+    return found
+
+
+def sql_literals(alias: str) -> set[str]:
+    """后端 SQL 里 `AS alias` 前一个窗口内的字符串字面量集合。"""
+    values: set[str] = set()
+    for d in MAIN_DIRS:
+        for path in (REPO / d).rglob("*.java"):
+            text = path.read_text(encoding="utf-8")
+            for m in SQL_ALIAS.finditer(text):
+                if m.group(1) != alias:
+                    continue
+                window = text[max(0, m.start() - 260):m.start()]
+                values |= set(LITERAL.findall(window))
+    return values
+
+
+def main() -> int:
+    if not CONTRACT.exists():
+        print(f"[FAIL] 契约不存在：{CONTRACT}")
+        return 2
+    fields = parse_contract()
+    enums = java_enums()
+    consts = java_consts()
+    problems: list[str] = []
+
+    if len(fields) < MIN_FIELDS:
+        problems.append(f"契约里只解析到 {len(fields)} 个非状态 enum 字段，低于守卫下限 {MIN_FIELDS}，解析器可能已失效")
+    if len(enums) < MIN_ENUMS:
+        problems.append(f"后端正则只解析到 {len(enums)} 个枚举，低于守卫下限 {MIN_ENUMS}，枚举解析可能已退化")
+    if problems:
+        for p in problems:
+            print(f"[FAIL] {p}")
+        return 2
+
+    sourced = 0
+    contract_hits: set[str] = set()
+    seen: set[str] = set()
+    for f in fields:
+        where = f["position"] + (".items" if f["items"] else "")
+        if where in seen:
+            continue
+        seen.add(where)
+        src = f["source"]
+        if not src:
+            problems.append(
+                f"{where} 声明了 enum 却没写 x-enum-source：取值域没有溯源，"
+                f"后端加值时契约会静默落后（ADR 0168）"
+            )
+            continue
+
+        if src == "contract":
+            reason = REASONS.get(f["position"])
+            if not reason:
+                problems.append(f"{where} 标了 contract 但 REASONS 里没有条目，必须写明理由与谁在守")
+            else:
+                contract_hits.add(f["position"])
+            continue
+
+        kind, _, target = src.partition(":")
+        if kind == "enum":
+            backend = enums.get(target) or consts.get(target)
+            if not backend:
+                problems.append(f"{where} 的来源 enum:{target} 在后端找不到同名枚举或常量类")
+                continue
+            sourced += 1
+            if f["values"] != backend:
+                missing = sorted(backend - f["values"])
+                extra = sorted(f["values"] - backend)
+                bits = []
+                if missing:
+                    bits.append(f"契约缺 {'、'.join(missing)}（后端会产出，使用方会当未知值）")
+                if extra:
+                    bits.append(f"契约多 {'、'.join(extra)}（后端不会产出，使用方写了永假分支）")
+                problems.append(f"{where} 与后端 {target} 取值集合不一致：" + "；".join(bits))
+        elif kind == "sql":
+            backend = sql_literals(target)
+            if not backend:
+                problems.append(f"{where} 的来源 sql:{target} 在后端 SQL 里找不到这个别名下的字符串字面量")
+                continue
+            sourced += 1
+            if f["values"] != backend:
+                missing = sorted(backend - f["values"])
+                extra = sorted(f["values"] - backend)
+                bits = []
+                if missing:
+                    bits.append(f"契约缺 {'、'.join(missing)}")
+                if extra:
+                    bits.append(f"契约多 {'、'.join(extra)}")
+                problems.append(f"{where} 与后端 SQL 列 {target} 的字面量集合不一致：" + "；".join(bits))
+        else:
+            problems.append(f"{where} 的 x-enum-source: {src} 不是 enum:/sql:/contract 三者之一")
+
+    if sourced < MIN_SOURCED:
+        problems.append(f"只有 {sourced} 处真的溯源到后端类型，低于守卫下限 {MIN_SOURCED}")
+    if len(contract_hits) < MIN_CONTRACT:
+        problems.append(f"只有 {len(contract_hits)} 处 contract 命中白名单，低于下限 {MIN_CONTRACT}")
+    for key in REASONS:
+        if key not in contract_hits:
+            problems.append(f"REASONS 里 {key} 的条目没有命中任何契约字段，豁免失效")
+
+    if problems:
+        for p in problems:
+            print(f"[FAIL] {p}")
+        print(f"[FAIL] 共 {len(problems)} 处契约枚举与取值域不一致")
+        return 1
+
+    print(
+        f"[OK] 契约非状态 enum 字段 {len(fields)} 个全部声明了取值域来源："
+        f"{sourced} 处溯源到后端枚举或 SQL 字面量，{len(contract_hits)} 处为契约自定义且逐条写明理由；"
+        f"后端解析出 {len(enums)} 个枚举"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4583,6 +4583,7 @@ components:
       properties:
         bucket:
           type: string
+          x-enum-source: contract
           enum: [LT_1D, D1_3, D3_7, GT_7]
         tickets:
           type: integer
@@ -4651,6 +4652,7 @@ components:
       properties:
         kind:
           type: string
+          x-enum-source: enum:ItemKind
           description: 流水类型
           enum: [PAYMENT, REFUND]
         bizNo:
@@ -4799,16 +4801,19 @@ components:
       properties:
         kind:
           type: string
+          x-enum-source: enum:ItemKind
           enum: [PAYMENT, REFUND]
         bizNo:
           type: string
           example: PO-0123456789abcdef
         fromDiffType:
           type: string
+          x-enum-source: contract
           nullable: true
           enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH, null]
         toDiffType:
           type: string
+          x-enum-source: contract
           nullable: true
           enum: [MATCHED, LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH, null]
     BatchDetail:
@@ -4834,6 +4839,7 @@ components:
           format: int64
         kind:
           type: string
+          x-enum-source: enum:ItemKind
           enum: [PAYMENT, REFUND]
         bizNo:
           type: string
@@ -4862,6 +4868,7 @@ components:
           example: CNY
         diffType:
           type: string
+          x-enum-source: contract
           description: |
             `MATCHED` 一致；`LOCAL_ONLY` 本地有渠道无；`CHANNEL_ONLY` 渠道有本地无；
             `AMOUNT_MISMATCH` 金额不一致；`STATUS_MISMATCH` 状态不一致。
@@ -4880,6 +4887,7 @@ components:
           format: int64
         diffType:
           type: string
+          x-enum-source: contract
           enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
         status:
           type: string
@@ -4905,6 +4913,7 @@ components:
           description: 操作人用户名
         action:
           type: string
+          x-enum-source: contract
           description: 审计动作名。与后端 `ConsoleAuditRecorder.record(...)` 的登记点、控制台审计页的标签表三方一致（ADR 0162）
           example: RECON_BATCH_RERUN
           enum:
@@ -4991,6 +5000,7 @@ components:
           example: fake
         kind:
           type: string
+          x-enum-source: enum:ItemKind
           enum: [PAYMENT, REFUND]
         bizNo:
           type: string
@@ -5047,6 +5057,7 @@ components:
           example: admin
         role:
           type: string
+          x-enum-source: contract
           enum: [PLATFORM_ADMIN, MERCHANT_USER]
         merchantId:
           type: string
@@ -5114,6 +5125,7 @@ components:
           example: PO-0123456789abcdef
         outcome:
           type: string
+          x-enum-source: enum:SettlementOutcome
           enum: [SUCCEEDED, FAILED, STILL_UNKNOWN, SKIPPED, UNRESOLVABLE]
           description: 回查结论
         status:
@@ -5471,6 +5483,7 @@ components:
           example: MRC-DEFAULT
         aggregateType:
           type: string
+          x-enum-source: contract
           enum: [PAYMENT, REFUND]
         aggregateId:
           type: string
@@ -5509,12 +5522,14 @@ components:
           description: 结案标记主键
         targetType:
           type: string
+          x-enum-source: contract
           enum: [PAYMENT, REFUND]
         targetId:
           type: string
           description: 支付单主键或退款单主键
         conclusion:
           type: string
+          x-enum-source: contract
           enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
         note:
           type: string
@@ -5603,6 +5618,7 @@ components:
           example: 渠道应收
         direction:
           type: string
+          x-enum-source: enum:Direction
           enum: [DEBIT, CREDIT]
         amountMinor:
           type: integer
@@ -5692,6 +5708,7 @@ components:
           example: JE-MANUAL-PO-20261223-001
         targetType:
           type: string
+          x-enum-source: contract
           enum: [PAYMENT, REFUND]
         targetId:
           type: string
@@ -5763,12 +5780,14 @@ components:
           description: 结案标记主键，撤销时用它
         targetType:
           type: string
+          x-enum-source: contract
           enum: [PAYMENT, REFUND]
         targetId:
           type: string
           description: 支付单主键或退款单主键
         conclusion:
           type: string
+          x-enum-source: contract
           enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
           description: 核对结论；四值与迁移脚本的 CHECK 约束同源
         note:
@@ -5787,6 +5806,7 @@ components:
       properties:
         conclusion:
           type: string
+          x-enum-source: contract
           enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
         note:
           type: string
@@ -5818,6 +5838,7 @@ components:
           description: 订阅当前状态；`PAUSED` 表示这笔账单被暂停冻结，恢复前不会重扣（ADR 0058 / 0059）
         stallReason:
           type: string
+          x-enum-source: enum:ChargeStallReason
           nullable: true
           enum: [PAUSED, IN_FLIGHT, NO_PAYMENT_METHOD, EXHAUSTED, RETRY_WAIT]
           description: |
@@ -6160,6 +6181,7 @@ components:
           type: string
         kind:
           type: string
+          x-enum-source: enum:InvoiceKind
           enum: [PERIOD, PRORATION]
           description: "`PERIOD` 正常账期账单，`PRORATION` 升级补差账单（ADR 0052）"
         customerId:
@@ -6215,6 +6237,7 @@ components:
       properties:
         reason:
           type: string
+          x-enum-source: enum:ChargeStallReason
           enum: [PAUSED, IN_FLIGHT, NO_PAYMENT_METHOD, EXHAUSTED, RETRY_WAIT]
         invoices:
           type: integer
@@ -6231,6 +6254,7 @@ components:
       properties:
         orderType:
           type: string
+          x-enum-source: sql:order_type
           enum: [PAYMENT, REFUND, SETTLEMENT, MANUAL, REVERSAL]
           description: >-
             单据类型（SETTLEMENT 是结算批次，ADR 0094；MANUAL 是人工补账凭证、REVERSAL 是无源红冲，
@@ -6255,11 +6279,13 @@ components:
           description: 币种
         issue:
           type: string
-          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH, ORPHAN_ENTRY, SETTLED_WITH_DIFFS, REVERSED_ENTRY]
-          description: '差异类型。单据侧判定顺序为缺失 → 借贷不平 → 已红冲 → 金额不符；`ORPHAN_ENTRY` 是反向扫描
+          x-enum-source: enum:LedgerIntegrityIssue
+          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH, ORPHAN_ENTRY, SETTLED_WITH_DIFFS, REVERSED_ENTRY, DUPLICATE_ENTRY]
+          description: '差异类型。单据侧判定顺序为缺失 → 借贷不平 → 已红冲 → 重复记账 → 金额不符；`ORPHAN_ENTRY` 是反向扫描
             （凭证 → 单据，ADR 0089）；`SETTLED_WITH_DIFFS` 表示批次已出账但期间内还有未闭合对账差异（ADR 0098），
             它不表示凭证记错，金额字段仍是「应记 / 实记」的正常值；`REVERSED_ENTRY` 表示人工补账凭证已被红冲、
-            账上净额归零（ADR 0125），`actualAmountMinor` 给 0，处置方向是重新补账而不是改数。'
+            账上净额归零（ADR 0125），`actualAmountMinor` 给 0，处置方向是重新补账而不是改数；
+            `DUPLICATE_ENTRY` 表示同一笔钱被独立记了两次（ADR 0130 决策 5），`redundantEntryNo` 指出多余的那张凭证。'
         detail:
           type: string
           nullable: true
@@ -6283,8 +6309,9 @@ components:
       properties:
         issue:
           type: string
-          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH, ORPHAN_ENTRY, SETTLED_WITH_DIFFS, REVERSED_ENTRY]
-          description: 差异类型，六类固定全量返回（0 也在）；`REVERSED_ENTRY` 追加在末尾，不改变前五项顺序（ADR 0125）
+          x-enum-source: enum:LedgerIntegrityIssue
+          enum: [MISSING_ENTRY, UNBALANCED_ENTRY, AMOUNT_MISMATCH, ORPHAN_ENTRY, SETTLED_WITH_DIFFS, REVERSED_ENTRY, DUPLICATE_ENTRY]
+          description: 差异类型，七类固定全量返回（0 也在）；`REVERSED_ENTRY` 追加在末尾不改变前五项顺序（ADR 0125），`DUPLICATE_ENTRY` 追加在它之后（ADR 0130）
         count:
           type: integer
           format: int64
@@ -6545,6 +6572,7 @@ components:
           example: JE-PAY-1f0c…
         kind:
           type: string
+          x-enum-source: enum:ItemKind
           enum: [PAYMENT, REFUND]
         amountMinor:
           type: integer
@@ -6582,6 +6610,7 @@ components:
           description: 差异类型（去重、稳定排序），不含条数明细；要下钻去对账工单页。
           items:
             type: string
+            x-enum-source: contract
             enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
         enforced:
           type: boolean
@@ -6678,6 +6707,7 @@ components:
         netMinor: {type: integer, format: int64, description: 批次净额，恒为正，方向由 direction 表达}
         direction:
           type: string
+          x-enum-source: sql:direction
           enum: [SETTLE, REVERSE]
           description: '`SETTLE` 出账（归 settledAt 所在月）、`REVERSE` 冲红（归 reversedAt 所在月）'
         batchStatus:
@@ -6759,6 +6789,7 @@ components:
         lineNo: {type: integer, description: 行号，从 1 连续递增}
         direction:
           type: string
+          x-enum-source: sql:direction
           enum: [SETTLE, REVERSE]
         batchId: {type: string}
         batchStatus:
@@ -6815,6 +6846,7 @@ components:
       properties:
         field:
           type: string
+          x-enum-source: contract
           enum: [settledCount, settledMinor, reversedCount, reversedMinor, netMinor, eventCount]
         stored: {type: integer, format: int64}
         current: {type: integer, format: int64}
@@ -6948,6 +6980,7 @@ components:
           example: JE-PAY-1f0c…
         kind:
           type: string
+          x-enum-source: enum:ItemKind
           enum: [PAYMENT, REFUND]
         amountMinor:
           type: integer
@@ -7244,7 +7277,9 @@ components:
           type: string
         outcome:
           type: string
-          description: 回查结论，取 SettlementOutcome 的枚举名：SUCCEEDED / FAILED / STILL_UNKNOWN /
+          x-enum-source: enum:SettlementOutcome
+          enum: [SUCCEEDED, FAILED, STILL_UNKNOWN, SKIPPED, UNRESOLVABLE]
+          description: 回查结论，取后端 `SettlementOutcome` 的枚举名：SUCCEEDED / FAILED / STILL_UNKNOWN /
             SKIPPED（单据已不是 PAYING） / UNRESOLVABLE（缺支付方式或渠道拒绝）
         status:
           type: string
@@ -7257,7 +7292,9 @@ components:
           type: string
         outcome:
           type: string
-          description: 重放结论，取 RefundReplayOutcome 的枚举名：SUCCEEDED / FAILED /
+          x-enum-source: enum:RefundReplayOutcome
+          enum: [SUCCEEDED, FAILED, STILL_PROCESSING, SKIPPED]
+          description: 重放结论，取后端 `RefundReplayOutcome` 的枚举名：SUCCEEDED / FAILED /
             STILL_PROCESSING（渠道仍无定论，单保持处理中） / SKIPPED（单已不是处理中）
         status:
           type: string
@@ -7324,6 +7361,7 @@ components:
           type: string
         role:
           type: string
+          x-enum-source: contract
           enum: [PLATFORM_ADMIN, MERCHANT_USER]
         merchantId:
           type: string
@@ -7514,6 +7552,7 @@ components:
       properties:
         kind:
           type: string
+          x-enum-source: enum:ItemKind
           enum: [PAYMENT, REFUND]
         orderNo:
           type: string
@@ -7531,7 +7570,53 @@ components:
       properties:
         action:
           type: string
+          x-enum-source: contract
+          description: 工单处置留痕的动作名，与 `AuditLogRow.action` 同源（同一张 `audit_log` 的 `action` 列），
+            取值域也是那 42 个审计动作；虽然一张工单实际只会出现其中几条，取值声明仍是全集
           example: RECON_TICKET_RESOLVE
+          enum:
+            - RECON_BATCH_TRIGGER
+            - RECON_BATCH_RERUN
+            - RECON_TICKET_RESOLVE
+            - RECON_STATEMENT_IMPORT
+            - MERCHANT_STATUS_UPDATE
+            - MERCHANT_QUOTA_UPDATE
+            - API_KEY_ISSUE
+            - API_KEY_ROTATE
+            - API_KEY_REVOKE
+            - WEBHOOK_CONFIG_UPDATE
+            - WEBHOOK_DELIVERY_RETRY
+            - PAYMENT_CLOSE
+            - PAYMENT_RECOVER
+            - REFUND_REPLAY
+            - CHARGE_RETRY
+            - CHARGE_RECOVER
+            - MANUAL_REVIEW_MARK
+            - MANUAL_REVIEW_REVOKE
+            - MANUAL_ENTRY_POST
+            - MANUAL_ENTRY_REVERSE
+            - INVOICE_ISSUE
+            - INVOICE_VOID
+            - SUBSCRIPTION_ACTIVATE
+            - SUBSCRIPTION_CANCEL
+            - SUBSCRIPTION_PAUSE
+            - SUBSCRIPTION_RESUME
+            - SUBSCRIPTION_PLAN_CHANGE
+            - SUBSCRIPTION_PLAN_CHANGE_CANCEL
+            - PLAN_CREATE
+            - PLAN_ARCHIVE
+            - PLAN_REPRICE
+            - PLAN_PRICE_MIGRATE
+            - PAYMENT_METHOD_BIND
+            - SETTLEMENT_GENERATE
+            - SETTLEMENT_CONFIRM
+            - SETTLEMENT_SETTLE
+            - SETTLEMENT_REVERSE
+            - SETTLEMENT_VOID
+            - SETTLEMENT_STATEMENT
+            - SETTLEMENT_MONTH_STATEMENT
+            - SETTLEMENT_MONTH_STATEMENT_BATCH
+            - SETTLEMENT_MONTH_STATEMENT_EXPORT
         actor:
           type: string
           nullable: true
@@ -7563,6 +7648,7 @@ components:
           format: int64
         kind:
           type: string
+          x-enum-source: enum:ItemKind
           enum: [PAYMENT, REFUND]
         bizNo:
           type: string
@@ -7588,6 +7674,7 @@ components:
           nullable: true
         diffType:
           type: string
+          x-enum-source: contract
           enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
         status:
           type: string
@@ -7774,6 +7861,7 @@ components:
       properties:
         effective:
           type: string
+          x-enum-source: contract
           enum: [NOW, NEXT_PERIOD, NOW_REFUND]
           description: |
             `NOW` 立即生效并补差（升级，当期账单已支付）；
@@ -7799,6 +7887,7 @@ components:
         subscriptionId: {type: string}
         kind:
           type: string
+          x-enum-source: contract
           enum: [PERIOD, PRORATION]
           description: "`PERIOD` 正常账期账单，`PRORATION` 升级补差账单（ADR 0052）"
         amountMinor: {type: integer, format: int64}
