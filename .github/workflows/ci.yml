@@ -137,6 +137,9 @@ jobs:
       # 关注列表不再是解析输入：迁移里带 CHECK 的列漏收进 CHECK_COLUMNS，或词表点了不存在的列，都立刻红（ADR 0180）
       - name: 校验枚举列值域：CHECK ↔ 枚举 ↔ SQL 字面量
         run: python3 scripts/check_column_domains.py
+      # docs/api.md 是手抄契约的 API 参考，mkdocs --strict 只看链接不看表格，契约改名或加端点都不会红（ADR 0181）
+      - name: 校验 docs/api.md 端点表格与契约双向一致
+        run: python3 scripts/check_api_doc_contract.py
       - name: 安装依赖
         run: pip install -r requirements-docs.txt
       - name: 构建文档站

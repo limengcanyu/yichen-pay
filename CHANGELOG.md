@@ -7,6 +7,15 @@
 
 ### 修复
 
+- M133 docs/api.md 的端点表格必须与契约双向一致（ADR 0181）：
+  `docs/api.md` 是文档站的 API 参考，正文写着「契约以 `openapi.yaml` 为唯一事实来源」，但它本身是
+  手抄的 Markdown 表格。`mkdocs build --strict` 只查链接与导航、`OpenApiContractTest` 反射控制器不比文档、
+  `check_console_api_paths` 比的是前端代码，于是四种漂移都静默：路径写错一个字母（读者 404）、
+  契约新增开放 API 而文档没补、文档多写一个契约没有的 query 键（Spring 静默丢弃并回落默认值）、
+  契约按业务对象改名路径变量而文档停在旧名。新增 `scripts/check_api_doc_contract.py`（第 26 个脚本）：
+  R1 文档「方法 + 归一化路径」命中契约、R2 契约里非 `/api/console/` 的操作必须全部在文档、
+  R3 文档 query 键必须是契约参数的子集、R4 归一化命中后再比路径变量名序列；另加格式守卫与三条下限。
+  R1 刻意用归一化路径——精确匹配会让 R4 永远不触发，成为永真判定。
 - M132 CHECK_COLUMNS 必须与迁移双向对齐，解析器不得依赖词表（ADR 0180）：
   `CHECK_COLUMNS` 是 10 个列名的手写集合，同时又是解析器的输入——两处
   `if col not in CHECK_COLUMNS: continue` 过滤掉词表外的列，`COLUMN_DEF` 又从词表派生的
