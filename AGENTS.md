@@ -158,6 +158,7 @@
 | M120 | 契约枚举必须溯源到取值域（`x-enum-source`） | ✅ 已完成（M120 ADR 0168） |
 | M121 | 差异类型收敛成枚举、契约子集必须写明理由 | ✅ 已完成（M121 ADR 0169） |
 | M122 | 差异工单状态建成枚举并纳入状态机文档 | ✅ 已完成（M122 ADR 0170） |
+| M123 | 审计动作收敛成枚举、动作与资源的配对可校验 | ✅ 已完成（M123 ADR 0171） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1036,6 +1037,26 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M123 审计动作收敛成枚举、动作与资源的配对变成可校验事实（ADR 0171）：控制台 42 个审计动作
+  全是 `auditRecorder.record(auth, "PAYMENT_CLOSE", "PAYMENT_ORDER", …)` 的裸字符串（44 个调用点）。
+  三处静默后果：① 拼错编译通过、测试大概率通过，审计只多一条谁都不认识的动作，前端标签表没有它
+  界面直接印原始值；② 动作与 `targetType` 的配对没有任何约束，而 `target_type` 是审计查询的主维度
+  （`VARCHAR(32)`），拼错等于这条审计在按资源过滤时消失；③ 契约两个 `action` 字段（`AuditLogRow`、
+  `ReconTicketTimelineEntry`）仍是 `contract` 豁免，靠人工承诺。做法：新增
+  `app.console.AuditAction`（42 常量、各带一行 javadoc），`ConsoleAuditRecorder` 加按枚举接收的重载
+  （内部取 `name()`，旧字符串签名保留），44 个调用点全改传枚举。**动作与资源刻意不做一对一**：实测
+  42 个动作共 43 对，`MANUAL_REVIEW_MARK` 按单据类型分叉资源、`MANUAL_REVIEW_REVOKE` 的资源运行期
+  取自被撤销的记录，硬建映射就是伪约束——改成「除这两条白名单（写在脚本 `RESOURCE_EXEMPTIONS`、
+  命不中报失效）外，一个动作不许跨资源」。脚本新增 R5（枚举常量与调用点引用**双向**相等，死动作与
+  未声明引用都报）与 R6，输出改为「无跨资源写入的动作 40 个（2 条分叉/动态白名单命中）」。契约两处
+  `action` 改标 `x-enum-source: enum:AuditAction`，`REASONS` 删两条（21 → 19）；`check_enum_sources`
+  终态「41 个非状态 enum 字段、28 处溯源、13 处 contract、后端 21 个枚举」（19 → 21 是因为原摘要把
+  20 个数成了 19，本次只新增 `AuditAction` 一个，已逐个列出核对）。**踩到的坑**：① 反向验证第 2 段
+  起初只把单调用点动作的资源改成另一个合法值，脚本不红——这不是守卫的漏，是 R6 本来就守不到的边界
+  （没有「动作→应然资源」映射），已写进 ADR 已知限制并改为「复制调用点造真分叉」验证；② 第 6 段把
+  枚举常量改名后脚本仍绿，暴露 R5 只做了「常量→调用点」单向，补了反向。七段反向验证全红；新增
+  `AuditActionTest`（42 个、形状、`valueOf`、无重复）与 `ConsoleAuditRecorderTest`（枚举重载取
+  `name()`、target/merchant 透传、detail 500 截断、仓库异常不破坏主流程）共 9 例。
 - M122 差异工单状态建成枚举并纳入状态机文档（ADR 0170）：工单是「对账出问题后唯一的人工出口」，
   `OPEN` / `RESOLVED` 在后端是两个散落的字符串常量（`ReconciliationServiceImpl` 的
   `private static final String OPEN` / `RESOLVED`，外加 `BacklogMetrics.TICKET_STATUSES` 手抄一份
@@ -2910,6 +2931,11 @@ io.github.rock.yichen.pay.<module>.<layer>
 9. **状态机变更**：必须同时改代码、`docs/state-machine.md` 和测试
 10. **最小改动**：不做未被要求的重构，不提前抽象
 11. **并发**：聚合更新必须带 `version` 乐观锁；退款先落库再调渠道，禁止先打款后记账
+12. **口径搬家必须同批搬守卫的溯源点**：把字面量收进枚举/常量类时，凡是以 `literals` 规则扫这些
+    文件的守卫域（`check_status_labels.py` 的 `DOMAINS`、`check_state_machine_doc.py`、
+    `check_enum_sources.py`）必须同批改到新来源。已连续三期踩同一个坑：M121 `DiffType`、
+    M122 `TicketStatus`、M123 `MerchantStatus`（豁免里的 5 个取值就是被搬走的审计动作名，搬完
+    立刻报「豁免失效」）与 `AuditAction` 域本身。改完先单独跑这几个脚本，别等到全量 verify。
 
 > 具体编码风格、前端约定与评审清单见 [docs/code-style.md](docs/code-style.md)。
 

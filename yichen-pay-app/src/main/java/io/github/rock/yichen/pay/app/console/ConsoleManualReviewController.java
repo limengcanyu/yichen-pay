@@ -53,7 +53,7 @@ public class ConsoleManualReviewController {
                 manualReviews.revoke(reviewId, request.reason(), authentication.getName(), scope);
         auditRecorder.record(
                 authentication,
-                "MANUAL_REVIEW_REVOKE",
+                AuditAction.MANUAL_REVIEW_REVOKE,
                 revoked.targetType() + "_ORDER",
                 revoked.targetId(),
                 scope,
@@ -73,7 +73,7 @@ public class ConsoleManualReviewController {
         ConsoleViews.ManualLedgerEntryView view = ledgerEntries.post(reviewId);
         auditRecorder.record(
                 authentication,
-                "MANUAL_ENTRY_POST",
+                AuditAction.MANUAL_ENTRY_POST,
                 "MANUAL_LEDGER_ENTRY",
                 view.entryNo(),
                 view.merchantId(),

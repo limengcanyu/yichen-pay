@@ -35,8 +35,6 @@ STATE_FIELD = re.compile(r"(?i)status")
 # `contract` 白名单：键是「结构.字段」，值是「为什么后端没有单一类型承载 + 谁在守」
 REASONS = {
     "ReconTicketAgingBucket.bucket": "工单账龄四档由对账 SQL 的 CASE 与查询后的 List.of 两处生成（ADR 0074），没有 Java 类型承载；两侧由对账集成测试守",
-    "AuditLogRow.action": "42 个审计动作散在 44 个 ConsoleAuditRecorder.record(...) 调用点，由 ADR 0162 的 check_audit_actions.py 三方核对",
-    "ReconTicketTimelineEntry.action": "与 AuditLogRow.action 同源（同一张 audit_log 的 action 列），由 ADR 0162 的 check_audit_actions.py 守；本字段声明全集而非本工单子集",
     "ConsoleUser.role": "角色名散在 hasRole(\"PLATFORM_ADMIN\") 等字符串里，菜单 / 路由门禁 / 后端角色三方一致由 ADR 0158 的 check_console_route_guard.py 守",
     "ConsoleUserRow.role": "同 ConsoleUser.role",
     "WebhookDelivery.aggregateType": "聚合对象类型只有支付与退款两种，由 outbox_event 的 aggregate_type 取值决定，没有 Java 类型承载",

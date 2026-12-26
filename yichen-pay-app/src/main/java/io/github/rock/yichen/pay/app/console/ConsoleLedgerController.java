@@ -68,7 +68,7 @@ public class ConsoleLedgerController {
         ConsoleViews.LedgerReversalView view = reversals.reverse(entryNo, request.reason());
         auditRecorder.record(
                 authentication,
-                "MANUAL_ENTRY_REVERSE",
+                AuditAction.MANUAL_ENTRY_REVERSE,
                 "MANUAL_LEDGER_ENTRY",
                 view.entryNo(),
                 "",

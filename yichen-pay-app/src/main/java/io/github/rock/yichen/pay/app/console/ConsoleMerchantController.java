@@ -79,7 +79,12 @@ public class ConsoleMerchantController {
             throw new NoSuchElementException("商户不存在: " + merchantId);
         }
         auditRecorder.record(
-                authentication, "MERCHANT_STATUS_UPDATE", "MERCHANT", merchantId, merchantId, "status=" + status);
+                authentication,
+                AuditAction.MERCHANT_STATUS_UPDATE,
+                "MERCHANT",
+                merchantId,
+                merchantId,
+                "status=" + status);
         return adminRepository
                 .findMerchant(merchantId)
                 .orElseThrow(() -> new IllegalStateException("商户查询失败: " + merchantId));
@@ -101,7 +106,7 @@ public class ConsoleMerchantController {
         }
         auditRecorder.record(
                 authentication,
-                "MERCHANT_QUOTA_UPDATE",
+                AuditAction.MERCHANT_QUOTA_UPDATE,
                 "MERCHANT",
                 merchantId,
                 merchantId,
@@ -145,7 +150,7 @@ public class ConsoleMerchantController {
         String id = "KEY-" + UUID.randomUUID().toString().replace("-", "");
         merchantApiKeyRepository.insert(
                 id, merchantId, name, keyPrefix, ApiKeyHasher.sha256Hex(plaintext), now, expiresAt);
-        auditRecorder.record(authentication, "API_KEY_ISSUE", "API_KEY", id, merchantId, "name=" + name);
+        auditRecorder.record(authentication, AuditAction.API_KEY_ISSUE, "API_KEY", id, merchantId, "name=" + name);
         return new ConsoleViews.CreateApiKeyResponse(
                 id, merchantId, name, keyPrefix, "ACTIVE", now, expiresAt, plaintext);
     }
@@ -182,7 +187,12 @@ public class ConsoleMerchantController {
                 now,
                 expiresAt);
         auditRecorder.record(
-                authentication, "API_KEY_ROTATE", "API_KEY", keyId, existing.merchantId(), "newKeyId=" + newId);
+                authentication,
+                AuditAction.API_KEY_ROTATE,
+                "API_KEY",
+                keyId,
+                existing.merchantId(),
+                "newKeyId=" + newId);
         return new ConsoleViews.CreateApiKeyResponse(
                 newId, existing.merchantId(), existing.name(), keyPrefix, "ACTIVE", now, expiresAt, plaintext);
     }
@@ -200,7 +210,7 @@ public class ConsoleMerchantController {
         if (!merchantApiKeyRepository.revoke(keyId, clock.instant())) {
             throw new NoSuchElementException("API Key 不存在或已吊销: " + keyId);
         }
-        auditRecorder.record(authentication, "API_KEY_REVOKE", "API_KEY", keyId, existing.merchantId(), "");
+        auditRecorder.record(authentication, AuditAction.API_KEY_REVOKE, "API_KEY", keyId, existing.merchantId(), "");
     }
 
     @PostMapping("/users")

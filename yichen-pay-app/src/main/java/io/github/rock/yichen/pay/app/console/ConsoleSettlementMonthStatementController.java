@@ -99,7 +99,7 @@ public class ConsoleSettlementMonthStatementController {
         SettlementMonthStatement statement = created.statement();
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_MONTH_STATEMENT",
+                AuditAction.SETTLEMENT_MONTH_STATEMENT,
                 "SETTLEMENT_MONTH_STATEMENT",
                 statement.id(),
                 statement.merchantId(),
@@ -142,7 +142,7 @@ public class ConsoleSettlementMonthStatementController {
                 limit);
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_MONTH_STATEMENT_BATCH",
+                AuditAction.SETTLEMENT_MONTH_STATEMENT_BATCH,
                 "SETTLEMENT_MONTH_STATEMENT_BATCH",
                 batch.month() + "/" + batch.currency(),
                 null,
@@ -370,7 +370,7 @@ public class ConsoleSettlementMonthStatementController {
         byte[] bundle = toBundle(targetMonth, targetCurrency, details);
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_MONTH_STATEMENT_EXPORT",
+                AuditAction.SETTLEMENT_MONTH_STATEMENT_EXPORT,
                 // target_type 列是 VARCHAR(32)，这里放短类型；动作全名在 action 列，别两列都塞长串
                 "MONTH_STATEMENT",
                 targetMonth + "/" + targetCurrency,

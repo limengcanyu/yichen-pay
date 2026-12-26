@@ -960,6 +960,33 @@ python3 scripts/check_state_machine_doc.py
 批次状态（`BatchSummary.status` 恒为 `COMPLETED`）本期不建模：只有一个取值，建枚举只是常量加空迁移表，
 守不住任何东西；真值出现第二个（`RUNNING` / `FAILED`）再建。
 
+## 审计动作枚举（ADR 0171）
+
+控制台 42 个审计动作名，唯一来源是 `app/src/main/java/io/github/rock/yichen/pay/app/console/AuditAction.java`。
+控制器调用 `auditRecorder.record(authentication, AuditAction.PAYMENT_CLOSE, "PAYMENT_ORDER", …)`，
+写库取 `action.name()`；旧的字符串重载保留，但新代码一律传枚举（拼错编译期就红）。
+
+```
+python3 scripts/check_audit_actions.py
+```
+
+六段守卫：R1 后端动作都有前端中文标签、R2 前端无死选项、R3 契约 enum 与后端相等、R4 形状、
+**R5 枚举常量与调用点引用双向相等**（死动作与未声明引用都报）、**R6 一个动作不跨 `targetType`**。
+
+R6 的两条白名单写在脚本 `RESOURCE_EXEMPTIONS` 里，命不中同样报错：
+
+| 动作 | 为什么豁免 |
+|---|---|
+| `MANUAL_REVIEW_MARK` | 同一动作按单据类型分叉资源（`PAYMENT_ORDER` / `REFUND_ORDER`） |
+| `MANUAL_REVIEW_REVOKE` | 资源运行期取自被撤销的记录，静态不可知 |
+
+**R6 的边界**：它只守「同一动作在不同调用点写了不同 `targetType`」。单调用点动作把资源写成另一个
+**合法**类型，静态看不出来——没有「动作 → 应然资源」的映射，也刻意不建（两者不是一对一）。这类错由
+「写入后按资源过滤查得到」的集成测试守。
+
+`targetType` 本身不建枚举：审计表的 `target_type` 列里还有 `MONTH_STATEMENT` 这种为了长度的短写法，
+硬建会把注释里的取舍变成编译约束。
+
 ## 定时任务清单（ADR 0163）
 
 20 个定时配置键全部列在这里：`application.yml` 里有定义、`@Scheduled` 占位符里的默认值与之一致、

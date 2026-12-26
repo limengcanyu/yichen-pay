@@ -7,6 +7,16 @@
 
 ### 修复
 
+- M123 审计动作收敛成枚举、动作与资源的配对变成可校验事实（ADR 0171）：控制台 42 个审计动作原来是
+  44 个调用点上的裸字符串，拼错编译通过、测试大概率通过，审计只多一条谁都不认识的动作；动作与
+  `targetType` 的配对没有任何约束，而 `target_type` 是审计查询的主维度；契约两个 `action` 字段仍是
+  `contract` 豁免。新增 `app.console.AuditAction`（42 常量、各带一行 javadoc），
+  `ConsoleAuditRecorder` 加按枚举接收的重载（内部取 `name()`，旧字符串签名保留），44 个调用点全改传
+  枚举；动作与资源**刻意不做一对一**（`MANUAL_REVIEW_MARK` 按单据类型分叉、`MANUAL_REVIEW_REVOKE`
+  的资源运行期取自被撤销的记录），改成「除两条写明理由的白名单外不许跨资源」；
+  `check_audit_actions` 新增 R5（枚举常量与调用点引用双向相等）与 R6（动作不跨 `targetType`），
+  契约两处 `action` 改标 `x-enum-source: enum:AuditAction`、`REASONS` 删两条（21 → 19）；
+  `AuditActionTest` 5 例 + `ConsoleAuditRecorderTest` 4 例。
 - M122 差异工单状态建成枚举并纳入状态机文档（ADR 0170）：`OPEN` / `RESOLVED` 在后端是两个散落的
   字符串常量（`ReconciliationServiceImpl` 一份、`BacklogMetrics.TICKET_STATUSES` 手抄一份），契约里有
   enum、状态机文档里根本没有这一节。`OPEN → RESOLVED` 的单向约束只体现在两处 `if (RESOLVED.equals(…))`

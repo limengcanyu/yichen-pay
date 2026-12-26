@@ -54,7 +54,7 @@ public class ConsoleSettlementStatementController {
         SettlementStatement statement = created.statement();
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_STATEMENT",
+                AuditAction.SETTLEMENT_STATEMENT,
                 "SETTLEMENT_STATEMENT",
                 statement.id(),
                 statement.merchantId(),

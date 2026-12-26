@@ -93,7 +93,7 @@ public class ConsoleSettlementController {
                 ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_GENERATE",
+                AuditAction.SETTLEMENT_GENERATE,
                 "SETTLEMENT",
                 created.batch().id(),
                 created.batch().merchantId(),
@@ -112,7 +112,7 @@ public class ConsoleSettlementController {
         SettlementBatch batch = settlements.confirm(batchId, ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_CONFIRM",
+                AuditAction.SETTLEMENT_CONFIRM,
                 "SETTLEMENT",
                 batch.id(),
                 batch.merchantId(),
@@ -134,7 +134,7 @@ public class ConsoleSettlementController {
         SettlementBatch batch = settlements.settle(batchId, ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_SETTLE",
+                AuditAction.SETTLEMENT_SETTLE,
                 "SETTLEMENT",
                 batch.id(),
                 batch.merchantId(),
@@ -159,7 +159,7 @@ public class ConsoleSettlementController {
                 batchId, request == null ? null : request.reason(), ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_REVERSE",
+                AuditAction.SETTLEMENT_REVERSE,
                 "SETTLEMENT",
                 batch.id(),
                 batch.merchantId(),
@@ -180,7 +180,7 @@ public class ConsoleSettlementController {
                 batchId, request == null ? null : request.reason(), ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication,
-                "SETTLEMENT_VOID",
+                AuditAction.SETTLEMENT_VOID,
                 "SETTLEMENT",
                 batch.id(),
                 batch.merchantId(),

@@ -203,7 +203,7 @@ public class ConsoleBillingController {
         SubscriptionDetail detail = subscriptions.querySubscription(subscriptionId, scope);
         auditRecorder.record(
                 authentication,
-                "SUBSCRIPTION_CANCEL",
+                AuditAction.SUBSCRIPTION_CANCEL,
                 "SUBSCRIPTION",
                 subscriptionId,
                 scope,
@@ -220,7 +220,8 @@ public class ConsoleBillingController {
         String scope = ConsoleSupport.tenantScope(user);
         subscriptions.activateSubscription(subscriptionId, scope);
         SubscriptionDetail detail = subscriptions.querySubscription(subscriptionId, scope);
-        auditRecorder.record(authentication, "SUBSCRIPTION_ACTIVATE", "SUBSCRIPTION", subscriptionId, scope, "控制台结束试用");
+        auditRecorder.record(
+                authentication, AuditAction.SUBSCRIPTION_ACTIVATE, "SUBSCRIPTION", subscriptionId, scope, "控制台结束试用");
         return detail;
     }
 
@@ -238,7 +239,7 @@ public class ConsoleBillingController {
         SubscriptionDetail detail = subscriptions.querySubscription(subscriptionId, scope);
         auditRecorder.record(
                 authentication,
-                "SUBSCRIPTION_PAUSE",
+                AuditAction.SUBSCRIPTION_PAUSE,
                 "SUBSCRIPTION",
                 subscriptionId,
                 scope,
@@ -257,7 +258,7 @@ public class ConsoleBillingController {
         SubscriptionDetail detail = subscriptions.querySubscription(subscriptionId, scope);
         auditRecorder.record(
                 authentication,
-                "SUBSCRIPTION_RESUME",
+                AuditAction.SUBSCRIPTION_RESUME,
                 "SUBSCRIPTION",
                 subscriptionId,
                 scope,
@@ -276,7 +277,7 @@ public class ConsoleBillingController {
         InvoiceDetail detail = subscriptions.queryInvoice(invoiceId, scope);
         auditRecorder.record(
                 authentication,
-                "INVOICE_ISSUE",
+                AuditAction.INVOICE_ISSUE,
                 "INVOICE",
                 invoiceId,
                 scope,
@@ -308,7 +309,7 @@ public class ConsoleBillingController {
         PaymentMethodDetail detail = paymentMethods.detail(id, scope);
         auditRecorder.record(
                 authentication,
-                "PAYMENT_METHOD_BIND",
+                AuditAction.PAYMENT_METHOD_BIND,
                 "SUBSCRIPTION",
                 subscriptionId,
                 scope,
@@ -327,7 +328,7 @@ public class ConsoleBillingController {
         SubscriptionDetail detail = subscriptions.cancelPendingPlanChange(subscriptionId, scope);
         auditRecorder.record(
                 authentication,
-                "SUBSCRIPTION_PLAN_CHANGE_CANCEL",
+                AuditAction.SUBSCRIPTION_PLAN_CHANGE_CANCEL,
                 "SUBSCRIPTION",
                 subscriptionId,
                 scope,
@@ -359,7 +360,7 @@ public class ConsoleBillingController {
                 subscriptions.changePlan(subscriptionId, new ChangePlanCommand(request.planId()), scope);
         auditRecorder.record(
                 authentication,
-                "SUBSCRIPTION_PLAN_CHANGE",
+                AuditAction.SUBSCRIPTION_PLAN_CHANGE,
                 "SUBSCRIPTION",
                 subscriptionId,
                 scope,
@@ -381,7 +382,12 @@ public class ConsoleBillingController {
         subscriptions.voidInvoice(invoiceId, new VoidInvoiceCommand(request.reason()), scope);
         InvoiceDetail detail = subscriptions.queryInvoice(invoiceId, scope);
         auditRecorder.record(
-                authentication, "INVOICE_VOID", "INVOICE", invoiceId, scope, "控制台账单作废，原因=" + detail.voidReason());
+                authentication,
+                AuditAction.INVOICE_VOID,
+                "INVOICE",
+                invoiceId,
+                scope,
+                "控制台账单作废，原因=" + detail.voidReason());
         return detail;
     }
 
@@ -405,7 +411,7 @@ public class ConsoleBillingController {
         String status = payments.queryPayment(paymentOrderId).status();
         auditRecorder.record(
                 authentication,
-                "CHARGE_RECOVER",
+                AuditAction.CHARGE_RECOVER,
                 "PAYMENT_ORDER",
                 paymentOrderId,
                 scope,
@@ -420,7 +426,7 @@ public class ConsoleBillingController {
         ChargeAttemptRetryService.RetryResult result = retryService.retry(paymentOrderId);
         auditRecorder.record(
                 authentication,
-                "CHARGE_RETRY",
+                AuditAction.CHARGE_RETRY,
                 "PAYMENT_ORDER",
                 paymentOrderId,
                 null,

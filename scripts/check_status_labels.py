@@ -55,16 +55,13 @@ DOMAINS = [
         "source": f"{APP}/console/ConsoleMerchantController.java",
         "rule": "literals",
         "coverage": "required",
-        # 同一个控制器里还写着审计动作与资源类型，它们不是商户状态；
+        # 同一个控制器里还写着审计的 targetType，它们不是商户状态；
         # 豁免值必须真的出现在源文件里，否则算豁免失效（见 load_domains）。
+        # ADR 0171：审计动作名已搬进 AuditAction 枚举，这里只剩资源类型三条
+        # （动作名一搬走，那 5 条豁免立即失效——literals 域的溯源点要跟口径同批搬）。
         "exclude": [
             "API_KEY",
-            "API_KEY_ISSUE",
-            "API_KEY_ROTATE",
-            "API_KEY_REVOKE",
             "MERCHANT",
-            "MERCHANT_QUOTA_UPDATE",
-            "MERCHANT_STATUS_UPDATE",
             "MERCHANT_USER",
         ],
     },
@@ -85,7 +82,8 @@ DOMAINS = [
         "rule": "literals",
         "coverage": "advisory",
     },
-    {"name": "AuditAction", "source": f"{APP}/console", "rule": "literals", "coverage": "advisory"},
+    # ADR 0171：审计动作名已收敛成 AuditAction 枚举，不再从 console 目录的字面量溯源
+    {"name": "AuditAction", "source": f"{APP}/console/AuditAction.java", "rule": "enum", "coverage": "advisory"},
     {"name": "ReconStatementStatus", "source": f"{APP}/reconciliation", "rule": "literals", "coverage": "advisory"},
 ]
 

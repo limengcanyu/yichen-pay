@@ -4915,8 +4915,8 @@ components:
           description: 操作人用户名
         action:
           type: string
-          x-enum-source: contract
-          description: 审计动作名。与后端 `ConsoleAuditRecorder.record(...)` 的登记点、控制台审计页的标签表三方一致（ADR 0162）
+          x-enum-source: enum:AuditAction
+          description: 审计动作名。唯一来源是后端 `app.console.AuditAction`（ADR 0171），控制台审计页的标签表与它三方一致（ADR 0162）
           example: RECON_BATCH_RERUN
           enum:
             - RECON_BATCH_TRIGGER
@@ -7573,9 +7573,9 @@ components:
       properties:
         action:
           type: string
-          x-enum-source: contract
-          description: 工单处置留痕的动作名，与 `AuditLogRow.action` 同源（同一张 `audit_log` 的 `action` 列），
-            取值域也是那 42 个审计动作；虽然一张工单实际只会出现其中几条，取值声明仍是全集
+          x-enum-source: enum:AuditAction
+          description: 工单处置留痕的动作名，与 `AuditLogRow.action` 同源（同一张 `audit_log` 的 `action` 列，
+            来源 `app.console.AuditAction`），取值域是那 42 个审计动作；虽然一张工单实际只会出现其中几条，取值声明仍是全集
           example: RECON_TICKET_RESOLVE
           enum:
             - RECON_BATCH_TRIGGER

@@ -82,7 +82,7 @@ public class ConsoleWebhookController {
         webhookConfigRepository.upsert(merchantId, endpoint, secret, enabled, clock.instant());
         auditRecorder.record(
                 authentication,
-                "WEBHOOK_CONFIG_UPDATE",
+                AuditAction.WEBHOOK_CONFIG_UPDATE,
                 "MERCHANT_WEBHOOK",
                 merchantId,
                 merchantId,
@@ -140,7 +140,7 @@ public class ConsoleWebhookController {
             Authentication authentication) {
         String merchantId = webhookDeliveryRetryService.retry(deliveryId, ConsoleSupport.tenantScope(user));
         auditRecorder.record(
-                authentication, "WEBHOOK_DELIVERY_RETRY", "OUTBOX_EVENT", deliveryId, merchantId, "手动重新入队");
+                authentication, AuditAction.WEBHOOK_DELIVERY_RETRY, "OUTBOX_EVENT", deliveryId, merchantId, "手动重新入队");
     }
 
     private void requireMerchant(String merchantId) {

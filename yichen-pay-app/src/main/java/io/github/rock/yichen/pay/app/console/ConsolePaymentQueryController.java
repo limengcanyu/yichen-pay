@@ -106,7 +106,7 @@ public class ConsolePaymentQueryController {
         String status = payments.queryPayment(orderNo).status();
         auditRecorder.record(
                 authentication,
-                "PAYMENT_RECOVER",
+                AuditAction.PAYMENT_RECOVER,
                 "PAYMENT_ORDER",
                 orderNo,
                 scope,
@@ -142,7 +142,7 @@ public class ConsolePaymentQueryController {
         PaymentApplicationService.PaymentDetail detail = payments.closePayment(scope, orderNo);
         auditRecorder.record(
                 authentication,
-                "PAYMENT_CLOSE",
+                AuditAction.PAYMENT_CLOSE,
                 "PAYMENT_ORDER",
                 orderNo,
                 scope,
@@ -196,7 +196,7 @@ public class ConsolePaymentQueryController {
                 orderNo, request.conclusion(), request.note(), authentication.getName(), scope);
         auditRecorder.record(
                 authentication,
-                "MANUAL_REVIEW_MARK",
+                AuditAction.MANUAL_REVIEW_MARK,
                 "PAYMENT_ORDER",
                 orderNo,
                 scope,
@@ -216,7 +216,7 @@ public class ConsolePaymentQueryController {
                 refundNo, request.conclusion(), request.note(), authentication.getName(), scope);
         auditRecorder.record(
                 authentication,
-                "MANUAL_REVIEW_MARK",
+                AuditAction.MANUAL_REVIEW_MARK,
                 "REFUND_ORDER",
                 refundNo,
                 scope,
@@ -247,7 +247,7 @@ public class ConsolePaymentQueryController {
                 .orElseThrow(() -> new NoSuchElementException("退款单不存在: " + refundNo));
         auditRecorder.record(
                 authentication,
-                "REFUND_REPLAY",
+                AuditAction.REFUND_REPLAY,
                 "REFUND_ORDER",
                 refundNo,
                 scope,

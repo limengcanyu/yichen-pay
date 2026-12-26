@@ -153,7 +153,7 @@ public class ConsoleReconciliationController {
             Authentication authentication) {
         ReconciliationService.BatchSummary summary = reconciliationService.reconcile(bizDate);
         auditRecorder.record(
-                authentication, "RECON_BATCH_TRIGGER", "RECON_BATCH", summary.id(), "", "bizDate=" + bizDate);
+                authentication, AuditAction.RECON_BATCH_TRIGGER, "RECON_BATCH", summary.id(), "", "bizDate=" + bizDate);
         return summary;
     }
 
@@ -184,7 +184,7 @@ public class ConsoleReconciliationController {
                 statementImportService.importStatements(provider, statements);
         auditRecorder.record(
                 authentication,
-                "RECON_STATEMENT_IMPORT",
+                AuditAction.RECON_STATEMENT_IMPORT,
                 "CHANNEL_STATEMENT",
                 provider == null ? "" : provider,
                 "",
@@ -204,7 +204,7 @@ public class ConsoleReconciliationController {
         ReconciliationService.RerunComparison comparison = result.comparison();
         auditRecorder.record(
                 authentication,
-                "RECON_BATCH_RERUN",
+                AuditAction.RECON_BATCH_RERUN,
                 "RECON_BATCH",
                 batchId,
                 "",
@@ -238,7 +238,7 @@ public class ConsoleReconciliationController {
                 reconciliationService.resolveTicket(ticketId, request.remark(), authentication.getName());
         auditRecorder.record(
                 authentication,
-                "RECON_TICKET_RESOLVE",
+                AuditAction.RECON_TICKET_RESOLVE,
                 "RECON_TICKET",
                 ticketId,
                 "",
@@ -304,7 +304,7 @@ public class ConsoleReconciliationController {
         // 按工单逐条留痕：拿工单号能查到谁在什么时候关的；skipped / missing 没有状态变更，不写审计
         for (String ticketId : result.resolved()) {
             auditRecorder.record(
-                    authentication, "RECON_TICKET_RESOLVE", "RECON_TICKET", ticketId, "", "batch:" + remark);
+                    authentication, AuditAction.RECON_TICKET_RESOLVE, "RECON_TICKET", ticketId, "", "batch:" + remark);
         }
         return result;
     }

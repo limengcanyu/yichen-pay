@@ -86,7 +86,7 @@ public class ConsolePlanController {
         PlanDetail detail = plans.queryPlan(planId, scope);
         auditRecorder.record(
                 authentication,
-                "PLAN_CREATE",
+                AuditAction.PLAN_CREATE,
                 "PLAN",
                 planId,
                 detail.merchantId(),
@@ -108,7 +108,12 @@ public class ConsolePlanController {
         String scope = ConsoleSupport.tenantScope(user);
         PlanDetail detail = plans.archivePlan(planId, scope);
         auditRecorder.record(
-                authentication, "PLAN_ARCHIVE", "PLAN", planId, detail.merchantId(), "控制台归档套餐，编码=" + detail.code());
+                authentication,
+                AuditAction.PLAN_ARCHIVE,
+                "PLAN",
+                planId,
+                detail.merchantId(),
+                "控制台归档套餐，编码=" + detail.code());
         return detail;
     }
 
@@ -138,7 +143,7 @@ public class ConsolePlanController {
                 planId, new AddPriceCommand(request.amountMinor(), request.currency(), request.effectiveFrom()), scope);
         auditRecorder.record(
                 authentication,
-                "PLAN_REPRICE",
+                AuditAction.PLAN_REPRICE,
                 "PLAN",
                 planId,
                 detail.merchantId(),
@@ -172,7 +177,7 @@ public class ConsolePlanController {
         String merchantId = plans.queryPlan(planId, scope).merchantId();
         auditRecorder.record(
                 authentication,
-                "PLAN_PRICE_MIGRATE",
+                AuditAction.PLAN_PRICE_MIGRATE,
                 "PLAN",
                 planId,
                 merchantId,

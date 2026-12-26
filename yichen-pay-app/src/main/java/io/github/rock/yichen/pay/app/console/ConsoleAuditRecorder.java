@@ -22,6 +22,17 @@ public class ConsoleAuditRecorder {
         this.clock = clock;
     }
 
+    /** 按 {@link AuditAction} 记录（ADR 0171）：动作名由编译器保证，写库时取 {@code name()}。 */
+    public void record(
+            Authentication authentication,
+            AuditAction action,
+            String targetType,
+            String targetId,
+            String merchantId,
+            String detail) {
+        record(authentication, action.name(), targetType, targetId, merchantId, detail);
+    }
+
     public void record(
             Authentication authentication,
             String action,
