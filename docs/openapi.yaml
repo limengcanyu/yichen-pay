@@ -4613,7 +4613,7 @@ components:
       properties:
         bucket:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:AgingBucket
           enum: [LT_1D, D1_3, D3_7, GT_7]
         tickets:
           type: integer
@@ -5089,7 +5089,7 @@ components:
           example: admin
         role:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:UserRole
           enum: [PLATFORM_ADMIN, MERCHANT_USER]
         merchantId:
           type: string
@@ -5515,7 +5515,7 @@ components:
           example: MRC-DEFAULT
         aggregateType:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:OutboxAggregateType
           enum: [PAYMENT, REFUND]
         aggregateId:
           type: string
@@ -5554,14 +5554,14 @@ components:
           description: 结案标记主键
         targetType:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:ManualReviewTargetType
           enum: [PAYMENT, REFUND]
         targetId:
           type: string
           description: 支付单主键或退款单主键
         conclusion:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:ManualReviewConclusion
           enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
         note:
           type: string
@@ -5740,7 +5740,7 @@ components:
           example: JE-MANUAL-PO-20261223-001
         targetType:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:ManualReviewTargetType
           enum: [PAYMENT, REFUND]
         targetId:
           type: string
@@ -5812,14 +5812,14 @@ components:
           description: 结案标记主键，撤销时用它
         targetType:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:ManualReviewTargetType
           enum: [PAYMENT, REFUND]
         targetId:
           type: string
           description: 支付单主键或退款单主键
         conclusion:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:ManualReviewConclusion
           enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
           description: 核对结论；四值与迁移脚本的 CHECK 约束同源
         note:
@@ -5838,7 +5838,7 @@ components:
       properties:
         conclusion:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:ManualReviewConclusion
           enum: [CHANNEL_CONFIRMED, CHANNEL_ABSENT, MANUAL_SETTLED, OTHER]
         note:
           type: string
@@ -7394,7 +7394,7 @@ components:
           type: string
         role:
           type: string
-          x-enum-source: contract
+          x-enum-source: domain:UserRole
           enum: [PLATFORM_ADMIN, MERCHANT_USER]
         merchantId:
           type: string

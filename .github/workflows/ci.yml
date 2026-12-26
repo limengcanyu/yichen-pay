@@ -210,7 +210,7 @@ jobs:
         run: python3 scripts/check_ts_enum_contract.py
 
       # 38 个非状态 enum 字段此前无人守：后端 LedgerIntegrityIssue 七个常量、前端联合与标签都齐全，
-      # 只有对外契约停在六个值（ADR 0168）
+      # 只有对外契约停在六个值（ADR 0168）；标 contract 的字段其实有单一来源时必须写 domain:（ADR 0177）
       - name: 校验契约枚举能溯源到取值域
         working-directory: .
         run: python3 scripts/check_enum_sources.py

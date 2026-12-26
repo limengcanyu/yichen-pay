@@ -78,6 +78,24 @@ DOMAINS = [
         "check": ("manual_review", "conclusion"),
         "source": f"{APP}/ManualReviewConclusions.java",
     },
+    {
+        "name": "ManualReviewTargetType",
+        "rule": "check",
+        "check": ("manual_review", "target_type"),
+        # 写入点就是 ManualReviewService 的 TARGET_PAYMENT / TARGET_REFUND 两个常量
+        "source": f"{APP}/console/ManualReviewService.java",
+        # 前端用「支付单 / 退款单」的文案，但对象类型不是独立标签表（ADR 0177）
+        "coverage": "advisory",
+    },
+    {
+        "name": "UserRole",
+        "rule": "check",
+        "check": ("app_user", "role"),
+        # 角色常量散在控制台的安全配置、用户签发与商户管理三处，没有单一常量类；
+        # 域只来自 CHECK，这里只需要证明两个取值都真的被用过（ADR 0176 的语义）
+        "source": f"{APP}/console",
+        # 控制台用户列表按角色渲染中文，后端加第三种角色而前端没标签就是用户看到英文码
+    },
     # 查询投影域：没有列承载，取值由 SQL 的 CASE / List.of 决定，显式列出并要求源码里出现过
     {
         "name": "AgingBucket",
@@ -111,6 +129,15 @@ DOMAINS = [
         "取值写死在批量入口的三个分支与 catch 里，控制台逐户显示，前端有四个中文标签",
         "source": f"{APP}/settlement/SettlementMonthStatementServiceImpl.java",
     },
+    {
+        "name": "OutboxAggregateType",
+        "rule": "explicit",
+        "values": ["PAYMENT", "REFUND"],
+        "reason": "出站 Webhook 事件的聚合对象类型，只有支付与退款。取值由 outbox_event.aggregate_type 决定，"
+        "该列没有建表 CHECK；与人工结案对象类型同值不同义，必须两个域（ADR 0177）",
+        "source": f"{APP}/PaymentApplicationServiceImpl.java",
+        "coverage": "advisory",
+    },
     # ADR 0169：差异类型已收敛成 core 枚举，不再从 ReconciliationServiceImpl 的字面量溯源
     {"name": "DiffType", "source": f"{CORE}/reconciliation/ReconciliationDiffType.java", "rule": "enum", "coverage": "advisory"},
     {
@@ -143,8 +170,8 @@ MIN_VALUES = 40
 MIN_FE_KEYS = 50
 MIN_FE_BLOCKS = 5
 # 三种规则各自的下限：任何一类塌成 0 都意味着那一类校验整体失效（ADR 0176）
-MIN_CHECK_DOMAINS = 4
-MIN_EXPLICIT_DOMAINS = 4
+MIN_CHECK_DOMAINS = 6
+MIN_EXPLICIT_DOMAINS = 5
 
 
 def strip_comments(text: str) -> str:

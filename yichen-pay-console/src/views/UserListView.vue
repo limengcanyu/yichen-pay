@@ -48,11 +48,8 @@
         </el-table-column>
         <el-table-column label="角色" width="120">
           <template #default="{ row }">
-            <span
-              class="status-pill"
-              :class="row.role === 'PLATFORM_ADMIN' ? 'is-primary' : 'is-info'"
-            >
-              {{ row.role === 'PLATFORM_ADMIN' ? '平台管理员' : '商户用户' }}
+            <span class="status-pill" :class="roleClass(row.role)">
+              {{ roleLabel(row.role) }}
             </span>
           </template>
         </el-table-column>
@@ -119,6 +116,29 @@ const dialogVisible = ref(false)
 const submitting = ref(false)
 const formRef = ref<FormInstance>()
 const form = reactive({ merchantId: '', username: '', password: '' })
+
+/**
+ * 角色文案与配色写成表，不写三元：三元判断只有「是管理员 / 不是管理员」两个分支，
+ * 后端将来加第三种角色时，页面会把新角色一律显示成「商户用户」而没有任何东西会报错。
+ * 这张表的键与 `app_user.role` 的建表 CHECK 同域，由 ADR 0155 的脚本守覆盖（ADR 0177）。
+ */
+const ROLE_LABELS: Record<string, string> = {
+  PLATFORM_ADMIN: '平台管理员',
+  MERCHANT_USER: '商户用户'
+}
+
+const ROLE_CLASSES: Record<string, string> = {
+  PLATFORM_ADMIN: 'is-primary',
+  MERCHANT_USER: 'is-info'
+}
+
+function roleLabel(role: string): string {
+  return ROLE_LABELS[role] ?? role
+}
+
+function roleClass(role: string): string {
+  return ROLE_CLASSES[role] ?? 'is-info'
+}
 
 const rules: FormRules = {
   merchantId: [{ required: true, message: '请选择商户', trigger: 'change' }],

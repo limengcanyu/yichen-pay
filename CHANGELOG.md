@@ -7,6 +7,20 @@
 
 ### 修复
 
+- M129 契约枚举溯源到状态域、白名单不得是伪装的自定义（ADR 0177）：`x-enum-source: contract`
+  的含义是「这里没人守，只靠一句人话说明」，而脚本只做「`REASONS` 有条目就不报」的单向检查。
+  M128 落地后 12 条白名单里 10 条并非「后端没有单一来源」，而是来源存在却没接上：账龄四档对应
+  `AgingBucket` 域、角色对应 `app_user.role` 建表 CHECK、三处结案对象对应 `manual_review.target_type`、
+  三处结案结论对应 `manual_review.conclusion`、聚合类型对应 outbox 聚合取值。域与契约各自漂移时
+  （CHECK 新增一个结论值、前端角色表加第三种角色），契约 / 前端标签 / 后端 CHECK 三处再无任何
+  脚本比对，构建全绿而使用方把新值当未知值。决策：新增第五种溯源 `domain:Name`，按名取状态域、
+  要求集合相等并分方向报错，新增 `MIN_DOMAIN_SOURCED=8`；新增 R5——标 `contract` 而取值恰好等于
+  某个状态域即报错并给出应写的 `domain:Xxx`，白名单 12 → 3 条、`MIN_CONTRACT` 4 → 3；聚合类型与
+  结案对象取值都是 `{PAYMENT,REFUND}` 但语义不同，不给 R5 开例外清单而是新建 `OutboxAggregateType`
+  显式域（域按名引用、同值不冲突）；连带补 `UserRole`、`ManualReviewTargetType` 两个缺失的域，
+  加 `UserRole` 后立刻报出 `UserListView.vue` 的角色三元只有两个分支（后端加角色会一律显示成
+  「商户用户」），提成 `ROLE_LABELS` / `ROLE_CLASSES` 标签表。域数 20 → 23（12 枚举 / 6 check /
+  5 explicit），契约 10 处 `contract` → `domain:`，六段反向验证全红且恢复后回绿。
 - M128 字面量状态域的取值必须显式声明、扫描降级为存在性反证（ADR 0176）：`check_status_labels`
   里有 7 个域标着 `rule: "literals"`，把源文件（或整个目录）里所有大写蛇形串扫出来当域。域因此随
   文件里任何无关内容漂移，而前端标签覆盖、契约枚举溯源、前端字面量联合三条守卫都拿漂移过的集合
