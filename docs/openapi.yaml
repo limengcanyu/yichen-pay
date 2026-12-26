@@ -6041,6 +6041,34 @@ components:
         updatedAt:
           type: string
           format: date-time
+        periodUnit:
+          type: string
+          x-enum-source: enum:PeriodUnit
+          enum: [DAY, MONTH]
+          nullable: true
+          description: 账期单位快照，存量为空（ADR 0049）
+        periodLength:
+          type: integer
+          nullable: true
+          description: 周期数量快照，存量为空
+        periodAnchorDay:
+          type: integer
+          nullable: true
+          description: 自然月锚定日，非自然月为空
+        pendingPlanCode:
+          type: string
+          nullable: true
+          description: 待生效套餐编码，为空表示没有待生效变更（ADR 0051）
+        pendingAmountMinor:
+          type: integer
+          format: int64
+          nullable: true
+          description: 待生效每期金额，分
+        pendingEffectiveAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 待生效变更的生效时间，等于当前账期结束
         paymentMethod:
           allOf:
             - $ref: '#/components/schemas/PaymentMethodSummary'
@@ -6108,13 +6136,18 @@ components:
     InvoiceDetailView:
       type: object
       description: 账单详情视图；chargeAttempts 为该账单全部扣款尝试，按创建时间正序。
-      required: [id, subscriptionId, amountMinor, currency, status, periodStart, periodEnd, dueAt,
+      required: [id, subscriptionId, kind, amountMinor, currency, status, periodStart, periodEnd, dueAt,
         createdAt, updatedAt, subscription, chargeAttempts]
       properties:
         id:
           type: string
         subscriptionId:
           type: string
+        kind:
+          type: string
+          x-enum-source: enum:InvoiceKind
+          enum: [PERIOD, PRORATION]
+          description: "`PERIOD` 按期账单，`PRORATION` 升级补差账单（ADR 0052）"
         customerId:
           type: string
           nullable: true

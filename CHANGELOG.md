@@ -7,6 +7,19 @@
 
 ### 修复
 
+- M138 未配对结构的显式裁决：一对多别名与豁免清单（ADR 0186）：
+  同名守卫只比 80 个同名结构，其余 91 个 schema 与 42 个 interface 一直无人区；解析器
+  `spec_schemas()` 还按「全文件 4 空格缩进」误把 `paths` 的 get/post/put/delete 与
+  `components.securitySchemes`/`parameters`/`responses` 的定义算成 schema（172 虚高 15）。
+  解析器改为只认 `components.schemas`（172 → 157）；`ALIASES` 支持一对多（`PageResult` ↔
+  12 个 `XxxPage`）；新增 `UNPAIRED_SCHEMAS` / `UNPAIRED_TS` 双向豁免表，未配对集合必须恰好
+  等于豁免键集合（少登记即红、僵尸豁免也红）。铺开后别名 1 → 28 组 / 39 对、豁免 38 + 15、
+  比对字段 550 + 550 → 833 + 833，并修掉契约两处真缺口：`InvoiceDetailView` 补 `kind`
+  （后端 `Objects.requireNonNull` 永远非空，前端也非可选，补进 required）、
+  `SubscriptionDetailView` 补账期快照与待生效变更六个字段（`periodUnit` / `periodLength` /
+  `periodAnchorDay` / `pendingPlanCode` / `pendingAmountMinor` / `pendingEffectiveAt`，
+  都不入 required）。
+
 - M137 退款形状三方一致：显式别名配对与后端视图登记表（ADR 0185）：
   契约 `Refund`、后端 `ConsoleViews.RefundRow`、前端 `types.ts` 的 `ConsoleRefund` 是同一份退款的
   三处手抄，而 ADR 0151 的类型守卫只比同名结构，`ConsoleRefund` 与 `Refund` 名字不同，从 M103 起

@@ -173,6 +173,7 @@
 | M135 | SDK 与后端之间的协议常量必须两侧一致 | ✅ 已完成（M135 ADR 0183） |
 | M136 | SDK 数据模型与契约 schema 必须双向一致 | ✅ 已完成（M136 ADR 0184） |
 | M137 | 退款形状三方一致：显式别名配对与后端视图登记表 | ✅ 已完成（M137 ADR 0185） |
+| M138 | 未配对结构的显式裁决：一对多别名与豁免清单 | ✅ 已完成（M138 ADR 0186） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1078,6 +1079,46 @@ M8-M19 摘要：
   刻意不给开放 API 补 `merchantId` 与 `refunds`：那是新增能力（要动应用服务新增按支付单查退款单），
   本期先把契约说成实话。已知限制：不比字段顺序、不比约束注解、不比嵌套数组元素（`Refund` vs `ConsoleRefund`
   另开一期）。七段反向验证全红且文案各自指向该处。
+- M138 未配对结构的显式裁决：一对多别名与豁免清单（ADR 0186）：ADR 0151 的守卫按同名取交集、
+  ADR 0185 补了显式别名，但合起来仍是「不配对等于不守，且毫无声音」——契约 172 个「schema」、
+  `types.ts` 123 个 interface，同名 80、别名 1，剩下 91 与 42 个落在无人区。里面混着三类东西：
+  真该守却因命名不统一从未比过的（`SettlementView` ↔ `Settlement`、`PlanDetail` ↔ `Plan`、
+  `InvoiceDetailView` ↔ `InvoiceOverview`、`PageResult<T>` ↔ 12 个 `XxxPage`）、天然不该配的
+  （错误体、单值 schema、已由 ADR 0152 逐键守的请求体、已由 ADR 0159 守的 query），
+  以及看起来不该配其实是缺口的。同一轮查出解析器自己在骗人：`spec_schemas()` 原实现是
+  「全文件找 4 空格缩进的键」，把 `paths` 下的 get/post/put/delete 与 `components.securitySchemes` /
+  `parameters` / `responses` 里的定义（`ApiKeyAuth`、`ConsoleSession`、`CsrfHeader`、`PaymentId`、
+  `RefundId`、`BadRequest`、`Conflict`、`Forbidden`、`NotFound`、`Unauthorized`）都当成 schema 统计，
+  「契约共 172 个 schema」一直虚高 15，「未配对算术」跟着虚高。决策三条：① 解析器只认
+  `components.schemas`（顶层键重置、`components` 的二级键决定是否收集），修正后 172 → 157；
+  ② `ALIASES` 支持一对多，`PageResult` ↔ 12 个 `XxxPage`，要求**每个** schema 的字段集都与该
+  interface 相等——少登记一个 page 那个 page 立刻变未配对，比 12 条各自豁免强；③ 新增
+  `UNPAIRED_SCHEMAS` / `UNPAIRED_TS` 两张豁免表（按两侧分开），双向校验：未配对集合必须**恰好**
+  等于豁免键集合，少登记即红（「新加结构要么配对要么说明为什么不用配」）、多登记也红
+  （僵尸豁免会盖住真实缺失，同 ADR 0178 / 0182 的僵尸白名单）。铺开结果：别名 1 → 28 组 / 39 对、
+  豁免 38 + 15、参与比对字段 550 + 550 → **833 + 833**。配对一铺开立刻挖出两处真缺口，
+  都是**契约漏抄、后端与前端是对的**：① `InvoiceDetailView` 漏 `kind`——后端 `Invoice.kind` 是
+  `Objects.requireNonNull(kind, "账单类型不能为空")` 即永远非空，前端 `InvoiceOverview.kind: string`
+  也非可选，契约既没字段也没必填，外部按契约写的调用方永远分不清按期账单与升级补差账单
+  （ADR 0052 的资金流就靠它区分）→ 补进 properties 并加入 `required`，取
+  `x-enum-source: enum:InvoiceKind`；② `SubscriptionDetailView` 漏账期快照与待生效变更六个字段
+  （`periodUnit` / `periodLength` / `periodAnchorDay` 属 ADR 0049，`pendingPlanCode` /
+  `pendingAmountMinor` / `pendingEffectiveAt` 属 ADR 0051），后端 record 24 组件、前端
+  `SubscriptionOverview` 24 字段都在，契约只写 18——于是「控制台详情页展示待生效变更、
+  外部接入方按契约完全看不到这回事」→ 六个字段按同类快照 `SubscriptionDetail` 的写法补进
+  properties、**都不进 `required`**（后端全是包装类型或可空引用），`periodUnit` 按 ADR 0168
+  补 `x-enum-source: enum:PeriodUnit`。取舍：不按「字段集相等」自动配对——本轮正是靠它找出
+  39 对候选，但 `ConsoleDailyStats` 与 `ConsoleReconciliationDaily` 字段名**完全相同**
+  （`from` / `to` / `days`，区别只在 `days.items` 的类型），自动配必然误报，所以配对本身是人工
+  判断、每条写理由；不给请求体重建一套字段比对——用探针实测过：给 9 个 `*Input` 各加 `__probe`，
+  `check_console_request_fields` **9 次全红**且指向具体端点，给 6 个 `*Query` 各加探针，
+  `check_contract_query_params` **6 次全红**，豁免不是推断而是有证据；豁免按两侧分开是因为
+  一个 interface 可以对多个 schema（`PageResult`）、一个 schema 也可能只在前端内联使用
+  （`PaymentBrief`）。已知限制：不能发现「该配却写进豁免」（要看逐条理由是否站得住）、
+  只比字段名不比类型与嵌套形状、`PageResult.items` 的元素类型无人守。
+  八段反向验证全红（未登记 schema / 未登记 interface / 僵尸豁免 / 一对多漏登记 / 一对多某页多字段 /
+  两组配对撞车 / 删 `periodUnit` / 删 `kind`），另加一段假阳性回归（在 `components.responses`
+  下新增定义必须仍然绿且 schema 数保持 157）。
 - M137 退款形状三方一致：显式别名配对与后端视图登记表（ADR 0185）：退款这一条结构有三处独立手抄——
   契约 `components.schemas.Refund`（12 属性、8 必填，被 `RefundPage.items` 与 `PaymentDetail.refunds` 两处引用）、
   后端 `ConsoleViews.RefundRow`（12 组件，控制台退款表每行的真实来源）、前端 `types.ts` 的 `ConsoleRefund`
