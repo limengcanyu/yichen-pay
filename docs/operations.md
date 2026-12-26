@@ -937,6 +937,29 @@ ADR 0168 的 21 处 `contract` 里差异类型占 6 处，且后端只有一个 
 SQL 里的 `'MATCHED'` 字面量仍是字符串——数据库值无法引用 Java 枚举，这一段一致性由对账集成测试兜：
 枚举改名而 SQL 没跟，计数断言会直接红。
 
+## 差异工单状态机（ADR 0170）
+
+差异工单是「对账出问题后唯一的人工出口」。`OPEN → RESOLVED` 是单向的：`RESOLVED` 不回 `OPEN`，
+要重开只能新建工单（否则处理说明被覆盖，事后追责看不到原始判断）。
+
+```
+python3 scripts/check_state_machine_doc.py
+```
+
+`ReconTicketStatus` 带 `Map<…> ALLOWED` 白名单，因此自动进状态机文档的校验：`docs/state-machine.md`
+必须有「差异工单」一节、迁移表与 `ALLOWED` 双向相等、终态集合逐个相符。脚本侧 `SECTION_ENUM` 加
+`"差异工单": "ReconTicketStatus"`，`MIN_ENUMS` 6 → 7、`MIN_DOC_ROWS` 28 → 29。
+
+两处口径同步：
+
+- `BacklogMetrics.TICKET_STATUSES` 改为 `Arrays.stream(ReconTicketStatus.values()).map(Enum::name)` 派生——
+  以前是手抄 `List.of("OPEN", "RESOLVED")`，新增状态时指标会静默少一类；
+- `check_status_labels.py` 的 `TicketStatus` 域从 `BacklogMetrics` 的字面量改到枚举（字面量已不存在，
+  不改来源这条守卫会直接报「解析不到任何取值」）。
+
+批次状态（`BatchSummary.status` 恒为 `COMPLETED`）本期不建模：只有一个取值，建枚举只是常量加空迁移表，
+守不住任何东西；真值出现第二个（`RUNNING` / `FAILED`）再建。
+
 ## 定时任务清单（ADR 0163）
 
 20 个定时配置键全部列在这里：`application.yml` 里有定义、`@Scheduled` 占位符里的默认值与之一致、

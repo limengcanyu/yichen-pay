@@ -7,6 +7,16 @@
 
 ### 修复
 
+- M122 差异工单状态建成枚举并纳入状态机文档（ADR 0170）：`OPEN` / `RESOLVED` 在后端是两个散落的
+  字符串常量（`ReconciliationServiceImpl` 一份、`BacklogMetrics.TICKET_STATUSES` 手抄一份），契约里有
+  enum、状态机文档里根本没有这一节。`OPEN → RESOLVED` 的单向约束只体现在两处 `if (RESOLVED.equals(…))`
+  分支里，没有白名单承载，写一个「重开」路径不会有任何东西拦；监控口径另抄一份，新增状态时指标
+  静默少一类。新增 `core.reconciliation.ReconTicketStatus`（`OPEN → RESOLVED`、`RESOLVED` 终态，
+  带 `canTransitionTo` / `isTerminal`），服务删两个常量改枚举 `.name()`，`BacklogMetrics` 状态列表
+  改成枚举派生；`docs/state-machine.md` 加「差异工单」一节，`check_state_machine_doc` 的 `SECTION_ENUM`
+  加映射、`MIN_ENUMS` 6 → 7、`MIN_DOC_ROWS` 28 → 29；`check_status_labels` 的 `TicketStatus` 域从
+  `BacklogMetrics` 字面量改到枚举（否则守卫自己报「解析不到任何取值」）。批次状态 `COMPLETED`
+  只有一个取值，本期不建模。六段反向验证全红。
 - M121 差异类型收敛成枚举、契约子集必须写明理由（ADR 0169）：ADR 0168 的 21 处 `contract` 里差异类型
   占 6 处，后端只有一个 `private static final String MATCHED`，其余四值散在 `ReconciliationServiceImpl`
   的字面量与 `ConsoleQueryRepository` 的 `i.diff_type = '…'` 过滤条件里。这个口径同时被对账页、

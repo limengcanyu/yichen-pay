@@ -4,6 +4,7 @@ import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcReconciliati
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcReconciliationRepository.LocalRecord;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
+import io.github.rock.yichen.pay.core.reconciliation.ReconTicketStatus;
 import io.github.rock.yichen.pay.core.reconciliation.ReconciliationDiffType;
 import java.time.Clock;
 import java.time.Instant;
@@ -40,8 +41,6 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     private static final int RERUN_DETAIL_LIMIT = 200;
 
     private static final String CHANNEL_SUCCESS = "SUCCEEDED";
-    private static final String OPEN = "OPEN";
-    private static final String RESOLVED = "RESOLVED";
 
     private final JdbcReconciliationRepository repository;
     /** 按配置渠道选中的流水端口，对账期间不再切换。 */
@@ -97,7 +96,16 @@ public class ReconciliationServiceImpl implements ReconciliationService {
             long itemId = repository.insertItem(batch.id(), item, now);
             if (!ReconciliationDiffType.MATCHED.name().equals(item.diffType())) {
                 repository.insertTicket(new ReconTicket(
-                        newId("RT"), batch.id(), itemId, item.diffType(), OPEN, null, now, now, null, null));
+                        newId("RT"),
+                        batch.id(),
+                        itemId,
+                        item.diffType(),
+                        ReconTicketStatus.OPEN.name(),
+                        null,
+                        now,
+                        now,
+                        null,
+                        null));
             }
         }
         return batch;
@@ -144,7 +152,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     public ReconTicket resolveTicket(String ticketId, String remark, String operator) {
         ReconTicket ticket =
                 repository.findTicket(ticketId).orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
-        if (RESOLVED.equals(ticket.status())) {
+        if (ReconTicketStatus.RESOLVED.name().equals(ticket.status())) {
             return ticket;
         }
         repository.resolveTicket(ticketId, remark, operator, clock.instant());
@@ -171,7 +179,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
             ReconTicket ticket = found.get(id);
             if (ticket == null) {
                 missing.add(id);
-            } else if (RESOLVED.equals(ticket.status())) {
+            } else if (ReconTicketStatus.RESOLVED.name().equals(ticket.status())) {
                 skipped.add(id);
             } else {
                 repository.resolveTicket(id, remark, operator, now);

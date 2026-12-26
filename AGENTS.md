@@ -157,6 +157,7 @@
 | M119 | 前端字面量联合与契约字段 enum 双向一致 | ✅ 已完成（M119 ADR 0167） |
 | M120 | 契约枚举必须溯源到取值域（`x-enum-source`） | ✅ 已完成（M120 ADR 0168） |
 | M121 | 差异类型收敛成枚举、契约子集必须写明理由 | ✅ 已完成（M121 ADR 0169） |
+| M122 | 差异工单状态建成枚举并纳入状态机文档 | ✅ 已完成（M122 ADR 0170） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1035,6 +1036,29 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M122 差异工单状态建成枚举并纳入状态机文档（ADR 0170）：工单是「对账出问题后唯一的人工出口」，
+  `OPEN` / `RESOLVED` 在后端是两个散落的字符串常量（`ReconciliationServiceImpl` 的
+  `private static final String OPEN` / `RESOLVED`，外加 `BacklogMetrics.TICKET_STATUSES` 手抄一份
+  `List.of("OPEN", "RESOLVED")`），契约里有 `enum: [OPEN, RESOLVED]`，**状态机文档里根本没有这一节**。
+  三处静默后果：① `OPEN → RESOLVED` 是单向的（ADR 0073 批量处理时已解决算 `skipped`），但只体现在
+  两处 `if (RESOLVED.equals(ticket.status()))` 分支，没有白名单承载——写一个「重开」路径不会有任何东西拦；
+  ② `check_state_machine_doc` 只认带 `Map<X, Set<X>> ALLOWED` 的 core 枚举，没枚举等于「哪些迁移合法」
+  在文档、白名单、测试三处都不存在；③ 监控口径另抄一份，新增状态时指标静默少一类而告警阈值看不出少。
+  做法：新增 `core.reconciliation.ReconTicketStatus`（`OPEN → RESOLVED`、`RESOLVED` 终态，带
+  `canTransitionTo` / `isTerminal`，与 `PaymentStatus` 同形），服务删两个常量改枚举 `.name()`，
+  `BacklogMetrics.TICKET_STATUSES` 改成 `Arrays.stream(ReconTicketStatus.values()).map(Enum::name).toList()`
+  （新增状态自动进指标）；`ReconTicket.status` 仍是 String（JSON 与表列都是字符串，同 ADR 0169 取舍）；
+  `docs/state-machine.md` 加「差异工单」一节（一行迁移 + 终态 + 「`RESOLVED` 不回 `OPEN`，要重开只能新建
+  工单——否则处理说明被覆盖」），`check_state_machine_doc.py` 的 `SECTION_ENUM` 加
+  `"差异工单": "ReconTicketStatus"`、`MIN_ENUMS` 6 → 7、`MIN_DOC_ROWS` 28 → 29（实测终态：8 个白名单域、
+  37 条迁移双向相等、文档 9 节 38 行）；`check_status_labels.py` 的 `TicketStatus` 域从 `BacklogMetrics`
+  字面量改到枚举——状态列表改成枚举派生后那个域再也抓不到字面量，不改来源脚本直接报「解析不到任何取值」
+  （M121 已踩过一次同类坑）。**批次状态这次不建模**：`BatchSummary.status` 恒为 `COMPLETED`，只有一个取值，
+  建枚举等于一个常量加一张空迁移表，既证明不了迁移约束也守不住东西；真要防的是「批次没跑完就落库」，
+  那是事务边界问题不是状态机，等出现 `RUNNING` / `FAILED` 再建，写进已知限制。六段反向验证各自独立全红
+  （ALLOWED 加 `RESOLVED → OPEN`、文档写不存在的 `OPEN → IGNORED`、`SECTION_ENUM` 删映射、文档终态写成
+  `OPEN`、`MIN_ENUMS` 抬到 9、`TicketStatus` 域回退到已无字面量的文件）；新增 `ReconTicketStatusTest` 4 例
+  （值集合等于列口径、`OPEN` 只到 `RESOLVED` 且不回退不原地、终态、`name()` 稳定）；core 单测 109 → 113。
 - M121 差异类型收敛成枚举、契约子集必须写明理由（ADR 0169）：ADR 0168 的 21 处 `contract` 里差异类型占
   6 处（`ReconItem.diffType`、`ReconTicket.diffType`、`ReconTicketRow.diffType`、
   `SettlementBlockerView.diffTypes`、`RerunDiffChange.fromDiffType` / `toDiffType`），是最大一块人工承诺。

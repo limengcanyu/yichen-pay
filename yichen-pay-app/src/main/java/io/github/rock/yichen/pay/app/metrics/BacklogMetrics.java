@@ -3,11 +3,13 @@ package io.github.rock.yichen.pay.app.metrics;
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcReconciliationRepository;
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcRefundOrderRepository;
 import io.github.rock.yichen.pay.core.payment.RefundStatus;
+import io.github.rock.yichen.pay.core.reconciliation.ReconTicketStatus;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -22,7 +24,9 @@ import org.springframework.stereotype.Component;
 public class BacklogMetrics {
 
     private static final Logger log = LoggerFactory.getLogger(BacklogMetrics.class);
-    private static final List<String> TICKET_STATUSES = List.of("OPEN", "RESOLVED");
+    /** 工单状态与 {@link ReconTicketStatus} 同源：新增状态自动进指标，不再手抄一份（ADR 0170）。 */
+    private static final List<String> TICKET_STATUSES =
+            Arrays.stream(ReconTicketStatus.values()).map(Enum::name).toList();
 
     private final JdbcRefundOrderRepository refunds;
     private final JdbcReconciliationRepository reconciliation;
@@ -113,7 +117,7 @@ public class BacklogMetrics {
 
     private double oldestOpenTicketSeconds() {
         try {
-            return ageSeconds(reconciliation.oldestTicketCreatedAt("OPEN"));
+            return ageSeconds(reconciliation.oldestTicketCreatedAt(ReconTicketStatus.OPEN.name()));
         } catch (RuntimeException ex) {
             log.debug("查询最老 OPEN 对账工单失败", ex);
             return 0;

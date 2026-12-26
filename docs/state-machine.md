@@ -147,6 +147,18 @@ M42-1 起 `TRIALING → PAST_DUE` 有了自动触发者：`TrialExpiryJob` 每�
 终态：`RETIRED`。同一套餐同时只允许一个 `ACTIVE`（部分唯一索引 `uk_plan_price_active` 兜底）；
 退役不退钱也不改存量订阅，订阅金额仍是创建时的快照，续费出账不读最新价目（ADR 0046）。
 
+## 差异工单（M53 生成 / M54 处置 / M122 建模）
+
+| 当前状态 | 目标状态 | 触发 |
+|---|---|---|
+| `OPEN` | `RESOLVED` | 运营核销并留下处理说明（`POST …/reconciliation/tickets/{id}/resolve`，ADR 0073；批量处理时已解决的算 `skipped`） |
+
+终态：`RESOLVED`。
+
+`RESOLVED` 不回 `OPEN`：工单是「这次差异的处置记录」，要重开只能新建工单——否则处理说明会被覆盖，
+事后追责看不到原始判断。状态列表与 `BacklogMetrics` 的指标标签同源 `ReconTicketStatus`，
+新增状态自动进指标（ADR 0170）。
+
 ## 迁移规则
 
 1. 未列入白名单的迁移一律抛 `IllegalStateTransitionException`

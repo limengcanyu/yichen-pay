@@ -48,7 +48,8 @@ DOMAINS = [
     {"name": "SettlementStatus", "source": f"{CORE}/settlement/SettlementStatus.java", "rule": "enum"},
     # 字符串常量域：状态没有建成枚举，只能从字面量溯源
     {"name": "OutboxStatus", "source": f"{APP}/metrics/PayMetrics.java", "rule": "literals"},
-    {"name": "TicketStatus", "source": f"{APP}/metrics/BacklogMetrics.java", "rule": "literals"},
+    # ADR 0170：工单状态已收敛成 core 枚举，BacklogMetrics 的状态列表改为枚举派生，不再有字面量可溯源
+    {"name": "TicketStatus", "source": f"{CORE}/reconciliation/ReconTicketStatus.java", "rule": "enum"},
     {
         "name": "MerchantStatus",
         "source": f"{APP}/console/ConsoleMerchantController.java",

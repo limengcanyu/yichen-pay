@@ -39,6 +39,7 @@ SECTION_ENUM = {
     "套餐": "PlanStatus",
     "价目版本": "PlanPriceStatus",
     "结算单": "SettlementStatus",
+    "差异工单": "ReconTicketStatus",
 }
 
 # 单条迁移的聚合，没有 ALLOWED 表（`PaymentMethod.revoke()` 里判断，PaymentMethodTest 覆盖）。
@@ -51,10 +52,10 @@ HEADING = re.compile(r"^## (.+)$")
 ROW = re.compile(r"^\|\s*`(\w+)`\s*\|\s*`(\w+)`\s*\|")
 TERMINAL = re.compile(r"^终态：([^。]*)")
 
-# 解析下限：真实值 7 个带 ALLOWED 的枚举、文档 8 节共 33 行迁移。取下限留一点余量，
+# 解析下限：真实值 8 个带 ALLOWED 的枚举、文档 9 节共 38 行迁移（M122 加差异工单）。取下限留一点余量，
 # 但不能低于「少解析掉一个文件」的程度，否则整类缺口会被当成「解析没咬住」放过（M114 教训）。
-MIN_ENUMS = 6
-MIN_DOC_ROWS = 28
+MIN_ENUMS = 7
+MIN_DOC_ROWS = 29
 
 
 def split_top_level(text: str) -> list[str]:
