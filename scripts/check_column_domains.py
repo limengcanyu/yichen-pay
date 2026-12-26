@@ -18,11 +18,15 @@ M126（ADR 0174）只守了 `status` 一列。但迁移里以 `CHECK (col IN (..
 1. R1 定义侧：按 Flyway 版本顺序解析每个 (表, 列) 的**有效域**（CREATE 内联 CHECK、ALTER ADD
    覆盖、ALTER DROP 按约束名反查清空、可空列的 `col IS NULL OR col IN (...)`）。有后端枚举的
    要求域与枚举常量双向相等；无枚举的进 NO_ENUM 白名单并写明理由；
-2. R1b 缺约束侧：有枚举列但没有任何 CHECK 的表必须进 NO_CHECK 白名单（理由要写「为什么允许裸列」），
-   防止新表加列不写约束；
+2. R1b 缺约束侧：有枚举列但没有任何 CHECK 的表必须进 NO_CHECK 白名单，防止新表加列不写约束；
+   白名单的值必须是 `domain:<域名>` 或 `free:<理由>`（R6），只写一句自由文本不算数；
 3. R2 引用侧：主代码里 `alias.col = 'X'` 与 `alias.col IN (...)` 的每个取值必须落在该 (表, 列)
    的域内。别名解析不出即报错，不静默跳过（ADR 0165）；无法静态解析的三类边界（CTE 名、派生表
    别名、自由取值列）必须逐条登记，登记条目必须命中。
+4. R6 白名单↔域闭环（ADR 0178）：NO_ENUM / NO_CHECK 的 `domain:` 必须指向存在、且绑定同一列的
+   状态域（有 CHECK 时集合还要相等）；写成 `free:` 而该列其实有域承载的，说明域存在却没接上；
+   反过来，状态域绑定的列必须被列守卫看见——域读了 CHECK、列守卫却说这列允许裸列，就是两边
+   各说各话。
 
 退出码：0 全部通过；1 有缺口；2 脚本自身解析不出预期结构（守卫）。
 """
@@ -37,6 +41,9 @@ REPO = Path(__file__).resolve().parents[1]
 MIGRATION_DIR = REPO / "yichen-pay-app/src/main/resources/db/migration"
 APP_MAIN = REPO / "yichen-pay-app/src/main/java"
 CORE_MAIN = REPO / "yichen-pay-core/src/main/java"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_status_labels as status_labels  # noqa: E402  域表的单一来源（ADR 0178）
 
 # 关注列：凡在建表/改表里以 `CHECK (col IN (...))` 上锁的枚举列。新增带 IN 约束的列必须加进来，
 # 否则 R1 看不到它，也就不会要求它与枚举对齐。
@@ -94,31 +101,33 @@ ENUM_BY_COLUMN = {
     ("recon_diff_ticket", "diff_type"): "ReconciliationDiffType",
 }
 
-# 有 CHECK 值域但没有后端枚举的 (表, 列)。理由必须写清「为什么不建枚举」，不是「懒得建」。
+# 有 CHECK 值域但没有后端枚举的 (表, 列)。值必须以两种前缀之一开头（ADR 0178）：
+#   domain:Xxx —— 这一列的值域由 check_status_labels 的 Xxx 域承载，域必须绑定同一列、集合相等；
+#   free:理由  —— 真的没有域承载，理由要写清「为什么不必建」，且一旦有人给这列建域，本行必须改 domain。
+# 自由文本已经不算数：只写一句理由就放行的白名单，会把「校验」换成「一句话」（同 ADR 0177 的 contract）。
 NO_ENUM = {
-    ("app_user", "role"): "PLATFORM_ADMIN/MERCHANT_USER 是 Spring Security 的角色字符串，"
-    "鉴权按前缀判断，没有聚合会做迁移",
-    ("manual_review", "conclusion"): "四个结论以 ManualReviewConclusions 常量类的字符串常量出现，"
-    "不是枚举；常量类已被 check_status_labels 的 advisory 域引用",
-    ("manual_review", "target_type"): "PAYMENT/REFUND 只用于区分人工结案对象，"
-    "与 audit_log.target_type 同名但语义完全不同（这里是单据类型，那里是资源名）",
-    ("settlement_month_statement_item", "direction"): "SETTLE/REVERSE 是月报行方向的投影，"
+    ("app_user", "role"): "domain:UserRole",
+    ("manual_review", "conclusion"): "domain:ManualReviewConclusion",
+    ("manual_review", "target_type"): "domain:ManualReviewTargetType",
+    ("settlement_month_statement_item", "direction"): "free:SETTLE/REVERSE 是月报行方向的投影，"
     "由 SettlementMonthlyQuery 的 union 直接产出，不落聚合、不建模迁移",
-    ("settlement_statement", "batch_status"): "CONFIRMED/SETTLED/REVERSED 由结算批次状态抄写，"
-    "MonthStatementStatus 只是前端标签域的 literals，后端没有对应枚举",
-    ("settlement_month_statement_item", "batch_status"): "值域是结算批次状态的运行时子集"
+    ("settlement_statement", "batch_status"): "free:CONFIRMED/SETTLED/REVERSED 由结算批次状态抄写，"
+    "MonthDriftStatus 之类是漂移结论而非本列值域，后端没有独立枚举",
+    ("settlement_month_statement_item", "batch_status"): "free:值域是结算批次状态的运行时子集"
     "（月报只取 settled_at / reversed_at 落在当月内的批次，因此只会是 SETTLED/REVERSED），"
     "与 settlement_statement.batch_status 的三值域不同，没有共享枚举可对齐",
-    ("recon_batch", "status"): "COMPLETED/FAILED 只由 ReconciliationService 收尾时写入，无聚合与状态迁移",
-    ("outbox_event", "status"): "PENDING/SENDING/SENT/DEAD 以字符串常量散在投递器与仓储里，四态无迁移表",
-    ("merchant", "status"): "ACTIVE/SUSPENDED 在控制台控制器里以字面量出现，停用/恢复不建模迁移",
-    ("merchant_api_key", "status"): "ACTIVE/REVOKED 与支付方式同形但语义独立（密钥生命周期），未建枚举",
+    ("recon_batch", "status"): "domain:ReconBatchStatus",
+    ("outbox_event", "status"): "domain:OutboxStatus",
+    ("merchant", "status"): "domain:MerchantStatus",
+    ("merchant_api_key", "status"): "free:ACTIVE/REVOKED 与支付方式同形但语义独立（密钥生命周期），未建枚举",
 }
 
 # 有枚举列但没有任何 CHECK 约束的 (表, 列)。允许裸列的唯一情形是「值不是本地产生的」。
+# 值同样必须以 domain: 或 free: 开头；domain: 时域必须真的绑定这一列（没有 CHECK 时域就是唯一来源）。
 NO_CHECK: dict[tuple[str, str], str] = {
-    ("channel_statement", "status"): "状态原样来自渠道账单（Stripe 的 charge/refund 口径），"
+    ("channel_statement", "status"): "free:状态原样来自渠道账单（Stripe 的 charge/refund 口径），"
     "本地只落库与比对入账，不做迁移，也就不该用 CHECK 把渠道的新状态挡在门外",
+    ("outbox_event", "aggregate_type"): "domain:OutboxAggregateType",
 }
 
 # 自由取值列：列名像枚举，但取值域由别的机制守，或本身就是开放的资源名。
@@ -171,6 +180,7 @@ hit_exemptions: set[tuple[str, str, str, str]] = set()
 hit_unresolved: set[tuple[str, str, str]] = set()
 # 防空真下限：解析到的域太少、字面量太少、枚举太少，都说明脚本读错了结构而不是仓库变干净了
 MIN_DOMAINS = 22
+MIN_DOMAIN_BOUND = 7
 MIN_ENUM_DOMAINS = 14
 MIN_LITERALS = 150
 MIN_ENUM_TYPES = 8
@@ -181,6 +191,19 @@ CREATE_TABLE = re.compile(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-
 COLUMN_DEF = re.compile(rf"\b({COLUMN_ALT})\s+VARCHAR", re.I)
 ALTER_ADD_COLUMN = re.compile(
     rf"ALTER\s+TABLE\s+([a-z_][a-z0-9_]*)\s+ADD\s+(?:COLUMN\s+)?({COLUMN_ALT})\s+VARCHAR", re.I
+)
+# 迁移里任意类型的列（不限于关注列）：R6 判「域绑定的列是否真存在」要用全列，
+# 用 has_column 会把域自己新增的列判成「不存在」（ADR 0178）。
+# 注意 statements() 会把整条语句压成一行，所以不能用行首锚点，必须按顶层逗号切段后逐段匹配。
+COLUMN_HEAD = re.compile(
+    r"\s*([a-z_][a-z0-9_]*)\s+"
+    r"(?:VARCHAR|TEXT|CHAR|INT|INTEGER|BIGINT|SMALLINT|NUMERIC|BOOLEAN|TIMESTAMPTZ|DATE|JSONB)\b",
+    re.I,
+)
+ALTER_ANY_COLUMN = re.compile(
+    r"ALTER\s+TABLE\s+([a-z_][a-z0-9_]*)\s+ADD\s+(?:COLUMN\s+)?([a-z_][a-z0-9_]*)\s+"
+    r"(?:VARCHAR|TEXT|CHAR|INT|INTEGER|BIGINT|SMALLINT|NUMERIC|BOOLEAN|TIMESTAMPTZ|DATE|JSONB)\b",
+    re.I,
 )
 # 内联/独立 CHECK：`CHECK (col IN (...))` 与可空列的 `CHECK (col IS NULL OR col IN (...))`
 CHECK_IN = re.compile(rf"CHECK\s*\(\s*(\w+)\s+IN\s*\(", re.I)
@@ -591,6 +614,46 @@ def check_references(
     return total, unresolved, exempted
 
 
+def split_top_level(body: str) -> list[str]:
+    """按顶层逗号切段（括号里的逗号不切），用于从建表体里逐段取列名。"""
+    parts: list[str] = []
+    depth, start = 0, 0
+    for i, ch in enumerate(body):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                parts.append(body[start:i])
+                return parts
+        elif ch == "," and depth == 0:
+            parts.append(body[start:i])
+            start = i + 1
+    parts.append(body[start:])
+    return parts
+
+
+def all_columns() -> set[tuple[str, str]]:
+    """迁移里真实存在的全部 (表, 列)，不限关注列。
+
+    `has_column` 只收 `CHECK_COLUMNS` / `ENUM_BY_COLUMN` 里登记过的列名，用它判
+    「域绑定的列是否存在」会把域自己声明的新列判成不存在（ADR 0178 踩到的坑）。
+    """
+    cols: set[tuple[str, str]] = set()
+    for path in migration_files():
+        for stmt in statements(path.read_text(encoding="utf-8")):
+            created = CREATE_TABLE.search(stmt)
+            if created:
+                table = created.group(1).lower()
+                for seg in split_top_level(stmt[created.end() :]):
+                    m = COLUMN_HEAD.match(seg)
+                    if m:
+                        cols.add((table, m.group(1).lower()))
+            for m in ALTER_ANY_COLUMN.finditer(stmt):
+                cols.add((m.group(1).lower(), m.group(2).lower()))
+    return cols
+
+
 def main() -> int:
     domains, has_column = parse_check_domains()
     enums = parse_enums()
@@ -648,17 +711,83 @@ def main() -> int:
             f"表 {key[0]}.{key[1]} 有列定义但没有任何 CHECK 值域约束；"
             "请补 ck_ 约束，或在 NO_CHECK 写明为什么允许裸列"
         )
+    exists = all_columns()
     for key in sorted(NO_CHECK):
-        if key not in has_column:
+        if key not in exists:
             fail(f"NO_CHECK 白名单里的 {key[0]}.{key[1]} 在迁移里找不到这一列，豁免已失效，请删掉这一行")
 
     for key in sorted(FREE_DOMAIN):
-        if key not in has_column:
+        if key not in exists:
             fail(f"FREE_DOMAIN 登记里的 {key[0]}.{key[1]} 在迁移里找不到这一列，登记已失效，请删掉这一行")
         if key in domains:
             fail(f"{key[0]}.{key[1]} 已有 CHECK 值域，不该再登记为自由取值列")
 
     total, unresolved, exempted = check_references(domains, enums)
+
+    # R6 白名单必须写明取值域来源（ADR 0178）：自由文本只是「一句话」，不构成校验
+    status_domains, _coverage, domain_errors = status_labels.load_domains()
+    for e in domain_errors:
+        fail(f"状态域加载失败：{e}")
+    bound = status_labels.domain_columns()
+    column_to_domain = {col: name for name, col in bound.items()}
+    domain_bound = 0
+    for book, name in ((NO_ENUM, "NO_ENUM"), (NO_CHECK, "NO_CHECK")):
+        for key in sorted(book):
+            note = book[key]
+            table, column = key
+            if not note.startswith(("domain:", "free:")):
+                fail(
+                    f"{name} 里 {table}.{column} 的理由没有写取值域来源：必须以 domain:<域名> 或 free:<理由> 开头"
+                )
+                continue
+            kind, _, target = note.partition(":")
+            if kind == "domain":
+                domain_bound += 1
+                if target not in status_domains:
+                    fail(f"{name} 里 {table}.{column} 指向的状态域 {target} 不存在")
+                    continue
+                if bound.get(target) != (table, column):
+                    where = bound.get(target)
+                    got = f"{where[0]}.{where[1]}" if where else "没有绑定任何列"
+                    fail(
+                        f"{name} 里 {table}.{column} 指向状态域 {target}，但该域绑定的是 {got}；"
+                        "域与列必须一一对应（ADR 0178）"
+                    )
+                    continue
+                if key in domains and domains[key] != status_domains[target]:
+                    missing = sorted(domains[key] - status_domains[target])
+                    extra = sorted(status_domains[target] - domains[key])
+                    fail(
+                        f"{table}.{column} 的 CHECK 与状态域 {target} 不一致："
+                        f"CHECK 多 {extra}、域多 {missing}"
+                    )
+                continue
+            # free: 只有「这一列真的没有域承载」才成立，否则说明域存在却没接上
+            owner = column_to_domain.get((table, column))
+            if owner:
+                fail(
+                    f"{name} 里 {table}.{column} 写成 free，但状态域 {owner} 已经绑定了这一列："
+                    f"应改成 domain:{owner}（ADR 0178）"
+                )
+
+    # 域的列绑定必须被列守卫看得见：域读了 CHECK，列守卫却说这列允许裸列，两边各说各话
+    for name, (table, column) in sorted(bound.items()):
+        if (table, column) in domains or (table, column) in exists:
+            continue
+        fail(
+            f"状态域 {name} 绑定 {table}.{column}，但迁移里找不到这一列；"
+            "绑定必须指向真实列（ADR 0178）"
+        )
+    visible = set(domains) | set(ENUM_BY_COLUMN) | set(NO_ENUM) | set(NO_CHECK) | set(FREE_DOMAIN)
+    for name, key in sorted(bound.items()):
+        if key not in visible:
+            fail(
+                f"状态域 {name} 绑定 {key[0]}.{key[1]}，但列守卫完全看不到这一列"
+                f"（不在 VALUES / ENUM_BY_COLUMN / NO_ENUM / NO_CHECK / FREE_DOMAIN 任何一本里）："
+                "域守着它，列守卫却不认它（ADR 0178）"
+            )
+    if domain_bound < MIN_DOMAIN_BOUND:
+        fail(f"只有 {domain_bound} 处白名单指向状态域，低于守卫下限 {MIN_DOMAIN_BOUND}")
 
     if total < MIN_LITERALS:
         print(f"[FAIL] 只解析出 {total} 处枚举列字面量，少于 {MIN_LITERALS}，脚本读错了结构")
@@ -674,6 +803,7 @@ def main() -> int:
         f"[OK] {len(domains)} 组 (表, 列) 有 CHECK 值域：{matched} 组与后端枚举相等"
         f"（{len(ENUM_BY_COLUMN)} 条映射），{len(NO_ENUM)} 组无枚举进白名单，"
         f"{len(NO_CHECK)} 列允许裸列、{len(FREE_DOMAIN)} 列自由取值，白名单全部命中；"
+        f"其中 {domain_bound} 处白名单指向状态域、{len(bound)} 个状态域绑定到真实列且被列守卫看见；"
         f"主代码 {total} 处枚举列字面量全部落在所属列的有效域内"
         f"（{exempted} 处拼接片段与 CTE/派生表别名按登记核对，未解析 {unresolved} 处）"
     )

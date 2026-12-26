@@ -165,6 +165,7 @@
 | M127 | 枚举列的值域从 `status` 扩到全部带 CHECK 的列 | ✅ 已完成（M127 ADR 0175） |
 | M128 | 字面量状态域的取值必须显式声明、扫描降级为存在性反证 | ✅ 已完成（M128 ADR 0176） |
 | M129 | 契约枚举溯源到状态域、白名单不得是伪装的自定义 | ✅ 已完成（M129 ADR 0177） |
+| M130 | 白名单必须给出取值域来源、域绑定的列必须被列守卫看见 | ✅ 已完成（M130 ADR 0178） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1043,6 +1044,34 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M130 白名单必须给出取值域来源、域绑定的列必须被列守卫看见（ADR 0178）：M129 清掉
+  `check_enum_sources` 的自由文本白名单后，同一形状的问题在 `check_column_domains` 还剩三处，
+  且三处互相看不见：① `NO_ENUM` / `NO_CHECK` 的准入条件只是「(表, 列) 在迁移里存在」，值是一句话，
+  「有 CHECK 没枚举」与「有枚举没 CHECK」都靠人话通过；② M129 新建的 6 个读建表 CHECK 的状态域
+  （`UserRole` / `ManualReviewConclusion` / `ManualReviewTargetType` / `OutboxStatus` / `MerchantStatus` /
+  `ReconBatchStatus`）读的正是列守卫守的那几列，两边集合必然相等却无一处比对，域的 `check:` 写错列名
+  会读到另一列 CHECK 照样通过；③ 域能声明列守卫根本不认识的列——`OutboxAggregateType` 绑定
+  `outbox_event.aggregate_type`，该列既不在 `CHECK_COLUMNS` 也不在 `ENUM_BY_COLUMN`，域守着它、
+  列守卫看不见它；而 `has_column` 只收关注列，用它判存在性会先报「迁移里找不到这一列」的假错、
+  把真错盖住。决策：① 两本白名单的值必须是 `domain:<域名>`（域存在、绑定同一列、有 CHECK 时集合
+  相等）或 `free:<理由>`（并反查该列确实没有域绑定，否则说明域存在却没接上，同 ADR 0177 的 R5）；
+  `NO_ENUM` 10 条里 6 条改 domain、4 条保留 free，`NO_CHECK` 1 条 free 加新增 1 条 domain，
+  合计 7 处指向域，新增 `MIN_DOMAIN_BOUND = 7`；② 域绑定的列必须真实存在、且必须出现在列守卫的
+  某本登记（`domains` / `ENUM_BY_COLUMN` / `NO_ENUM` / `NO_CHECK` / `FREE_DOMAIN`）里，否则报
+  「域守着它，列守卫却不认它」；③ `check_status_labels` 新增 `domain_columns()` 与 `explicit` 域的
+  `column` 字段（`OutboxAggregateType` 绑 `outbox_event.aggregate_type`）；④ 新增全列解析
+  `all_columns()`，把「列不存在」与「列没人认」分开报——踩到 `statements()` 会把整条语句压成一行的坑，
+  列名不能用行首锚点，必须按顶层逗号切段（`split_top_level`）。
+  七段反向验证全红且各自独立（裸自由文本 / 指向不存在的域 / 域绑定到别的列 / 有域承载写成 free /
+  绑定到不存在的列 / 列不在任何白名单里 / domain 数低于下限）。
+  **踩到的坑（重要）**：沙箱设了 `sys.pycache_prefix = …/sandbox_runtime/.cache/python/pyc-cache`，
+  `.pyc` 不在 `__pycache__` 里而在那里；反向验证「改坏 → 跑一轮生成 pyc → 恢复文件」两次写入落在
+  同一秒且 size 相同，Python 判为同一版本继续用旧 pyc，表现为「已经改回去了却还在报 `aggregate_kind`」。
+  排查顺序错了两步（先怀疑模块重名、再怀疑 DOMAINS 重复条目），最后靠
+  `python3 -c "import sys; print(sys.pycache_prefix)"` 定位。此后反向验证脚本每段前后清 pyc 并以
+  `PYTHONDONTWRITEBYTECODE=1` 运行。
+  已知限制：`free:` 只能反查有无域绑定、不能判理由质量；`all_columns()` 只认常见类型关键字（漏解析
+  的方向是会红，不是静默通过）；`AgingBucket` 等查询投影/计算结论类域不落列、不在闭环内。
 - M129 契约枚举溯源到状态域、白名单不得是伪装的自定义（ADR 0177）：`x-enum-source: contract` 的
   语义是「这里没人守，只靠一句人话说明」，而 `check_enum_sources` 只做「`REASONS` 有条目就不报」的
   单向检查，谁都能补一条看起来合理的理由把违规洗成合规。M128 落地后逐条复核 12 条白名单，发现

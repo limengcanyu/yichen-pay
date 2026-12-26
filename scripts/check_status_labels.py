@@ -137,6 +137,7 @@ DOMAINS = [
         "该列没有建表 CHECK；与人工结案对象类型同值不同义，必须两个域（ADR 0177）",
         "source": f"{APP}/PaymentApplicationServiceImpl.java",
         "coverage": "advisory",
+        "column": ("outbox_event", "aggregate_type"),
     },
     # ADR 0169：差异类型已收敛成 core 枚举，不再从 ReconciliationServiceImpl 的字面量溯源
     {"name": "DiffType", "source": f"{CORE}/reconciliation/ReconciliationDiffType.java", "rule": "enum", "coverage": "advisory"},
@@ -276,6 +277,22 @@ def load_domains() -> tuple[dict[str, set[str]], dict[str, str], list[str]]:
         domains[name] = values
         coverage[name] = spec.get("coverage", "required")
     return domains, coverage, errors
+
+
+def domain_columns() -> dict[str, tuple[str, str]]:
+    """域绑定到的表列：`check` 域读哪一列 CHECK，显式域用 `column` 主动声明。
+
+    只有真落在某一列上的域才有绑定。查询投影（`AgingBucket`）、计算结论
+    （`MonthCoverageStatus`）、批量结果（`MonthBatchOutcome`）不绑列，不在这里出现。
+    绑定必须与 `check_column_domains` 的列守卫互相看得见（ADR 0178）。
+    """
+    bound: dict[str, tuple[str, str]] = {}
+    for spec in DOMAINS:
+        if spec["rule"] == "check":
+            bound[spec["name"]] = tuple(spec["check"])
+        elif spec["rule"] == "explicit" and "column" in spec:
+            bound[spec["name"]] = tuple(spec["column"])
+    return bound
 
 
 def block_keys(text: str, start: int) -> set[str]:

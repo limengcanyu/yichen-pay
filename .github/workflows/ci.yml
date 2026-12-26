@@ -132,6 +132,7 @@ jobs:
       - name: 校验 ADR 索引与文件双向一致
         run: python3 scripts/check_adr_index.py
       # 建表 CHECK、后端枚举、SQL 字面量是同一取值域的三份口径；status 之外还有 9 个枚举列（ADR 0175）
+      # 白名单只写一句理由不算数：NO_ENUM / NO_CHECK 必须指向状态域或明确自由，域绑定的列必须被这里看见（ADR 0178）
       - name: 校验枚举列值域：CHECK ↔ 枚举 ↔ SQL 字面量
         run: python3 scripts/check_column_domains.py
       - name: 安装依赖
