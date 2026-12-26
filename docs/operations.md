@@ -777,6 +777,54 @@ python3 scripts/check_release_coordinates.py
 
 排障：发布后发现镜像拉不到 / Release 资产 404，先跑这个脚本，再核对 GitHub 上仓库的实际全名。
 
+## 定时任务清单（ADR 0163）
+
+20 个定时配置键全部列在这里：`application.yml` 里有定义、`@Scheduled` 占位符里的默认值与之一致、
+本节也给了记录。三处任何一处漏写或写岔都由脚本挡住：
+
+```
+python3 scripts/check_timing_config.py
+```
+
+为什么需要这道门禁：ADR 0143 只守「yml → 代码」，ADR 0144 只守**没写默认值**的占位符，
+`${yichen.billing.charge-cron:0 5 * * * *}` 两边都放过——首跑就抓到 7 个键在 yml 里完全没定义，
+运维想改扣款频率得去读 Java 源码猜环境变量名；11 个键在本节没有任何记录。
+
+| 任务 | 配置键 | 默认值 | 说明 |
+|---|---|---|---|
+| 悬置支付单回查 | `yichen.payment.recover.cron` | `0 20 */2 * * ?` | 每两小时第 20 分，结果未知的支付单重放或只读回查（ADR 0036 / 0115） |
+| 悬置回查时区 | `yichen.payment.zone` | `Asia/Shanghai` | 上面那个 cron 的时区 |
+| 账本一致性巡检 | `yichen.ledger.integrity.cron` | `0 40 4 * * ?` | 每天 04:40，受 `yichen.ledger.integrity.enabled` 控制（默认关） |
+| 审计日志保留 | `yichen.audit.retention.cron` | `0 30 3 * * ?` | 每天 03:30 分批删除超期审计日志（ADR 0026） |
+| 订阅计费推进 | `yichen.billing.cron` | `0 30 2 * * ?` | 每天 02:30 推进到期账期并出账（ADR 0031），受 `scheduler-enabled` 控制 |
+| 账单逾期检查 | `yichen.billing.overdue-cron` | `0 0 3 * * ?` | 每天 03:00 把到期未付账单的订阅置 `PAST_DUE`（ADR 0032） |
+| 自动扣款 | `yichen.billing.charge-cron` | `0 5 * * * *` | 每小时第 5 分扣到期账单（ADR 0033），失败按阶梯重试 |
+| 未知扣款收口 | `yichen.billing.charge-resolve-cron` | `0 */10 * * * *` | 每 10 分钟处理「结果未知」的扣款（ADR 0035） |
+| 逾期宽限收口 | `yichen.billing.past-due.cron` | `0 30 4 * * ?` | 每天 04:30 取消逾宽限期仍未付的订阅（ADR 0039） |
+| 试用到期收口 | `yichen.billing.trial-expiry-cron` | `0 15 * * * *` | 每小时第 15 分处理试用到期（ADR 0050） |
+| 计费任务时区 | `yichen.billing.zone` | `Asia/Shanghai` | 上面五个 billing cron 共用的时区 |
+| 日终对账 | `yichen.reconciliation.cron` | `0 30 1 * * ?` | 每天 01:30 对前一业务日对账（ADR 0002），受 `scheduler-enabled` 控制 |
+| 退款卡单重放 | `yichen.refund.recovery-interval-ms` | `60000` | 每 60 秒重放 `PROCESSING` 超时的退款单（ADR 0003） |
+| 退款重放首次延迟 | `yichen.refund.recovery-initial-delay-ms` | `60000` | 启动后 60 秒才开始第一轮 |
+| Outbox 投递 | `yichen.webhook.poll-interval-ms` | `2000` | 每 2 秒投递一批待发事件（ADR 0002），受 `yichen.webhook.enabled` 控制 |
+| 投递首次延迟 | `yichen.webhook.initial-delay-ms` | `2000` | 启动后 2 秒开始第一轮 |
+| Outbox 清理 | `yichen.webhook.cleanup-interval-ms` | `3600000` | 每 1 小时清理超保留期的已发/死信/PENDING 事件 |
+| 清理首次延迟 | `yichen.webhook.cleanup-initial-delay-ms` | `600000` | 启动后 10 分钟开始第一轮 |
+| 积压告警检查 | `yichen.webhook.alert-interval-ms` | `60000` | 每 60 秒检查最老 PENDING 与 DEAD 数量（ADR 0022） |
+| 告警检查首次延迟 | `yichen.webhook.alert-initial-delay-ms` | `30000` | 启动后 30 秒开始第一轮 |
+
+读法：
+
+- **cron 是 6 段**（秒 分 时 日 月 周），不是 Linux crontab 的 5 段。`0 30 2 * * ?` 是凌晨 2:30，
+  `0 5 * * * *` 是每小时第 5 分钟。
+- **`*-interval-ms` / `*-initial-delay-ms` 是毫秒**，`fixedDelay` 语义（上一轮结束到下一轮开始），
+  不是固定频率。
+- 每个任务另有自己的开关（`yichen.billing.scheduler-enabled`、`yichen.webhook.enabled`、
+  `yichen.ledger.integrity.enabled` 等），cron 只决定「开着的时候多久跑一次」。
+- 脚本只比对**本节写出来的表达式与毫秒值**，中文说明写错不影响判定——不猜「每小时第 5 分钟」对应
+  哪个 cron，那类解析只会自己造假差异。R2 顺带守住「注解默认值 == yml 默认值」：同一个默认值写两处，
+  只改一边时行为取决于键最终有没有被定义，是最难排查的差异。
+
 ## 排障捷径
 
 - **指标返回 401**：`YICHEN_ACTUATOR_API_KEY` 与 Prometheus `basic_auth.password` 不一致

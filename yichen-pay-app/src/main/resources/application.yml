@@ -56,6 +56,15 @@ yichen:
       scan-limit: ${YICHEN_LEDGER_INTEGRITY_SCAN_LIMIT:200}
       # 差异总数达到该值即告警；1 表示任何差异都告警
       alert-threshold: ${YICHEN_LEDGER_INTEGRITY_ALERT_THRESHOLD:1}
+      # 巡检 cron（每天 04:40）；与 @Scheduled 占位符里的默认值必须一致（ADR 0163）
+      cron: ${YICHEN_LEDGER_INTEGRITY_CRON:0 40 4 * * ?}
+  # 悬置支付单回查（ADR 0036 / 0115）：默认关闭，开关与 cron 见下
+  payment:
+    # 回查任务的时区；与 @Scheduled 占位符里的默认值必须一致（ADR 0163）
+    zone: ${YICHEN_PAYMENT_ZONE:Asia/Shanghai}
+    recover:
+      # 每两小时第 20 分回查「结果未知」的支付单；默认值须与注解一致（ADR 0163）
+      cron: ${YICHEN_PAYMENT_RECOVER_CRON:0 20 */2 * * ?}
   console:
     # 开放 API 创建的支付单默认归属商户，需与 V7 迁移中的默认商户一致
     default-merchant-id: ${YICHEN_DEFAULT_MERCHANT_ID:MRC-DEFAULT}
@@ -93,6 +102,15 @@ yichen:
     cron: ${YICHEN_BILLING_CRON:0 30 2 * * ?}
     # 账单逾期检查（与计费任务共用 scheduler-enabled）
     overdue-cron: ${YICHEN_BILLING_OVERDUE_CRON:0 0 3 * * ?}
+    # 自动扣款（ADR 0033）：每小时第 5 分钟；默认值须与注解一致（ADR 0163）
+    charge-cron: ${YICHEN_BILLING_CHARGE_CRON:0 5 * * * *}
+    # 「结果未知」扣款的自动收口（ADR 0035）：每 10 分钟
+    charge-resolve-cron: ${YICHEN_BILLING_CHARGE_RESOLVE_CRON:0 */10 * * * *}
+    # 逾期订阅宽限期收口（ADR 0039）：每天 04:30
+    past-due:
+      cron: ${YICHEN_BILLING_PAST_DUE_CRON:0 30 4 * * ?}
+    # 试用到期收口（ADR 0050）：每小时第 15 分钟
+    trial-expiry-cron: ${YICHEN_BILLING_TRIAL_EXPIRY_CRON:0 15 * * * *}
     zone: ${YICHEN_BILLING_ZONE:Asia/Shanghai}
     # 单批扫描条数与单次运行最大批次数，用于限定一次任务的总量
     batch-size: ${YICHEN_BILLING_BATCH_SIZE:100}

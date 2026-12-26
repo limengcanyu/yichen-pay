@@ -7,6 +7,22 @@
 
 ### 修复
 
+- M115 定时任务的键在 application.yml 有定义、默认值一致、文档覆盖（ADR 0163）：
+  ADR 0143 只守「yml → 代码」，ADR 0144 只守**没写默认值**的占位符，`${yichen.billing.charge-cron:0 5 * * * *}`
+  这种带默认值的写法两边都放过。后果不是跑不起来，而是**调不动、看不见**：20 个定时键里有 7 个
+  （4 个 billing cron、1 个 ledger cron、1 个 payment cron、1 个 payment zone）在 `application.yml`
+  里根本没有定义，运维想改「扣款任务多久扫一次」翻遍 yml 只看到 `billing.cron`，不知道还有
+  `charge-cron`，只能设环境变量而键名得读 Java 源码才知道；同一个默认值还写在注解与 yml 两处，
+  只改一边时行为取决于键最终有没有被定义（yml 有定义时注解默认值不生效，一旦某个部署删掉这一行，
+  注解默认值立刻接管，任务时间悄悄变了）；16 个定时键里 11 个在 `docs/operations.md` 里一个字都没有。
+  新增 `scripts/check_timing_config.py` 四段判定：R1 `@Scheduled` 引用的键在 yml 有定义、R2 注解默认值
+  等于 yml 里 `${ENV:value}` 的 value、R3 形状（cron 6 段且日/周不同时给具体值、`*-ms` 正整数、
+  zone 形如 `Area/City`）、R4 每个键都在运维文档出现且同一行内紧跟键名的表达式/毫秒值须与 yml 一致。
+  yml 补 7 个键（默认值抄注解现值，行为零变化），`docs/operations.md` 新增「定时任务清单」20 行表格。
+  关键取舍：不解析中文时间描述（「每小时第 5 分钟」不反推 cron，那正是 ADR 0159 的假差异来源），
+  只比对文档里写出来的表达式；正面推翻 ADR 0143「不做反向」的取舍但收窄到 `@Scheduled` 这 20 个键
+  （它们是运维必须能改的调度参数）；不把 cron 搬进 `@ConfigurationProperties`；五段反向验证各自独立全红
+  （删 yml 键只 R1、改注解默认值只 R2、三处一起改 5 段只 R3、删文档表格行只 R4 覆盖、改文档取值只 R4 值）。
 - M114 审计动作名在后端、前端、契约三方一致（ADR 0162）：审计日志是这套系统里唯一「事后追责」的凭据，
   动作名却是裸字符串，三处各自独立地提到它——后端 44 个 `ConsoleAuditRecorder.record(...)` 调用点
   （42 个不同动作）、前端 `AuditLogView.vue` 的 `ACTION_OPTIONS`（同一张表既当 `el-select` 筛选选项
