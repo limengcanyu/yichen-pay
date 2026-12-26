@@ -7,6 +7,21 @@
 
 ### 修复
 
+- M128 字面量状态域的取值必须显式声明、扫描降级为存在性反证（ADR 0176）：`check_status_labels`
+  里有 7 个域标着 `rule: "literals"`，把源文件（或整个目录）里所有大写蛇形串扫出来当域。域因此随
+  文件里任何无关内容漂移，而前端标签覆盖、契约枚举溯源、前端字面量联合三条守卫都拿漂移过的集合
+  当权威。四个缺口：`ReconBatchStatus` 扫出 `{COMPLETED,SUCCEEDED}` 而建表 CHECK 是
+  `{COMPLETED,FAILED}`（缺 `FAILED`、多出支付回调的 `SUCCEEDED`）；`ReconStatementStatus` 的
+  来源是整个 `app/reconciliation` 目录，而 `recon_statement` 表不存在，域是凭空的；
+  `MonthStatementStatus` 把漂移结论、出单覆盖、重跑结果三种语义混成 11 元域；`AgingBucket` 扫含
+  全部控制台 SQL 的大文件，十元域里混进 `JOIN`/`DEBIT`/`CREDIT`/`PAYMENT`/`REFUND`/`SETTLEMENT`。
+  另发现 `check_contract_enums` 自己维护了第二份域加载器（按 `rule == "enum"` 分流、其余扫字面量），
+  以及前端的批量出单四标签对应的后端取值域从来没有名字。决策：域规则收敛成 `enum` / `check`
+  （读建表 CHECK，单一来源在迁移）/ `explicit`（显式清单 + 理由），`literals` 废除；`source` 降级为
+  存在性反证（域里的值必须真被用过，源码多出的词不进域）；CHECK 里的预留值登记成 `reserved` 并双向
+  校验（必须在域里、且必须真的没被写入，一旦写入即失效）；`check_contract_enums` 改为直接复用
+  `load_domains()`，判定范围从 required 扩到全部域。域数 19 → 20（12 枚举 / 4 check / 4 explicit），
+  契约侧识别 56 → 69 处状态枚举、豁免 4 → 6 条。六段反向验证全红且各自独立。
 - M127 枚举列的值域从 `status` 扩到全部带 CHECK 的列（ADR 0175）：ADR 0174 的守卫只认一个列名，
   而迁移里以 `CHECK (col IN (...))` 上锁的列有 10 个。三列有枚举语义却一条 CHECK 都没有：
   `channel_statement.kind`（写进第三个值会让 `(provider, kind, biz_no)` 唯一键多出一条永远匹配

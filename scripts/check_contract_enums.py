@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from check_status_labels import DOMAINS, enum_values, literal_values  # noqa: E402
+from check_status_labels import DOMAINS, enum_values, load_domains as load_status_domains  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 CONTRACT = REPO / "docs/openapi.yaml"
@@ -40,6 +40,8 @@ EXEMPT = {
     frozenset({"CREATED", "PAYING", "SUCCEEDED", "FAILED", "CLOSED"}): "扣款尝试只会是支付状态的前五种：REFUNDING / PARTIALLY_REFUNDED / REFUNDED 属于退款链，账单扣款不会走到",
     frozenset({"CONFIRMED", "SETTLED", "REVERSED"}): "结算交付物里的批次状态快照：DRAFT 还没确认不会产出交付物、VOID 作废的不产出",
     frozenset({"SETTLED", "REVERSED"}): "结算事件与月报事件行只有出账与冲红两类，批次状态因此只会是这两个",
+    frozenset({"COMPLETED"}): "对账批次在事务内落库，跑失败即异常回滚、不留行，status 只会是 COMPLETED；FAILED 是建表 CHECK 为将来记录失败批次预留的值，当前没有写入点",
+    frozenset({"AMOUNT_MISMATCH", "CHANNEL_ONLY", "LOCAL_ONLY", "STATUS_MISMATCH"}): "差异类型筛选与差异工单只有这四类：MATCHED 是「没有差异」，既不会生成工单，也不该出现在差异查询的可选值里",
 }
 
 FLOW_RE = re.compile(r"enum:\s*\[([^\]]*)\]")
@@ -67,25 +69,21 @@ def contract_enums() -> list[tuple[int, frozenset[str]]]:
 
 
 def load_domains() -> tuple[dict[str, set[str]], dict[str, str], list[str]]:
-    domains: dict[str, set[str]] = {}
-    coverage: dict[str, str] = {}
-    errors: list[str] = []
-    specs = list(DOMAINS) + EXTRA_DOMAINS
-    for spec in specs:
-        name, rel, rule = spec["name"], spec["source"], spec["rule"]
+    """状态域直接来自 `check_status_labels.load_domains()`（enum / check / explicit 三种规则），
+    这里只追加契约侧独有的补充域。口径不能再复制第二份——上一版按 `rule == "enum"` 分流、
+    其余一律扫字面量，等于把 check / explicit 域又扫成了噪音集合（ADR 0176）。"""
+    domains, coverage, errors = load_status_domains()
+    for spec in EXTRA_DOMAINS:
+        name, rel = spec["name"], spec["source"]
         path = REPO / rel
         if not path.exists():
             errors.append(f"状态域 {name} 的来源不存在：{rel}")
             continue
-        raw = enum_values(path) if rule == "enum" else literal_values(path)
+        raw = enum_values(path)
         if not raw:
             errors.append(f"状态域 {name} 在 {rel} 里解析不到任何取值")
             continue
-        values = set(raw) - set(spec.get("exclude", []))
-        if not values:
-            errors.append(f"状态域 {name} 豁免后没有任何取值")
-            continue
-        domains[name] = values
+        domains[name] = set(raw)
         coverage[name] = spec.get("coverage", "required")
     return domains, coverage, errors
 
@@ -108,10 +106,10 @@ def main() -> int:
             print(f"[FAIL] {e}")
         return 2
 
-    # 只用「取值来源精确」的域：字面量来源不纯的 advisory 域集合里混着邻域取值，
-    # 拿它比对契约只会制造误报（详见 ADR 0156 的取舍）。
-    precise = {name: vals for name, vals in domains.items() if coverage[name] == "required"}
-    precise.update({name: vals for name, vals in domains.items() if name == "SettlementItemKind"})
+    # 三种规则（enum / check / explicit）给出的域都是精确的：advisory 只表示「不要求控制台
+    # 给每个取值配文案」，不再意味着「取值集合是噪音」。ADR 0176 废除 literals 后，
+    # 上一版「按 coverage 剔除 advisory」的理由（字面量来源不纯、比一比只会误报）已不存在。
+    precise = domains
 
     # 归属到一个域靠「该域独有的取值」：`ACTIVE` 这种多域共有值本身不指向任何域。
     owners: dict[str, set[str]] = {}

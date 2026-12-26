@@ -163,6 +163,7 @@
 | M125 | 审计动作的引用侧纳入守卫（契约查询参数、SQL 字面量） | ✅ 已完成（M125 ADR 0173） |
 | M126 | 状态列的值域以建表 CHECK 为单一来源（DDL 上锁、SQL 字面量校验） | ✅ 已完成（M126 ADR 0174） |
 | M127 | 枚举列的值域从 `status` 扩到全部带 CHECK 的列 | ✅ 已完成（M127 ADR 0175） |
+| M128 | 字面量状态域的取值必须显式声明、扫描降级为存在性反证 | ✅ 已完成（M128 ADR 0176） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1041,6 +1042,46 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M128 字面量状态域的取值必须显式声明、扫描降级为存在性反证（ADR 0176）：`check_status_labels`
+  里有 7 个域标着 `rule: "literals"`——把源文件（或整个目录下的 `.java`）里所有大写蛇形串扫出来当域。
+  这个做法把「域」定义成「这个文件里恰好出现过的大写词」，域会随任何无关内容漂移，而下游三条守卫
+  （前端标签覆盖、契约枚举溯源、前端字面量联合）都拿漂移过的集合当权威。四个缺口：
+  ① `ReconBatchStatus` 扫出 `{COMPLETED,SUCCEEDED}`，建表 CHECK 是 `{COMPLETED,FAILED}`——
+  **缺 `FAILED`、多出同文件里支付回调的 `SUCCEEDED`**；② `ReconStatementStatus` 的 source 是
+  `app/reconciliation` 整个目录，而 `recon_statement` 表在迁移里不存在、后端也无同名枚举，域是凭空的；
+  ③ `MonthStatementStatus` 把漂移结论 `MATCH`/`DRIFT`/`GONE`、出单覆盖 `COVERED`/`MISSING`/`MULTI_VERSION`/`EXTRA`、
+  重跑结果 `CREATED`/`REUSED`/`SKIPPED`/`FAILED` 三种语义混成一个 11 元域（契约里本是三个 schema）；
+  ④ `AgingBucket` 扫含全部控制台 SQL 的 `ConsoleQueryRepository`，十元域里混进 `JOIN`/`DEBIT`/`CREDIT`/
+  `PAYMENT`/`REFUND`/`SETTLEMENT`。两个连带缺口：⑤ `check_contract_enums` 文档写着「复用
+  `check_status_labels`」，实现却自己遍历一遍 DOMAINS 且按 `rule == "enum"` 分流、其余一律扫字面量——
+  同一份域两个加载器，新规则会被它悄悄降级；⑥ 前端 `SettlementListView.vue` 的 `BATCH_STATUS_LABELS`
+  给批量出单结果配了四个标签，后端那个取值域**从来没有名字**（只写在三个分支、一个 `catch` 与 javadoc 里），
+  它此前能过校验纯粹因为落在第 ③ 条那个脏域里。
+  **做了什么**：① `DOMAINS` 的规则收敛成三种——`enum` / `check`（取值读建表 CHECK，复用
+  `check_column_domains.parse_check_domains()`，单一来源在迁移）/ `explicit`（显式 `values` + `reason`
+  说明谁决定取值），`literals` 废除，规则名写错直接失败；② `check`/`explicit` 的 `source` 降级为
+  **存在性反证**：域里的值必须在源码里真的出现过，源码里多出来的词**不进域**、不参与任何比对；
+  ③ CHECK 里代码当前不写的预留值登记成 `reserved`，双向校验（必须在域里；且必须真的没被写入——
+  代码一旦开始写它就报「预留失效」，比 `exclude` 多一个会自己过期的语义）；④ 四个域改读 CHECK
+  （`OutboxStatus`@`outbox_event.status`、`MerchantStatus`@`merchant.status`、
+  `ManualReviewConclusion`@`manual_review.conclusion`、`ReconBatchStatus`@`recon_batch.status`），
+  `ReconStatementStatus` 删除，`MonthStatementStatus` 拆成 `MonthCoverageStatus`(4) 与 `MonthDriftStatus`(3)，
+  `AgingBucket` 改 explicit 四档，新增 `MonthBatchOutcome`(CREATED/REUSED/SKIPPED/FAILED, required)
+  接住第 ⑥ 条；⑤ `exclude` 机制整体删除；⑥ `check_contract_enums.load_domains()` 改为直接调
+  `check_status_labels.load_domains()`，只保留自己的 `EXTRA_DOMAINS`（`SettlementBatch.ItemKind`），
+  判定范围从「只看 required 域」扩到全部域（上一版剔除 advisory 的理由是「字面量来源不纯」，
+  `literals` 废除后前提消失）；⑦ 防空真：`MIN_CHECK_DOMAINS=4`、`MIN_EXPLICIT_DOMAINS=4`、
+  check 域必须解析到非空列、explicit 域至少一个取值命中 source。
+  **实测**：20 个域（12 枚举 / 4 check / 4 explicit）、14 required 共 50 个取值、前端 96 个标签键全部可溯源、
+  7 个文件 12 个局部映射均完整、颜色映射 30 键；契约 90 处枚举里认出 69 处状态枚举（上一版 56 处）、
+  豁免 6 条（上一版 4 条）——新增的两条都是真子集：差异类型 `AMOUNT_MISMATCH`/`CHANNEL_ONLY`/`LOCAL_ONLY`/
+  `STATUS_MISMATCH`（`MATCHED` 不是差异、不建工单）此前因判定范围看不见，批次 `enum: [COMPLETED]`
+  （跑失败即回滚不留行，`FAILED` 是 CHECK 预留值）此前因脏域看不见。
+  **踩到的坑**：改完规则后 `check_contract_enums` 立刻报出「契约比 MerchantStatus 少了 API_KEY」这类假缺口
+  ——它按 `rule == "enum"` 分流，check 域被它重新扫成版本目录里的噪音集合，两个加载器必须合并才是真修；
+  前端两个「无出处」标签键（`REUSED`/`SKIPPED`）反过来暴露了第 ⑥ 条那个没名字的真实域。
+  **验证**：六段反向验证全红且各自独立（explicit 死值 / 删 `reserved` / `reserved` 写了已使用值 /
+  check 列不存在 / 契约真子集删一档 / 把 check 域改成 explicit 多一个值让两个脚本同时红），恢复后回绿。
 - M127 枚举列的值域从 `status` 扩到全部带 CHECK 的列（ADR 0175）：ADR 0174 的守卫只认一个列名，
   而迁移里以 `CHECK (col IN (...))` 上锁的列有 10 个——`kind`（`recon_item` / `settlement_item` /
   `settlement_statement_item` / `channel_statement`）、`direction`（`journal_line` /

@@ -99,9 +99,10 @@ jobs:
       # 名字对了 label 也可能写错：PromQL 对不存在的 label 只返回空集，面板空白、告警不响（ADR 0154）
       - name: 校验告警与面板用的 label 名可溯源
         run: python3 scripts/check_metric_labels.py
+      # 状态域的取值必须来自枚举、建表 CHECK 或显式清单；扫文件的大写串当域会让域随噪音漂移（ADR 0176）
       - name: 校验后端状态取值与前端状态标签一致
         run: python3 scripts/check_status_labels.py
-      # 契约是 SDK 与第三方对接的唯一承诺：后端加状态而契约没跟上，SDK 反序列化直接抛未知值（ADR 0156）
+      # 契约是 SDK 与第三方对接的唯一承诺：后端加状态而契约没跟上，SDK 反序列化直接抛未知值（ADR 0156 / 0176）
       - name: 校验契约里的状态枚举与后端状态域一致
         run: python3 scripts/check_contract_enums.py
       # 契约的 required 是「一定在」的承诺，前端 `field?` 是「可能不在」的承诺，没有东西比对它们（ADR 0157）

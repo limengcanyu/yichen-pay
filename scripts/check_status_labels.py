@@ -25,16 +25,24 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 
+# 复用 ADR 0175 的建表 CHECK 解析：同一份值域只认迁移里那一处（ADR 0176）
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_column_domains as column_domains  # noqa: E402
+
 CORE = "yichen-pay-core/src/main/java/io/github/rock/yichen/pay/core"
 APP = "yichen-pay-app/src/main/java/io/github/rock/yichen/pay/app"
 CONSOLE = "yichen-pay-console/src"
 
-# 状态域注册表：name / 来源 / 提取规则 / 是否要求前端标注
-# - enum：Java 枚举常量
-# - literals：文件（或目录下所有 .java）里的大写蛇形字符串字面量
-# coverage 缺省为 required：该域每个取值都得在控制台里有中文标签；advisory 表示来源
-# 是混合文件、字面量里会混进邻域取值，只参与「前端键必须存在」的正向校验。
-# exclude 只在 literals 域使用，逐条写明理由，且必须真的命中原始字面量，否则报失效。
+# 状态域注册表：name / 规则 / 取值来源 / 是否要求前端标注（ADR 0176）
+# - enum：Java 枚举常量就是取值本身
+# - check：取值读建表 CHECK（单一来源在 Flyway），source 只用于存在性反证
+# - explicit：取值写在 values 清单里，reason 说明谁决定这些取值，source 只用于存在性反证
+# 不存在「扫文件里的大写串当域」的规则：那样域会随文件里任何无关内容漂移。
+# source 的角色是反证：域里的取值必须在源码里真的出现过；源码里多出来的词不进域。
+# reserved 是 CHECK 允许、代码当前从不产生的预留值（必须命中域，且必须真的不在源码里，
+# 一旦代码开始写它，这条预留就失效，需要改成正常取值）。
+# coverage 缺省为 required：该域每个取值都得在控制台里有中文标签；advisory 表示取值由
+# 查询投影决定、不要求控制台给每个值配文案，只参与「前端键必须存在」的正向校验。
 DOMAINS = [
     # 枚举域：常量就是取值本身
     {"name": "PaymentStatus", "source": f"{CORE}/payment/PaymentStatus.java", "rule": "enum"},
@@ -46,45 +54,77 @@ DOMAINS = [
     {"name": "PlanPriceStatus", "source": f"{CORE}/billing/PlanPriceStatus.java", "rule": "enum"},
     {"name": "PaymentMethodStatus", "source": f"{CORE}/billing/PaymentMethodStatus.java", "rule": "enum"},
     {"name": "SettlementStatus", "source": f"{CORE}/settlement/SettlementStatus.java", "rule": "enum"},
-    # 字符串常量域：状态没有建成枚举，只能从字面量溯源
-    {"name": "OutboxStatus", "source": f"{APP}/metrics/PayMetrics.java", "rule": "literals"},
+    # 读建表 CHECK：取值只在迁移里声明一次（ADR 0176）
+    {
+        "name": "OutboxStatus",
+        "rule": "check",
+        "check": ("outbox_event", "status"),
+        "source": f"{APP}/metrics/PayMetrics.java",
+    },
     # ADR 0170：工单状态已收敛成 core 枚举，BacklogMetrics 的状态列表改为枚举派生，不再有字面量可溯源
     {"name": "TicketStatus", "source": f"{CORE}/reconciliation/ReconTicketStatus.java", "rule": "enum"},
     {
         "name": "MerchantStatus",
+        "rule": "check",
+        "check": ("merchant", "status"),
+        # 反证来源仍是控制器：ACTIVE / SUSPENDED 在停用与恢复两个入口里出现。
+        # 原来靠 exclude 擦掉同文件里的审计 targetType（API_KEY / MERCHANT / MERCHANT_USER），
+        # 现在域只来自 CHECK，噪音再也进不来，exclude 随 literals 一起删除。
         "source": f"{APP}/console/ConsoleMerchantController.java",
-        "rule": "literals",
-        "coverage": "required",
-        # 同一个控制器里还写着审计的 targetType，它们不是商户状态；
-        # 豁免值必须真的出现在源文件里，否则算豁免失效（见 load_domains）。
-        # ADR 0171：审计动作名已搬进 AuditAction 枚举，这里只剩资源类型三条
-        # （动作名一搬走，那 5 条豁免立即失效——literals 域的溯源点要跟口径同批搬）。
-        "exclude": [
-            "API_KEY",
-            "MERCHANT",
-            "MERCHANT_USER",
-        ],
     },
-    {"name": "ManualReviewConclusion", "source": f"{APP}/ManualReviewConclusions.java", "rule": "literals"},
-    # 混合来源域：字面量里会混进邻域取值，只参与「前端键必须存在」的正向校验
-    {"name": "AgingBucket", "source": f"{APP}/console/ConsoleQueryRepository.java", "rule": "literals", "coverage": "advisory"},
     {
-        "name": "MonthStatementStatus",
-        "source": f"{APP}/settlement/SettlementMonthStatementServiceImpl.java",
-        "rule": "literals",
+        "name": "ManualReviewConclusion",
+        "rule": "check",
+        "check": ("manual_review", "conclusion"),
+        "source": f"{APP}/ManualReviewConclusions.java",
+    },
+    # 查询投影域：没有列承载，取值由 SQL 的 CASE / List.of 决定，显式列出并要求源码里出现过
+    {
+        "name": "AgingBucket",
+        "rule": "explicit",
+        "values": ["LT_1D", "D1_3", "D3_7", "GT_7"],
+        "reason": "待处理工单的账龄四档，由控制台工单查询的账龄 CASE 与查询后的 List.of 两处生成（ADR 0074），没有列承载",
+        "source": f"{APP}/console/ConsoleQueryRepository.java",
         "coverage": "advisory",
+    },
+    {
+        "name": "MonthCoverageStatus",
+        "rule": "explicit",
+        "values": ["COVERED", "MISSING", "MULTI_VERSION", "EXTRA"],
+        "reason": "月度对账单出单覆盖判定：该商户该月该币种该出几张单、实际有几张（一份 / 没有 / 多份 / 多余）",
+        "source": f"{APP}/settlement/SettlementMonthStatementServiceImpl.java",
+        "coverage": "advisory",
+    },
+    {
+        "name": "MonthDriftStatus",
+        "rule": "explicit",
+        "values": ["MATCH", "DRIFT", "GONE"],
+        "reason": "月度对账单与当期口径的漂移自检结论（三态），与出单覆盖是同一文件里的另一组判定",
+        "source": f"{APP}/settlement/SettlementMonthStatementServiceImpl.java",
+        "coverage": "advisory",
+    },
+    {
+        "name": "MonthBatchOutcome",
+        "rule": "explicit",
+        "values": ["CREATED", "REUSED", "SKIPPED", "FAILED"],
+        "reason": "月度对账单批量出单的每户结果：新建 / 内容未变返回既有 / 该月无资金跳过 / 单户失败不影响其他户。"
+        "取值写死在批量入口的三个分支与 catch 里，控制台逐户显示，前端有四个中文标签",
+        "source": f"{APP}/settlement/SettlementMonthStatementServiceImpl.java",
     },
     # ADR 0169：差异类型已收敛成 core 枚举，不再从 ReconciliationServiceImpl 的字面量溯源
     {"name": "DiffType", "source": f"{CORE}/reconciliation/ReconciliationDiffType.java", "rule": "enum", "coverage": "advisory"},
     {
         "name": "ReconBatchStatus",
+        "rule": "check",
+        "check": ("recon_batch", "status"),
         "source": f"{APP}/reconciliation/ReconciliationServiceImpl.java",
-        "rule": "literals",
+        # 批次在事务内落库，跑失败即回滚、不留行，所以代码只写 COMPLETED；
+        # FAILED 是 CHECK 允许但无人写入的预留值，代码一旦写它这条预留就失效。
+        "reserved": {"FAILED": "批次失败即异常回滚、不留行，CHECK 为将来记录失败批次预留"},
         "coverage": "advisory",
     },
     # ADR 0171：审计动作名已收敛成 AuditAction 枚举，不再从 console 目录的字面量溯源
     {"name": "AuditAction", "source": f"{APP}/console/AuditAction.java", "rule": "enum", "coverage": "advisory"},
-    {"name": "ReconStatementStatus", "source": f"{APP}/reconciliation", "rule": "literals", "coverage": "advisory"},
 ]
 
 # 只有以 LABEL(S) 命名的对象才被当作「标签表」，参与局部映射完整性判定；
@@ -102,6 +142,9 @@ MIN_DOMAINS = 14
 MIN_VALUES = 40
 MIN_FE_KEYS = 50
 MIN_FE_BLOCKS = 5
+# 三种规则各自的下限：任何一类塌成 0 都意味着那一类校验整体失效（ADR 0176）
+MIN_CHECK_DOMAINS = 4
+MIN_EXPLICIT_DOMAINS = 4
 
 
 def strip_comments(text: str) -> str:
@@ -159,24 +202,50 @@ def load_domains() -> tuple[dict[str, set[str]], dict[str, str], list[str]]:
     domains: dict[str, set[str]] = {}
     coverage: dict[str, str] = {}
     errors: list[str] = []
+    checks: dict[tuple[str, str], set[str]] | None = None
     for spec in DOMAINS:
         name, rel, rule = spec["name"], spec["source"], spec["rule"]
         path = REPO / rel
         if not path.exists():
             errors.append(f"状态域 {name} 的来源不存在：{rel}")
             continue
-        raw = enum_values(path) if rule == "enum" else literal_values(path)
-        if not raw:
-            errors.append(f"状态域 {name} 在 {rel} 里解析不到任何取值（规则 {rule}）")
+        if rule not in ("enum", "check", "explicit"):
+            errors.append(f"状态域 {name} 的规则 {rule} 不在 enum / check / explicit 之内")
             continue
-        excluded = set(spec.get("exclude", []))
-        stale = sorted(excluded - set(raw))
-        if stale:
-            errors.append(f"状态域 {name} 的豁免值 {'、'.join(stale)} 在 {rel} 里已经不存在，豁免失效")
-        values = set(raw) - excluded
-        if not values:
-            errors.append(f"状态域 {name} 豁免后没有任何取值")
-            continue
+        if rule == "enum":
+            values = set(enum_values(path))
+            if not values:
+                errors.append(f"状态域 {name} 在 {rel} 里解析不到任何枚举常量")
+                continue
+        else:
+            # check / explicit 的取值是权威声明，source 只做存在性反证
+            seen = set(literal_values(path))
+            if rule == "check":
+                if checks is None:
+                    checks, _has_column = column_domains.parse_check_domains()
+                table, column = spec["check"]
+                values = set(checks.get((table, column)) or set())
+                if not values:
+                    errors.append(f"状态域 {name} 读不到建表 CHECK {table}.{column}，不允许退化成空域")
+                    continue
+            else:
+                values = set(spec["values"])
+                if not values:
+                    errors.append(f"状态域 {name} 的 values 清单是空的")
+                    continue
+                if not (values & seen):
+                    errors.append(f"状态域 {name} 的 {len(values)} 个取值在 {rel} 里一个都没出现，存在性反证全部落空")
+            reserved = dict(spec.get("reserved", {}))
+            stray = sorted(set(reserved) - values)
+            if stray:
+                errors.append(f"状态域 {name} 的预留值 {'、'.join(stray)} 不在取值域里，预留无效")
+            # 预留值反过来必须真的没被写入：代码一旦开始产生它，预留就该转正
+            used = sorted((set(reserved) & seen))
+            if used:
+                errors.append(f"状态域 {name} 的预留值 {'、'.join(used)} 已经出现在 {rel} 里，预留失效，应改为正常取值")
+            missing = sorted(values - seen - set(reserved))
+            if missing:
+                errors.append(f"状态域 {name} 的取值 {'、'.join(missing)} 在 {rel} 里从未出现，取值域与代码脱节")
         domains[name] = values
         coverage[name] = spec.get("coverage", "required")
     return domains, coverage, errors
@@ -234,6 +303,14 @@ def main() -> int:
 
     if len(domains) < MIN_DOMAINS:
         errors.append(f"只解析到 {len(domains)} 个状态域，低于守卫下限 {MIN_DOMAINS}")
+    by_rule: dict[str, int] = {"enum": 0, "check": 0, "explicit": 0}
+    for spec in DOMAINS:
+        if spec["name"] in domains:
+            by_rule[spec["rule"]] += 1
+    if by_rule["check"] < MIN_CHECK_DOMAINS:
+        errors.append(f"读建表 CHECK 的状态域只有 {by_rule['check']} 个，低于守卫下限 {MIN_CHECK_DOMAINS}")
+    if by_rule["explicit"] < MIN_EXPLICIT_DOMAINS:
+        errors.append(f"显式声明的状态域只有 {by_rule['explicit']} 个，低于守卫下限 {MIN_EXPLICIT_DOMAINS}")
     total_values = sum(len(v) for v in domains.values())
     if total_values < MIN_VALUES:
         errors.append(f"状态域取值合计仅 {total_values} 个，低于守卫下限 {MIN_VALUES}")
@@ -303,7 +380,8 @@ def main() -> int:
 
     required_values = sum(len(domains[n]) for n, _c in required)
     print(
-        f"[OK] {len(domains)} 个状态域（{len(required)} 个要求前端标注、共 {required_values} 个取值）："
+        f"[OK] {len(domains)} 个状态域（{by_rule['enum']} 个枚举、{by_rule['check']} 个读建表 CHECK、"
+        f"{by_rule['explicit']} 个显式声明；{len(required)} 个要求前端标注、共 {required_values} 个取值）："
         f"前端 {len(fe_keys)} 个标签键全部可溯源到后端，"
         f"{len(blocks)} 个文件的 {sum(len(v) for v in blocks.values())} 个局部映射均完整覆盖所属域，"
         f"颜色映射 {len(class_keys)} 个键都在标签表里"
