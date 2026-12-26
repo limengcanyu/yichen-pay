@@ -249,3 +249,31 @@ tests:
         exp_annotations:
           summary: 10 分钟内等行锁超时超过 20 次
           description: 先看 zone 标签：console 多是人工重复点击或两个操作互相占用，提示到位即可；api 看是否多实例并发撞同一张单；recovery 最需要处理——定时补偿每轮都撞上限，说明有事务长期持着这一行（忘了提交，或把渠道 HTTP 调用包进了事务），卡单不会自己收敛。查当前持锁：pg_stat_activity 里 state='idle in transaction' 的会话。
+
+  # ══ 审计落库失败（ADR 0172）：审计写入刻意 catch 异常，这条规则是失败唯一的可见出口
+  # 先证「一次都没失败就不响」，再证 for 1m 的作用：刚超过阈值那一刻是 pending 不是 firing
+  - interval: 1m
+    input_series:
+    - series: yichen_audit_write_failed_total
+      values: 0x60
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: YichenAuditWriteFailures
+      exp_alerts: []
+
+  - interval: 1m
+    input_series:
+    - series: yichen_audit_write_failed_total
+      values: 0+1x60
+    alert_rule_test:
+    - eval_time: 1m
+      alertname: YichenAuditWriteFailures
+      exp_alerts: []
+    - eval_time: 3m
+      alertname: YichenAuditWriteFailures
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+        exp_annotations:
+          summary: 控制台操作没有留下审计记录（审计落库失败）
+          description: 审计是事后追责的唯一凭据，丢了就补不回来。先看应用日志里「写入审计日志失败」的 action 与 SQL 错误：value too long 说明某个取值超过列宽（ADR 0172 的 R7/R8 本该在 CI 拦住，检查是否绕过脚本改了枚举或资源名）；连接或锁超时说明数据库这一侧有问题；表不存在说明 schema 漂移。修好后这段时间的操作无法回补，只能记进运维台账。

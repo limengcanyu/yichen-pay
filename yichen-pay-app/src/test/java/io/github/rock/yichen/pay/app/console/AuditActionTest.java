@@ -23,6 +23,14 @@ class AuditActionTest {
     }
 
     @Test
+    void everyNameFitsTheActionColumn() {
+        // action 列是 VARCHAR(64)，超长会让数据库抛 value too long、整条审计被 catch 吞掉（ADR 0172）
+        for (AuditAction action : AuditAction.values()) {
+            assertThat(action.name().length()).isLessThanOrEqualTo(ConsoleAuditRecorder.ACTION_MAX);
+        }
+    }
+
+    @Test
     void valueOfResolvesEveryWrittenName() {
         for (AuditAction action : AuditAction.values()) {
             assertThat(AuditAction.valueOf(action.name())).isEqualTo(action);

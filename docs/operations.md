@@ -603,6 +603,8 @@ PromQL 对不存在的指标不报错、只返回空集，所以指标在 Java �
 | `yichen_rate_limit_rejected_total` | Counter | 按来源 IP 限流拒绝次数 |
 | `yichen_merchant_rate_limit_rejected_total` | Counter | 按商户配额拒绝次数 |
 | `yichen_audit_purged_total` | Counter | 审计日志清理删除行数 |
+| `yichen_audit_write_failed_total` | Counter | 审计落库失败次数：**每涨一次就有一条操作没有留痕**，由 `YichenAuditWriteFailures` 盯住（ADR 0172） |
+| `yichen_audit_truncated_total` | Counter（label `column`） | 写入前被截断到列宽的字段数：超长说明上游传了超过列宽的值，审计还在但内容不全（ADR 0172） |
 
 ## 告警与处置
 
@@ -624,6 +626,7 @@ PromQL 对不存在的指标不报错、只返回空集，所以指标在 Java �
 | `YichenLedgerIntegrityBlind` | 巡检启用且扫描数为 0（持续 26 小时） | `scanned=0` 不是健康信号。查 cron 是否被跳过、数据库是否可写、库里是否确实没有成功单据（新环境可静音） |
 | `YichenPaymentRecoverParked` | 回查启用且超窗口悬置 > 0（持续 30 分钟） | 控制台支付单页打开「仅看悬置」，看「已超窗口」那几张：去渠道后台核对，查到结果用行内「立即回查」收口。这批单的钱可能已在渠道侧、账上没记 |
 | `YichenChargeUnknownParked` | 计费调度启用且超窗口悬置 > 0（持续 30 分钟） | 控制台「扣款尝试」页按停滞原因定位：`NO_PAYMENT_METHOD` 去绑卡，`EXHAUSTED` 核对后人工重扣；`PAYING` 的行先用「立即回查」确认渠道到底扣没扣（ADR 0116）。幂等键已过期，不能再靠自动重放 |
+| `YichenAuditWriteFailures` | 10 分钟内审计落库失败次数 > 0（持续 1 分钟） | 审计写入刻意 `catch` 异常（主流程已成功），所以失败只有一行 ERROR 日志。按日志里的 `action` 与 SQL 错误定位：`value too long` → 某个取值超过列宽（`check_audit_actions` 的 R7/R8 本该在 CI 拦住，查是否绕过脚本改了枚举或资源名）；连接/锁超时 → 数据库侧问题；表不存在 → schema 漂移。**这段时间的操作审计补不回来**，只能记运维台账（ADR 0172） |
 | `YichenLockTimeouts` | `yichen:lock_timeouts:10m > scalar(yichen:lock_timeouts:threshold)`（阈值记录规则现为 20，持续 5 分钟） | 先看 `zone`：`console` 多是人工重复点击，提示到位即可；`api` 看是否多实例并发撞同一张单；`recovery` 要当故障处理——查 `pg_stat_activity` 里 `state='idle in transaction'` 的会话，确认是否有事务忘了提交或把渠道 HTTP 调用包进了事务（ADR 0136） |
 
 阈值是默认起点，不是契约。业务量变化后直接改 `alerts.yml`，不要为了「不告警」把阈值调到失效。

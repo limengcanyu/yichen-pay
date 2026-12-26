@@ -41,6 +41,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "docs/openapi.yaml"
 JAVA_ROOT = ROOT / "yichen-pay-app/src/main/java"
 ENUM_FILE = JAVA_ROOT / "io/github/rock/yichen/pay/app/console/AuditAction.java"
+RECORDER_FILE = JAVA_ROOT / "io/github/rock/yichen/pay/app/console/ConsoleAuditRecorder.java"
+MIGRATIONS = ROOT / "yichen-pay-app/src/main/resources/db/migration"
 CONSOLE_VIEW = ROOT / "yichen-pay-console/src/views/AuditLogView.vue"
 
 # 解析退化的下限：动作名一少就说明正则没咬住，宁可红也不静默通过。
@@ -160,6 +162,48 @@ def enum_constants() -> set[str]:
     return set(ENUM_CONST.findall(clean))
 
 
+CREATE_AUDIT_LOG = re.compile(r"CREATE TABLE audit_log\s*\((.*?)\n\);", re.S)
+COLUMN_DEF = re.compile(r"^\s*(\w+)\s+VARCHAR\((\d+)\)", re.I | re.M)
+ALTER_WIDEN = re.compile(
+    r"ALTER TABLE audit_log\s+ALTER COLUMN\s+(\w+)\s+TYPE\s+VARCHAR\((\d+)\)", re.I
+)
+
+
+def audit_log_widths() -> dict[str, int]:
+    """从 Flyway 迁移里解析 audit_log 的列宽（ADR 0172：列宽的唯一来源是建表语句）。"""
+    widths: dict[str, int] = {}
+    for sql in sorted(MIGRATIONS.glob("*.sql")):
+        text = sql.read_text()
+        create = CREATE_AUDIT_LOG.search(text)
+        if create and not widths:
+            for name, width in COLUMN_DEF.findall(create.group(1)):
+                widths[name.lower()] = int(width)
+        for name, width in ALTER_WIDEN.findall(text):
+            widths[name.lower()] = int(width)
+    return widths
+
+
+RECORDER_CONST = re.compile(r"static final int ([A-Z_]+) = (\d+);")
+
+
+def recorder_widths() -> dict[str, int]:
+    """ConsoleAuditRecorder 里声明的列宽常量。"""
+    if not RECORDER_FILE.exists():
+        return {}
+    return {name: int(value) for name, value in RECORDER_CONST.findall(RECORDER_FILE.read_text())}
+
+
+# recorder 常量 → audit_log 列名（R8 校验两处相等）
+RECORDER_COLUMN = {
+    "ACTION_MAX": "action",
+    "TARGET_TYPE_MAX": "target_type",
+    "ACTOR_MAX": "actor",
+    "TARGET_ID_MAX": "target_id",
+    "MERCHANT_ID_MAX": "merchant_id",
+    "DETAIL_MAX": "detail",
+}
+
+
 def frontend_options() -> dict[str, str]:
     """动作 → 中文标签。"""
     text = CONSOLE_VIEW.read_text()
@@ -272,6 +316,47 @@ def main() -> int:
                 f"请从 RESOURCE_EXEMPTIONS 删掉"
             )
 
+    # R7：取值长度必须放得进列宽（ADR 0172）。列宽来自建表迁移，超长会让数据库抛
+    # value too long，而 recorder 的 catch 会把整条审计吞掉——审计静默丢失。
+    widths = audit_log_widths()
+    for column in ("action", "target_type"):
+        if column not in widths:
+            problems.append(
+                f"R7 没能从 {MIGRATIONS.relative_to(ROOT)} 解析出 audit_log.{column} 的列宽（ADR 0172）："
+                f"建表语句被改名或结构变了，列宽守卫会静默失效"
+            )
+    if "action" in widths:
+        over = sorted(c for c in constants if len(c) > widths["action"])
+        for name in over:
+            problems.append(
+                f"R7 AuditAction.{name} 长度 {len(name)} 超过 audit_log.action 列宽 {widths['action']}"
+                f"（ADR 0172）：上线后这个动作的审计会全部落库失败"
+            )
+    if "target_type" in widths:
+        for action, targets in sorted(resources.items()):
+            for target in sorted(targets):
+                if target.startswith("<"):
+                    continue
+                if len(target) > widths["target_type"]:
+                    problems.append(
+                        f"R7 动作 {action} 的资源类型 {target} 长度 {len(target)} 超过 "
+                        f"audit_log.target_type 列宽 {widths['target_type']}（ADR 0172）"
+                    )
+
+    # R8：recorder 里的列宽常量必须与建表语句相等，否则根据代码读出来的列宽与真实表结构分叉
+    declared = recorder_widths()
+    for const, column in RECORDER_COLUMN.items():
+        if const not in declared:
+            problems.append(
+                f"R8 ConsoleAuditRecorder 缺少列宽常量 {const}（ADR 0172）：写前收敛会退化成裸插入"
+            )
+            continue
+        if column in widths and declared[const] != widths[column]:
+            problems.append(
+                f"R8 ConsoleAuditRecorder.{const} = {declared[const]} 与 audit_log.{column} 列宽 "
+                f"{widths[column]} 不一致（ADR 0172）"
+            )
+
     if problems:
         print(f"[FAIL] 审计动作名三处对不上，共 {len(problems)} 处：")
         for p in problems:
@@ -283,7 +368,10 @@ def main() -> int:
         f"前端 {len(options)} 项无死选项；契约 enum {len(enum)} 值与后端相等；形状均符合 ^[A-Z][A-Z0-9_]*$；"
         f"AuditAction 枚举 {len(constants)} 个常量全部有调用点、调用点引用的常量全部已声明；"
         f"无跨资源写入的动作 {len(literal_backend) - len(RESOURCE_EXEMPTIONS)} 个"
-        f"（{len(RESOURCE_EXEMPTIONS)} 条分叉/动态白名单命中）"
+        f"（{len(RESOURCE_EXEMPTIONS)} 条分叉/动态白名单命中）；"
+        f"列宽 action={widths.get('action', '?')} / target_type={widths.get('target_type', '?')}，"
+        f"{len(constants)} 个动作名与 {len(resources)} 个动作的资源类型都放得进，"
+        f"recorder 的 {len(RECORDER_COLUMN)} 个列宽常量与建表语句一致"
     )
     return 0
 

@@ -159,6 +159,7 @@
 | M121 | 差异类型收敛成枚举、契约子集必须写明理由 | ✅ 已完成（M121 ADR 0169） |
 | M122 | 差异工单状态建成枚举并纳入状态机文档 | ✅ 已完成（M122 ADR 0170） |
 | M123 | 审计动作收敛成枚举、动作与资源的配对可校验 | ✅ 已完成（M123 ADR 0171） |
+| M124 | 审计落库失败的可见化与列宽守卫 | ✅ 已完成（M124 ADR 0172） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1037,6 +1038,25 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M124 审计落库失败的可见化与列宽守卫（ADR 0172）：审计写入路径刻意
+  `catch (RuntimeException)` 只打一行 ERROR（主流程已成功，不能因留痕失败改判失败），代价是
+  **审计丢失完全静默**。而 `audit_log`（V11）里 `target_type` 是 `VARCHAR(32)`，现有最长资源名
+  `SETTLEMENT_MONTH_STATEMENT_BATCH` 正好 32 字符——**零余量**：再长一格 PG 抛 `value too long`、
+  被 catch 吞掉，这条审计就没了，而 `target_type` 是审计查询的主维度。ADR 0171 把动作收进枚举后，
+  加一个超过 `action VARCHAR(64)` 的常量同样没人拦。做法：① 列宽只从 Flyway 解析（`audit_log_widths()`
+  读建表语句 + `ALTER COLUMN … TYPE`），`check_audit_actions` 新增 **R7**（`AuditAction` 每个常量
+  ≤ action 列宽、每个静态 targetType ≤ target_type 列宽，解析不出列宽直接报错不许静默跳过）与
+  **R8**（`ConsoleAuditRecorder` 的 6 个列宽常量必须等于 SQL，否则写前收敛与真实表结构分叉）；
+  ② recorder 写前按列宽收敛：actor/targetType/targetId/merchantId/detail/action 超长截断并累加
+  `yichen.audit.truncated{column}` + WARN——**宁可留一条截断审计，也不让 DB 抛掉整条**；
+  ③ `catch` 分支加 `yichen.audit.write_failed`，新增告警 `YichenAuditWriteFailures`
+  （`increase(...[10m]) > 0`，`for: 1m`）+ 语义测试两段（恒 0 不响、增长后 1m 是 pending 3m firing）
+  + 运维文档指标字典与告警处置表（promtool 16 → 17 rules）。单测：`AuditActionTest` 加「常量名
+  ≤ ACTION_MAX」、`ConsoleAuditRecorderTest` 7 例（顶格 32 字符原样保留且不计数、超一格截断到 32 且
+  计数 `target_type`、失败计数、失败不破坏主流程、detail 截断计数）。四段反向验证全红
+  （动作名超 64、资源名超 32、recorder 常量与 SQL 不一致、列宽解析不出来）。**踩到的坑**：第一版变异
+  名字只写了 62 字符，R7 正确地不报，我误判成守卫失效；量长度后换 72 字符才复现——验证用的变异值
+  必须卡在边界之外，别凭「看起来很长」。
 - M123 审计动作收敛成枚举、动作与资源的配对变成可校验事实（ADR 0171）：控制台 42 个审计动作
   全是 `auditRecorder.record(auth, "PAYMENT_CLOSE", "PAYMENT_ORDER", …)` 的裸字符串（44 个调用点）。
   三处静默后果：① 拼错编译通过、测试大概率通过，审计只多一条谁都不认识的动作，前端标签表没有它

@@ -7,6 +7,14 @@
 
 ### 修复
 
+- M124 审计落库失败的可见化与列宽守卫（ADR 0172）：审计写入刻意 `catch (RuntimeException)` 只打一行
+  ERROR，代价是审计丢失完全静默；而 `audit_log.target_type` 是 `VARCHAR(32)`，现有最长资源名
+  `SETTLEMENT_MONTH_STATEMENT_BATCH` 正好 32 字符零余量，再长一格就被数据库拒绝并被 catch 吞掉。
+  列宽改为只从 Flyway 建表语句解析，`check_audit_actions` 新增 R7（`AuditAction` 常量名 ≤ action 列宽、
+  静态资源名 ≤ target_type 列宽、解析不出列宽即报错）与 R8（`ConsoleAuditRecorder` 列宽常量必须等于 SQL）；
+  recorder 写前按列宽截断并累加 `yichen.audit.truncated{column}`（宁可留截断审计，也不让 DB 抛掉整条）；
+  `catch` 分支增加 `yichen.audit.write_failed` 计数器，新增告警 `YichenAuditWriteFailures`
+  （promtool 16 → 17 rules）与对应语义测试、运维文档指标字典与处置表；单测 13 例。
 - M123 审计动作收敛成枚举、动作与资源的配对变成可校验事实（ADR 0171）：控制台 42 个审计动作原来是
   44 个调用点上的裸字符串，拼错编译通过、测试大概率通过，审计只多一条谁都不认识的动作；动作与
   `targetType` 的配对没有任何约束，而 `target_type` 是审计查询的主维度；契约两个 `action` 字段仍是
