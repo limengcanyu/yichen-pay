@@ -170,6 +170,7 @@
 | M132 | CHECK_COLUMNS 必须与迁移双向对齐，解析器不得依赖词表 | ✅ 已完成（M132 ADR 0180） |
 | M133 | docs/api.md 的端点表格必须与契约双向一致 | ✅ 已完成（M133 ADR 0181） |
 | M134 | e2e 脚本调用的端点必须命中契约 | ✅ 已完成（M134 ADR 0182） |
+| M135 | SDK 与后端之间的协议常量必须两侧一致 | ✅ 已完成（M135 ADR 0183） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1048,6 +1049,26 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M135 SDK 与后端之间的协议常量必须两侧一致（ADR 0183）：`yichen-pay-sdk` 把与服务端的协议手抄了一遍——
+  三个端点（`YichenPayClient` 里 `execute("POST", "/api/payments", …)` 等三处拼接）、API Key 头名
+  （SDK `API_KEY_HEADER` ↔ 后端 `ApiKeyFilter.HEADER_NAME`）、Webhook 签名前缀（SDK `PREFIX = "v1="` ↔
+  `WebhookDispatcher` 里 `.header("X-Yichen-Signature", "v1=" + signature)`）、HMAC 算法（两侧各写一遍
+  `Mac.getInstance("HmacSHA256")`）。两侧全是字符串字面量、无一处比对；而 SDK 的 11 个测试用本地
+  `HttpServer` 桩，桩对**任意路径与头名都返回 200**，漂移在 SDK 侧完全不可见：端点漂移是接入方全部 404、
+  头名漂移是全部 401（`ApiKeyFilter` 读不到头按未带密钥处理）、签名前缀或算法漂移是验签全部失败，
+  而验签失败通常只记一条日志、照常入账。新增第 28 个脚本 `scripts/check_sdk_protocol.py`：R1 解析
+  `execute("METHOD", <expr>, …)` 把表达式渲染成路径模板（字符串字面量原样、标识符与方法调用一律 `{}`，
+  `String.valueOf(id)` 也是运行时值）后按「方法 + 归一化路径」命中契约、R2 三组字面量对逐组相等、
+  R3 每一对的两侧都必须真实抽到（抽空不是「一致」而是「解析口径失效」，防「改成从配置读后两边都空于是相等」，
+  同 ADR 0165）、结构守卫 execute 数 ≥ 3 与端点集合 ≥ 3。实现上切 `execute(` 的参数必须用**括号平衡扫描**
+  而非正则——第三个参数 `new TypeReference<IdResponse>() {}` 带泛型尖括号与匿名类花括号，非贪婪正则会
+  在第一个逗号处切错；首个参数不是字符串字面量的是 `execute` 的方法定义本身（`execute(String method, …)`），
+  必须跳过、不能计入调用数。刻意留着两件事另开一期：SDK 响应模型字段与契约 schema 的双向比对
+  （`FAIL_ON_UNKNOWN_PROPERTIES` 已关掉，字段改名后基本类型静默变 0）、签名互通的跨模块行为测试
+  （服务端 `WebhookSigner.sign` 输出喂给 SDK `WebhookSignatureVerifier.verify`，需在 app test 引入 sdk 依赖）。
+  已知限制：不比签名原文的拼接方式（`timestamp + "." + body` 两侧各写一遍）、不覆盖响应模型字段、
+  SDK 侧没有 Webhook 头名常量（头名只有后端一处，无可比对，属真实缺口）。六段反向验证全红且文案各自指向
+  具体那一处（路径错 / 方法错 / SDK 头名 / 后端头名 / SDK 前缀 / 后端算法抽不到）。
 - M134 e2e 脚本调用的端点必须命中契约（ADR 0182）：`scripts/e2e.sh` 是发布前唯一的端到端验收
   （19 处 `request` 调用、10 个端点），路径是手抄契约的字面量；ADR 0142 / 0147 守控制台前端 TS 的调用、
   ADR 0181 守文档表格，shell 两头不覆盖。e2e 只在 `docker compose up` 之后与发布前跑——方法写错是 405、

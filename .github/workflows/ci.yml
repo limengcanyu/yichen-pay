@@ -177,6 +177,10 @@ jobs:
       - name: 校验 e2e 脚本调用的端点命中接口契约
         working-directory: .
         run: python3 scripts/check_e2e_endpoints.py
+      # SDK 是对外交付物，端点与三个协议头名/算法两侧各写一遍；它的单测用桩服务器，桩认任意路径（ADR 0183）
+      - name: 校验 SDK 与后端的协议常量两侧一致
+        working-directory: .
+        run: python3 scripts/check_sdk_protocol.py
       # 路径对了不代表字段对了：types.ts 的字段名与契约 schema 字段名两边都靠人肉对齐
       - name: 校验前端类型与控制台响应契约字段一致
         working-directory: .
