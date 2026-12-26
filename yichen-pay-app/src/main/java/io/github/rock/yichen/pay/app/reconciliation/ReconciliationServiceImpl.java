@@ -4,6 +4,7 @@ import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcReconciliati
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcReconciliationRepository.LocalRecord;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
+import io.github.rock.yichen.pay.core.reconciliation.ReconciliationDiffType;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -39,7 +40,6 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     private static final int RERUN_DETAIL_LIMIT = 200;
 
     private static final String CHANNEL_SUCCESS = "SUCCEEDED";
-    private static final String MATCHED = "MATCHED";
     private static final String OPEN = "OPEN";
     private static final String RESOLVED = "RESOLVED";
 
@@ -81,8 +81,9 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         Instant to = bizDate.plusDays(1).atStartOfDay(zone).toInstant();
         List<ReconItem> items = classify(repository.loadLocalRecords(from, to), statements.fetch(from, to));
 
-        int matched = (int)
-                items.stream().filter(item -> MATCHED.equals(item.diffType())).count();
+        int matched = (int) items.stream()
+                .filter(item -> ReconciliationDiffType.MATCHED.name().equals(item.diffType()))
+                .count();
         Instant now = clock.instant();
         BatchSummary batch = new BatchSummary(
                 newId("RB"), bizDate, provider, "COMPLETED", items.size(), matched, items.size() - matched, now, now);
@@ -94,7 +95,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
         for (ReconItem item : items) {
             long itemId = repository.insertItem(batch.id(), item, now);
-            if (!MATCHED.equals(item.diffType())) {
+            if (!ReconciliationDiffType.MATCHED.name().equals(item.diffType())) {
                 repository.insertTicket(new ReconTicket(
                         newId("RT"), batch.id(), itemId, item.diffType(), OPEN, null, now, now, null, null));
             }
@@ -123,8 +124,9 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     /** 商户视角下汇总只统计本商户明细，避免暴露平台总量。 */
     private static BatchSummary scopedSummary(BatchSummary batch, List<ReconItem> items) {
-        int matched = (int)
-                items.stream().filter(item -> MATCHED.equals(item.diffType())).count();
+        int matched = (int) items.stream()
+                .filter(item -> ReconciliationDiffType.MATCHED.name().equals(item.diffType()))
+                .count();
         return new BatchSummary(
                 batch.id(),
                 batch.bizDate(),
@@ -217,8 +219,9 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     }
 
     private static int countDiff(Map<String, String> snapshot) {
-        return (int)
-                snapshot.values().stream().filter(type -> !MATCHED.equals(type)).count();
+        return (int) snapshot.values().stream()
+                .filter(type -> !ReconciliationDiffType.MATCHED.name().equals(type))
+                .count();
     }
 
     /** 按 {@code kind|bizNo} 对齐两次快照，切出 closed / opened / changed / unchanged（ADR 0079）。 */
@@ -229,7 +232,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         List<DiffChange> changed = new ArrayList<>();
         int unchanged = 0;
         for (Map.Entry<String, String> entry : before.entrySet()) {
-            if (MATCHED.equals(entry.getValue())) {
+            if (ReconciliationDiffType.MATCHED.name().equals(entry.getValue())) {
                 continue;
             }
             String[] parts = entry.getKey().split("\\|", 2);
@@ -237,8 +240,8 @@ public class ReconciliationServiceImpl implements ReconciliationService {
             if (afterType == null) {
                 // 该项在新批次里彻底消失：可能是单被删了，不能算「已修好」
                 closed.add(new DiffChange(parts[0], parts[1], entry.getValue(), null));
-            } else if (MATCHED.equals(afterType)) {
-                closed.add(new DiffChange(parts[0], parts[1], entry.getValue(), MATCHED));
+            } else if (ReconciliationDiffType.MATCHED.name().equals(afterType)) {
+                closed.add(new DiffChange(parts[0], parts[1], entry.getValue(), ReconciliationDiffType.MATCHED.name()));
             } else if (afterType.equals(entry.getValue())) {
                 unchanged++;
             } else {
@@ -247,7 +250,9 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         }
         for (Map.Entry<String, String> entry : after.entrySet()) {
             String beforeType = before.get(entry.getKey());
-            if (MATCHED.equals(entry.getValue()) || (beforeType != null && !MATCHED.equals(beforeType))) {
+            if (ReconciliationDiffType.MATCHED.name().equals(entry.getValue())
+                    || (beforeType != null
+                            && !ReconciliationDiffType.MATCHED.name().equals(beforeType))) {
                 continue;
             }
             // 旧批次没有该项（beforeType 为 null）或本来就对平，都算这次新开出来的差异
@@ -304,7 +309,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                         null,
                         channel.status(),
                         channel.currency(),
-                        "CHANNEL_ONLY"));
+                        ReconciliationDiffType.CHANNEL_ONLY.name()));
             } else if (channel == null) {
                 items.add(new ReconItem(
                         0,
@@ -316,7 +321,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                         local.status(),
                         null,
                         local.currency(),
-                        "LOCAL_ONLY"));
+                        ReconciliationDiffType.LOCAL_ONLY.name()));
             } else {
                 items.add(new ReconItem(
                         0,
@@ -328,20 +333,20 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                         local.status(),
                         channel.status(),
                         local.currency(),
-                        diffType(local, channel)));
+                        diffType(local, channel).name()));
             }
         }
         return items;
     }
 
-    private String diffType(LocalRecord local, ChannelStatementRecord channel) {
+    private ReconciliationDiffType diffType(LocalRecord local, ChannelStatementRecord channel) {
         if (local.amountMinor() != channel.amountMinor() || !local.currency().equalsIgnoreCase(channel.currency())) {
-            return "AMOUNT_MISMATCH";
+            return ReconciliationDiffType.AMOUNT_MISMATCH;
         }
         if (!CHANNEL_SUCCESS.equalsIgnoreCase(channel.status())) {
-            return "STATUS_MISMATCH";
+            return ReconciliationDiffType.STATUS_MISMATCH;
         }
-        return MATCHED;
+        return ReconciliationDiffType.MATCHED;
     }
 
     /** 对账项上的 kind 是字符串（渠道流水一侧是枚举），对齐键统一为 {@code kind|bizNo}。 */

@@ -156,6 +156,7 @@
 | M118 | 错误码表与后端异常映射双向一致 | ✅ 已完成（M118 ADR 0166） |
 | M119 | 前端字面量联合与契约字段 enum 双向一致 | ✅ 已完成（M119 ADR 0167） |
 | M120 | 契约枚举必须溯源到取值域（`x-enum-source`） | ✅ 已完成（M120 ADR 0168） |
+| M121 | 差异类型收敛成枚举、契约子集必须写明理由 | ✅ 已完成（M121 ADR 0169） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1034,6 +1035,30 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M121 差异类型收敛成枚举、契约子集必须写明理由（ADR 0169）：ADR 0168 的 21 处 `contract` 里差异类型占
+  6 处（`ReconItem.diffType`、`ReconTicket.diffType`、`ReconTicketRow.diffType`、
+  `SettlementBlockerView.diffTypes`、`RerunDiffChange.fromDiffType` / `toDiffType`），是最大一块人工承诺。
+  后端只有一个 `private static final String MATCHED`，其余四值是 `ReconciliationServiceImpl` 里的裸字面量，
+  `ConsoleQueryRepository` 的 SQL 还有五处 `i.diff_type = '…'` 过滤条件；这个口径同时被对账页、差异工单与
+  结算出账闸门使用——改错一个字符串，计数少一类、工单不生成、闸门放过带差异的批次，全都不报错。做法：
+  新增 `core.reconciliation.ReconciliationDiffType`（五值 + `DIFFS` 静态集合），`diffType(...)` 返回枚举、
+  `CHANNEL_ONLY` / `LOCAL_ONLY` 两个构造点与三处 `MATCHED.equals` 全部换成枚举 `.name()` 比较；`ReconItem`
+  仍是 `String`（它是 JSON 形状，改类型会牵动契约与前端），SQL 里仍是数据库字面量，这一段一致性交给对账
+  集成测试（枚举改名而 SQL 没跟，计数断言直接红）。契约六处改标 `enum:ReconciliationDiffType`，其中四处是
+  业务上正确的**真子集**（工单只记真实差异、重跑只列发生变化的组），用新属性 `x-enum-subset` 写明理由——
+  这是对 ADR 0168 的补充：「只开放一部分」可以，但必须写在字段旁，不能靠读脚本才知道。脚本加两段
+  （真子集不写理由报错、写了理由却不是真子集或字段已不存在报豁免失效）与 `MIN_SUBSET = 3`，`REASONS` 删
+  六条，`MIN_CONTRACT` 15 → 12（不把下限卡在真实值 15 上）。**顺带抓到一处守卫自身失效**：
+  `check_status_labels.py` 的 `DiffType` 域此前是扫 `ReconciliationServiceImpl` 的字符串字面量，口径搬进
+  枚举后前端 `format.ts` 的五个差异类型标签键立刻掉出「后端出处」，正向检查直接红 4 个键——把该域改成
+  `source: core/reconciliation/ReconciliationDiffType.java, rule: enum` 后恢复，19 个状态域、96 个前端标签键
+  全部可溯源。终态：`check_enum_sources` 输出「41 个非状态 enum 字段…26 处溯源到后端枚举或 SQL 字面量
+  （其中 4 处是写明理由的真子集），15 处为契约自定义…后端解析出 19 个枚举」。七段反向验证各自独立全红
+  （删 `x-enum-source`、缺值不写理由、值相等却写子集理由、枚举少一个常量、`REASONS` 塞回过期条目、
+  `MIN_SUBSET` 抬高、状态域来源回退）。新增 `ReconciliationDiffTypeTest` 3 例（值集合等于 DB 列口径、
+  `DIFFS` 恰是除 `MATCHED` 之外的四个、`name()` 稳定）；core 单测 106 → 109。已知限制：SQL 侧字面量与枚举
+  的一致性没有独立脚本（数据库值无法引用枚举），只靠集成测试；子集理由只校验「写了没有」与「是不是真子集」，
+  不校验理由写得对不对。
 - M120 契约枚举必须溯源到取值域（ADR 0168）：ADR 0167 守住了「前端联合 ↔ 契约 enum」，ADR 0156 守住了
   状态域，但契约 61 个带 `enum` 的字段里有 38 个是非状态字段——ADR 0156 源码里明写着「根本不是状态枚举，
   交给别的检查」，而**那个检查此前并不存在**。后果是后端取值域与契约 `enum` 之间没有任何机器可读的绑定：

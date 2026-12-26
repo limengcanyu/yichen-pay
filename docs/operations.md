@@ -885,7 +885,7 @@ python3 scripts/check_enum_sources.py
 | R2 `enum:类型` | 后端该枚举（含嵌套、包私有）的常量集合必须与契约值集合相等，差异按方向说后果 |
 | R3 `sql:列名` | 后端 SQL 该别名下的字符串字面量集合必须与契约值集合相等（`'X' AS col` 与 `CASE … END AS col` 都算） |
 | R4 `contract` | 必须进脚本的 `REASONS` 白名单逐条写明「为什么没有 Java 类型承载」与「谁在守」，命不中报豁免失效 |
-| R5 下限 | 字段 ≥30、真溯源 ≥15、`contract` ≥15、后端枚举 ≥15，防解析器退化（ADR 0165） |
+| R5 下限 | 字段 ≥30、真溯源 ≥15、`contract` ≥12、后端枚举 ≥15，防解析器退化（ADR 0165）；M121 后 `contract` 由 21 降到 15，下限随之从 15 调到 12，不卡在真实值上 |
 
 状态字段（`status` / `batchStatus` / …）归 ADR 0156，本脚本跳过，不设双头。三种来源写法：
 
@@ -906,7 +906,36 @@ python3 scripts/check_enum_sources.py
 
 `contract` 里最值得盯的是差异类型（`ReconItem.diffType` 等）：它的取值散在对账 SQL 的过滤条件与
 `ReconciliationServiceImpl` 的字符串里，没有 Java 类型承载。收敛成枚举后可以改标 `enum:`，
-届时这条白名单会自己失效并提醒删掉条目。
+届时这条白名单会自己失效并提醒删掉条目——M121（ADR 0169）已经这样做了。
+
+## 差异类型枚举与契约子集（ADR 0169）
+
+ADR 0168 的 21 处 `contract` 里差异类型占 6 处，且后端只有一个 `private static final String MATCHED`，
+其余四值散在字面量与 `i.diff_type = '…'` 过滤条件里。这个口径同时被对账页、差异工单、结算出账闸门
+使用，改错一个字符串构建全绿。M121 把它收敛成 `core.reconciliation.ReconciliationDiffType`，
+六处改标 `enum:ReconciliationDiffType`，`REASONS` 里六条随之失效并删除。
+
+「只开放一部分」是合法的业务事实，但必须写在字段旁：
+
+```yaml
+        diffType:
+          type: string
+          x-enum-source: enum:ReconciliationDiffType
+          x-enum-subset: 工单只记真实差异，MATCHED 不生成工单，四类之外的值不会出现
+          enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
+```
+
+| 检查 | 口径 |
+|---|---|
+| R2 子集 | `enum:X` 的值集合小于 X 的常量集合时，必须写 `x-enum-subset` 说明为什么某些值不会出现 |
+| R6 子集下限 | 真子集命中 ≥3，防「把子集豁免写宽了悄悄放行」 |
+| 豁免失效 | 写了 `x-enum-subset` 却不是真子集（或字段已不存在），报失效——豁免不是终身制 |
+
+本期四处真子集：`ReconTicket.diffType`、`ReconTicketRow.diffType`、`SettlementBlockerView.diffTypes`
+（工单只记真实差异）与 `RerunDiffChange.fromDiffType`（重跑只列变化的组，前后都 `MATCHED` 的组不进来）。
+
+SQL 里的 `'MATCHED'` 字面量仍是字符串——数据库值无法引用 Java 枚举，这一段一致性由对账集成测试兜：
+枚举改名而 SQL 没跟，计数断言会直接红。
 
 ## 定时任务清单（ADR 0163）
 

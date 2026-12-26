@@ -7,6 +7,15 @@
 
 ### 修复
 
+- M121 差异类型收敛成枚举、契约子集必须写明理由（ADR 0169）：ADR 0168 的 21 处 `contract` 里差异类型
+  占 6 处，后端只有一个 `private static final String MATCHED`，其余四值散在 `ReconciliationServiceImpl`
+  的字面量与 `ConsoleQueryRepository` 的 `i.diff_type = '…'` 过滤条件里。这个口径同时被对账页、
+  差异工单与结算出账闸门使用，改错一个字符串全都不报错。新增 `core.reconciliation.ReconciliationDiffType`
+  五值枚举，`diffType(...)` 返回枚举、三处构造点传 `.name()`；契约六处改标 `enum:ReconciliationDiffType`，
+  四处真子集（工单两处、闸门、重跑前值）用 `x-enum-subset` 写明为什么某些值不会出现；
+  `check_enum_sources.py` 加子集两段与 `MIN_SUBSET`、`REASONS` 删六条、`MIN_CONTRACT` 15 → 12；
+  `check_status_labels.py` 的 `DiffType` 域从 `ReconciliationServiceImpl` 的字面量改到枚举——
+  不改这一处，本期改动会让「前端标签键必须有后端出处」这条守卫自己失效。七段反向验证全红。
 - M120 契约枚举必须溯源到取值域（ADR 0168）：ADR 0167 守住了「前端联合 ↔ 契约 enum」，ADR 0156
   守住了状态域，但契约 61 个带 `enum` 的字段里 38 个是非状态字段——ADR 0156 明确写着「交给别的检查」，
   而那个检查并不存在。后果：后端取值域与契约 `enum` 之间没有机器可读的绑定，后端加值、契约静默落后。

@@ -76,7 +76,8 @@ DOMAINS = [
         "rule": "literals",
         "coverage": "advisory",
     },
-    {"name": "DiffType", "source": f"{APP}/reconciliation/ReconciliationServiceImpl.java", "rule": "literals", "coverage": "advisory"},
+    # ADR 0169：差异类型已收敛成 core 枚举，不再从 ReconciliationServiceImpl 的字面量溯源
+    {"name": "DiffType", "source": f"{CORE}/reconciliation/ReconciliationDiffType.java", "rule": "enum", "coverage": "advisory"},
     {
         "name": "ReconBatchStatus",
         "source": f"{APP}/reconciliation/ReconciliationServiceImpl.java",

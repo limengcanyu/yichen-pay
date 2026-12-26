@@ -4808,12 +4808,13 @@ components:
           example: PO-0123456789abcdef
         fromDiffType:
           type: string
-          x-enum-source: contract
+          x-enum-source: enum:ReconciliationDiffType
+          x-enum-subset: 重跑对比只列发生变化的组，前后都是 MATCHED 的组不会进来，故 before 不含 MATCHED
           nullable: true
           enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH, null]
         toDiffType:
           type: string
-          x-enum-source: contract
+          x-enum-source: enum:ReconciliationDiffType
           nullable: true
           enum: [MATCHED, LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH, null]
     BatchDetail:
@@ -4868,7 +4869,7 @@ components:
           example: CNY
         diffType:
           type: string
-          x-enum-source: contract
+          x-enum-source: enum:ReconciliationDiffType
           description: |
             `MATCHED` 一致；`LOCAL_ONLY` 本地有渠道无；`CHANNEL_ONLY` 渠道有本地无；
             `AMOUNT_MISMATCH` 金额不一致；`STATUS_MISMATCH` 状态不一致。
@@ -4887,7 +4888,8 @@ components:
           format: int64
         diffType:
           type: string
-          x-enum-source: contract
+          x-enum-source: enum:ReconciliationDiffType
+          x-enum-subset: 工单只记真实差异，MATCHED 不生成工单，四类之外的值不会出现
           enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
         status:
           type: string
@@ -6610,7 +6612,8 @@ components:
           description: 差异类型（去重、稳定排序），不含条数明细；要下钻去对账工单页。
           items:
             type: string
-            x-enum-source: contract
+            x-enum-source: enum:ReconciliationDiffType
+            x-enum-subset: 闸门取该批次未闭合工单的类型，MATCHED 不生成工单
             enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
         enforced:
           type: boolean
@@ -7674,7 +7677,8 @@ components:
           nullable: true
         diffType:
           type: string
-          x-enum-source: contract
+          x-enum-source: enum:ReconciliationDiffType
+          x-enum-subset: 工单只记真实差异，MATCHED 不生成工单，四类之外的值不会出现
           enum: [LOCAL_ONLY, CHANNEL_ONLY, AMOUNT_MISMATCH, STATUS_MISMATCH]
         status:
           type: string

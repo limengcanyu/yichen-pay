@@ -35,11 +35,6 @@ STATE_FIELD = re.compile(r"(?i)status")
 # `contract` 白名单：键是「结构.字段」，值是「为什么后端没有单一类型承载 + 谁在守」
 REASONS = {
     "ReconTicketAgingBucket.bucket": "工单账龄四档由对账 SQL 的 CASE 与查询后的 List.of 两处生成（ADR 0074），没有 Java 类型承载；两侧由对账集成测试守",
-    "RerunDiffChange.fromDiffType": "差异类型散在对账 SQL 的 diff_type 过滤条件与 ReconciliationServiceImpl 的字符串里，没有 Java 枚举；收敛成枚举后改标 enum:",
-    "RerunDiffChange.toDiffType": "同上：重跑前后对比用同一套差异类型，含 MATCHED",
-    "ReconItem.diffType": "同 RerunDiffChange.fromDiffType",
-    "ReconTicket.diffType": "工单只记真实差异，故不含 MATCHED；值域同 ReconItem.diffType",
-    "ReconTicketRow.diffType": "同 ReconTicket.diffType",
     "AuditLogRow.action": "42 个审计动作散在 44 个 ConsoleAuditRecorder.record(...) 调用点，由 ADR 0162 的 check_audit_actions.py 三方核对",
     "ReconTicketTimelineEntry.action": "与 AuditLogRow.action 同源（同一张 audit_log 的 action 列），由 ADR 0162 的 check_audit_actions.py 守；本字段声明全集而非本工单子集",
     "ConsoleUser.role": "角色名散在 hasRole(\"PLATFORM_ADMIN\") 等字符串里，菜单 / 路由门禁 / 后端角色三方一致由 ADR 0158 的 check_console_route_guard.py 守",
@@ -51,7 +46,6 @@ REASONS = {
     "ManualReviewLogRow.conclusion": "核对结论四值由迁移脚本的 CHECK 约束定义（ADR 0125），Java 侧直接透传字符串",
     "ManualReviewSummary.conclusion": "同 ManualReviewLogRow.conclusion",
     "MarkManualReviewRequest.conclusion": "同 ManualReviewLogRow.conclusion，这是写入口",
-    "SettlementBlockerView.diffTypes": "结算差异闸门直接取对账工单的 diff_type，值域同 ReconTicket.diffType",
     "SettlementMonthStatementDriftField.field": "月报漂移体检的字段名（eventCount / netMinor 等），是体检 SQL 的列别名集合，不是业务枚举",
     "PlanChangeQuote.effective": "生效时机三值来自订阅变更的计价分支（NEXT_PERIOD / NOW / NOW_REFUND），后端以 EFFECTIVE_ 前缀常量表达，名称与契约不同形",
     "InvoiceDetail.kind": "详情页的 kind 是「账单类型 + 状态」合并展示口径（PERIOD / PRORATION / DRAFT / OPEN / PAID / VOID），不是单一取值域",
@@ -60,12 +54,15 @@ REASONS = {
 # 防空真下限（ADR 0165）
 MIN_FIELDS = 30
 MIN_SOURCED = 15
-MIN_CONTRACT = 15
+MIN_CONTRACT = 12
 MIN_ENUMS = 15
+# 真子集下限：差异类型四处（工单两处、闸门、重跑前值）
+MIN_SUBSET = 3
 
 SCHEMA_KEY = re.compile(r"^    ([A-Za-z][A-Za-z0-9_]*):\s*$")
 PROP_KEY = re.compile(r"^        ([A-Za-z][A-Za-z0-9_]*):\s*$")
 SRC_LINE = re.compile(r"^\s+x-enum-source:\s*(\S+)\s*$")
+SUBSET_LINE = re.compile(r"^\s+x-enum-subset:\s*(\S.*)$")
 INLINE_ENUM = re.compile(r"enum:\s*\[(.*?)\]")
 BLOCK_ENUM_OPEN = re.compile(r"enum:\s*$")
 CONST_NAME = re.compile(r"^[ \t]{2,}([A-Z][A-Z0-9_]*)[ \t]*(?:[,;]|\()?[ \t]*$", re.M)
@@ -104,11 +101,16 @@ def parse_contract() -> list[dict]:
                                 and fields[-1]["items"] == in_items) else None
         if target is None:
             target = {"schema": schema, "field": prop, "items": in_items,
-                      "values": set(), "source": None, "position": f"{schema}.{prop}"}
+                      "values": set(), "source": None, "subset": None,
+                      "position": f"{schema}.{prop}"}
             fields.append(target)
         m = SRC_LINE.match(line)
         if m:
             target["source"] = m.group(1)
+            continue
+        m = SUBSET_LINE.match(line)
+        if m:
+            target["subset"] = m.group(1)
             continue
         m = INLINE_ENUM.search(line)
         if m:
@@ -188,6 +190,8 @@ def main() -> int:
 
     sourced = 0
     contract_hits: set[str] = set()
+    subset_hits: set[str] = set()
+    declared_subset = {f["position"] for f in fields if f["subset"]}
     seen: set[str] = set()
     for f in fields:
         where = f["position"] + (".items" if f["items"] else "")
@@ -218,14 +222,23 @@ def main() -> int:
                 continue
             sourced += 1
             if f["values"] != backend:
-                missing = sorted(backend - f["values"])
-                extra = sorted(f["values"] - backend)
-                bits = []
-                if missing:
-                    bits.append(f"契约缺 {'、'.join(missing)}（后端会产出，使用方会当未知值）")
-                if extra:
-                    bits.append(f"契约多 {'、'.join(extra)}（后端不会产出，使用方写了永假分支）")
-                problems.append(f"{where} 与后端 {target} 取值集合不一致：" + "；".join(bits))
+                if f["values"] < backend:
+                    if f["subset"]:
+                        subset_hits.add(f["position"])
+                    else:
+                        missing = sorted(backend - f["values"])
+                        problems.append(
+                            f"{where} 只开放了 backend {target} 的一部分，缺 {'、'.join(missing)}："
+                            f"若业务上确实不会出现，必须写 x-enum-subset 说明理由（ADR 0169）")
+                else:
+                    missing = sorted(backend - f["values"])
+                    extra = sorted(f["values"] - backend)
+                    bits = []
+                    if missing:
+                        bits.append(f"契约缺 {'、'.join(missing)}（后端会产出，使用方会当未知值）")
+                    if extra:
+                        bits.append(f"契约多 {'、'.join(extra)}（后端不会产出，使用方写了永假分支）")
+                    problems.append(f"{where} 与后端 {target} 取值集合不一致：" + "；".join(bits))
         elif kind == "sql":
             backend = sql_literals(target)
             if not backend:
@@ -251,6 +264,11 @@ def main() -> int:
     for key in REASONS:
         if key not in contract_hits:
             problems.append(f"REASONS 里 {key} 的条目没有命中任何契约字段，豁免失效")
+    for key in sorted(declared_subset - subset_hits):
+        problems.append(
+            f"{key} 写了 x-enum-subset 却不是后端枚举的真子集（或字段已不存在），豁免失效")
+    if len(subset_hits) < MIN_SUBSET:
+        problems.append(f"只有 {len(subset_hits)} 处真子集命中，低于守卫下限 {MIN_SUBSET}")
 
     if problems:
         for p in problems:
@@ -260,7 +278,8 @@ def main() -> int:
 
     print(
         f"[OK] 契约非状态 enum 字段 {len(fields)} 个全部声明了取值域来源："
-        f"{sourced} 处溯源到后端枚举或 SQL 字面量，{len(contract_hits)} 处为契约自定义且逐条写明理由；"
+        f"{sourced} 处溯源到后端枚举或 SQL 字面量（其中 {len(subset_hits)} 处是写明理由的真子集），"
+        f"{len(contract_hits)} 处为契约自定义且逐条写明理由；"
         f"后端解析出 {len(enums)} 个枚举"
     )
     return 0
