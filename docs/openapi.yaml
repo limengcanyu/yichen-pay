@@ -2973,23 +2973,53 @@ paths:
         - name: action
           in: query
           required: false
-          description: 动作标识
+          description: 动作标识；取值域与响应字段 action 同源
           schema:
             type: string
+            x-enum-source: enum:AuditAction
             enum:
-              - RECON_BATCH_TRIGGER
-              - RECON_BATCH_RERUN
-              - RECON_TICKET_RESOLVE
-              - RECON_STATEMENT_IMPORT
               - API_KEY_ISSUE
               - API_KEY_REVOKE
-              - WEBHOOK_CONFIG_UPDATE
-              - SETTLEMENT_GENERATE
+              - API_KEY_ROTATE
+              - CHARGE_RECOVER
+              - CHARGE_RETRY
+              - INVOICE_ISSUE
+              - INVOICE_VOID
+              - MANUAL_ENTRY_POST
+              - MANUAL_ENTRY_REVERSE
+              - MANUAL_REVIEW_MARK
+              - MANUAL_REVIEW_REVOKE
+              - MERCHANT_QUOTA_UPDATE
+              - MERCHANT_STATUS_UPDATE
+              - PAYMENT_CLOSE
+              - PAYMENT_METHOD_BIND
+              - PAYMENT_RECOVER
+              - PLAN_ARCHIVE
+              - PLAN_CREATE
+              - PLAN_PRICE_MIGRATE
+              - PLAN_REPRICE
+              - RECON_BATCH_RERUN
+              - RECON_BATCH_TRIGGER
+              - RECON_STATEMENT_IMPORT
+              - RECON_TICKET_RESOLVE
+              - REFUND_REPLAY
               - SETTLEMENT_CONFIRM
-              - SETTLEMENT_SETTLE
+              - SETTLEMENT_GENERATE
+              - SETTLEMENT_MONTH_STATEMENT
+              - SETTLEMENT_MONTH_STATEMENT_BATCH
+              - SETTLEMENT_MONTH_STATEMENT_EXPORT
               - SETTLEMENT_REVERSE
+              - SETTLEMENT_SETTLE
               - SETTLEMENT_STATEMENT
               - SETTLEMENT_VOID
+              - SUBSCRIPTION_ACTIVATE
+              - SUBSCRIPTION_CANCEL
+              - SUBSCRIPTION_PAUSE
+              - SUBSCRIPTION_PLAN_CHANGE
+              - SUBSCRIPTION_PLAN_CHANGE_CANCEL
+              - SUBSCRIPTION_RESUME
+              - WEBHOOK_CONFIG_UPDATE
+              - WEBHOOK_DELIVERY_RETRY
         - name: merchantId
           in: query
           required: false

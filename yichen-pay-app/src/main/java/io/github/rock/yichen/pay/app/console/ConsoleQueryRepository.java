@@ -2978,6 +2978,10 @@ public class ConsoleQueryRepository {
     private ConsoleViews.OverviewManualActions countManualActions(String merchantId, Instant since) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("since", Timestamp.from(since));
+        // 动作名取自 AuditAction（ADR 0173）：SQL 里写裸字面量时，枚举改名编译不报、统计会恒 0
+        params.put("payRecoverAction", AuditAction.PAYMENT_RECOVER.name());
+        params.put("chargeRecoverAction", AuditAction.CHARGE_RECOVER.name());
+        params.put("refundReplayAction", AuditAction.REFUND_REPLAY.name());
         if (merchantId != null) {
             params.put("merchantId", merchantId);
         }
@@ -2994,7 +2998,7 @@ public class ConsoleQueryRepository {
                                                      AND mr.revoked_at IS NULL)) AS still_stuck
                         FROM audit_log a
                         JOIN payment_order po ON po.id = a.target_id
-                        WHERE a.action = 'PAYMENT_RECOVER'
+                        WHERE a.action = :payRecoverAction
                           AND a.created_at >= :since
                           AND po.invoice_id IS NULL"""
                                 + paymentScope)
@@ -3013,7 +3017,7 @@ public class ConsoleQueryRepository {
                                                      AND mr.revoked_at IS NULL)) AS still_stuck
                         FROM audit_log a
                         JOIN payment_order po ON po.id = a.target_id
-                        WHERE a.action = 'CHARGE_RECOVER'
+                        WHERE a.action = :chargeRecoverAction
                           AND a.created_at >= :since
                           AND po.invoice_id IS NOT NULL"""
                                 + paymentScope)
@@ -3033,7 +3037,7 @@ public class ConsoleQueryRepository {
                         FROM audit_log a
                         JOIN refund_order ro ON ro.id = a.target_id
                         JOIN payment_order po ON po.id = ro.payment_order_id
-                        WHERE a.action = 'REFUND_REPLAY'
+                        WHERE a.action = :refundReplayAction
                           AND a.created_at >= :since"""
                                 + refundScope)
                 .params(params)

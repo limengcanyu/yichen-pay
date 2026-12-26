@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.console.AuditAction;
 import io.github.rock.yichen.pay.app.console.ConsoleAuditLogController;
 import io.github.rock.yichen.pay.app.console.ConsoleAuthController;
 import io.github.rock.yichen.pay.app.console.ConsoleBillingController;
@@ -27,9 +28,11 @@ import io.swagger.v3.parser.core.models.SwaggerParseResult;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -65,6 +68,27 @@ class OpenApiContractTest {
         api.getPaths().forEach((path, item) -> item.readOperationsMap()
                 .forEach((method, operation) -> documented.add(method.name() + " " + normalize(path))));
         assertEquals(controllerOperations(), documented);
+    }
+
+    @Test
+    @DisplayName("审计查询参数 action 的 enum 与 AuditAction 常量相等（ADR 0173）")
+    void auditQueryActionEnumMatchesBackend() {
+        OpenAPI api = parse().getOpenAPI();
+        assertNotNull(api);
+
+        var operation = api.getPaths().get("/api/console/audit-logs").getGet();
+        var parameter = operation.getParameters().stream()
+                .filter(p -> "action".equals(p.getName()) && "query".equals(p.getIn()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("契约里没有 action 查询参数"));
+        // 同一个枚举在契约里出现两次（响应字段 + 查询参数），两处都要能溯源，否则分叉无人发现
+        assertEquals("enum:AuditAction", parameter.getSchema().getExtensions().get("x-enum-source"));
+        assertEquals(
+                Arrays.stream(AuditAction.values())
+                        .map(Enum::name)
+                        .collect(Collectors.toCollection(LinkedHashSet::new)),
+                new LinkedHashSet<>(parameter.getSchema().getEnum()),
+                "查询参数 action 的 enum 必须等于后端 AuditAction 常量");
     }
 
     private static SwaggerParseResult parse() {

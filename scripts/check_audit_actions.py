@@ -64,6 +64,8 @@ RESOURCE_EXEMPTIONS = {
 }
 # 前端标签表的一条：{ value: 'X', label: '中文' }
 OPTION_ITEM = re.compile(r"\{\s*value:\s*'([A-Z][A-Z0-9_]*)'\s*,\s*label:\s*'([^']*)'\s*\}")
+# SQL 里以字面量引用动作名（ADR 0173）：`a.action = 'PAYMENT_RECOVER'`
+SQL_ACTION_LITERAL = re.compile(r"action\s*=\s*'([A-Z][A-Z0-9_]*)'")
 
 
 def split_top_level(args: str) -> list[str]:
@@ -217,6 +219,41 @@ def contract_enum() -> list[str]:
     return list(enum) if enum else []
 
 
+def contract_query_enum() -> tuple[list[str], str]:
+    """`GET /api/console/audit-logs` 的 action query 参数：返回 (enum 值, x-enum-source)。
+
+    ADR 0173：同一个动作枚举在契约里出现两次（响应字段 `AuditLogRow.action` 与这个查询参数），
+    此前只有前者被 R3 守着，后者停在 M14 时代的 13 个值，另外 29 个动作在契约里「不允许筛选」。
+    """
+    spec = yaml.safe_load(SPEC.read_text())
+    params = spec["paths"]["/api/console/audit-logs"]["get"]["parameters"]
+    for param in params:
+        if param.get("name") == "action" and param.get("in") == "query":
+            schema = param.get("schema") or {}
+            return list(schema.get("enum") or []), str(schema.get("x-enum-source") or "")
+    return [], ""
+
+
+def java_action_literals() -> list[tuple[Path, int, str]]:
+    """主代码里 `action = 'X'` 形式的裸字面量（ADR 0173）：必须走枚举绑定。"""
+    hits: list[tuple[Path, int, str]] = []
+    for java in sorted(JAVA_ROOT.rglob("*.java")):
+        src = java.read_text()
+        for m in SQL_ACTION_LITERAL.finditer(src):
+            hits.append((java, src[: m.start()].count("\n") + 1, m.group(1)))
+    return hits
+
+
+def migration_action_literals() -> list[tuple[Path, int, str]]:
+    """迁移脚本里的 `action = 'X'` 字面量：已执行、改不了，但引用的名字必须仍被声明。"""
+    hits: list[tuple[Path, int, str]] = []
+    for sql in sorted(MIGRATIONS.glob("*.sql")):
+        src = sql.read_text()
+        for m in SQL_ACTION_LITERAL.finditer(src):
+            hits.append((sql, src[: m.start()].count("\n") + 1, m.group(1)))
+    return hits
+
+
 def main() -> int:
     backend = backend_actions()
     options = frontend_options()
@@ -357,6 +394,45 @@ def main() -> int:
                 f"{widths[column]} 不一致（ADR 0172）"
             )
 
+    # R9：契约里同一枚举的第二处——查询参数。ADR 0173。
+    query_enum, query_source = contract_query_enum()
+    if not query_enum:
+        problems.append(
+            "R9 没能从契约 GET /api/console/audit-logs 的 action query 参数解析出 enum（ADR 0173）："
+            "参数改名或 schema 结构变了，这条守卫会静默失效"
+        )
+    else:
+        for a in sorted(literal_backend - set(query_enum)):
+            problems.append(
+                f"R9 后端动作 {a} 不在契约查询参数 action 的 enum 里（ADR 0173）："
+                f"按契约校验的调用方永远筛不出这个动作，而页面不报错"
+            )
+        for a in sorted(set(query_enum) - literal_backend):
+            problems.append(
+                f"R9 契约查询参数 action 的 enum 里有 {a}，后端没有这个动作（ADR 0173）："
+                f"选中它永远返回空列表"
+            )
+        if query_source != "enum:AuditAction":
+            problems.append(
+                f"R9 契约查询参数 action 的 x-enum-source 是 {query_source!r}，应为 'enum:AuditAction'"
+                f"（ADR 0173）：没有溯源就无法自动发现两处 enum 已经分叉"
+            )
+
+    # R10：SQL 里的动作名。主代码一律绑参数，迁移脚本里的历史字面量必须仍被声明。ADR 0173。
+    java_hits = java_action_literals()
+    for path, line, name in java_hits:
+        problems.append(
+            f"R10 {path.relative_to(ROOT)}:{line} 用字面量 {name!r} 引用动作名（ADR 0173）："
+            f"改成参数绑定 AuditAction.{name}.name()，否则枚举改名后这条统计会恒 0"
+        )
+    migrations = migration_action_literals()
+    for path, line, name in migrations:
+        if name not in constants:
+            problems.append(
+                f"R10 迁移 {path.name}:{line} 引用的动作 {name} 在 AuditAction 里没有声明（ADR 0173）："
+                f"迁移已执行改不了，改名会让这条历史回填/统计在新库上静默失效"
+            )
+
     if problems:
         print(f"[FAIL] 审计动作名三处对不上，共 {len(problems)} 处：")
         for p in problems:
@@ -371,7 +447,10 @@ def main() -> int:
         f"（{len(RESOURCE_EXEMPTIONS)} 条分叉/动态白名单命中）；"
         f"列宽 action={widths.get('action', '?')} / target_type={widths.get('target_type', '?')}，"
         f"{len(constants)} 个动作名与 {len(resources)} 个动作的资源类型都放得进，"
-        f"recorder 的 {len(RECORDER_COLUMN)} 个列宽常量与建表语句一致"
+        f"recorder 的 {len(RECORDER_COLUMN)} 个列宽常量与建表语句一致；"
+        f"引用侧：契约查询参数 enum {len(query_enum)} 值（{query_source}）与后端相等，"
+        f"主代码 {len(java_hits)} 处字面量引用（应为 0），"
+        f"迁移脚本 {len(migrations)} 处字面量全部命中枚举"
     )
     return 0
 

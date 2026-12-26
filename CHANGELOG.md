@@ -7,6 +7,14 @@
 
 ### 修复
 
+- M125 审计动作的引用侧纳入守卫（ADR 0173）：动作名除调用点外还有两处引用落点没有守卫。
+  ① 契约里同一个枚举出现两次，`AuditLogRow.action` 是 42 值，而 `GET /api/console/audit-logs` 的
+  `action` 查询参数停在 13 值——按契约校验的调用方永远筛不出另外 29 个动作，且返回 200 + 空列表；
+  ② `ConsoleQueryRepository.countManualActions` 的三条统计 SQL 与 `V28` 迁移写死了动作名，
+  枚举改名时编译与 CI 都不报错，运行时表现为运营总览人工介入「恒 0」。查询参数 enum 补齐 42 值并加
+  `x-enum-source: enum:AuditAction`；三处 SQL 改参数绑定 `AuditAction.X.name()`；`check_audit_actions.py`
+  新增 R9（查询参数枚举与溯源）与 R10（主代码禁止动作字面量、迁移字面量必须命中枚举）；
+  `OpenApiContractTest` 增加一例在 test job 再守一遍。五段反向验证全红。
 - M124 审计落库失败的可见化与列宽守卫（ADR 0172）：审计写入刻意 `catch (RuntimeException)` 只打一行
   ERROR，代价是审计丢失完全静默；而 `audit_log.target_type` 是 `VARCHAR(32)`，现有最长资源名
   `SETTLEMENT_MONTH_STATEMENT_BATCH` 正好 32 字符零余量，再长一格就被数据库拒绝并被 catch 吞掉。

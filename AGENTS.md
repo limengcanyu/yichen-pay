@@ -160,6 +160,7 @@
 | M122 | 差异工单状态建成枚举并纳入状态机文档 | ✅ 已完成（M122 ADR 0170） |
 | M123 | 审计动作收敛成枚举、动作与资源的配对可校验 | ✅ 已完成（M123 ADR 0171） |
 | M124 | 审计落库失败的可见化与列宽守卫 | ✅ 已完成（M124 ADR 0172） |
+| M125 | 审计动作的引用侧纳入守卫（契约查询参数、SQL 字面量） | ✅ 已完成（M125 ADR 0173） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1038,6 +1039,25 @@ M8-M19 摘要：
   真的只有 7 项，脚本会把它误报成「解析可能没咬住」而不是「缺 35 个标签」——下限只对后端设，前端数量少是
   真缺口、交给 R1 逐个报出来才准确。四段反向验证全红且各自独立（删标签只红 R1、加死选项只红 R2、enum 漏一个
   只红 R3、动作写小写红 R4）；新增 `AuditLogView.spec.ts` 3 例（默认分页拉取、已知动作渲染中文标签、未登记
+- M125 审计动作的引用侧纳入守卫（ADR 0173）：ADR 0171 之后动作名的**写入侧**是编译期保证，
+  但动作名还有两处引用点不在调用点上，R5/R6 都看不到。① **契约里同一个枚举出现两次**：
+  `AuditLogRow.action`（R3 守着，42 值）与 `GET /api/console/audit-logs` 的 `action` query 参数——
+  后者停在 M14 时代的 **13 个值**，于是契约声称「只允许按这 13 个动作筛选」，另外 29 个动作按契约
+  永远筛不出来，且返回 200 + 空列表不报错；`check_audit_actions` 只读 `components.schemas`、
+  `check_enum_sources` 只扫 schema 段，两处都没覆盖 parameters。② **SQL 里的裸字面量**：
+  `ConsoleQueryRepository.countManualActions` 三条统计写死 `'PAYMENT_RECOVER'` / `'CHARGE_RECOVER'` /
+  `'REFUND_REPLAY'`，V28 迁移写死 `'RECON_TICKET_RESOLVE'`；枚举改名时编译不报、CI 不报，运行时
+  不是报错而是**恒 0**——运营总览的人工介入三格永远显示 0 次、历史工单处理人回填为空。
+  做法：查询参数 enum 补齐 42 值并加 `x-enum-source: enum:AuditAction`；三处 SQL 改参数绑定
+  `AuditAction.X.name()`（同一个 `params` map 被三条查询复用，所以各用独立键名
+  `payRecoverAction` / `chargeRecoverAction` / `refundReplayAction`，否则后上的键会覆盖前面的）；
+  脚本新增 **R9**（契约查询参数 enum 必须等于枚举、必须带溯源，解析不出 enum 直接报错——
+  ADR 0165 的空真约束）与 **R10**（主代码禁止 `action = 'X'` 字面量、`db/migration/*.sql` 里的
+  字面量必须命中枚举常量）；OK 输出加「引用侧」一句（42 值 / 主代码 0 处 / 迁移 1 处命中）证非空真；
+  `OpenApiContractTest` 加一例在 test job 再守一遍（脚本在 console job 跑，两个 job 互不兜底）。
+  五段反向验证全红（契约少一值、多一值、去溯源、主代码恢复字面量、迁移引用未声明名字），
+  Java 侧再单独验证一次（删 `API_KEY_ROTATE` 后差异信息准确点出该常量）。**本轮核实**：
+  24 个校验脚本全部已接入 CI（`grep -c "python3 scripts/check" .github/workflows/ci.yml` = 24）。
 - M124 审计落库失败的可见化与列宽守卫（ADR 0172）：审计写入路径刻意
   `catch (RuntimeException)` 只打一行 ERROR（主流程已成功，不能因留痕失败改判失败），代价是
   **审计丢失完全静默**。而 `audit_log`（V11）里 `target_type` 是 `VARCHAR(32)`，现有最长资源名
