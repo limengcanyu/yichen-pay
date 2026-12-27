@@ -5,6 +5,7 @@ import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.InvoiceDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
 import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import io.github.rock.yichen.pay.core.billing.InvoiceKind;
 import java.time.Instant;
 import java.util.List;
@@ -78,7 +79,10 @@ public class SubscriptionController {
             @RequestParam(defaultValue = "50") int limit,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.listSubscriptions(customerId, limit, ApiMerchantScope.of(merchantKey, merchantId));
+        return service.listSubscriptions(
+                customerId,
+                QueryRanges.requireRange("limit", limit, 1, 200),
+                ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     @PostMapping("/{subscriptionId}/activate")
@@ -153,7 +157,11 @@ public class SubscriptionController {
             @RequestParam(defaultValue = "50") int limit,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.listInvoices(subscriptionId, kind, limit, ApiMerchantScope.of(merchantKey, merchantId));
+        return service.listInvoices(
+                subscriptionId,
+                kind,
+                QueryRanges.requireRange("limit", limit, 1, 200),
+                ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     public record CreateSubscriptionRequest(

@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.time.Instant;
 import java.time.LocalDate;
 import org.springframework.http.HttpStatus;
@@ -49,7 +50,9 @@ final class ConsoleSupport {
 
     static void requireOrderedDays(LocalDate from, LocalDate to) {
         if (from != null && to != null && from.isAfter(to)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from 不能晚于 to");
+            // 与 QueryRanges 同一形态（ADR 0189）：IllegalArgumentException → 400 + message，
+            // 而不是 ResponseStatusException 落到 /error 只回一句 "Bad Request"
+            throw new IllegalArgumentException("from 不能晚于 to");
         }
     }
 
@@ -57,11 +60,13 @@ final class ConsoleSupport {
         return value == null || value.isBlank() ? null : value;
     }
 
+    /** 页码下限 0，无上界（契约 `page` 只有 `minimum: 0`）。 */
     static int page(int page) {
-        return Math.max(page, 0);
+        return QueryRanges.requireRange("page", page, 0, QueryRanges.NO_UPPER_BOUND);
     }
 
+    /** 每页条数 1..100，12 个分页端点共用这一个入口。 */
     static int pageSize(int size) {
-        return Math.min(Math.max(size, 1), 100);
+        return QueryRanges.requireRange("size", size, 1, 100);
     }
 }

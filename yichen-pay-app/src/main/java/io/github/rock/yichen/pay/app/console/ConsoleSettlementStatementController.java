@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.settlement.SettlementStatement;
 import io.github.rock.yichen.pay.app.settlement.SettlementStatementService;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
@@ -69,7 +70,9 @@ public class ConsoleSettlementStatementController {
             @AuthenticationPrincipal ConsoleUser user,
             @PathVariable("batchId") String batchId,
             @RequestParam(defaultValue = "20") int limit) {
-        return statements.list(batchId, ConsoleSupport.tenantScope(user), limit).stream()
+        return statements
+                .list(batchId, ConsoleSupport.tenantScope(user), QueryRanges.requireRange("limit", limit, 1, 200))
+                .stream()
                 .map(this::toView)
                 .toList();
     }

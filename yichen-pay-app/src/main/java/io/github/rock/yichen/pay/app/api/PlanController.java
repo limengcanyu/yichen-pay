@@ -6,6 +6,7 @@ import io.github.rock.yichen.pay.app.billing.PlanApplicationService.CreatePlanCo
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanDetail;
 import io.github.rock.yichen.pay.app.billing.PlanApplicationService.PlanPriceDetail;
 import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -64,7 +65,8 @@ public class PlanController {
             @RequestParam(defaultValue = "50") int limit,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.listPlans(ApiMerchantScope.of(merchantKey, merchantId), limit);
+        return service.listPlans(
+                ApiMerchantScope.of(merchantKey, merchantId), QueryRanges.requireRange("limit", limit, 1, 200));
     }
 
     /**
@@ -92,7 +94,8 @@ public class PlanController {
             @RequestParam(defaultValue = "50") int limit,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.listPrices(planId, limit, ApiMerchantScope.of(merchantKey, merchantId));
+        return service.listPrices(
+                planId, QueryRanges.requireRange("limit", limit, 1, 200), ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     /**

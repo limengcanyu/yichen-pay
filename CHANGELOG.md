@@ -7,6 +7,22 @@
 
 ### 修复
 
+- M141 查询参数的契约区间必须显式拒绝（ADR 0189）：
+  契约里带 `minimum` / `maximum` 的 query 参数实测 41 个条目（70 行约束），后端此前分成四种处理、
+  没有一种是显式拒绝：`ConsoleSupport.pageSize` 用 `Math.min(Math.max(size, 1), 100)` 静默钳制，
+  账本三处 `limit` 同样钳制，结算月报的 `clamp` 对负数回落默认值，`manual-reviews` 自写一份上限
+  200 而非 100 的钳制，其余 12 处直接透传。后果是 `?size=500` 返回 200 + 100 条且 `size` 字段也报
+  100、`limit=-5` 拿到一份看起来正常的 200 条报表，调用方无从察觉少了数据。
+  新增 public 的 `app.support.QueryRanges.requireRange`（控制台与开放 API 共用，越界抛
+  `IllegalArgumentException` 由 `ApiExceptionHandler.badRequest` 映射成 400 且错误体带 `message`——
+  第一版用 `ResponseStatusException` 落到 `/error` 只回一句 `Bad Request`，400 成立却说不清哪个
+  参数越界）；`page` / `pageSize` 与 17 处 `limit`
+  全部换成显式拒绝；开放 API 五处只有上界的 `limit` 补 `minimum: 1`；`manual-reviews` 的 `size`
+  补上结构化区间。新增第 32 个校验脚本 `check_query_ranges.py`：契约侧展开 `$ref` 取带区间的 query
+  参数，后端侧认两种 `@GetMapping` 写法、括号配平截方法体、取 `int` 型 `@RequestParam`，判
+  「有 `requireRange` 且实参与契约字面相等」为绿、「被 `Math.min/max` 包住」为红「静默钳制」、
+  「都没有」为红「未做边界校验」，两侧自证计数各 ≥ 8。
+  `ConsolePlanIntegrationTest` 两处 `?size=200` 收敛到 `100`；新增 `ConsoleQueryRangeIntegrationTest` 七例。
 - M140 分页容器的元素类型三方一致（ADR 0188）：
   ADR 0186 把 `PageResult<T>` 与 12 个 `XxxPage` 配了对，比的是容器字段（`items/total/page/size`），
   从没问过容器里装的是什么。装的东西是两处手抄——契约 `PaymentPage.items.items.$ref` 与前端

@@ -169,7 +169,7 @@ class ConsolePlanIntegrationTest extends AbstractPostgresIntegrationTest {
                         .getBody(),
                 "id");
 
-        ResponseEntity<String> list = get("/api/console/plans?size=200", sessionA);
+        ResponseEntity<String> list = get("/api/console/plans?size=100", sessionA);
         assertEquals(200, list.getStatusCode().value());
         assertTrue(list.getBody().contains(ownPlanId));
         assertFalse(list.getBody().contains(otherPlanId));
@@ -196,7 +196,7 @@ class ConsolePlanIntegrationTest extends AbstractPostgresIntegrationTest {
                         .getStatusCode()
                         .value());
 
-        ResponseEntity<String> archivedList = get("/api/console/plans?status=ARCHIVED&size=200", session);
+        ResponseEntity<String> archivedList = get("/api/console/plans?status=ARCHIVED&size=100", session);
         assertEquals(200, archivedList.getStatusCode().value());
         assertTrue(archivedList.getBody().contains(planId));
         assertTrue(Long.parseLong(jsonField(archivedList.getBody(), "total")) >= 1);

@@ -245,3 +245,9 @@ jobs:
       - name: 校验分页容器的元素类型三方一致
         working-directory: .
         run: python3 scripts/check_page_items_contract.py
+
+      # 契约写了 minimum/maximum，后端却在 Math.min(Math.max(...)) 里静默钳制：?size=500
+      # 拿到 100 条、limit=-5 回落默认值，调用方无从察觉少了数据（ADR 0189）
+      - name: 校验 query 数值区间在后端被显式拒绝
+        working-directory: .
+        run: python3 scripts/check_query_ranges.py

@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.api;
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService;
 import io.github.rock.yichen.pay.app.billing.PaymentMethodApplicationService.PaymentMethodDetail;
 import io.github.rock.yichen.pay.app.security.ApiKeyFilter;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -51,7 +52,10 @@ public class PaymentMethodController {
             @RequestParam(defaultValue = "50") int limit,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.list(subscriptionId, limit, ApiMerchantScope.of(merchantKey, merchantId));
+        return service.list(
+                subscriptionId,
+                QueryRanges.requireRange("limit", limit, 1, 200),
+                ApiMerchantScope.of(merchantKey, merchantId));
     }
 
     @DeleteMapping("/api/payment-methods/{paymentMethodId}")

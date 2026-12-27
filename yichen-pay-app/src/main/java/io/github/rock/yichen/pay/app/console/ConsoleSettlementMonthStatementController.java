@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.settlement.SettlementMonthStatement;
 import io.github.rock.yichen.pay.app.settlement.SettlementMonthStatementService;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -46,8 +47,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/console")
 public class ConsoleSettlementMonthStatementController {
-
-    private static final int DEFAULT_LIMIT = 20;
 
     /** 批量枚举上限默认值：与 ADR 0101 的 500 户上限一致，运营通常只出几十户。 */
     private static final int DEFAULT_BATCH_LIMIT = 500;
@@ -168,7 +167,7 @@ public class ConsoleSettlementMonthStatementController {
         String effectiveMonth = month == null ? null : parseMonth(month).toString();
         String effectiveCurrency =
                 blankToNull(currency) == null ? null : currency.trim().toUpperCase(Locale.ROOT);
-        int effectiveLimit = limit <= 0 ? DEFAULT_LIMIT : limit;
+        int effectiveLimit = QueryRanges.requireRange("limit", limit, 1, 200);
         // 版本号在整组内计算（ADR 0111）：过滤条件与排序必须和 list 完全一致，否则两批行对不上
         Map<String, ConsoleQueryRepository.MonthStatementVersion> versions = queryRepository.monthStatementVersions(
                 effectiveMerchant, effectiveMonth, effectiveCurrency, effectiveLimit);
@@ -216,8 +215,8 @@ public class ConsoleSettlementMonthStatementController {
         if (ConsoleSupport.tenantScope(user) != null) {
             throw new AccessDeniedException("整月漂移体检仅平台管理员可用");
         }
-        SettlementMonthStatement.DriftScan scan =
-                statements.driftScan(currency, parseMonth(month), blankToNull(merchantId), limit);
+        SettlementMonthStatement.DriftScan scan = statements.driftScan(
+                currency, parseMonth(month), blankToNull(merchantId), QueryRanges.requireRange("limit", limit, 1, 200));
         return new ConsoleViews.SettlementMonthStatementDriftScanView(
                 scan.month(),
                 scan.currency(),
@@ -308,8 +307,8 @@ public class ConsoleSettlementMonthStatementController {
         if (ConsoleSupport.tenantScope(user) != null) {
             throw new AccessDeniedException("出单覆盖仅平台管理员可用");
         }
-        SettlementMonthStatement.Coverage coverage =
-                statements.coverage(currency, parseMonth(month), blankToNull(merchantId), limit);
+        SettlementMonthStatement.Coverage coverage = statements.coverage(
+                currency, parseMonth(month), blankToNull(merchantId), QueryRanges.requireRange("limit", limit, 1, 200));
         return new ConsoleViews.SettlementMonthStatementCoverageView(
                 coverage.month(),
                 coverage.currency(),

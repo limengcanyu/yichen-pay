@@ -11,6 +11,7 @@ import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.Invo
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.IssueInvoiceCommand;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.SubscriptionDetail;
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.VoidInvoiceCommand;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import io.github.rock.yichen.pay.core.billing.InvoiceKind;
 import java.util.NoSuchElementException;
 import org.springframework.http.HttpStatus;
@@ -91,7 +92,7 @@ public class ConsoleBillingController {
      */
     @GetMapping("/billing/ledger-integrity")
     public ConsoleViews.LedgerIntegrityView ledgerIntegrity(@RequestParam(defaultValue = "200") int limit) {
-        return queryRepository.ledgerIntegrity(null, Math.max(1, Math.min(limit, 1000)));
+        return queryRepository.ledgerIntegrity(null, QueryRanges.requireRange("limit", limit, 1, 1000));
     }
 
     /**
@@ -102,7 +103,7 @@ public class ConsoleBillingController {
      */
     @GetMapping("/billing/ledger-trial-balance")
     public ConsoleViews.LedgerTrialBalanceView ledgerTrialBalance(@RequestParam(defaultValue = "200") int limit) {
-        return queryRepository.ledgerTrialBalance(Math.max(1, Math.min(limit, 1000)));
+        return queryRepository.ledgerTrialBalance(QueryRanges.requireRange("limit", limit, 1, 1000));
     }
 
     /**
@@ -113,7 +114,7 @@ public class ConsoleBillingController {
      */
     @GetMapping("/billing/merchant-balances")
     public ConsoleViews.MerchantBalanceView merchantBalances(@RequestParam(defaultValue = "200") int limit) {
-        return queryRepository.merchantBalances(Math.max(1, Math.min(limit, 1000)));
+        return queryRepository.merchantBalances(QueryRanges.requireRange("limit", limit, 1, 1000));
     }
 
     /** 订阅分页列表：商户用户只看本商户，管理员可传 merchantId 收窄。 */

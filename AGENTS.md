@@ -176,6 +176,7 @@
 | M138 | 未配对结构的显式裁决：一对多别名与豁免清单 | ✅ 已完成（M138 ADR 0186） |
 | M139 | 契约属性两种写法与解析器自证不漏 | ✅ 已完成（M139 ADR 0187） |
 | M140 | 分页容器的元素类型三方一致 | ✅ 已完成（M140 ADR 0188） |
+| M141 | 查询参数的契约区间必须显式拒绝 | ✅ 已完成（M141 ADR 0189） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1121,6 +1122,35 @@ M8-M19 摘要：
   八段反向验证全红（未登记 schema / 未登记 interface / 僵尸豁免 / 一对多漏登记 / 一对多某页多字段 /
   两组配对撞车 / 删 `periodUnit` / 删 `kind`），另加一段假阳性回归（在 `components.responses`
   下新增定义必须仍然绿且 schema 数保持 157）。
+- M141 查询参数的契约区间必须显式拒绝（ADR 0189）：ADR 0159 守住了「GET query 参数存不存在」，
+  从没问过「取什么值算合法」。实测契约里带 `minimum` / `maximum` 的 query 参数 **41 个条目**
+  （70 行约束），后端四种处理、没有一种是显式拒绝：`ConsoleSupport.pageSize` 的
+  `Math.min(Math.max(size, 1), 100)` 静默钳制（`?size=500` 返回 200 + 100 条且 `size` 字段也报
+  100，客户端只能靠自己比对请求值与响应值才发现少了数据）、账本三处 `limit` 同样钳制、结算月报的
+  `clamp` 对负数**回落默认值**（`limit=-5` 拿到一份看起来正常的 200 条报表）、`manual-reviews`
+  自写一份上限 200 而非 100 的钳制、其余 12 处一个值都不判直接透传。第三个证据在测试里：
+  `ConsolePlanIntegrationTest` 两处 `?size=200` 越过契约上限却一直全绿。决策七条：① 新增 public
+  的 `app.support.QueryRanges.requireRange`，越界抛 `IllegalArgumentException` 由
+  `ApiExceptionHandler.badRequest` 映射成 400 且错误体带 `message`（第一版用
+  `ResponseStatusException` 落到 `/error` 只回一句 `Bad Request`，400 成立却说不清哪个参数越界，
+  新测试四例当场抓到），不引新异常类型、不改 handler；放 `app.support` 而不是
+  `ConsoleSupport` 是因为开放 API 的五处 `limit` 也要同一份校验，而 `ConsoleSupport` 是
+  package-private；② `page` / `pageSize` 的钳制换成拒绝（11 个分页端点一次覆盖 22 个条目，
+  `NO_UPPER_BOUND` 对应只有下界的契约形态）；③ 17 处 `limit` 全部换成 `requireRange`，
+  `manual-reviews` 上限保持 200 不擅自统一到 100；④ 开放 API 五处只有上界的 `limit` 补
+  `minimum: 1`；⑤ `manual-reviews` 的 `size` 描述里早写着「1–200」而 `schema` 没有区间，补齐让
+  它进入管辖；⑥ 新增第 32 个校验脚本 `check_query_ranges.py`：契约侧展开 `$ref`（含 `schema.$ref`）
+  取带区间的 query 参数，后端侧认 `@GetMapping("/x")` 与无参 `@GetMapping` 两种写法、括号配平截
+  方法体、取 `int` 型 `@RequestParam`，判「有 `requireRange` 且实参与契约字面相等」为绿、「被
+  `Math.min/max` 包住」为红「静默钳制」、「都没有」为红「未做边界校验」，两侧自证计数各 ≥ 8；
+  ⑦ `ConsolePlanIntegrationTest` 两处 `?size=200` 收敛到 `100`，新增
+  `ConsoleQueryRangeIntegrationTest` 七例。取舍：不引 Jakarta Validation（`@Min` / `@Max` /
+  `@Valid` 当前 0 处，注解的 `max` 无法被脚本从契约反证，反而多处手抄）；不保留「静默截断 /
+  回落默认」为容错特性（写了 `maximum` 就是有效域，要容错应当不写）；不顺手统一 100 与 200 两个
+  上限（那会让反向验证分不清「区间未执行」与「上限值不同」两类红）。已知限制：契约里只有
+  `type: integer` 无区间的整数参数仍是未声明空白；请求体属性侧 20 余处约束完全没动；只认 `int`
+  型 `@RequestParam`；`?size=abc` 的类型错误 400 仍由 Spring 的
+  `MethodArgumentTypeMismatchException` 产生。七段反向验证全红 + 一段回归（ADR 0189）。
 - M140 分页容器的元素类型三方一致（ADR 0188）：ADR 0186 把 `PageResult<T>` 与 12 个 `XxxPage`
   配了对，但比的是**容器**——`items / total / page / size` 四个字段是否相等。它从没问过容器里
   装的是什么，而「装什么」是两处手抄：契约 `PaymentPage.items.items.$ref` 与前端

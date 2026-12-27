@@ -10,6 +10,7 @@ import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrateCommand;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrationBatchView;
 import io.github.rock.yichen.pay.app.billing.PlanPriceMigrationService.MigrationResult;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -123,7 +124,8 @@ public class ConsolePlanController {
             @PathVariable("planId") String planId,
             @RequestParam(defaultValue = "50") int limit,
             @AuthenticationPrincipal ConsoleUser user) {
-        return plans.listPrices(planId, limit, ConsoleSupport.tenantScope(user));
+        return plans.listPrices(
+                planId, QueryRanges.requireRange("limit", limit, 1, 200), ConsoleSupport.tenantScope(user));
     }
 
     /**
@@ -157,7 +159,8 @@ public class ConsolePlanController {
             @PathVariable("planId") String planId,
             @RequestParam(defaultValue = "20") int limit,
             @AuthenticationPrincipal ConsoleUser user) {
-        return migrations.listMigrations(planId, limit, ConsoleSupport.tenantScope(user));
+        return migrations.listMigrations(
+                planId, QueryRanges.requireRange("limit", limit, 1, 200), ConsoleSupport.tenantScope(user));
     }
 
     /**

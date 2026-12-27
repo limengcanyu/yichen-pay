@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.time.Instant;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.Authentication;
@@ -106,8 +107,9 @@ public class ConsoleManualReviewController {
         // 商户用户只能看本商户；管理员默认全平台，可传 merchantId 收窄
         String effectiveMerchant = scope != null ? scope : merchantId;
         String reviewStatus = normalizeReviewStatus(status);
-        int safeSize = Math.min(Math.max(size, 1), 200);
-        int safePage = Math.max(page, 0);
+        // 区间以契约为准（ADR 0189）：越界 400，不再静默钳制到 1..200
+        int safeSize = QueryRanges.requireRange("size", size, 1, 200);
+        int safePage = ConsoleSupport.page(page);
         return reviewLog.list(
                 new ManualReviewRepository.LogQuery(
                         blankToNull(targetType),

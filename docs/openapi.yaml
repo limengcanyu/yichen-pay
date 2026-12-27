@@ -2383,15 +2383,18 @@ paths:
             type: boolean
         - name: page
           in: query
-          description: 页码，从 0 开始
+          description: 页码，从 0 开始，负数返回 400
           schema:
             type: integer
+            minimum: 0
             default: 0
         - name: size
           in: query
-          description: 每页条数（1–200，默认 20）
+          description: 每页条数（1–200），越界返回 400
           schema:
             type: integer
+            minimum: 1
+            maximum: 200
             default: 20
       responses:
         '200':
@@ -3111,7 +3114,7 @@ paths:
           schema: {type: string}
         - name: limit
           in: query
-          schema: {type: integer, default: 50, maximum: 200}
+          schema: {type: integer, default: 50, minimum: 1, maximum: 200}
       responses:
         '200':
           description: 支付方式列表，按绑定时间倒序
@@ -3182,7 +3185,7 @@ paths:
         - name: limit
           in: query
           required: false
-          schema: {type: integer, default: 50, maximum: 200}
+          schema: {type: integer, default: 50, minimum: 1, maximum: 200}
       responses:
         '200':
           description: 套餐列表
@@ -3268,7 +3271,7 @@ paths:
         - name: limit
           in: query
           required: false
-          schema: {type: integer, default: 50, maximum: 200}
+          schema: {type: integer, default: 50, minimum: 1, maximum: 200}
       responses:
         '200':
           description: 价目列表
@@ -3356,7 +3359,7 @@ paths:
         - name: limit
           in: query
           required: false
-          schema: {type: integer, default: 50, maximum: 200}
+          schema: {type: integer, default: 50, minimum: 1, maximum: 200}
       responses:
         '200':
           description: 订阅列表
@@ -3586,7 +3589,7 @@ paths:
         - name: limit
           in: query
           required: false
-          schema: {type: integer, default: 50, maximum: 200}
+          schema: {type: integer, default: 50, minimum: 1, maximum: 200}
       responses:
         '200':
           description: 账单列表

@@ -2,6 +2,7 @@ package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.reconciliation.ChannelStatementImportService;
 import io.github.rock.yichen.pay.app.reconciliation.ReconciliationService;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -225,7 +226,7 @@ public class ConsoleReconciliationController {
     public List<ReconciliationService.RerunLog> listRerunLogs(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate bizDate,
             @RequestParam(defaultValue = "20") int limit) {
-        return reconciliationService.rerunLogs(bizDate, limit);
+        return reconciliationService.rerunLogs(bizDate, QueryRanges.requireRange("limit", limit, 1, 200));
     }
 
     /** 平台管理员处理差错工单；已处理的工单重复提交不会再次变更。 */

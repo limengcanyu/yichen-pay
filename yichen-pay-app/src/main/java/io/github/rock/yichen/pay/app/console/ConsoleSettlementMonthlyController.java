@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.settlement.SettlementMonthlyQuery;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -32,7 +33,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/console")
 public class ConsoleSettlementMonthlyController {
 
-    private static final int DEFAULT_LIMIT = 200;
     private static final int MAX_LIMIT = 1000;
 
     private final SettlementMonthlyQuery monthlyQuery;
@@ -61,7 +61,7 @@ public class ConsoleSettlementMonthlyController {
             throw new NoSuchElementException("商户不存在: " + effectiveMerchant);
         }
         YearMonth target = parseMonth(month);
-        return report(target, effectiveMerchant, clamp(limit));
+        return report(target, effectiveMerchant, QueryRanges.requireRange("limit", limit, 1, 1000));
     }
 
     /** 导出 CSV：一行一条事件，元信息逐行冗余，任何一行都能独立解释自己（同 ADR 0096 决策 3）。 */
@@ -143,13 +143,6 @@ public class ConsoleSettlementMonthlyController {
         } catch (DateTimeParseException e) {
             throw new IllegalArgumentException("月份格式应为 YYYY-MM: " + month);
         }
-    }
-
-    private static int clamp(int limit) {
-        if (limit <= 0) {
-            return DEFAULT_LIMIT;
-        }
-        return Math.min(limit, MAX_LIMIT);
     }
 
     private static String blankToNull(String value) {

@@ -4,6 +4,7 @@ import io.github.rock.yichen.pay.app.settlement.SettlementApplicationService;
 import io.github.rock.yichen.pay.app.settlement.SettlementApplicationService.GenerateSettlementCommand;
 import io.github.rock.yichen.pay.app.settlement.SettlementDiffGate;
 import io.github.rock.yichen.pay.app.settlement.SettlementDiffPolicy;
+import io.github.rock.yichen.pay.app.support.QueryRanges;
 import io.github.rock.yichen.pay.core.settlement.SettlementBatch;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -62,7 +63,9 @@ public class ConsoleSettlementController {
             @RequestParam(defaultValue = "50") int limit) {
         String scope = ConsoleSupport.tenantScope(user);
         String effectiveMerchant = scope != null ? scope : blankToNull(merchantId);
-        return settlements.list(effectiveMerchant, status, currency, limit).stream()
+        return settlements
+                .list(effectiveMerchant, status, currency, QueryRanges.requireRange("limit", limit, 1, 200))
+                .stream()
                 .map(this::toView)
                 .toList();
     }
