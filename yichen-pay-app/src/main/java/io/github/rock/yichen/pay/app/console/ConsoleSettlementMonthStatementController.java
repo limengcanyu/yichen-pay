@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -86,9 +87,7 @@ public class ConsoleSettlementMonthStatementController {
             // 管理员不指定商户时无法出单：月度对账单不是「全平台汇总」
             throw new IllegalArgumentException("商户号不能为空");
         }
-        if (!adminRepository.merchantExists(merchantId)) {
-            throw new NoSuchElementException("商户不存在: " + merchantId);
-        }
+        merchantId = ConsoleSupport.requireMerchant(adminRepository, merchantId);
         SettlementMonthStatement.Detail created = statements.generate(
                 merchantId,
                 request.currency(),
@@ -126,11 +125,13 @@ public class ConsoleSettlementMonthStatementController {
             throw new AccessDeniedException("批量出单仅平台管理员可用");
         }
         YearMonth month = parseMonth(request.month());
-        List<String> merchantIds = request.merchantIds() == null ? List.of() : request.merchantIds();
-        for (String merchantId : merchantIds) {
-            if (merchantId != null && !merchantId.isBlank() && !adminRepository.merchantExists(merchantId.trim())) {
-                throw new NoSuchElementException("商户不存在: " + merchantId.trim());
-            }
+        List<String> merchantIds = new ArrayList<>();
+        for (String merchantId : request.merchantIds() == null ? List.<String>of() : request.merchantIds()) {
+            // 空白项保持原样透传（由用例层决定口径），非空白项归一化并判存在（ADR 0193）
+            merchantIds.add(
+                    merchantId == null || merchantId.isBlank()
+                            ? merchantId
+                            : ConsoleSupport.requireMerchant(adminRepository, merchantId));
         }
         int limit = request.limit() == null ? DEFAULT_BATCH_LIMIT : request.limit();
         SettlementMonthStatement.Batch batch = statements.generateBatch(
@@ -161,8 +162,8 @@ public class ConsoleSettlementMonthStatementController {
             @RequestParam(defaultValue = "20") int limit) {
         String scope = ConsoleSupport.tenantScope(user);
         String effectiveMerchant = scope != null ? scope : blankToNull(merchantId);
-        if (effectiveMerchant != null && !adminRepository.merchantExists(effectiveMerchant)) {
-            throw new NoSuchElementException("商户不存在: " + effectiveMerchant);
+        if (effectiveMerchant != null) {
+            effectiveMerchant = ConsoleSupport.requireMerchant(adminRepository, effectiveMerchant);
         }
         String effectiveMonth = month == null ? null : parseMonth(month).toString();
         String effectiveCurrency =

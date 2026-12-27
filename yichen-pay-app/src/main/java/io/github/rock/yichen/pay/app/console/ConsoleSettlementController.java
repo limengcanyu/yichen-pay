@@ -7,7 +7,6 @@ import io.github.rock.yichen.pay.app.settlement.SettlementDiffPolicy;
 import io.github.rock.yichen.pay.app.support.QueryRanges;
 import io.github.rock.yichen.pay.core.settlement.SettlementBatch;
 import java.util.List;
-import java.util.NoSuchElementException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -87,12 +86,9 @@ public class ConsoleSettlementController {
         if (request == null) {
             throw new IllegalArgumentException("请求体不能为空");
         }
-        if (!adminRepository.merchantExists(request.merchantId())) {
-            throw new NoSuchElementException("商户不存在: " + request.merchantId());
-        }
+        String owner = ConsoleSupport.requireMerchant(adminRepository, request.merchantId());
         SettlementBatch.Created created = settlements.generate(
-                new GenerateSettlementCommand(
-                        request.merchantId(), request.currency(), request.periodStart(), request.periodEnd()),
+                new GenerateSettlementCommand(owner, request.currency(), request.periodStart(), request.periodEnd()),
                 ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication,

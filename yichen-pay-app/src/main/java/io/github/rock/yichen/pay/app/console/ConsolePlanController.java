@@ -38,16 +38,19 @@ public class ConsolePlanController {
     private final PlanApplicationService plans;
     private final PlanPriceMigrationService migrations;
     private final ConsoleAuditRecorder auditRecorder;
+    private final ConsoleAdminRepository adminRepository;
 
     public ConsolePlanController(
             ConsoleQueryRepository queryRepository,
             PlanApplicationService plans,
             PlanPriceMigrationService migrations,
-            ConsoleAuditRecorder auditRecorder) {
+            ConsoleAuditRecorder auditRecorder,
+            ConsoleAdminRepository adminRepository) {
         this.queryRepository = queryRepository;
         this.plans = plans;
         this.migrations = migrations;
         this.auditRecorder = auditRecorder;
+        this.adminRepository = adminRepository;
     }
 
     /** 套餐分页列表：商户用户只看本商户，管理员可传 merchantId 收窄。 */
@@ -75,6 +78,10 @@ public class ConsolePlanController {
             Authentication authentication) {
         String scope = ConsoleSupport.tenantScope(user);
         String owner = scope != null ? scope : ConsoleSupport.blankToNull(request.merchantId());
+        if (owner != null) {
+            // 指定了归属就先判商户存在：否则 plan.merchant_id 外键违约会落成 500（ADR 0193）
+            owner = ConsoleSupport.requireMerchant(adminRepository, owner);
+        }
         String planId = plans.createPlan(
                 new CreatePlanCommand(
                         request.code(),

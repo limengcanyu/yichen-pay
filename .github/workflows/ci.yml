@@ -269,3 +269,8 @@ jobs:
       - name: 校验请求体文本长度上限与建表列宽、契约 maxLength 三方对齐
         working-directory: .
         run: python3 scripts/check_body_lengths.py
+
+      # 「商户不存在」曾有 400 / 404 / 500 三种出口、判定手抄五种形态（ADR 0193）
+      - name: 校验控制台「商户不存在」只有唯一出口且是 404
+        working-directory: .
+        run: python3 scripts/check_console_merchant_guard.py

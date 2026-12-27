@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.console;
 import io.github.rock.yichen.pay.app.support.QueryRanges;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.NoSuchElementException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -68,5 +69,25 @@ final class ConsoleSupport {
     /** 每页条数 1..100，12 个分页端点共用这一个入口。 */
     static int pageSize(int size) {
         return QueryRanges.requireRange("size", size, 1, 100);
+    }
+
+    /**
+     * 按商户写的控制台入口唯一的「商户存在性」判定（ADR 0193）。
+     *
+     * <p>
+     * 之前同一条件有五种写法、三种结果：私有 helper 两份手抄、内联 {@code merchantExists} 五处、
+     * {@code UPDATE} 影响 0 行两处，外加建套餐一处完全不判——分别是 404、400、404、500。
+     * 这里收敛成一个出口：{@code NoSuchElementException} 已由 {@code ApiExceptionHandler}
+     * 映射为 404 + message，不再各写各的。
+     * <p>
+     * 返回归一化（{@code trim}）后的 id，<b>调用方必须使用返回值</b>：判存在用 trim 后的、
+     * 写库用没 trim 的，仍会外键违约落成 500。
+     */
+    static String requireMerchant(ConsoleAdminRepository admin, String merchantId) {
+        String id = merchantId == null ? null : merchantId.trim();
+        if (id == null || id.isEmpty() || !admin.merchantExists(id)) {
+            throw new NoSuchElementException("商户不存在: " + (id == null ? merchantId : id));
+        }
+        return id;
     }
 }

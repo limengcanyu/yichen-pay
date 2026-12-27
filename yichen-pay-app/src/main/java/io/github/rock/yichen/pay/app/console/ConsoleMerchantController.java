@@ -78,19 +78,14 @@ public class ConsoleMerchantController {
         if (!"ACTIVE".equals(status) && !"SUSPENDED".equals(status)) {
             throw new IllegalArgumentException("商户状态只能是 ACTIVE 或 SUSPENDED");
         }
-        if (!adminRepository.updateMerchantStatus(merchantId, status)) {
-            throw new NoSuchElementException("商户不存在: " + merchantId);
+        String owner = ConsoleSupport.requireMerchant(adminRepository, merchantId);
+        if (!adminRepository.updateMerchantStatus(owner, status)) {
+            // 判过存在还影响 0 行：这是真异常，不是「商户不存在」（ADR 0193）
+            throw new IllegalStateException("商户状态更新未命中: " + owner);
         }
         auditRecorder.record(
-                authentication,
-                AuditAction.MERCHANT_STATUS_UPDATE,
-                "MERCHANT",
-                merchantId,
-                merchantId,
-                "status=" + status);
-        return adminRepository
-                .findMerchant(merchantId)
-                .orElseThrow(() -> new IllegalStateException("商户查询失败: " + merchantId));
+                authentication, AuditAction.MERCHANT_STATUS_UPDATE, "MERCHANT", owner, owner, "status=" + status);
+        return adminRepository.findMerchant(owner).orElseThrow(() -> new IllegalStateException("商户查询失败: " + owner));
     }
 
     /** 配置商户独立配额；为空或 0 表示跟随全局配置，负数非法。 */
@@ -104,25 +99,25 @@ public class ConsoleMerchantController {
             throw new IllegalArgumentException("商户配额不能为负数");
         }
         Integer normalized = quota == null || quota == 0 ? null : quota;
-        if (!adminRepository.updateMerchantQuota(merchantId, normalized)) {
-            throw new NoSuchElementException("商户不存在: " + merchantId);
+        String owner = ConsoleSupport.requireMerchant(adminRepository, merchantId);
+        if (!adminRepository.updateMerchantQuota(owner, normalized)) {
+            // 判过存在还影响 0 行：这是真异常，不是「商户不存在」（ADR 0193）
+            throw new IllegalStateException("商户配额更新未命中: " + owner);
         }
         auditRecorder.record(
                 authentication,
                 AuditAction.MERCHANT_QUOTA_UPDATE,
                 "MERCHANT",
-                merchantId,
-                merchantId,
+                owner,
+                owner,
                 "rateLimitPerMinute=" + (normalized == null ? "global" : normalized));
-        return adminRepository
-                .findMerchant(merchantId)
-                .orElseThrow(() -> new IllegalStateException("商户查询失败: " + merchantId));
+        return adminRepository.findMerchant(owner).orElseThrow(() -> new IllegalStateException("商户查询失败: " + owner));
     }
 
     @GetMapping("/merchants/{merchantId}/api-keys")
     public List<ConsoleViews.ApiKeyRow> listApiKeys(@PathVariable("merchantId") String merchantId) {
-        requireMerchant(merchantId);
-        return toApiKeyRows(merchantApiKeyRepository.listByMerchant(merchantId));
+        return toApiKeyRows(
+                merchantApiKeyRepository.listByMerchant(ConsoleSupport.requireMerchant(adminRepository, merchantId)));
     }
 
     /** 商户用户查看本商户密钥；平台管理员按商户查询，见上方接口。 */
@@ -142,9 +137,7 @@ public class ConsoleMerchantController {
             @PathVariable("merchantId") String merchantId,
             @RequestBody ConsoleViews.CreateApiKeyRequest request,
             Authentication authentication) {
-        if (!adminRepository.merchantExists(merchantId)) {
-            throw new IllegalArgumentException("商户不存在: " + merchantId);
-        }
+        String owner = ConsoleSupport.requireMerchant(adminRepository, merchantId);
         String name = ColumnWidths.requireWithin(
                 ColumnWidths.API_KEY_NAME, ConsoleSupport.requireText(request.name(), "密钥名称不能为空"));
         Instant now = clock.instant();
@@ -152,11 +145,9 @@ public class ConsoleMerchantController {
         String plaintext = ApiKeyHasher.generate();
         String keyPrefix = ApiKeyHasher.prefix(plaintext);
         String id = "KEY-" + UUID.randomUUID().toString().replace("-", "");
-        merchantApiKeyRepository.insert(
-                id, merchantId, name, keyPrefix, ApiKeyHasher.sha256Hex(plaintext), now, expiresAt);
-        auditRecorder.record(authentication, AuditAction.API_KEY_ISSUE, "API_KEY", id, merchantId, "name=" + name);
-        return new ConsoleViews.CreateApiKeyResponse(
-                id, merchantId, name, keyPrefix, "ACTIVE", now, expiresAt, plaintext);
+        merchantApiKeyRepository.insert(id, owner, name, keyPrefix, ApiKeyHasher.sha256Hex(plaintext), now, expiresAt);
+        auditRecorder.record(authentication, AuditAction.API_KEY_ISSUE, "API_KEY", id, owner, "name=" + name);
+        return new ConsoleViews.CreateApiKeyResponse(id, owner, name, keyPrefix, "ACTIVE", now, expiresAt, plaintext);
     }
 
     /** 轮换密钥：吊销旧密钥后按原商户与名称签发新密钥，旧密钥立即失效。 */
@@ -220,13 +211,11 @@ public class ConsoleMerchantController {
     @PostMapping("/users")
     @ResponseStatus(HttpStatus.CREATED)
     public ConsoleViews.UserRow createUser(@RequestBody ConsoleViews.CreateUserRequest request) {
-        String merchantId = ConsoleSupport.requireText(request.merchantId(), "商户不能为空");
+        String merchantId = ConsoleSupport.requireMerchant(
+                adminRepository, ConsoleSupport.requireText(request.merchantId(), "商户不能为空"));
         String username = ColumnWidths.requireWithin(
                 ColumnWidths.USER_USERNAME, ConsoleSupport.requireText(request.username(), "用户名不能为空"));
         String password = ConsoleSupport.requireText(request.password(), "密码不能为空");
-        if (!adminRepository.merchantExists(merchantId)) {
-            throw new IllegalArgumentException("商户不存在: " + merchantId);
-        }
         String id = "USR-" + UUID.randomUUID().toString().replace("-", "");
         if (!adminRepository.insertUser(id, merchantId, username, passwordEncoder.encode(password))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "用户名已存在");
@@ -240,12 +229,6 @@ public class ConsoleMerchantController {
         String tenant =
                 user.platformAdmin() ? ConsoleSupport.blankToNull(merchantId) : ConsoleSupport.tenantScope(user);
         return adminRepository.listUsers(tenant);
-    }
-
-    private void requireMerchant(String merchantId) {
-        if (!adminRepository.merchantExists(merchantId)) {
-            throw new NoSuchElementException("商户不存在: " + merchantId);
-        }
     }
 
     private static List<ConsoleViews.ApiKeyRow> toApiKeyRows(List<MerchantApiKeyRepository.ApiKeyRecord> keys) {

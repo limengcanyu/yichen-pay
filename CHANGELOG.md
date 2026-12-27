@@ -7,6 +7,21 @@
 
 ### 修复
 
+- M145 「商户不存在」只有一个出口，且是 404（ADR 0193）：同一个条件在 9 个按商户写的控制台
+  入口上给出三种结果——`POST /api/console/users` 与 `POST /api/console/merchants/{merchantId}/api-keys`
+  抛 `IllegalArgumentException`（400）、Webhook 与结算/月度出单抛 `NoSuchElementException`（404）、
+  `POST /api/console/plans` 一处不判（`plan.merchant_id` 外键违约 → 500 + `/error`）。判定本身还被
+  手抄了五种形态（两份私有 `requireMerchant`、五处内联 `merchantExists`、两处「`UPDATE` 影响 0 行」），
+  且只有批量出单对 `merchantIds` 做 `trim()`，其余入口不 trim。本次新增
+  `ConsoleSupport.requireMerchant` 作为唯一入口：`null`/空白/查不到统一 `NoSuchElementException`
+  （→ 404 + `{"message":"商户不存在: MRC-xxx"}`），**返回 `trim()` 归一化后的 id 且调用方必须使用
+  返回值**；9 个写入口第一段调用它，两个私有 helper 删除，`createApiKey` / `createUser` 由 400 改判
+  404，`updateMerchantStatus` / `updateMerchantQuota` 的「影响 0 行」降级为 `IllegalStateException`；
+  契约补 3 处 404（`consoleCreateUser`、`consoleCreateMerchantApiKey`、`consoleCreatePlan`）；
+  `docs/api.md` 写明该 404 语义与商户号归一化。新增第 36 个校验脚本
+  `check_console_merchant_guard.py`（单点实现、结构覆盖、反向不漏、出口形态、契约 404、自证计数）
+  与 `ConsoleMerchantGuardIntegrationTest` 六例。
+
 - M144 请求体文本的列宽上限必须显式拒绝（ADR 0192）：契约 79 个请求体文本属性里只有 5 个
   声明了 `maxLength`，各聚合的 `requireText` 只判「非空」，长度上限的唯一执行者是建表
   `VARCHAR(n)`；而 `ApiExceptionHandler` 里没有 `DataIntegrityViolationException` 处理器，于是

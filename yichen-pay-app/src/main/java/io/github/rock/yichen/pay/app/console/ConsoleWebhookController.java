@@ -6,7 +6,6 @@ import io.github.rock.yichen.pay.app.webhook.WebhookDeliveryRetryService;
 import io.github.rock.yichen.pay.app.webhook.WebhookProperties;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.NoSuchElementException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -53,11 +52,11 @@ public class ConsoleWebhookController {
     /** 商户 Webhook 配置；secret 不回显，只返回是否已配置。 */
     @GetMapping("/merchants/{merchantId}/webhook")
     public ConsoleViews.WebhookConfigView getWebhookConfig(@PathVariable("merchantId") String merchantId) {
-        requireMerchant(merchantId);
+        String owner = ConsoleSupport.requireMerchant(adminRepository, merchantId);
         return webhookConfigRepository
-                .find(merchantId)
+                .find(owner)
                 .map(ConsoleWebhookController::toWebhookView)
-                .orElse(new ConsoleViews.WebhookConfigView(merchantId, null, false, false, null, null));
+                .orElse(new ConsoleViews.WebhookConfigView(owner, null, false, false, null, null));
     }
 
     /** 首次配置必须提供密钥；后续更新密钥留空表示沿用原密钥。 */
@@ -66,13 +65,13 @@ public class ConsoleWebhookController {
             @PathVariable("merchantId") String merchantId,
             @RequestBody ConsoleViews.UpdateWebhookConfigRequest request,
             Authentication authentication) {
-        requireMerchant(merchantId);
+        String owner = ConsoleSupport.requireMerchant(adminRepository, merchantId);
         String endpoint = ColumnWidths.requireWithin(
                 ColumnWidths.WEBHOOK_ENDPOINT, ConsoleSupport.requireText(request.endpoint(), "Webhook 地址不能为空"));
         if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
             throw new IllegalArgumentException("Webhook 地址必须以 http:// 或 https:// 开头");
         }
-        var existing = webhookConfigRepository.find(merchantId).orElse(null);
+        var existing = webhookConfigRepository.find(owner).orElse(null);
         String secret = ColumnWidths.requireWithin(ColumnWidths.WEBHOOK_SECRET, request.secret());
         if (secret == null || secret.isBlank()) {
             if (existing == null || existing.secret().isBlank()) {
@@ -81,18 +80,18 @@ public class ConsoleWebhookController {
             secret = existing.secret();
         }
         boolean enabled = request.enabled() == null || request.enabled();
-        webhookConfigRepository.upsert(merchantId, endpoint, secret, enabled, clock.instant());
+        webhookConfigRepository.upsert(owner, endpoint, secret, enabled, clock.instant());
         auditRecorder.record(
                 authentication,
                 AuditAction.WEBHOOK_CONFIG_UPDATE,
                 "MERCHANT_WEBHOOK",
-                merchantId,
-                merchantId,
+                owner,
+                owner,
                 "enabled=" + enabled);
         return webhookConfigRepository
-                .find(merchantId)
+                .find(owner)
                 .map(ConsoleWebhookController::toWebhookView)
-                .orElseThrow(() -> new IllegalStateException("Webhook 配置保存失败: " + merchantId));
+                .orElseThrow(() -> new IllegalStateException("Webhook 配置保存失败: " + owner));
     }
 
     /** 投递积压概览：按状态计数、最老待投递时间与是否达到告警阈值；商户用户只看本商户。 */
@@ -143,12 +142,6 @@ public class ConsoleWebhookController {
         String merchantId = webhookDeliveryRetryService.retry(deliveryId, ConsoleSupport.tenantScope(user));
         auditRecorder.record(
                 authentication, AuditAction.WEBHOOK_DELIVERY_RETRY, "OUTBOX_EVENT", deliveryId, merchantId, "手动重新入队");
-    }
-
-    private void requireMerchant(String merchantId) {
-        if (!adminRepository.merchantExists(merchantId)) {
-            throw new NoSuchElementException("商户不存在: " + merchantId);
-        }
     }
 
     private static ConsoleViews.WebhookConfigView toWebhookView(MerchantWebhookConfigRepository.WebhookConfig config) {

@@ -180,6 +180,7 @@
 | M142 | 契约的鉴权声明必须逐操作显式 | ✅ 已完成（M142 ADR 0190） |
 | M143 | 错误响应的 message 必须由所有出口真实返回 | ✅ 已完成（M143 ADR 0191） |
 | M144 | 请求体文本的列宽上限必须显式拒绝 | ✅ 已完成（M144 ADR 0192） |
+| M145 | 「商户不存在」只有一个出口，且是 404 | ✅ 已完成（M145 ADR 0193） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1180,6 +1181,27 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M145 「商户不存在」只有一个出口，且是 404（ADR 0193）：同一条件在 9 个按商户写的控制台入口上
+  给出三种结果——`createUser` / `createApiKey` 抛 `IllegalArgumentException`（400）、Webhook 与
+  结算/月度出单抛 `NoSuchElementException`（404）、`POST /api/console/plans` 一处不判
+  （`plan.merchant_id` 外键违约 → 500 + `/error`，正是 ADR 0192 写下的「单独一期」）。判定还被手抄
+  五种形态：两份私有 `requireMerchant`（`ConsoleMerchantController`、`ConsoleWebhookController`
+  各 4 行同文案）、五处内联 `merchantExists`、两处「`UPDATE` 影响 0 行」；trim 也不一致——批量出单
+  对 `merchantIds` 逐个 `trim()` 后再判，其余入口不 trim，同一个 `" MRC-DEFAULT "` 在一处能过、
+  在另一处 404。契约侧同样漏：`consoleCreateUser`、`consoleCreateMerchantApiKey` 只声明 400，
+  `consoleCreatePlan` 只声明 400/409，三处都没有 404。决策六条：① 新增
+  `ConsoleSupport.requireMerchant(ConsoleAdminRepository, String)` 作唯一入口，`null`/空白/查不到统一
+  `NoSuchElementException("商户不存在: " + id)`（已映射 404 + message），**返回 `trim()` 归一化后的 id
+  且调用方必须使用返回值**——「判的时候 trim、写的时候不 trim」才是真正的坑；② 9 个写入口第一段
+  调用它，两个私有 helper 删除，`createApiKey` / `createUser` 由 400 改判 404；③
+  `updateMerchantStatus` / `updateMerchantQuota` 前置 helper，「影响 0 行」降级为
+  `IllegalStateException`（判过存在还 0 行是真异常）；④ `consoleCreatePlan` 在 `owner != null` 时先判
+  存在（不指定则由用例层回落默认商户）；⑤ 契约补 3 处 404；⑥ 不做全局
+  `DataIntegrityViolationException` → 404 兜底（同 ADR 0192，会把每处漏判包装成看起来正常的 404）。
+  新增第 36 个脚本 `check_console_merchant_guard.py` 六段判定（单点实现、结构覆盖、反向不漏、
+  出口形态、契约 404、自证计数 ≥ 9）与 `ConsoleMerchantGuardIntegrationTest` 六例；六段反向验证全红、
+  不动文件为绿。已知限制：只判存在不判状态、每入口一次查询不缓存、全局外键违约仍是 500（保留为漏判
+  信号）、只覆盖控制台控制器。
 - M144 请求体文本的列宽上限必须显式拒绝，契约、后端常量表与建表列宽三方对齐（ADR 0192）：
   契约 79 个请求体文本属性里只有 5 个声明了 `maxLength`，各聚合的 `requireText` 只判「非空」，
   长度上限的唯一执行者是数据库 `VARCHAR(n)`；`ApiExceptionHandler` 里没有

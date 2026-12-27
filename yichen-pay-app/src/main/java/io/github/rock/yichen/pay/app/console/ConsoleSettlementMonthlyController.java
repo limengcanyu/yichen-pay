@@ -7,7 +7,6 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
-import java.util.NoSuchElementException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -57,8 +56,8 @@ public class ConsoleSettlementMonthlyController {
             @RequestParam(defaultValue = "200") int limit) {
         String scope = ConsoleSupport.tenantScope(user);
         String effectiveMerchant = scope != null ? scope : blankToNull(merchantId);
-        if (effectiveMerchant != null && !adminRepository.merchantExists(effectiveMerchant)) {
-            throw new NoSuchElementException("商户不存在: " + effectiveMerchant);
+        if (effectiveMerchant != null) {
+            effectiveMerchant = ConsoleSupport.requireMerchant(adminRepository, effectiveMerchant);
         }
         YearMonth target = parseMonth(month);
         return report(target, effectiveMerchant, QueryRanges.requireRange("limit", limit, 1, 1000));
@@ -72,8 +71,8 @@ public class ConsoleSettlementMonthlyController {
             @RequestParam(required = false) String merchantId) {
         String scope = ConsoleSupport.tenantScope(user);
         String effectiveMerchant = scope != null ? scope : blankToNull(merchantId);
-        if (effectiveMerchant != null && !adminRepository.merchantExists(effectiveMerchant)) {
-            throw new NoSuchElementException("商户不存在: " + effectiveMerchant);
+        if (effectiveMerchant != null) {
+            effectiveMerchant = ConsoleSupport.requireMerchant(adminRepository, effectiveMerchant);
         }
         YearMonth target = parseMonth(month);
         ConsoleViews.SettlementMonthlyView view = report(target, effectiveMerchant, MAX_LIMIT);
