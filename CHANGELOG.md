@@ -7,6 +7,16 @@
 
 ### 修复
 
+- M140 分页容器的元素类型三方一致（ADR 0188）：
+  ADR 0186 把 `PageResult<T>` 与 12 个 `XxxPage` 配了对，比的是容器字段（`items/total/page/size`），
+  从没问过容器里装的是什么。装的东西是两处手抄——契约 `PaymentPage.items.items.$ref` 与前端
+  `http.get<PageResult<ConsolePayment>>`，中间没有守卫。契约改元素而前端不改不红
+  （`OpenApiContractTest` 不校验语义、前端单测 mock 掉 `http`，线上列表每行字段全 `undefined`）；
+  前端省略 `http.get` 泛型也不红（axios 返回 `any`，`PageResult` 蒸发、`items` 变 `any[]`）。
+  新增第 31 个校验脚本 `check_page_items_contract.py`：串起「契约 Page 元素 → 契约 `GET` 200 的
+  Page → 前端 `PageResult<X>` → 路径命中端点」四段并要求两端元素配对，4 组不同名走显式别名表，
+  返回 `Promise<PageResult<X>>` 的函数必须写成 `http.get<PageResult<X>>`，Page 块内 `$ref` 恰好一处
+  且指向真实存在的 schema，两侧自证计数不少于 12。
 - M139 契约属性两种写法与解析器自证不漏（ADR 0187）：
   枚举溯源守卫（ADR 0168）按缩进切属性，只认 block 写法，写成等价的 flow mapping
   （`periodUnit: {type: string, enum: [DAY, MONTH]}`）就完全不认识——4 处 `periodUnit`

@@ -238,3 +238,10 @@ jobs:
       - name: 校验契约枚举能溯源到取值域
         working-directory: .
         run: python3 scripts/check_enum_sources.py
+
+      # ADR 0186 把 PageResult 与 12 个 *Page 配了对，但比的是容器（items/total/page/size），
+      # 从没问过容器里装的是什么：契约 items.items.$ref 与前端 http.get<PageResult<X>> 是两处手抄，
+      # 改任一处都不红；前端省略泛型还会让 axios 返回 any、整条类型链在运行时蒸发（ADR 0188）
+      - name: 校验分页容器的元素类型三方一致
+        working-directory: .
+        run: python3 scripts/check_page_items_contract.py

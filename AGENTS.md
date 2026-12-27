@@ -175,6 +175,7 @@
 | M137 | 退款形状三方一致：显式别名配对与后端视图登记表 | ✅ 已完成（M137 ADR 0185） |
 | M138 | 未配对结构的显式裁决：一对多别名与豁免清单 | ✅ 已完成（M138 ADR 0186） |
 | M139 | 契约属性两种写法与解析器自证不漏 | ✅ 已完成（M139 ADR 0187） |
+| M140 | 分页容器的元素类型三方一致 | ✅ 已完成（M140 ADR 0188） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1120,6 +1121,25 @@ M8-M19 摘要：
   八段反向验证全红（未登记 schema / 未登记 interface / 僵尸豁免 / 一对多漏登记 / 一对多某页多字段 /
   两组配对撞车 / 删 `periodUnit` / 删 `kind`），另加一段假阳性回归（在 `components.responses`
   下新增定义必须仍然绿且 schema 数保持 157）。
+- M140 分页容器的元素类型三方一致（ADR 0188）：ADR 0186 把 `PageResult<T>` 与 12 个 `XxxPage`
+  配了对，但比的是**容器**——`items / total / page / size` 四个字段是否相等。它从没问过容器里
+  装的是什么，而「装什么」是两处手抄：契约 `PaymentPage.items.items.$ref` 与前端
+  `http.get<PageResult<ConsolePayment>>`。静默双向：契约把元素改成 `ConsoleRefund`，
+  `OpenApiContractTest` 只校验 `$ref` 可解析、不校验语义，前端单测 mock 掉 `http`，线上列表
+  每行字段全 `undefined`；前端省略 `http.get` 的泛型，axios 返回 `any`、`PageResult` 直接蒸发、
+  `items` 变 `any[]`，`tsc` 不报错。决策五条：① 串起四段链条（契约 Page 元素 → 契约 `GET` 200
+  用哪个 Page → 前端调用点声明装什么 → 路径拼 `baseURL` 命中端点），要求两端元素配对；
+  ② 4 组不同名走显式别名表（`ChannelStatementRow→ChannelStatement`、`PlanDetail→Plan`、
+  `Refund→ConsoleRefund`、`BatchSummary→ReconBatch`），键与值都必须在真实位置出现，僵尸别名与
+  该配没配都红；③ 返回 `Promise<PageResult<X>>` 的函数，体内 `http.get` 必须写成
+  `http.get<PageResult<X>>`，省略泛型即红；④ 自证计数（≥12 个 Page、≥12 处调用点，扫到 0 条不报
+  OK）；⑤ Page 块内 `$ref` 必须恰好一处且指向真实存在的 schema（与 `OpenApiContractTest` 重叠
+  但保留，让失败信息落在「这个列表装错了东西」而不是一条 `attribute … is not of type object`）。
+  取舍：不引 `openapi-typescript` 生成前端类型——会一次性消灭这类洞，但 ADR 0151/0185/0186 那套
+  字段级守卫守的正是手抄一致性，生成之后全部失效。已知限制：只认 `http.get<PageResult<X>>` 一种
+  形态（内联 `{items: X[]}` 会让调用点计数偏少而报红，不是假绿）、只覆盖控制台前端、不判字段级
+  一致（那是 ADR 0151/0186 的活儿）。八段反向验证七红一绿（删/改元素 `$ref`、前端改泛型、
+  删内层 `items`、元素指向不存在的 schema、别名不足、省略泛型、新增 GhostPage、不动文件回归）。
 - M139 契约属性两种写法与解析器自证不漏（ADR 0187）：ADR 0168 的枚举溯源守卫按缩进切属性，
   `PROP_KEY` 要求冒号后只有空白，只认 block 写法；同一结构写成等价的 flow mapping
   （`periodUnit: {type: string, enum: [DAY, MONTH]}`）就完全不认识。实测契约 214 处 flow 属性、
