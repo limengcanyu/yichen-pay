@@ -7,6 +7,18 @@
 
 ### 修复
 
+- M143 错误响应的 `message` 必须由所有出口真实返回，429 / 413 必须显式声明（ADR 0191）：
+  契约 `ErrorResponse` 把 `message` 列为必填（366 个错误响应条目里 356 个引用它），运行时却有
+  两类出口不给——29 处 `new ResponseStatusException(...)` 与 Spring 兜底（未映射 404、方法不支持
+  405、CSRF 403、未捕获 500）都落到 `/error`，body 是 `{timestamp,status,error,path}`，前端
+  `errorMessage()` 读 `data.message` 读不到就退化成 axios 的英文串。同时限流返回的 429、
+  请求体上限返回的 413 在契约里一条都没声明，`Retry-After` 也只存在于代码里。本次新增
+  `@ExceptionHandler(ResponseStatusException.class)` 与
+  `ApiErrorAttributes extends DefaultErrorAttributes`（Spring Boot 4 的包是
+  `org.springframework.boot.webmvc.error`），契约补 `RateLimited` / `PayloadTooLarge` 两个复用响应
+  并给 31 个开放 API 操作补 429、11 个带 body 的补 413、14 处无 body 形状的错误响应补
+  `ErrorResponse`；新增第 34 个校验脚本 `check_error_responses.py` 与
+  `ErrorResponseShapeIntegrationTest` 四例
 - M142 契约的鉴权声明必须逐操作显式（ADR 0190）：
   `docs/openapi.yaml` 第 19 行有一条全局 `security: [{ApiKeyAuth: []}]`，136 个操作里 21 个显式
   `ApiKeyAuth`、102 个显式 `ConsoleSession`、3 个显式 `security: []`（`/api/notifications/{provider}`、

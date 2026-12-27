@@ -60,6 +60,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '502':
           $ref: '#/components/responses/ChannelError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/payments/{orderNo}:
     get:
       tags: [支付]
@@ -78,6 +82,8 @@ paths:
                 $ref: '#/components/schemas/OpenPaymentDetail'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/payments/{orderNo}/refunds:
     post:
       tags: [支付]
@@ -115,6 +121,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '502':
           $ref: '#/components/responses/ChannelError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/payments/{orderNo}/close:
     post:
       tags: [支付]
@@ -145,6 +155,8 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '502':
           $ref: '#/components/responses/ChannelError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/notifications/{provider}:
     post:
       tags: [通知]
@@ -209,6 +221,8 @@ paths:
                 $ref: '#/components/schemas/BatchSummary'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/reconciliation/batches/{batchId}:
     get:
       tags: [对账]
@@ -232,6 +246,8 @@ paths:
                 $ref: '#/components/schemas/BatchDetail'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/reconciliation/batches/{batchId}/rerun:
     post:
       tags: [对账]
@@ -256,6 +272,8 @@ paths:
                 $ref: '#/components/schemas/BatchSummary'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/reconciliation/tickets/{ticketId}/resolve:
     post:
       tags: [对账]
@@ -286,6 +304,10 @@ paths:
                 $ref: '#/components/schemas/ReconTicket'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/reconciliation/statements:
     post:
       tags: [对账]
@@ -321,6 +343,10 @@ paths:
                 $ref: '#/components/schemas/StatementImportResult'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/dev/payments/{orderNo}/pay:
     post:
       tags: [开发调试]
@@ -344,6 +370,12 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           description: 调试端点未开启（路由不存在）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/console/auth/login:
     post:
       tags: [控制台]
@@ -2488,6 +2520,10 @@ paths:
                 $ref: '#/components/schemas/LedgerEntryLookupView'
         '400':
           description: 参数为空、去重后超过 50 张
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
   /api/console/ledger/entries/{entryNo}/reverse:
@@ -2536,14 +2572,26 @@ paths:
                 $ref: '#/components/schemas/LedgerReversalView'
         '400':
           description: 原因为空或超过 200 字
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           description: 商户用户无权红冲（动账本的操作只给平台管理员）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
           description: 不是人工补账凭证（自动凭证不可冲）/ 该凭证已红冲
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/manual-reviews/{reviewId}/ledger-entry:
     post:
       tags: [控制台]
@@ -2582,10 +2630,18 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           description: 商户用户无权补账（动账本的操作只给平台管理员）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
           description: 结案已撤销 / 结论不是 `MANUAL_SETTLED` / 账上已有凭证 / 单据金额为 0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/manual-reviews/{reviewId}/revoke:
     post:
       tags: [控制台]
@@ -3086,6 +3142,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/{subscriptionId}/payment-methods:
     post:
       tags: [订阅]
@@ -3121,6 +3179,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
     get:
       tags: [订阅]
       summary: 查询订阅的支付方式
@@ -3148,6 +3210,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/payment-methods/{paymentMethodId}:
     delete:
       tags: [订阅]
@@ -3167,6 +3231,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/plans:
     post:
       tags: [套餐]
@@ -3195,6 +3261,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
     get:
       tags: [套餐]
       summary: 套餐列表
@@ -3217,6 +3287,8 @@ paths:
                   $ref: '#/components/schemas/PlanDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/plans/{planId}:
     get:
       tags: [套餐]
@@ -3240,6 +3312,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/plans/{planId}/prices:
     post:
       tags: [套餐]
@@ -3277,6 +3351,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
     get:
       tags: [套餐]
       summary: 价目历史
@@ -3305,6 +3383,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/from-plan:
     post:
       tags: [订阅]
@@ -3338,6 +3418,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions:
     post:
       tags: [订阅]
@@ -3364,6 +3448,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
     get:
       tags: [订阅]
       summary: 按客户查询订阅
@@ -3391,6 +3479,8 @@ paths:
                   $ref: '#/components/schemas/SubscriptionDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/{subscriptionId}:
     get:
       tags: [订阅]
@@ -3415,6 +3505,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/{subscriptionId}/plan:
     post:
       tags: [订阅]
@@ -3451,6 +3543,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/{subscriptionId}/plan-quote:
     get:
       tags: [订阅]
@@ -3485,6 +3581,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/{subscriptionId}/plan-change:
     delete:
       tags: [订阅]
@@ -3514,6 +3612,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/{subscriptionId}/activate:
     post:
       tags: [订阅]
@@ -3535,6 +3635,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/{subscriptionId}/cancel:
     post:
       tags: [订阅]
@@ -3557,6 +3659,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/subscriptions/{subscriptionId}/invoices:
     post:
       tags: [订阅]
@@ -3586,6 +3690,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
     get:
       tags: [订阅]
       summary: 查询订阅账单
@@ -3623,6 +3731,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/invoices/{invoiceId}:
     get:
       tags: [订阅]
@@ -3645,6 +3755,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/console/settlements:
     get:
       tags: [控制台]
@@ -3721,6 +3833,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: 区间内凭证已被占用，或区间内无可结算凭证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/settlements/monthly:
     get:
       tags: [控制台]
@@ -3824,6 +3940,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: 该月该币种没有可出单的结算资金
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     get:
       tags: [控制台]
       summary: 月度对账单历史
@@ -3897,8 +4017,16 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           description: 显式列表里有不存在的商户（整批拒绝）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: 商户用户不能批量出单，只能给自己出一份
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/settlements/monthly/statements/drift-scan:
     get:
       tags:
@@ -3953,6 +4081,10 @@ paths:
         '403':
           description: 商户用户不能做整月体检（跨商户的运营动作）
 
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/settlements/monthly/statements/coverage:
     get:
       tags: [控制台]
@@ -3996,6 +4128,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           description: 商户用户不能看出单覆盖（跨商户的运营视图）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/settlements/monthly/statements/export.zip:
     get:
       tags: [控制台]
@@ -4039,6 +4175,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           description: 该月该币种（该商户）没有任何月度对账单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/console/month-statements/{statementId}:
     get:
       tags: [控制台]
@@ -4454,6 +4594,24 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: 请求超出限流配额（按来源 IP 或商户维度）
+      headers:
+        Retry-After:
+          description: 建议等待的秒数
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PayloadTooLarge:
+      description: 请求体超过允许大小
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
   schemas:
     IdResponse:
       type: object

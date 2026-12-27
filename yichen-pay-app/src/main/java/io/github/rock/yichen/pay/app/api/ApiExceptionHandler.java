@@ -26,6 +26,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -121,5 +122,20 @@ public class ApiExceptionHandler {
             return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(Map.of("message", "请求体超过允许大小"));
         }
         return ResponseEntity.badRequest().body(Map.of("message", "请求体格式错误"));
+    }
+
+    /**
+     * ADR 0191：{@code ResponseStatusException} 原先落到 Spring 兜底 {@code /error}，body 是
+     * {@code {timestamp,status,error,path}}，没有契约 {@code ErrorResponse} 承诺的 {@code message}；
+     * 29 处抛它的控制台入口因此一直在返回不含提示的错误体（前端 {@code errorMessage()} 读不到
+     * message 就退化成 axios 的英文串）。这里统一接管：状态码沿用，message 取 reason，
+     * reason 为空时按状态码给中文默认。
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> statusException(ResponseStatusException ex) {
+        String reason = ex.getReason();
+        String message =
+                reason == null || reason.isBlank() ? StatusMessages.defaultMessage(ex.getStatusCode()) : reason;
+        return ResponseEntity.status(ex.getStatusCode()).body(Map.of("message", message));
     }
 }

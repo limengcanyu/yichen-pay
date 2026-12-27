@@ -178,6 +178,7 @@
 | M140 | 分页容器的元素类型三方一致 | ✅ 已完成（M140 ADR 0188） |
 | M141 | 查询参数的契约区间必须显式拒绝 | ✅ 已完成（M141 ADR 0189） |
 | M142 | 契约的鉴权声明必须逐操作显式 | ✅ 已完成（M142 ADR 0190） |
+| M143 | 错误响应的 message 必须由所有出口真实返回 | ✅ 已完成（M143 ADR 0191） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1178,6 +1179,34 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M143 错误响应的 `message` 必须由所有错误出口真实返回，429 / 413 必须显式声明（ADR 0191）：
+  契约 `ErrorResponse` 把 `message` 列为必填，136 个操作的 366 个错误响应条目里 356 个引用它，
+  等于承诺「任何错误响应都有一句可展示的话」；而运行时的四类出口里有两类不满足——
+  **29 处 `new ResponseStatusException(...)`** 与 Spring 兜底（未映射 404、方法不支持 405、
+  CSRF 403、未捕获 500）都落到 `/error`，body 是 `{timestamp,status,error,path}` 没有 `message`，
+  前端 `errorMessage()` 读 `data.message` 读不到就退化成 axios 的英文串（M141 已在 `requireRange`
+  上踩过一次，当时只改了那一处调用点）。第二处不一致是状态码集合：`RateLimitFilter` /
+  `MerchantRateLimitFilter` / 登录失败限制会返回 429、`RequestBodyLimitFilter` 返回 413，契约里
+  `429` / `413` 各 0 条、`Retry-After` 零声明；另查出 14 个错误响应只写了 description、
+  没有任何 `application/json` schema。决策五条：① 新增
+  `@ExceptionHandler(ResponseStatusException.class)`，状态码沿用、`message` 取 `getReason()`、
+  为空时按状态码给中文默认（`StatusMessages`），29 处调用点一行不改；② 新增
+  `ApiErrorAttributes extends DefaultErrorAttributes`（Spring Boot 4 的包是
+  `org.springframework.boot.webmvc.error`，不是 `boot.web.servlet.error`）在原生字段外补
+  `message`，并把 `No message available` 占位串一并替换；③ 契约新增复用响应 `RateLimited`
+  （429 + `Retry-After`）与 `PayloadTooLarge`（413），31 个 `ApiKeyAuth` 操作全部补 429、
+  其中 11 个带 body 的补 413，另给 14 处无 body 形状的错误响应补 `ErrorResponse`；
+  ④ 新增第 34 个脚本 `check_error_responses.py` 七段判定（R1 处理器含 message / R2 过滤器错误体
+  含 message / R3 抛 `ResponseStatusException` 必须有处理器 / R4 兜底必须**写入** message /
+  R5 401 个非 2xx 响应都能追到 `required [message]` / R6 开放 API 的 429 与 413 与
+  `Retry-After` / R7 自证计数）；⑤ 新增 `ErrorResponseShapeIntegrationTest` 四例（兜底 404、
+  405、控制台 `ResponseStatusException` 404 带 reason、未登录 401）。取舍：不逐个改 29 处调用点
+  （一处 handler 覆盖现在与将来）；不把兜底 body 收窄成只有 `message`（原生字段对排障有用，
+  契约没有 `additionalProperties: false`）；429/413 只对开放 API 强制（控制台前端不按契约生成，
+  形状由 R5 兜住）。踩坑：反向验证 R4 第一版判「类里含 `"message"` 字符串」，被
+  `attributes.get("message")` 这个读取命中，把 put 改成别的键仍然绿，收紧成
+  `put\(\s*"message"` 才红；集成的兜底 404 不能用 `/nope`——SPA 深链会把无扩展名的前端路由
+  回退成 200 index.html，要用 `/api/` 前缀。
 - M140 分页容器的元素类型三方一致（ADR 0188）：ADR 0186 把 `PageResult<T>` 与 12 个 `XxxPage`
   配了对，但比的是**容器**——`items / total / page / size` 四个字段是否相等。它从没问过容器里
   装的是什么，而「装什么」是两处手抄：契约 `PaymentPage.items.items.$ref` 与前端
