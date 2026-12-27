@@ -177,6 +177,7 @@
 | M139 | 契约属性两种写法与解析器自证不漏 | ✅ 已完成（M139 ADR 0187） |
 | M140 | 分页容器的元素类型三方一致 | ✅ 已完成（M140 ADR 0188） |
 | M141 | 查询参数的契约区间必须显式拒绝 | ✅ 已完成（M141 ADR 0189） |
+| M142 | 契约的鉴权声明必须逐操作显式 | ✅ 已完成（M142 ADR 0190） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1151,6 +1152,32 @@ M8-M19 摘要：
   `type: integer` 无区间的整数参数仍是未声明空白；请求体属性侧 20 余处约束完全没动；只认 `int`
   型 `@RequestParam`；`?size=abc` 的类型错误 400 仍由 Spring 的
   `MethodArgumentTypeMismatchException` 产生。七段反向验证全红 + 一段回归（ADR 0189）。
+- M142 契约的鉴权声明必须逐操作显式（ADR 0190）：`docs/openapi.yaml` 第 19 行有一条全局
+  `security: [{ApiKeyAuth: []}]`，136 个操作里 21 个显式 `ApiKeyAuth`、102 个显式
+  `ConsoleSession`、3 个显式 `security: []`（`/api/notifications/{provider}`、`login`、`csrf`），
+  剩下 **10 个（支付 4、对账 5、调试 1）省略 `security` 键**、靠继承全局工作——现状是对的，但
+  正确性挂在一行全局声明上且无人检查。四个静默方向：① `security: []`（显式公开）与「不写」
+  （继承全局）只差几个字符、语义相反，多写一行把支付接口说成公开、少写一行让 Stripe 回调
+  「看起来要 key」；② 删掉全局那四行，10 个端点当场从「需要 key」变「无需鉴权」，而
+  `OpenApiContractTest` 只校验路径与方法、`mkdocs --strict` 只查链接，全部绿——文档说公开、
+  运行时 401；③ `PROTECTED_PREFIXES` 把 `/api/plans` 写成 `/api/plan`，21 个操作运行时裸奔而
+  契约照旧声明 `ApiKeyAuth`，假象比方向二更危险；④ 控制台 permitAll（`login` / `csrf`）与契约
+  那两处 `security: []` 是两处独立手抄，`logout` 混进 permitAll 即「文档要登录、实际不登录也能调」。
+  决策五条：① 每个操作必须显式声明 `security`，全局那四行保留但**不许任何操作依赖它**（改成显式后
+  删掉全局不再改变任何端点语义，脚本也不必先算一次继承）；② 公开集必须精确等于后端放行集（命中
+  七个保护前缀 → `ApiKeyAuth`；未命中非控制台 → 空声明；控制台 permitAll → 空声明；其余控制台 →
+  `ConsoleSession`）；③ 每个保护前缀必须真被契约操作命中，拼错时两侧同时报红指向同一处；
+  ④ 新增第 33 个脚本 `check_contract_security.py` 六段判定（R1 缺键 / R2 保护前缀下声明公开 /
+  R3 非保护前缀声明 key / R4 控制台与 permitAll / R5 前缀自证 / R6 自证计数：操作 ≥ 100、
+  控制台 ≥ 50、permitAll ≥ 2、前缀 ≥ 5）；⑤ 新增 `ContractSecurityIntegrationTest` 把清单与真实
+  请求对上——31 个 `ApiKeyAuth` 操作不带凭据必须被过滤器拦下、1 个公开操作不得被拦，判定看响应体
+  是否含 `API Key 缺失或无效` 而不看状态码（公开端点的适配器验签失败同样是 401）。同轮给 10 处补
+  `security: - ApiKeyAuth: []`，136/136 全部显式。取舍：不删全局（删了生成器会把 20 个操作当公开，
+  更坏）；不在契约表达控制台角色（归 ADR 0158）；不给 `/actuator/**` 建模（归 ADR 0006）；
+  不引生成式契约（会废掉前面二十多期的手抄守卫）。八段反向验证全红 + 一段不动文件的回归；第三重
+  验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
+  踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
+  （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
 - M140 分页容器的元素类型三方一致（ADR 0188）：ADR 0186 把 `PageResult<T>` 与 12 个 `XxxPage`
   配了对，但比的是**容器**——`items / total / page / size` 四个字段是否相等。它从没问过容器里
   装的是什么，而「装什么」是两处手抄：契约 `PaymentPage.items.items.$ref` 与前端

@@ -7,6 +7,18 @@
 
 ### 修复
 
+- M142 契约的鉴权声明必须逐操作显式（ADR 0190）：
+  `docs/openapi.yaml` 第 19 行有一条全局 `security: [{ApiKeyAuth: []}]`，136 个操作里 21 个显式
+  `ApiKeyAuth`、102 个显式 `ConsoleSession`、3 个显式 `security: []`（`/api/notifications/{provider}`、
+  `login`、`csrf`），剩下 10 个（支付 4、对账 5、调试 1）省略 `security` 键、靠继承全局工作——
+  现状是对的，但正确性挂在一行全局声明上且无人检查。`security: []`（显式公开）与「不写」（继承全局）
+  只差几个字符而语义相反；删掉全局那四行，10 个端点当场从「需要 key」变「无需鉴权」，而
+  `OpenApiContractTest` 只校验路径与方法、`mkdocs --strict` 只查链接，全部绿——文档说公开、
+  运行时 401；反过来把 `PROTECTED_PREFIXES` 的 `/api/plans` 写成 `/api/plan`，21 个操作运行时裸奔、
+  契约照旧说「要 key」。新增第 33 个校验脚本 `check_contract_security.py`（六段判定 + 自证计数），
+  要求每个操作显式声明、公开集精确等于后端放行集、每个保护前缀都被契约操作命中；同轮给 10 处补
+  `security: - ApiKeyAuth: []`（136/136 全部显式）。新增 `ContractSecurityIntegrationTest`
+  把清单与真实请求对上（31 个受保护操作不带凭据必须被 `ApiKeyFilter` 拦下、1 个公开操作不得被拦）。
 - M141 查询参数的契约区间必须显式拒绝（ADR 0189）：
   契约里带 `minimum` / `maximum` 的 query 参数实测 41 个条目（70 行约束），后端此前分成四种处理、
   没有一种是显式拒绝：`ConsoleSupport.pageSize` 用 `Math.min(Math.max(size, 1), 100)` 静默钳制，

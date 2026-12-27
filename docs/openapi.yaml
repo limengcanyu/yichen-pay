@@ -41,6 +41,8 @@ paths:
         按幂等键去重：相同 `merchantOrderNo` + `idempotencyKey` 返回已有支付单号。
         下单按默认渠道优先路由，渠道可重试失败时自动降级。
       operationId: createPayment
+      security:
+        - ApiKeyAuth: []
       requestBody:
         required: true
         content:
@@ -63,6 +65,8 @@ paths:
       tags: [支付]
       summary: 查询支付单
       operationId: getPayment
+      security:
+        - ApiKeyAuth: []
       parameters:
         - $ref: '#/components/parameters/PaymentId'
       responses:
@@ -82,6 +86,8 @@ paths:
         支持部分退款与全额退款。相同幂等键返回同一退款单；
         渠道结果未知时退款单保持 `PROCESSING`，由后台补偿任务重放。
       operationId: createRefund
+      security:
+        - ApiKeyAuth: []
       parameters:
         - $ref: '#/components/parameters/PaymentId'
       requestBody:
@@ -118,6 +124,8 @@ paths:
         `FAILED` / `CLOSED` 幂等返回当前单；已支付或退款中返回 409，应走退款。
         关单后迟到的成功通知不会让单据复活，资金差异由对账 `CHANNEL_ONLY` 暴露。
       operationId: closePayment
+      security:
+        - ApiKeyAuth: []
       parameters:
         - $ref: '#/components/parameters/PaymentId'
       responses:
@@ -181,6 +189,8 @@ paths:
       summary: 触发指定业务日的对账
       description: 同一业务日 + 渠道只生成一个批次，重复触发返回已有批次。
       operationId: reconcile
+      security:
+        - ApiKeyAuth: []
       parameters:
         - name: bizDate
           in: query
@@ -204,6 +214,8 @@ paths:
       tags: [对账]
       summary: 查询对账批次明细
       operationId: getReconciliationBatch
+      security:
+        - ApiKeyAuth: []
       parameters:
         - name: batchId
           in: path
@@ -226,6 +238,8 @@ paths:
       summary: 重跑对账批次
       description: 删除已有批次并对同一业务日重新对账，用于补录或修正流水后闭合差异。
       operationId: rerunReconciliationBatch
+      security:
+        - ApiKeyAuth: []
       parameters:
         - name: batchId
           in: path
@@ -248,6 +262,8 @@ paths:
       summary: 处理差错工单
       description: 已处理的工单重复提交不会再次变更。
       operationId: resolveReconciliationTicket
+      security:
+        - ApiKeyAuth: []
       parameters:
         - name: ticketId
           in: path
@@ -278,6 +294,8 @@ paths:
         将真实渠道账单或人工核对结果落库，随后参与日终对账。以 (provider, kind, bizNo) 幂等，
         重复导入同一笔流水会跳过。
       operationId: importChannelStatements
+      security:
+        - ApiKeyAuth: []
       parameters:
         - name: provider
           in: query
@@ -309,6 +327,8 @@ paths:
       summary: 模拟渠道支付成功
       description: 仅在启用 fake 渠道且 `yichen.dev-endpoints-enabled=true` 时存在，生产必须关闭。
       operationId: simulatePaymentSuccess
+      security:
+        - ApiKeyAuth: []
       parameters:
         - name: orderNo
           in: path

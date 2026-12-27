@@ -251,3 +251,9 @@ jobs:
       - name: 校验 query 数值区间在后端被显式拒绝
         working-directory: .
         run: python3 scripts/check_query_ranges.py
+
+      # 契约的操作省略 security 就等于继承全局，删掉那四行十个端点当场变公开；
+      # 保护前缀拼错一个字母则是整族端点裸奔而文档照旧说「要 key」（ADR 0190）
+      - name: 校验契约的鉴权声明逐操作显式且与运行时保护一致
+        working-directory: .
+        run: python3 scripts/check_contract_security.py
