@@ -181,6 +181,7 @@
 | M143 | 错误响应的 message 必须由所有出口真实返回 | ✅ 已完成（M143 ADR 0191） |
 | M144 | 请求体文本的列宽上限必须显式拒绝 | ✅ 已完成（M144 ADR 0192） |
 | M145 | 「商户不存在」只有一个出口，且是 404 | ✅ 已完成（M145 ADR 0193） |
+| M146 | CI 必须真的把构建产物起起来跑一遍（镜像冒烟 + e2e） | ✅ 已完成（M146 ADR 0194） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1181,6 +1182,27 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M146 CI 必须真的把构建产物起起来跑一遍（ADR 0194）：`docker` job 用 `build-push-action` 构建出
+  `yichen-pay:ci`、用 Trivy 扫过，**但从未 `docker run` 它**；`scripts/e2e.sh` 的 30 项断言只在开发者
+  机器上跑过，`check_e2e_endpoints.py` 保证的是「脚本里的 URL 都在契约里」，不是「服务能起来」。
+  四条静默方向：Flyway 在空库跑不通（构建阶段 `-DskipTests package`，迁移一行不执行，镜像照样产出）、
+  `/actuator/health` 被改名（compose 的 healthcheck 只服务本地）、非 root uid 对 jar 没权限（启动即死）、
+  ENTRYPOINT 丢掉 `exec`（信号转发失效、优雅停机退化）；再加一条「e2e 自己漂了也红不了」——把期望码
+  201 改成 200，没人跑它就永远绿。决策：① 新增 `scripts/smoke.sh` 起 PostgreSQL（与 compose 同一个
+  pinned digest）+ 应用容器，等 `/actuator/health` UP（`HEALTH_TIMEOUT` 默认 120s，容器提前退出立即
+  失败），再以 `BASE_URL` 跑 `scripts/e2e.sh` 并透传退出码，失败先 dump app 容器最后 200 行日志；
+  容器/网络固定 `yichen-pay-smoke-{db,app,net}` + `io.yichen.project=yichen-pay` 标签，清理只按精确名；
+  ② `ci.yml` 的 `docker` job 在漏洞汇总之后加「启动镜像并跑端到端冒烟」；③ 新增第 37 个脚本
+  `check_smoke_wiring.py` 六段判定（位置与顺序、真调 e2e 且传 `BASE_URL`、不吞退出码、不许
+  `continue-on-error`、清理不许全机级过滤、变量后跟中文必须 `${VAR}`）+ 自证计数；④
+  `docs/operations.md` 加「镜像冒烟」一节并把「这 21 个脚本」改正为 37。取舍：不复用 compose
+  （`app` 带 `build:` 会二次构建、项目名与卷与本地开发共用，CI 里清理不干净）、k6 压测不进 CI
+  （共享 runner 上 p95 会抖）、失败即红不加 `continue-on-error`。踩坑：`echo "…（$APP_NAME）----"` 里
+  变量后紧跟全角括号，bash 把多字节字符前半截当成变量名的一部分，`set -u` 下报 unbound variable，
+  清理函数中断、容器全留下——清理一律写 `${VAR}`，并把这条做成 R5 判据。验收：本地实跑
+  `APP_IMAGE=yichen-pay:smoke-local PORT=18099 bash scripts/smoke.sh` → 11s 健康、e2e 30 项全绿、
+  无残留；反向验证 6/6 段红；真跑红态（e2e 期望码 201→200）冒烟 exit 1、日志里能看到 ❌ 与容器日志、
+  退出后无残留。
 - M145 「商户不存在」只有一个出口，且是 404（ADR 0193）：同一条件在 9 个按商户写的控制台入口上
   给出三种结果——`createUser` / `createApiKey` 抛 `IllegalArgumentException`（400）、Webhook 与
   结算/月度出单抛 `NoSuchElementException`（404）、`POST /api/console/plans` 一处不判

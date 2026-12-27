@@ -614,6 +614,25 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     建用户、结算与月度出单、建套餐由 500 改 404、带空格归一化后 201、正常商户照旧 201）；
     六段反向验证全红、不动文件为绿（ADR 0193）
 
+- [x] M146 CI 必须真的把构建产物起起来跑一遍
+  - [x] 现状：`docker` job 构建出 `yichen-pay:ci` 并用 Trivy 扫过，但**从未 `docker run` 它**；
+    `scripts/e2e.sh` 的 30 项断言只在开发者机器上跑过，`check_e2e_endpoints.py` 保证的是
+    「脚本里的 URL 都在契约里」，不是「服务能起来」。Flyway 在空库跑不通、`/actuator/health` 被改名、
+    非 root uid 对 jar 没权限、ENTRYPOINT 丢掉 `exec` 导致信号转发失效、`/api/dev` 因开关默认关闭
+    而不注册——每一条都能让「构建绿 + 漏洞扫描绿」成立，第一次暴露是在某个人的服务器上
+  - [x] 新增 `scripts/smoke.sh`：起 PostgreSQL（与 `docker-compose.yml` 同一个 pinned digest）+
+    应用容器，等 `/actuator/health` 返回 `UP`（`HEALTH_TIMEOUT` 默认 120 秒，容器提前退出立即失败），
+    再以 `BASE_URL` 指向该端口跑 `scripts/e2e.sh`，退出码原样透传；失败先 dump app 容器最后 200 行日志。
+    容器与网络名固定 `yichen-pay-smoke-{db,app,net}` 并带 `io.yichen.project=yichen-pay` 标签，
+    清理一律按精确名，不做全机级过滤
+  - [x] `ci.yml` 的 `docker` job 在「汇总漏洞并阻断发布」之后加「启动镜像并跑端到端冒烟」；不复用
+    compose（`app` 服务带 `build:` 会二次构建，项目名与卷又与本地开发共用、CI 里清理不干净），
+    也不把 k6 压测塞进 CI（共享 runner 上 p95 阈值会抖）
+  - [x] 新增第 37 个脚本 `check_smoke_wiring.py` 六段判定（冒烟步骤在构建之后、真调 e2e 且传
+    `BASE_URL`、不吞退出码、不许 `continue-on-error`、清理不许全机级过滤、变量后跟中文必须是
+    `${VAR}`）+ 自证计数；六段反向验证全红，另做一次真跑红态（把 e2e 的「创建支付单」期望码
+    从 201 改成 200）证明冒烟不是空转——日志里能看到 ❌ 与容器日志，退出后无残留容器（ADR 0194）
+
 ## API 契约
 
 HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，覆盖支付、退款、通知、对账、套餐、订阅与账单、

@@ -76,6 +76,10 @@ jobs:
             echo "::error::镜像存在 $HITS 条 HIGH/CRITICAL 漏洞，已阻断"
             exit 1
           fi
+      # 上面两步证明「镜像构建得出来、扫得干净」，从不证明「镜像起得来」：Flyway 在空库跑不通、
+      # /actuator/health 改了名、非 root uid 对 jar 没权限，全都能让这一步之前的绿灯成立（ADR 0194）
+      - name: 启动镜像并跑端到端冒烟
+        run: bash scripts/smoke.sh
 
   docs:
     runs-on: ubuntu-latest
@@ -274,3 +278,8 @@ jobs:
       - name: 校验控制台「商户不存在」只有唯一出口且是 404
         working-directory: .
         run: python3 scripts/check_console_merchant_guard.py
+
+      # 冒烟这一步本身没人守：删掉它、挪到构建之前、加 continue-on-error，CI 照旧全绿（ADR 0194）
+      - name: 校验 CI 真的启动镜像并跑了一遍 e2e
+        working-directory: .
+        run: python3 scripts/check_smoke_wiring.py

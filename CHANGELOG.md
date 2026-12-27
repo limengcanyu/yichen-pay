@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+### 新增
+
+- M146 CI 必须真的把构建产物起起来跑一遍（ADR 0194）：`docker` job 构建出 `yichen-pay:ci` 并用 Trivy
+  扫过，但**从未 `docker run` 它**；`scripts/e2e.sh` 的 30 项断言只在开发者机器上跑过
+  （`check_e2e_endpoints.py` 保证的是「脚本里的 URL 都在契约里」，不是「服务能起来」）。于是 Flyway
+  在空库跑不通、`/actuator/health` 被改名、非 root uid 对 jar 没权限、ENTRYPOINT 丢掉 `exec`、
+  `/api/dev` 因开关默认关闭而不注册，每一条都能让「构建绿 + 漏洞扫描绿」成立。本次新增
+  `scripts/smoke.sh`：起 PostgreSQL（与 compose 同一个 pinned digest）+ 应用容器，等
+  `/actuator/health` 返回 `UP`（`HEALTH_TIMEOUT` 默认 120 秒，容器提前退出立即失败），再以
+  `BASE_URL` 指向该端口跑 `scripts/e2e.sh` 并把退出码原样透传，失败先 dump app 容器最后 200 行日志；
+  容器/网络固定 `yichen-pay-smoke-{db,app,net}` 且带 `io.yichen.project=yichen-pay` 标签，清理只按
+  精确名（不做全机级过滤）。`ci.yml` 的 `docker` job 在「汇总漏洞并阻断发布」之后新增「启动镜像并跑
+  端到端冒烟」；新增第 37 个校验脚本 `check_smoke_wiring.py` 六段守住这条链（位置与顺序、真调 e2e
+  且传 `BASE_URL`、不吞退出码、不许 `continue-on-error`、清理不许全机级过滤、变量后跟中文必须
+  `${VAR}`）；`docs/operations.md` 新增「镜像冒烟」一节。
+
 ### 修复
 
 - M145 「商户不存在」只有一个出口，且是 404（ADR 0193）：同一个条件在 9 个按商户写的控制台

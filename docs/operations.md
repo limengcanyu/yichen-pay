@@ -780,9 +780,36 @@ python3 scripts/check_release_coordinates.py
 
 排障：发布后发现镜像拉不到 / Release 资产 404，先跑这个脚本，再核对 GitHub 上仓库的实际全名。
 
+## 镜像冒烟：CI 真的把镜像起起来（ADR 0194）
+
+`docker` job 的 `build-push-action` 构建出 `yichen-pay:ci`，Trivy 扫完漏洞之后，最后一步是
+`bash scripts/smoke.sh`：起一个 PostgreSQL 容器 + 一个应用容器，等 `/actuator/health` 返回 `UP`，
+再以 `BASE_URL` 指向该端口跑一遍 `scripts/e2e.sh`（30 项断言）。失败时先把 app 容器最后 200 行日志
+打进 CI 日志，再无条件清理。
+
+**为什么需要它**：构建成功不等于能启动。Flyway 在空库跑不通、`/actuator/health` 被改名、
+非 root uid 对 jar 没权限、ENTRYPOINT 丢掉 `exec` 导致信号转发失效、`/api/dev` 因开关默认关闭而
+不注册——这些都不会让「构建 + 漏洞扫描」变红，只有真的 `docker run` 一次才会暴露。
+
+本地复跑（脚本不负责构建镜像）：
+
+```bash
+docker build -t yichen-pay:local .                 # 或任何已构建的镜像
+APP_IMAGE=yichen-pay:local PORT=18080 bash scripts/smoke.sh
+```
+
+`PORT` 只改宿主端口（默认 8080），容器内始终 8080。脚本只创建/清理
+`yichen-pay-smoke-{db,app,net}` 三个对象，清理一律按精确名，**不做全机级过滤**——本机可能同时跑着
+别的仓库的容器。开局若发现同名残留（上一轮被 `kill` 留下的）会先按精确名清掉，孤儿容器不会累积。
+
+`scripts/check_smoke_wiring.py`（第 37 个脚本）守住这条链：冒烟步骤必须排在构建之后、必须真的调用
+e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现全机级过滤、变量后紧跟中文必须写
+`${VAR}`（`$APP_NAME）` 会让 bash 把全角字符的前半截当成变量名，`set -u` 下报 unbound variable，
+清理函数中断、容器全留下）。
+
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 21 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 37 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
