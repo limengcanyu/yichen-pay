@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.billing;
 
+import io.github.rock.yichen.pay.app.support.ColumnWidths;
 import io.github.rock.yichen.pay.core.billing.PaymentMethod;
 import io.github.rock.yichen.pay.core.billing.PaymentMethodStatus;
 import io.github.rock.yichen.pay.core.payment.OptimisticLockConflictException;
@@ -56,6 +57,8 @@ public class PaymentMethodApplicationService {
     /** 绑定支付方式；{@code scopeMerchantId} 非空时订阅必须属于该商户（ADR 0038）。 */
     @Transactional
     public String bind(String subscriptionId, BindCommand command, String scopeMerchantId) {
+        ColumnWidths.requireWithin(ColumnWidths.PAYMENT_METHOD_TOKEN, command.token());
+        ColumnWidths.requireWithin(ColumnWidths.PAYMENT_METHOD_BRAND, command.brand());
         requireSubscription(subscriptionId, scopeMerchantId);
         gateways.require(command.provider());
         Instant now = clock.instant();

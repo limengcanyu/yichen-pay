@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.billing;
 
 import io.github.rock.yichen.pay.app.billing.SubscriptionApplicationService.CreateSubscriptionCommand;
+import io.github.rock.yichen.pay.app.support.ColumnWidths;
 import io.github.rock.yichen.pay.core.billing.BillingPeriod;
 import io.github.rock.yichen.pay.core.billing.PeriodUnit;
 import io.github.rock.yichen.pay.core.billing.Plan;
@@ -54,6 +55,8 @@ public class PlanApplicationServiceImpl implements PlanApplicationService {
     @Override
     @Transactional
     public String createPlan(CreatePlanCommand command, String merchantId) {
+        ColumnWidths.requireWithin(ColumnWidths.PLAN_CODE, command.code());
+        ColumnWidths.requireWithin(ColumnWidths.PLAN_NAME, command.name());
         Instant now = clock.instant();
         Money amount = Money.ofMinor(command.amountMinor(), Currency.getInstance(command.currency()));
         Plan plan = Plan.create(

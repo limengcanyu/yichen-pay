@@ -9,6 +9,13 @@ import java.util.List;
  */
 public interface ReconciliationService {
 
+    /**
+     * 工单处理说明上限（ADR 0192）：开放 API 与控制器两个入口共用这一个数字。
+     *
+     * <p>列宽是 512，业务上限收紧到 200——两个入口若各写一份，就会重演「同一业务动作两种结局」。
+     */
+    int REMARK_MAX_LENGTH = 200;
+
     /** 对指定业务日执行对账，返回批次摘要。 */
     BatchSummary reconcile(LocalDate bizDate);
 

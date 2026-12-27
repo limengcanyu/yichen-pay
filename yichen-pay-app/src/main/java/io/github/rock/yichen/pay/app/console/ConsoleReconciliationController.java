@@ -45,9 +45,6 @@ public class ConsoleReconciliationController {
     /** 批量处理工单的条数上限（ADR 0073）：一页最多 100 条，200 留余量。 */
     private static final int MAX_BATCH_TICKETS = 200;
 
-    /** 工单处理说明上限，与 `recon_diff_ticket.remark`（VARCHAR 512）留余量对应。 */
-    private static final int MAX_TICKET_REMARK = 200;
-
     /** 控制台对账展示与 CSV 导出的业务日时区。 */
     private final ZoneId reconciliationZone;
 
@@ -296,8 +293,9 @@ public class ConsoleReconciliationController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "一次最多处理 " + MAX_BATCH_TICKETS + " 张工单");
         }
         String remark = request.remark() == null ? "" : request.remark().trim();
-        if (remark.isEmpty() || remark.length() > MAX_TICKET_REMARK) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "处理说明必填，且不超过 " + MAX_TICKET_REMARK + " 字");
+        if (remark.isEmpty() || remark.length() > ReconciliationService.REMARK_MAX_LENGTH) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "处理说明必填，且不超过 " + ReconciliationService.REMARK_MAX_LENGTH + " 字");
         }
 
         ReconciliationService.BatchResolveResult result =

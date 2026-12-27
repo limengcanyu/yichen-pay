@@ -7,6 +7,23 @@
 
 ### 修复
 
+- M144 请求体文本的列宽上限必须显式拒绝（ADR 0192）：契约 79 个请求体文本属性里只有 5 个
+  声明了 `maxLength`，各聚合的 `requireText` 只判「非空」，长度上限的唯一执行者是建表
+  `VARCHAR(n)`；而 `ApiExceptionHandler` 里没有 `DataIntegrityViolationException` 处理器，于是
+  65 字商户订单号、65 字订阅客户号、256 字支付方式 token、129 字幂等键全部在 `INSERT` 那一刻被
+  PostgreSQL 拒绝，冒到 `/error` 变成 500——调用方看到「服务端故障」，真实原因是「多了一个字符」，
+  重试永远不会成功。同轮挖出两处相邻缺口：`recon_diff_ticket.remark` 控制台批量入口校验 200 字、
+  开放 API 的 `POST /api/reconciliation/tickets/{ticketId}/resolve` 一个字都不判（513 字直接撞
+  `VARCHAR(512)`）；`price-migrations.limit` 的 `clamp` 把 0 当默认值、把 5000 截成 1000 返回 200，
+  与契约 `minimum: 1, maximum: 1000` 矛盾。本次新增 `app.support.ColumnWidths`（`表名.列名` 为键，
+  唯一入口 `requireWithin` 只判上限、`null` 放行，超宽 400 且消息带列名与实收长度），接入支付创建、
+  退款、订阅创建、套餐创建、支付方式绑定、控制台商户/密钥/用户、Webhook 配置、流水导入八个入口；
+  工单说明上限收敛为 `ReconciliationService.REMARK_MAX_LENGTH` 一处、两个入口共用；契约 26 个
+  请求体属性补 `maxLength`（默认等于列宽）并在 `docs/api.md` 写明 400 的列宽文案；新增第 35 个
+  校验脚本 `check_body_lengths.py`（DDL↔登记表、契约↔登记表、登记表↔运行时宽度与调用点、反向
+  未登记、请求体区间不许钳制、自证计数）与 `ColumnWidthsTest` / `RequestBodyLengthIntegrationTest`
+  共十例。
+
 - M143 错误响应的 `message` 必须由所有出口真实返回，429 / 413 必须显式声明（ADR 0191）：
   契约 `ErrorResponse` 把 `message` 列为必填（366 个错误响应条目里 356 个引用它），运行时却有
   两类出口不给——29 处 `new ResponseStatusException(...)` 与 Spring 兜底（未映射 404、方法不支持

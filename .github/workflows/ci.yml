@@ -263,3 +263,9 @@ jobs:
       - name: 校验错误响应都带 message、429 与 413 都有声明
         working-directory: .
         run: python3 scripts/check_error_responses.py
+
+      # 请求体文本的长度上限唯一执行者是数据库 VARCHAR(n)：超长会变成 500 而不是 400，
+      # 契约里也只有 5 个属性写了 maxLength（ADR 0192）
+      - name: 校验请求体文本长度上限与建表列宽、契约 maxLength 三方对齐
+        working-directory: .
+        run: python3 scripts/check_body_lengths.py

@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.support.ColumnWidths;
 import io.github.rock.yichen.pay.app.webhook.MerchantWebhookConfigRepository;
 import io.github.rock.yichen.pay.app.webhook.WebhookDeliveryRetryService;
 import io.github.rock.yichen.pay.app.webhook.WebhookProperties;
@@ -66,12 +67,13 @@ public class ConsoleWebhookController {
             @RequestBody ConsoleViews.UpdateWebhookConfigRequest request,
             Authentication authentication) {
         requireMerchant(merchantId);
-        String endpoint = ConsoleSupport.requireText(request.endpoint(), "Webhook 地址不能为空");
+        String endpoint = ColumnWidths.requireWithin(
+                ColumnWidths.WEBHOOK_ENDPOINT, ConsoleSupport.requireText(request.endpoint(), "Webhook 地址不能为空"));
         if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
             throw new IllegalArgumentException("Webhook 地址必须以 http:// 或 https:// 开头");
         }
         var existing = webhookConfigRepository.find(merchantId).orElse(null);
-        String secret = request.secret();
+        String secret = ColumnWidths.requireWithin(ColumnWidths.WEBHOOK_SECRET, request.secret());
         if (secret == null || secret.isBlank()) {
             if (existing == null || existing.secret().isBlank()) {
                 throw new IllegalArgumentException("首次配置必须填写签名密钥");

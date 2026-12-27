@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.billing;
 
 import io.github.rock.yichen.pay.app.PaymentApplicationService;
+import io.github.rock.yichen.pay.app.support.ColumnWidths;
 import io.github.rock.yichen.pay.core.billing.BillingProration;
 import io.github.rock.yichen.pay.core.billing.Invoice;
 import io.github.rock.yichen.pay.core.billing.InvoiceKind;
@@ -78,6 +79,8 @@ public class SubscriptionApplicationServiceImpl implements SubscriptionApplicati
 
     @Override
     public String createSubscription(CreateSubscriptionCommand command) {
+        ColumnWidths.requireWithin(ColumnWidths.SUBSCRIPTION_CUSTOMER_ID, command.customerId());
+        ColumnWidths.requireWithin(ColumnWidths.SUBSCRIPTION_PLAN_CODE, command.planCode());
         Instant now = clock.instant();
         Money amount = Money.ofMinor(command.amountMinor(), Currency.getInstance(command.currency()));
         Subscription subscription = Subscription.create(

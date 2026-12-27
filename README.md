@@ -581,6 +581,22 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] M45-1 账单按类型过滤：开放 API 与控制台列表支持 `kind`，控制台账单页加类型列与筛选
   - [x] M45-2 账单金额概览：服务端一次聚合按状态与类型分桶，控制台账单页顶部展示全部/待支付/已支付/补差
 
+- [x] M144 请求体文本的列宽上限必须显式拒绝
+  - [x] 契约 79 个请求体文本属性里只有 5 个声明了 `maxLength`，后端各聚合的 `requireText` 只判「非空」，
+    长度上限的唯一执行者是数据库 `VARCHAR(n)`；`ApiExceptionHandler` 里没有 `DataIntegrityViolationException`
+    处理器，于是 65 字商户订单号、65 字客户号、256 字 token 都在 `INSERT` 那一刻被 PostgreSQL 拒绝，
+    冒到 `/error` 变成 500——调用方看到的是「服务端故障」，真实原因是「多了一个字符」，重试永远不成功。
+    另外两处：`recon_diff_ticket.remark` 控制台侧校验 200 字而开放 API 侧一个字都不判（513 字撞列宽），
+    请求体 `limit` 被静默钳制（`price-migrations` 把 0 当默认、把 5000 截成 1000，与契约 `1..1000` 矛盾）。
+    决策：新增 `app.support.ColumnWidths`（`表名.列名` 为键、唯一入口 `requireWithin`，只判上限、`null` 放行，
+    超宽 400 且消息带列名与实收长度）；契约 26 个请求体属性补 `maxLength`（默认等于列宽，`remark` 两入口统一
+    更严的 200）；请求体 `limit` 越界一律 400 且判定**先于查库**；不做全局 `DataIntegrityViolationException`
+    兜底（会掩盖下一条漏判并回显列名）。新增第 35 个脚本 `check_body_lengths.py` 六段判定（DDL↔登记表、
+    契约↔登记表含不超过列宽、登记表↔运行时宽度与调用点、反向未登记、请求体区间不许钳制、自证计数）
+    与 `ColumnWidthsTest` / `RequestBodyLengthIntegrationTest` 共十例（每对字段都验「多一字符 400」与
+    「恰好等宽通过」，只测 400 分不清「判对了」与「判太严」）。十段反向验证 10/10，第三重验证把
+    `requireWithin` 改成返回截断值——6 例集成测试红 4 例，其中两例直接复现原来的 500（ADR 0192）
+
 ## API 契约
 
 HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，覆盖支付、退款、通知、对账、套餐、订阅与账单、

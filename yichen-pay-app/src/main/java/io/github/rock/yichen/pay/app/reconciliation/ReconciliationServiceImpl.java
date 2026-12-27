@@ -150,6 +150,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     @Override
     @Transactional
     public ReconTicket resolveTicket(String ticketId, String remark, String operator) {
+        requireRemarkWithin(ticketId, remark);
         ReconTicket ticket =
                 repository.findTicket(ticketId).orElseThrow(() -> new NoSuchElementException("差错工单不存在: " + ticketId));
         if (ReconTicketStatus.RESOLVED.name().equals(ticket.status())) {
@@ -165,6 +166,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
      */
     @Override
     public BatchResolveResult resolveTickets(List<String> ticketIds, String remark, String operator) {
+        requireRemarkWithin("批量处理", remark);
         // 同一次请求里重复勾选不应算两条；LinkedHashSet 保留入参顺序，返回结果与用户看到的一致
         List<String> ids = List.copyOf(new LinkedHashSet<>(ticketIds));
         Map<String, ReconTicket> found = new HashMap<>();
@@ -368,5 +370,16 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
     private String newId(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /**
+     * 处理说明超长直接 400（ADR 0192）：开放 API 入口此前一个字都不判，513 字撞
+     * {@code recon_diff_ticket.remark}（VARCHAR 512）列宽落成 500。
+     */
+    private static void requireRemarkWithin(String ticketId, String remark) {
+        if (remark != null && remark.length() > REMARK_MAX_LENGTH) {
+            throw new IllegalArgumentException(
+                    "处理说明不能超过 " + REMARK_MAX_LENGTH + " 字: " + ticketId + " 实收 " + remark.length() + " 字");
+        }
     }
 }

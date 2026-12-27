@@ -536,7 +536,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 
 | HTTP | 含义 | 示例 |
 |---|---|---|
-| `400` | 参数非法、状态迁移不允许、超额退款、请求体不是合法 JSON | `{"message":"退款金额超过可退余额: 0"}` / `{"message":"请求体格式错误"}` |
+| `400` | 参数非法、状态迁移不允许、超额退款、请求体不是合法 JSON、文本超过列宽、单批上限超出区间 | `{"message":"退款金额超过可退余额: 0"}` / `{"message":"请求体格式错误"}` / `{"message":"字段超出列宽: merchant.name 最多 128 字，实收 200 字"}` |
 | `401` | 业务接口 API Key 缺失或已过期；Actuator 运维密钥错误；控制台未登录或会话过期；控制台登录密码错误 | `{"message":"API Key 缺失或无效"}` / `{"message":"用户名或密码错误"}` |
 | `403` | 商户已停用、该 Key 无权访问此接口、控制台账号无权访问该页面 | `{"message":"商户已停用，API Key 暂不可用"}` / `{"message":"该 API Key 无权访问此接口"}` |
 | `404` | 支付单、退款单、对账批次、工单、订阅、账单、套餐等对象不存在；越权访问同样返回 404，不区分「无权」与「不存在」 | `{"message":"支付单不存在: PO-xxx"}` |
@@ -553,6 +553,10 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 429 响应包含 `Retry-After`，限流拒绝数通过 `yichen_rate_limit_rejected_total` 暴露
 - 可按商户维度设置配额：`YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE`（默认 0 关闭），
   仅约束商户密钥，平台全局密钥与控制台接口不受影响；拒绝数见 `yichen_merchant_rate_limit_rejected_total`
+- 请求体文本有长度上限（ADR 0192）：上限就是建表列宽，契约里对应属性都声明了 `maxLength`，
+  超限返回 400 且消息带列名与实收长度；上限由数据库 `VARCHAR(n)` 决定，各字段 64 / 128 / 255 / 512 字不等，
+  以契约各字段的 `maxLength` 为准。不靠数据库拒绝——那样会变成 500，客户端只会当成故障重试
+- 请求体里的单批上限（如价目迁移 `limit`）越界一律 400，不静默钳制；区间判定发生在查询之前
 
 ## 支付状态
 

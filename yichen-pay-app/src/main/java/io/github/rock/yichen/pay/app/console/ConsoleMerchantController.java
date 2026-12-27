@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.console;
 
 import io.github.rock.yichen.pay.app.security.ApiKeyHasher;
+import io.github.rock.yichen.pay.app.support.ColumnWidths;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -56,8 +57,10 @@ public class ConsoleMerchantController {
     @PostMapping("/merchants")
     @ResponseStatus(HttpStatus.CREATED)
     public ConsoleViews.MerchantRow createMerchant(@RequestBody ConsoleViews.CreateMerchantRequest request) {
-        String code = ConsoleSupport.requireText(request.code(), "商户编码不能为空");
-        String name = ConsoleSupport.requireText(request.name(), "商户名称不能为空");
+        String code = ColumnWidths.requireWithin(
+                ColumnWidths.MERCHANT_CODE, ConsoleSupport.requireText(request.code(), "商户编码不能为空"));
+        String name = ColumnWidths.requireWithin(
+                ColumnWidths.MERCHANT_NAME, ConsoleSupport.requireText(request.name(), "商户名称不能为空"));
         String id = "MRC-" + UUID.randomUUID().toString().replace("-", "");
         if (!adminRepository.insertMerchant(id, code, name)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "商户编码已存在");
@@ -142,7 +145,8 @@ public class ConsoleMerchantController {
         if (!adminRepository.merchantExists(merchantId)) {
             throw new IllegalArgumentException("商户不存在: " + merchantId);
         }
-        String name = ConsoleSupport.requireText(request.name(), "密钥名称不能为空");
+        String name = ColumnWidths.requireWithin(
+                ColumnWidths.API_KEY_NAME, ConsoleSupport.requireText(request.name(), "密钥名称不能为空"));
         Instant now = clock.instant();
         Instant expiresAt = ConsoleSupport.requireFutureOrNull(request.expiresAt(), now);
         String plaintext = ApiKeyHasher.generate();
@@ -217,7 +221,8 @@ public class ConsoleMerchantController {
     @ResponseStatus(HttpStatus.CREATED)
     public ConsoleViews.UserRow createUser(@RequestBody ConsoleViews.CreateUserRequest request) {
         String merchantId = ConsoleSupport.requireText(request.merchantId(), "商户不能为空");
-        String username = ConsoleSupport.requireText(request.username(), "用户名不能为空");
+        String username = ColumnWidths.requireWithin(
+                ColumnWidths.USER_USERNAME, ConsoleSupport.requireText(request.username(), "用户名不能为空"));
         String password = ConsoleSupport.requireText(request.password(), "密码不能为空");
         if (!adminRepository.merchantExists(merchantId)) {
             throw new IllegalArgumentException("商户不存在: " + merchantId);

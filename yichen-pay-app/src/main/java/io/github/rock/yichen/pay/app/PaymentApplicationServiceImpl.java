@@ -6,6 +6,7 @@ import io.github.rock.yichen.pay.app.lock.StatementLockTimeout;
 import io.github.rock.yichen.pay.app.metrics.PayMetrics;
 import io.github.rock.yichen.pay.app.payment.PaymentCloseRejectedException;
 import io.github.rock.yichen.pay.app.refund.RefundProperties;
+import io.github.rock.yichen.pay.app.support.ColumnWidths;
 import io.github.rock.yichen.pay.core.billing.Invoice;
 import io.github.rock.yichen.pay.core.billing.InvoiceStatus;
 import io.github.rock.yichen.pay.core.billing.PaymentMethod;
@@ -125,6 +126,8 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
      */
     @Override
     public String createPayment(CreatePaymentCommand command, String invoiceId) {
+        ColumnWidths.requireWithin(ColumnWidths.PAYMENT_ORDER_MERCHANT_ORDER_NO, command.merchantOrderNo());
+        ColumnWidths.requireWithin(ColumnWidths.PAYMENT_ORDER_IDEMPOTENCY_KEY, command.idempotencyKey());
         String merchantId = resolveMerchantId(command.merchantId());
         Optional<PaymentOrder> existing = paymentOrders.findByMerchantOrderNoAndIdempotencyKey(
                 merchantId, command.merchantOrderNo(), command.idempotencyKey());
@@ -402,6 +405,7 @@ public class PaymentApplicationServiceImpl implements PaymentApplicationService 
 
     @Override
     public String refund(RefundCommand command) {
+        ColumnWidths.requireWithin(ColumnWidths.REFUND_ORDER_IDEMPOTENCY_KEY, command.idempotencyKey());
         requirePaymentOwnership(command.merchantId(), command.paymentOrderId());
         Optional<RefundOrder> existing =
                 refundOrders.findByPaymentOrderIdAndIdempotencyKey(command.paymentOrderId(), command.idempotencyKey());

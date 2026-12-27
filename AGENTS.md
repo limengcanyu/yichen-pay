@@ -179,6 +179,7 @@
 | M141 | 查询参数的契约区间必须显式拒绝 | ✅ 已完成（M141 ADR 0189） |
 | M142 | 契约的鉴权声明必须逐操作显式 | ✅ 已完成（M142 ADR 0190） |
 | M143 | 错误响应的 message 必须由所有出口真实返回 | ✅ 已完成（M143 ADR 0191） |
+| M144 | 请求体文本的列宽上限必须显式拒绝 | ✅ 已完成（M144 ADR 0192） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1179,6 +1180,32 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M144 请求体文本的列宽上限必须显式拒绝，契约、后端常量表与建表列宽三方对齐（ADR 0192）：
+  契约 79 个请求体文本属性里只有 5 个声明了 `maxLength`，各聚合的 `requireText` 只判「非空」，
+  长度上限的唯一执行者是数据库 `VARCHAR(n)`；`ApiExceptionHandler` 里没有
+  `DataIntegrityViolationException` 处理器，所以 65 字商户订单号、65 字客户号、256 字 token、
+  513 字 webhook endpoint 全部在 `INSERT` 那一刻被 PostgreSQL 拒绝，冒到 `/error` 变成 500——
+  调用方看到「服务端故障」，真实原因是「多了一个字符」，重试永远不成功。同轮挖出另外两处：
+  `recon_diff_ticket.remark` 控制台批量入口校验 200 字、开放 API 的 `resolve` 一个字都不判
+  （同一业务动作两个入口两种结局）；`price-migrations.limit` 的 `clamp` 把 0 当默认、把 5000 截成
+  1000 返回 200，与契约 `minimum: 1, maximum: 1000` 矛盾。决策五条：① 新增
+  `app.support.ColumnWidths`，`表名.列名` 为键、唯一入口 `requireWithin(column, value)`，只判上限、
+  `null` 放行（非空语义留在各聚合原有中文消息），超宽抛 `IllegalArgumentException` → 400 且消息带
+  列名与实收长度；② 列宽真实来源是 Flyway，`ColumnWidths` 是运行时镜像，脚本同时比对 DDL 与运行时
+  两处宽度；③ 契约 26 个请求体属性补 `maxLength`（默认等于列宽，`remark` 两入口统一更严的 200，
+  脚本校验 `maxLength <= 列宽`）；④ 请求体 `limit` 越界一律 400，并把判定提到查库**之前**
+  （越界与否不该取决于套餐是否存在）；⑤ 不做全局 `DataIntegrityViolationException` 兜底把 500 改 400
+  （会掩盖下一条漏判，还会把 PostgreSQL 的列名回显给调用方）。新增第 35 个脚本
+  `check_body_lengths.py` 六段判定（R1 DDL↔登记表、R2 契约↔登记表含「不超过列宽」、R3 登记表↔运行时
+  宽度与「至少一处调用点」、R4 反向未登记、R5 请求体区间不许钳制、R6 自证计数），另加
+  `ColumnWidthsTest` 四例与 `RequestBodyLengthIntegrationTest` 六例——每个字段都成对验「多一字符
+  400」与「恰好等宽通过」，只测 400 分不清「判定正确」与「判定过严」。取舍：不引 Bean Validation
+  （会分裂中文错误消息风格）、不按字节校验（`VARCHAR(n)` 按字符计）、`maxLength` 用列宽而非更保守的
+  值（更严是产品决策，如 `remark` 的 200）。已知限制：外键不存在仍是 500、不覆盖 `CHAR(n)` 与数值列、
+  列宽下调仍需人工判断「线上是否已有超宽数据」。十段反向验证 10/10（含 R3c 运行时宽度与登记表不一致、
+  R6 自证计数空真），第三重验证把 `requireWithin` 改成「返回截断值」——6 例集成测试红 4 例，
+  其中两例直接复现原来的 500（`/api/payments`、`/api/subscriptions` 都变成
+  `{"status":500,"error":"Internal Server Error"}`）。
 - M143 错误响应的 `message` 必须由所有错误出口真实返回，429 / 413 必须显式声明（ADR 0191）：
   契约 `ErrorResponse` 把 `message` 列为必填，136 个操作的 366 个错误响应条目里 356 个引用它，
   等于承诺「任何错误响应都有一句可展示的话」；而运行时的四类出口里有两类不满足——

@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.reconciliation;
 
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcChannelStatementRepository;
+import io.github.rock.yichen.pay.app.support.ColumnWidths;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.ChannelStatementRecord;
 import io.github.rock.yichen.pay.core.port.ChannelStatementPort.Kind;
 import java.time.Instant;
@@ -45,7 +46,12 @@ public class ChannelStatementImportService {
 
         ChannelStatementRecord toRecord() {
             return new ChannelStatementRecord(
-                    parseKind(kind), bizNo, requireAmount(amountMinor), currency, status, occurredAt);
+                    parseKind(kind),
+                    ColumnWidths.requireWithin(ColumnWidths.STATEMENT_BIZ_NO, bizNo),
+                    requireAmount(amountMinor),
+                    currency,
+                    status,
+                    occurredAt);
         }
 
         private static Kind parseKind(String raw) {

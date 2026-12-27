@@ -56,6 +56,8 @@ public class PlanPriceMigrationServiceImpl implements PlanPriceMigrationService 
     @Override
     @Transactional
     public MigrationResult migrate(String planId, MigrateCommand command, String scopeMerchantId) {
+        // 请求体区间先于任何查库判定：越界与否不该取决于套餐是否存在（ADR 0189 / ADR 0192）
+        int limit = requireLimit(command.limit());
         Plan plan = plans.findById(planId).orElseThrow(() -> new NoSuchElementException("套餐不存在: " + planId));
         String merchantId = plans.findMerchantId(planId).orElse(defaultMerchantId);
         BillingMerchantScope.requireOwned(merchantId, scopeMerchantId, "套餐", planId);
@@ -72,7 +74,6 @@ public class PlanPriceMigrationServiceImpl implements PlanPriceMigrationService 
             throw new PlanPriceMigrationRejectedException("来源与目标价目币种不一致: " + plan.code());
         }
 
-        int limit = clamp(command.limit());
         Instant now = clock.instant();
         String migrationId = "PPM-" + UUID.randomUUID();
         List<Subscription> targets = subscriptions.findMigratable(
@@ -129,7 +130,7 @@ public class PlanPriceMigrationServiceImpl implements PlanPriceMigrationService 
             throw new NoSuchElementException("套餐不存在: " + planId);
         }
         BillingMerchantScope.requireOwned(merchantId, scopeMerchantId, "套餐", planId);
-        return migrations.listByPlan(planId, clamp(limit)).stream()
+        return migrations.listByPlan(planId, limit).stream()
                 .map(batch -> new MigrationBatchView(
                         batch.id(),
                         batch.planId(),
@@ -167,10 +168,20 @@ public class PlanPriceMigrationServiceImpl implements PlanPriceMigrationService 
         return active;
     }
 
-    private int clamp(Integer limit) {
-        if (limit == null || limit <= 0) {
+    /**
+     * 单批上限：省略取默认，给了就必须在 1..1000 内（ADR 0192）。
+     *
+     * <p>原来这里是 {@code clamp}——{@code 0} 被当成默认值、{@code 5000} 被截成 1000，返回 200。
+     * 契约写的是 {@code minimum: 1, maximum: 1000}，钳制让「越界」看起来像「成功」，调用方
+     * 无从知道自己拿到的是不是自己的批次大小。
+     */
+    private static int requireLimit(Integer limit) {
+        if (limit == null) {
             return DEFAULT_LIMIT;
         }
-        return Math.min(limit, MAX_LIMIT);
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw new IllegalArgumentException("单批上限必须在 1.." + MAX_LIMIT + " 之间: " + limit);
+        }
+        return limit;
     }
 }
