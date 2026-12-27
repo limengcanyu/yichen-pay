@@ -6253,7 +6253,7 @@ components:
         name: {type: string, example: 专业版}
         amountMinor: {type: integer, format: int64, minimum: 1, example: 19900}
         currency: {type: string, example: CNY}
-        periodUnit: {type: string, enum: [DAY, MONTH], default: DAY, description: 账期单位，省略按 DAY}
+        periodUnit: {type: string, enum: [DAY, MONTH], default: DAY, description: 账期单位，省略按 DAY, x-enum-source: enum:PeriodUnit}
         periodLength: {type: integer, minimum: 1, maximum: 120, example: 1, description: 周期数量：DAY 为天数，MONTH 为月数}
         periodDays: {type: integer, minimum: 1, description: 旧字段，等价于 periodUnit=DAY；与 periodLength 同时出现时忽略}
         trialDays: {type: integer, minimum: 1, default: 14}
@@ -7828,7 +7828,7 @@ components:
         name: {type: string, example: 专业版}
         amountMinor: {type: integer, format: int64, minimum: 1, example: 19900}
         currency: {type: string, example: CNY}
-        periodUnit: {type: string, enum: [DAY, MONTH], default: DAY, description: 账期单位，省略按 DAY}
+        periodUnit: {type: string, enum: [DAY, MONTH], default: DAY, description: 账期单位，省略按 DAY, x-enum-source: enum:PeriodUnit}
         periodLength: {type: integer, minimum: 1, maximum: 120, example: 1, description: 周期数量：DAY 为天数，MONTH 为月数}
         periodDays: {type: integer, minimum: 1, description: 旧字段，等价于 periodUnit=DAY；与 periodLength 同时出现时忽略}
         trialDays: {type: integer, minimum: 1, default: 14, description: 省略按 14 天，必须 ≥ 1}
@@ -7845,7 +7845,7 @@ components:
         name: {type: string}
         amountMinor: {type: integer, format: int64}
         currency: {type: string}
-        periodUnit: {type: string, enum: [DAY, MONTH], description: 账期单位}
+        periodUnit: {type: string, enum: [DAY, MONTH], description: 账期单位, x-enum-source: enum:PeriodUnit}
         periodLength: {type: integer, description: 周期数量：DAY 为天数，MONTH 为月数}
         trialDays: {type: integer}
         status: {type: string, enum: [ACTIVE, ARCHIVED]}
@@ -7951,7 +7951,7 @@ components:
         periodStart: {type: string, format: date-time}
         periodEnd: {type: string, format: date-time}
         trialEnd: {type: string, format: date-time}
-        periodUnit: {type: string, enum: [DAY, MONTH], nullable: true, description: 账期单位快照，存量为空（ADR 0049）}
+        periodUnit: {type: string, enum: [DAY, MONTH], nullable: true, description: 账期单位快照，存量为空（ADR 0049）, x-enum-source: enum:PeriodUnit}
         periodLength: {type: integer, nullable: true, description: 周期数量快照，存量为空}
         periodAnchorDay: {type: integer, nullable: true, description: 自然月锚定日，非自然月为空}
         pendingPlanCode: {type: string, nullable: true, description: 待生效套餐编码，为空表示没有待生效变更（ADR 0051）}
@@ -7992,7 +7992,7 @@ components:
         subscriptionId: {type: string}
         kind:
           type: string
-          x-enum-source: contract
+          x-enum-source: enum:InvoiceKind
           enum: [PERIOD, PRORATION]
           description: "`PERIOD` 正常账期账单，`PRORATION` 升级补差账单（ADR 0052）"
         amountMinor: {type: integer, format: int64}

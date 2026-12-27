@@ -174,6 +174,7 @@
 | M136 | SDK 数据模型与契约 schema 必须双向一致 | ✅ 已完成（M136 ADR 0184） |
 | M137 | 退款形状三方一致：显式别名配对与后端视图登记表 | ✅ 已完成（M137 ADR 0185） |
 | M138 | 未配对结构的显式裁决：一对多别名与豁免清单 | ✅ 已完成（M138 ADR 0186） |
+| M139 | 契约属性两种写法与解析器自证不漏 | ✅ 已完成（M139 ADR 0187） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1119,6 +1120,34 @@ M8-M19 摘要：
   八段反向验证全红（未登记 schema / 未登记 interface / 僵尸豁免 / 一对多漏登记 / 一对多某页多字段 /
   两组配对撞车 / 删 `periodUnit` / 删 `kind`），另加一段假阳性回归（在 `components.responses`
   下新增定义必须仍然绿且 schema 数保持 157）。
+- M139 契约属性两种写法与解析器自证不漏（ADR 0187）：ADR 0168 的枚举溯源守卫按缩进切属性，
+  `PROP_KEY` 要求冒号后只有空白，只认 block 写法；同一结构写成等价的 flow mapping
+  （`periodUnit: {type: string, enum: [DAY, MONTH]}`）就完全不认识。实测契约 214 处 flow 属性、
+  9 处带 `enum`：5 处 `status` 归 ADR 0156（那个脚本用全文正则扫，与缩进无关，看得见），
+  4 处 `periodUnit`（`CreatePlanConsoleRequest` / `CreatePlanRequest` / `PlanDetail` /
+  `SubscriptionDetail`，取值域是后端 `PeriodUnit`）完全逃出管辖，脚本照旧报「43 个非状态
+  enum 字段全部声明了取值域来源」。更糟的是**污染邻居**：flow 写法不更新当前属性，`enum` 值被
+  并进上一个 block 属性——混写的最小 schema 实测三个字段被揉成一条 `['A','B','DAY','MONTH','OFF','ON']`，
+  红的却指向没写错的 `kind`；当前契约没触发污染只是因为那 4 处所在 schema 的 `properties` 整片
+  都是 flow 写法、进 schema 时 `prop` 为 `None` 被直接丢弃，从污染退化成静默丢弃。真实契约里
+  就挖到了污染的活案例：`InvoiceDetail.kind` 真实只有 `PERIOD` / `PRORATION` 两值，紧随其后的
+  flow 写法 `status`（`DRAFT` / `OPEN` / `PAID` / `VOID`）被并进 `kind`，解析器看到 6 值，
+  于是 `REASONS` 里那条「详情页的 `kind` 是账单类型 + 状态合并展示口径」正是照着污染后的假值域
+  写的人话，R5（白名单不得是伪装的 domain）因此一直沉默。决策四条：① 属性边界按「名字 + 冒号」切、
+  再按冒号后内容判形态，block 与 flow 都是边界，`items: {…}` 同样处理，flow mapping 未在本行闭合
+  直接报红；② 解析器必须自证不漏（ADR 0165 同族）——统计辖区（`components.schemas`）内所有属性级
+  `enum:` 行与归属到属性的行数比对，不等即红并打印行号，根因是「只认识一种写法、不认识时静默跳过」，
+  只补分支不加自证，下次出现第三种写法（跨行 flow、`enum: []`）仍然无声；③ 4 处 `periodUnit`
+  保留 flow 写法、补 `x-enum-source: enum:PeriodUnit`——改回 block 等于把刚修的路径重新弃用；
+  ④ `MIN_FIELDS` 30 → 47，新分支失效立刻撞下限。同一期修掉污染暴露的白名单：
+  `InvoiceDetail.kind` 改 `enum:InvoiceKind`、删 `REASONS` 那条假理由、`MIN_CONTRACT` 3 → 2。
+  踩坑：第一版自证计数没界定辖区，把 `paths` 下 query 参数内联 schema 的 14 处 `enum` 全报成
+  「归属不到任何属性」（`status` / `kind` / `targetType` / `conclusion` / `diffType`），
+  它们归 `check_contract_enums` 与 `check_contract_query_params` 守，解析器必须知道自己的辖区。
+  已知限制：不支持跨行 flow mapping、不认 `enum: []` 空数组、不校验僵尸溯源声明。
+  八段反向验证：删 `PlanDetail.periodUnit` 的 source / 收窄成 `[DAY]` 真子集 / 多 `WEEK` /
+  新增 flow 属性不写 source / `enum: DAY` 解析不出 / flow 拆两行 / 溯源到不存在的枚举 —— 七段全红，
+  另加一段混写 schema 回归（要求绿且三字段各自独立）。
 - M137 退款形状三方一致：显式别名配对与后端视图登记表（ADR 0185）：退款这一条结构有三处独立手抄——
   契约 `components.schemas.Refund`（12 属性、8 必填，被 `RefundPage.items` 与 `PaymentDetail.refunds` 两处引用）、
   后端 `ConsoleViews.RefundRow`（12 组件，控制台退款表每行的真实来源）、前端 `types.ts` 的 `ConsoleRefund`

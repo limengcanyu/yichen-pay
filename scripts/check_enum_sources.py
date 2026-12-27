@@ -43,13 +43,16 @@ STATE_FIELD = re.compile(r"(?i)status")
 REASONS = {
     "SettlementMonthStatementDriftField.field": "月报漂移体检的字段名（eventCount / netMinor 等），是体检 SQL 的列别名集合，不是业务枚举",
     "PlanChangeQuote.effective": "生效时机三值来自订阅变更的计价分支（NEXT_PERIOD / NOW / NOW_REFUND），后端以 EFFECTIVE_ 前缀常量表达，名称与契约不同形",
-    "InvoiceDetail.kind": "详情页的 kind 是「账单类型 + 状态」合并展示口径（PERIOD / PRORATION / DRAFT / OPEN / PAID / VOID），不是单一取值域",
 }
 
-# 防空真下限（ADR 0165）
-MIN_FIELDS = 30
+# 防空真下限（ADR 0165）。M139 起属性有两种写法（block / flow，ADR 0187），
+# 两种都必须被看见，所以下限把 4 处 flow 写法的 periodUnit 算进来：43 + 4 = 47。
+MIN_FIELDS = 47
 MIN_SOURCED = 15
-MIN_CONTRACT = 3
+# `contract` 白名单：M139 起从 3 条降到 2 条——原来的 `InvoiceDetail.kind` 是被旧解析器
+# 污染出来的假口径（把紧随其后的 flow 写法 status 的 4 个值吞进了 kind），
+# 真实取值域就是 InvoiceKind 两值，已改为 enum 溯源（ADR 0187）。
+MIN_CONTRACT = 2
 MIN_ENUMS = 15
 # `domain:` 溯源下限：白名单里原来那 9 条其实都有单一来源（ADR 0177）
 MIN_DOMAIN_SOURCED = 8
@@ -57,11 +60,27 @@ MIN_DOMAIN_SOURCED = 8
 MIN_SUBSET = 3
 
 SCHEMA_KEY = re.compile(r"^    ([A-Za-z][A-Za-z0-9_]*):\s*$")
-PROP_KEY = re.compile(r"^        ([A-Za-z][A-Za-z0-9_]*):\s*$")
+# 辖区边界（ADR 0186 的同一教训）：本脚本只管 components.schemas 之下的属性级 enum。
+# `paths` 下 query 参数的内联 schema（`schema:` + `enum:`）也带 enum，但不归这里，
+# 它们由 check_contract_enums 全文覆盖、由 check_contract_query_params 守参数。
+TOP_KEY = re.compile(r"^([A-Za-z][A-Za-z0-9_\-]*):\s*$")
+SECTION_KEY = re.compile(r"^  ([A-Za-z][A-Za-z0-9_\-]*):\s*$")
+# 属性边界按「名字 + 冒号」切，形态再按冒号后的内容判（ADR 0187）：
+# 冒号后为空是 block 写法，冒号后是 `{` 是 flow mapping 写法，两者都必须成为属性边界。
+PROP_HEAD = re.compile(r"^        ([A-Za-z][A-Za-z0-9_]*):(.*)$")
+ITEMS_FLOW = re.compile(r"^          items:\s*\{(.*)$")
 SRC_LINE = re.compile(r"^\s+x-enum-source:\s*(\S+)\s*$")
+# flow mapping 里的溯源：`x-enum-source` 是属性 schema 的扩展字段，写在 `{…}` 内部
+# 是 flow 写法下**唯一合法**的位置——写在 properties 下会变成一个名为 x-enum-source 的属性，
+# 由 OpenApiContractTest 校验告警拦住（ADR 0187 修订）。
+SRC_IN_FLOW = re.compile(r"x-enum-source:\s*([A-Za-z][A-Za-z0-9_]*:[A-Za-z][A-Za-z0-9_]*)\s*(?:[,}]|$)")
 SUBSET_LINE = re.compile(r"^\s+x-enum-subset:\s*(\S.*)$")
 INLINE_ENUM = re.compile(r"enum:\s*\[(.*?)\]")
 BLOCK_ENUM_OPEN = re.compile(r"enum:\s*$")
+# 自证不漏（ADR 0165 / 0187）：任何缩进 ≥ 8 的 `enum:` 行都必须是属性级枚举声明，
+# `x-enum-source` / `x-enum-subset` 里的 `enum:` 是溯源值不是声明，排除掉。
+ENUM_DECL = re.compile(r"^ {8,}enum:")
+EXEMPT_DECL = re.compile(r"^\s*x-enum-(?:source|subset):")
 CONST_NAME = re.compile(r"^[ \t]{2,}([A-Z][A-Z0-9_]*)[ \t]*(?:[,;]|\()?[ \t]*$", re.M)
 JAVA_ENUM = re.compile(r"^[ \t]*(?:public |private |protected )?enum (\w+)\s*\{(.*?)^[ \t]*\}", re.S | re.M)
 JAVA_CONST = re.compile(r'static final String (\w+)\s*=\s*"([^"]+)"')
@@ -69,63 +88,137 @@ SQL_ALIAS = re.compile(r"AS\s+([a-z][a-z0-9_]*)\s*(?=[,)`\"]|\s*$)", re.M)
 LITERAL = re.compile(r"'([A-Z][A-Z0-9_]{1,})'")
 
 
-def parse_contract() -> list[dict]:
-    """切出契约里带 enum 的字段，跳过状态字段。"""
+def parse_contract() -> tuple[list[dict], list[str]]:
+    """切出契约里带 enum 的字段，跳过状态字段。
+
+    返回 (字段列表, 形态问题)。形态问题是解析器**自己**发现的可疑行——跨行 flow mapping、
+    认不出的 enum 声明、归属不到任何属性的 enum 行——调用方必须当失败处理（ADR 0187）。
+    """
     lines = CONTRACT.read_text(encoding="utf-8").splitlines()
     fields: list[dict] = []
+    shape_problems: list[str] = []
     schema = prop = None
     in_items = False
     state = None
-    for line in lines:
-        m = SCHEMA_KEY.match(line)
+    in_components = False
+    in_schemas = False
+    for lineno, line in enumerate(lines, 1):
+        stripped = line.strip()
+        m = TOP_KEY.match(line)
         if m:
+            in_components = m.group(1) == "components"
+            in_schemas = False
+            schema, prop, in_items, state = None, None, False, None
+            continue
+        if in_components:
+            m = SECTION_KEY.match(line)
+            if m:
+                in_schemas = m.group(1) == "schemas"
+                schema, prop, in_items, state = None, None, False, None
+                continue
+        m = SCHEMA_KEY.match(line)
+        if m and in_schemas:
             schema, prop, in_items, state = m.group(1), None, False, None
             continue
-        m = PROP_KEY.match(line)
+        # 属性边界：block 写法（冒号后为空）与 flow mapping 写法（冒号后是 `{`）。
+        # 其他冒号后内容（`description: |`、`name: [a, b]`）不是属性边界，不改变当前属性。
+        m = PROP_HEAD.match(line)
         if m and schema:
-            prop, in_items, state = m.group(1), False, None
+            rest = m.group(2).strip()
+            if rest == "" or rest.startswith("{"):
+                prop, in_items, state = m.group(1), False, None
+                if rest.startswith("{") and not rest.endswith("}"):
+                    shape_problems.append(
+                        f"契约第 {lineno} 行的 flow mapping 跨行未闭合（`{prop}: {{…`）："
+                        f"解析器只支持单行 flow 写法，跨行会让该属性的 enum 静默丢失（ADR 0187）")
+                if rest.startswith("{"):
+                    # flow 写法：整行即该属性的全部内容，行内 enum 与溯源都归它
+                    inner = INLINE_ENUM.search(rest)
+                    if inner:
+                        target = _target(fields, schema, prop, False)
+                        target["values"] |= {v.strip().strip("'\"") for v in inner.group(1).split(",") if v.strip()}
+                    elif "enum:" in rest:
+                        shape_problems.append(
+                            f"契约第 {lineno} 行的 flow 属性 `{prop}` 里 enum 解析不出取值："
+                            f"写法不在解析器覆盖范围内（ADR 0187）")
+                    src_in_flow = SRC_IN_FLOW.search(rest)
+                    if src_in_flow:
+                        _target(fields, schema, prop, False)["source"] = src_in_flow.group(1)
+                    continue
+            continue
+        m = ITEMS_FLOW.match(line)
+        if m and schema and prop:
+            in_items, state = True, None
+            rest = m.group(1).strip()
+            if not rest.endswith("}"):
+                shape_problems.append(
+                    f"契约第 {lineno} 行的 items flow mapping 跨行未闭合：解析器只支持单行写法（ADR 0187）")
+            inner = INLINE_ENUM.search(rest)
+            if inner:
+                target = _target(fields, schema, prop, True)
+                target["values"] |= {v.strip().strip("'\"") for v in inner.group(1).split(",") if v.strip()}
+            elif "enum:" in rest:
+                shape_problems.append(
+                    f"契约第 {lineno} 行的 items flow 里 enum 解析不出取值：写法不在解析器覆盖范围内（ADR 0187）")
+            continue
+        is_decl = in_schemas and bool(ENUM_DECL.match(line)) and not EXEMPT_DECL.match(line)
+        if is_decl and not (schema and prop):
+            shape_problems.append(
+                f"契约第 {lineno} 行的 enum 归属不到任何属性（所在结构不在 components.schemas 下，"
+                f"或属性名形态未被识别）：枚举就此逃出溯源校验（ADR 0187）")
             continue
         if not (schema and prop):
             continue
-        stripped = line.strip()
         if re.match(r"^          items:\s*$", line):
             in_items = True
             continue
         if re.match(r"^          \S", line) and not re.match(r"^            ", line):
             in_items = False
-        target = fields[-1] if (fields and fields[-1]["schema"] == schema
-                                and fields[-1]["field"] == prop
-                                and fields[-1]["items"] == in_items) else None
-        if target is None:
-            target = {"schema": schema, "field": prop, "items": in_items,
-                      "values": set(), "source": None, "subset": None,
-                      "position": f"{schema}.{prop}"}
-            fields.append(target)
         m = SRC_LINE.match(line)
         if m:
-            target["source"] = m.group(1)
+            _target(fields, schema, prop, in_items)["source"] = m.group(1)
             continue
         m = SUBSET_LINE.match(line)
         if m:
-            target["subset"] = m.group(1)
+            _target(fields, schema, prop, in_items)["subset"] = m.group(1)
             continue
         m = INLINE_ENUM.search(line)
         if m:
+            target = _target(fields, schema, prop, in_items)
             target["values"] |= {v.strip().strip("'\"") for v in m.group(1).split(",") if v.strip()}
             state = None
             continue
         if BLOCK_ENUM_OPEN.search(line):
+            _target(fields, schema, prop, in_items)
             state = "enum"
+            continue
+        if is_decl:
+            # `enum: DAY` 之类：是关键字的声明形态却解析不出取值，不能当没看见
+            shape_problems.append(
+                f"契约第 {lineno} 行的 enum 声明解析不出取值（既不是 `[...]` 也不是块列表）："
+                f"写法不在解析器覆盖范围内（ADR 0187）")
             continue
         if state == "enum":
             if stripped.startswith("- "):
-                target["values"].add(stripped[2:].strip().strip("'\""))
+                _target(fields, schema, prop, in_items)["values"].add(stripped[2:].strip().strip("'\""))
             else:
                 state = None
     out = [f for f in fields if f["values"] and not STATE_FIELD.search(f["field"])]
     for f in out:
         f["values"].discard("null")
-    return [f for f in out if f["values"]]
+    return [f for f in out if f["values"]], shape_problems
+
+
+def _target(fields: list[dict], schema: str, prop: str, items: bool) -> dict:
+    """取当前 (schema, 属性, 是否 items) 对应的累加槽，没有就建一个。"""
+    for f in reversed(fields):
+        if f["schema"] == schema and f["field"] == prop and f["items"] == items:
+            return f
+    target = {"schema": schema, "field": prop, "items": items,
+              "values": set(), "source": None, "subset": None,
+              "position": f"{schema}.{prop}"}
+    fields.append(target)
+    return target
 
 
 def java_enums() -> dict[str, set[str]]:
@@ -171,10 +264,10 @@ def main() -> int:
     if not CONTRACT.exists():
         print(f"[FAIL] 契约不存在：{CONTRACT}")
         return 2
-    fields = parse_contract()
+    fields, shape_problems = parse_contract()
     enums = java_enums()
     consts = java_consts()
-    problems: list[str] = []
+    problems: list[str] = list(shape_problems)
     domains, _coverage, domain_errors = load_status_domains()
     if domain_errors:
         for e in domain_errors:

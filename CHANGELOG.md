@@ -7,6 +7,16 @@
 
 ### 修复
 
+- M139 契约属性两种写法与解析器自证不漏（ADR 0187）：
+  枚举溯源守卫（ADR 0168）按缩进切属性，只认 block 写法，写成等价的 flow mapping
+  （`periodUnit: {type: string, enum: [DAY, MONTH]}`）就完全不认识——4 处 `periodUnit`
+  既不要求 `x-enum-source` 也不比对取值域；更糟的是 flow 行不更新当前属性，`enum` 值被并进
+  上一个 block 属性（真实契约里 `InvoiceDetail.kind` 因此被 `status` 的四个值污染，
+  `REASONS` 里那条理由正是照着假值域写的）。解析器改为「名字 + 冒号」切边界、按冒号后内容
+  判 block / flow 形态，并新增自证不漏计数（辖区内 `enum:` 行数必须全部归属到属性）；
+  4 处 `periodUnit` 保留 flow 写法并补 `x-enum-source: enum:PeriodUnit`；
+  `InvoiceDetail.kind` 改 `enum:InvoiceKind`、删 `REASONS` 假理由、`MIN_CONTRACT` 3 → 2；
+  `MIN_FIELDS` 30 → 47。
 - M138 未配对结构的显式裁决：一对多别名与豁免清单（ADR 0186）：
   同名守卫只比 80 个同名结构，其余 91 个 schema 与 42 个 interface 一直无人区；解析器
   `spec_schemas()` 还按「全文件 4 空格缩进」误把 `paths` 的 get/post/put/delete 与
