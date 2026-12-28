@@ -809,7 +809,7 @@ e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 39 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 40 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1065,6 +1065,35 @@ R6 自证计数 GET ≥ 50、`authenticated()` ≥ 40、管理员 ≥ 8、matche
 运行时这一层由 `ConsoleTenantScopeIntegrationTest` 兜：商户用户只看到本商户的行、传别家
 `?merchantId=` 不能放宽（切片优先于参数）、跨商户运营视图对商户 403 对管理员 200。静态守卫证明
 「代码里有 `tenantScope`」，运行时用例证明「切片真的生效」——两者不重叠，缺一个都会留缝。
+
+## 开放 API 的商户范围口径（ADR 0197）
+
+开放 API 的租户防线只有一个入口 `ApiMerchantScope.of(merchantKey, merchantId)`：
+
+| 调用方 | `MERCHANT_KEY_ATTRIBUTE` | `MERCHANT_ATTRIBUTE` | `of(...)` 返回 |
+|---|---|---|---|
+| 平台全局密钥 | 不设 | 默认商户 | `null`（不限） |
+| 商户密钥 | `true` | 本商户 | 本商户 |
+| 开放模式（未配密钥） | 不设 | 不设 | `null`（不限） |
+
+控制器里若直接把 `MERCHANT_ATTRIBUTE` 当范围传下去，平台密钥会被误限成默认商户：查别家商户的支付单
+返回 404，退款与关单同样 404——超级密钥做不到的事商户密钥反而做得到，而且 404 看着就是「不存在」，
+没有任何异常与日志。写入口（建单、建订阅、建套餐）虽然 `null` 与默认商户最终落点相同，也必须走同一条
+口径，否则复制粘贴一处读接口就会继承这个坑。
+
+```
+python3 scripts/check_api_merchant_scope.py
+```
+
+六段守卫：R1 `MERCHANT_ALLOWED_PREFIXES` 非空且每个前缀至少命中一个真实端点（拼错/死前缀报红）；
+R2 这些前缀下的每个端点方法体必须至少一次 `ApiMerchantScope.of(`；R3 剔掉 `of(...)` 实参后方法体不得
+再出现 `merchantId`（白名单须写理由）；R4 `of(` 的两个实参必须依次是 `merchantKey`、`merchantId`
+（传反了编译照样通过）；R5 白名单条目必须命中真实端点、理由不短于 8 字；R6 自证计数——端点数 ≥ 16、
+前缀 ≥ 4、`of` 调用 ≥ 16，且 `ApiMerchantScope` 里的 static String 方法只有 `of` 一个。
+
+运行时由 `ApiMerchantScopeIntegrationTest` 兜：平台密钥能查/退/关任意商户的支付单、商户密钥跨商户
+一律 404、平台密钥建单落默认商户而商户密钥建单落本商户；`ApiMerchantScopeTest` 另钉住「商户密钥却
+没有商户标识时抛异常，不静默放开」。
 
 ## 定时任务清单（ADR 0163）
 

@@ -642,6 +642,23 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M149 开放 API 的商户范围必须统一经 ApiMerchantScope，平台密钥不得被误限成默认商户
+  - [x] 现状：`ApiKeyFilter` 对平台全局密钥也会写入默认商户，只有商户密钥才额外写
+    `MERCHANT_KEY_ATTRIBUTE`，所以「要不要按商户限制」必须看后者。控制器里两种写法只差一个实参——
+    `ApiMerchantScope.of(merchantKey, merchantId)` 让平台密钥不受限，直接传 `merchantId` 把平台
+    密钥钉在默认商户上，语义差一整档
+  - [x] 真缺口：`/api/payments` 的建单、查询、退款、关单四个端点全用第二种写法，而 `queryPayment`
+    的语义是「跨商户按不存在处理」——平台密钥查别家商户的支付单拿到 404，退款与关单同样 404：
+    超级密钥做不到的事商户密钥反而做得到，且 404 看着就是「这单不存在」
+  - [x] 第 40 个校验脚本 `check_api_merchant_scope.py` 六段：前缀诚实（拼错/死前缀报红）、
+    范围覆盖（每个商户可调端点必须有 `ApiMerchantScope.of`）、禁止裸用 `merchantId`、
+    实参口径（必须依次是 `merchantKey`、`merchantId`）、白名单诚实、自证计数（含 `of` 定义唯一）
+  - [x] 修法：三处控制器改走同一口径——支付四端点是行为修复（平台密钥不再被限），建单与建套餐
+    行为不变（`null` 与默认商户落点相同），`#createFromPlan` 的归属与范围收敛成一个 `scope` 变量；
+    `ApiMerchantScope.of` 在商户密钥缺商户标识时抛异常，不静默放开成全平台
+  - [x] 运行时：`ApiMerchantScopeIntegrationTest` 三例（平台密钥跨商户查/退/关可用、商户密钥 404、
+    建单归属）+ `ApiMerchantScopeTest` 三例；八段反向验证全红，把 `PaymentController#get` 改回裸用
+    后同一条集成测试立刻 200 → 404
 - [x] M148 控制台读接口必须真的按租户切片，且切片与角色门禁必须成对
   - [x] 现状：控制台两条防线各管一件事——`ConsoleSecurityConfig` 的 matcher 决定「谁能进路径」、
     方法体里的 `ConsoleSupport.tenantScope(user)` 决定「看到哪些商户的数据」，组合才正确，但无人检查

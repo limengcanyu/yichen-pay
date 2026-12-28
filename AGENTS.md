@@ -184,6 +184,7 @@
 | M146 | CI 必须真的把构建产物起起来跑一遍（镜像冒烟 + e2e） | ✅ 已完成（M146 ADR 0194） |
 | M147 | 控制台每个写入口都必须留痕（建商户/建用户/登录/登出补审计） | ✅ 已完成（M147 ADR 0195） |
 | M148 | 控制台读接口必须按租户切片，切片与角色门禁必须成对 | ✅ 已完成（M148 ADR 0196） |
+| M149 | 开放 API 商户范围统一经 ApiMerchantScope，平台密钥不得被误限 | ✅ 已完成（M149 ADR 0197） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1184,6 +1185,15 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M149 开放 API 商户范围统一经 ApiMerchantScope（ADR 0197）：`ApiKeyFilter` 对平台全局密钥也会写
+  默认商户，只有商户密钥才额外写 `MERCHANT_KEY_ATTRIBUTE`，所以判断必须看后者，收敛入口是
+  `ApiMerchantScope.of(merchantKey, merchantId)`。控制器里两种写法只差一个实参：`/api/payments` 的
+  建单/查询/退款/关单都直接传 `merchantId`，平台密钥被钉在默认商户上——查别家商户的支付单 404、
+  退款与关单同样 404，权限反转且静默。新增第 40 个脚本 `check_api_merchant_scope.py` 六段（前缀诚实、
+  范围覆盖、禁止裸用、实参口径、白名单诚实、自证计数含 `of` 定义唯一）；三处控制器改走同一口径
+  （支付四端点是行为修复，建单与建套餐行为不变，`#createFromPlan` 归属与范围收敛成一个 `scope`）；
+  `of` 在商户密钥缺商户时抛异常不静默放开；`ApiMerchantScopeIntegrationTest` 三例 +
+  `ApiMerchantScopeTest` 三例；八段反向验证全红。
 - M148 控制台读接口必须按租户切片（ADR 0196）：两条防线各管一件事——`ConsoleSecurityConfig` 的
   matcher 决定「谁能进路径」、方法体里的 `ConsoleSupport.tenantScope(user)` 决定「看到哪些商户的数据」
   ——组合才正确，此前无人检查。三个拆法构建全绿也能发生：GET 忘切片（集成测试大多用管理员账号，

@@ -39,6 +39,7 @@ public class PlanController {
     @ResponseStatus(HttpStatus.CREATED)
     public IdResponse create(
             @RequestBody CreatePlanRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         String id = service.createPlan(
                 new CreatePlanCommand(
@@ -48,7 +49,7 @@ public class PlanController {
                         request.currency(),
                         resolvePeriod(request.periodDays(), request.periodUnit(), request.periodLength()),
                         request.trialDays()),
-                merchantId);
+                ApiMerchantScope.of(merchantKey, merchantId));
         return new IdResponse(id);
     }
 

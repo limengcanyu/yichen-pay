@@ -106,7 +106,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 - 商户隔离：订阅归属商户（ADR 0037），账单、支付方式与扣款单沿订阅继承。携带**商户密钥**调用
   `/api/subscriptions**`、`/api/invoices**`、`/api/payment-methods**` 时只能访问本商户资源，
   跨商户与资源不存在同样返回 404；平台全局密钥与未配置密钥的开放模式不受限（ADR 0038）。
-  对账与调试接口仍只允许平台密钥
+  同一口径适用于整条开放 API——`/api/payments**` 的建单、查询、退款、关单与 `/api/plans**`
+  也一样：商户密钥只看本商户，平台密钥不受限（ADR 0197）。对账与调试接口仍只允许平台密钥
 - 自动扣款：`SubscriptionChargeJob` 扫描 `OPEN` 且 `due_at <= now + lead` 的账单，用订阅的 `ACTIVE`
   支付方式免密扣款，幂等键 `PAY-<账单号>-A<n>`；失败按 `charge.retry-delays-days` 阶梯重试，
   耗尽把 `ACTIVE` 订阅转 `PAST_DUE`

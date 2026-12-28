@@ -7,6 +7,21 @@
 
 ### 新增
 
+- M149 开放 API 商户范围统一经 ApiMerchantScope（ADR 0197）：租户防线只藏在
+  `ApiMerchantScope.of(merchantKey, merchantId)` 三行里，但 `ApiKeyFilter` 对**平台全局密钥也会写入
+  默认商户**，只有商户密钥才额外写 `MERCHANT_KEY_ATTRIBUTE`。控制器里于是有两种看起来一样的写法，
+  语义差一整档：走 `of(...)` 时平台密钥是 `null`（不限）、商户密钥是本商户；直接传 `merchantId` 时
+  平台密钥被钉在默认商户上。实测 `/api/payments` 的建单、查询、退款、关单四个端点全用第二种写法，
+  而 `queryPayment` 的语义是「跨商户按不存在处理」——**平台密钥查别家商户的支付单拿到 404**，退款与
+  关单同样 404：超级密钥做不到的事商户密钥反而做得到，且 404 看着就是「这单不存在」，没有异常与日志。
+  新增第 40 个校验脚本 `check_api_merchant_scope.py` 六段（前缀诚实、范围覆盖、禁止裸用 `merchantId`、
+  `of(` 实参口径、白名单诚实、自证计数含 `of` 定义唯一）；三处控制器改走同一口径——支付四端点改
+  `ApiMerchantScope.of`（平台密钥不再被限，商户密钥行为不变），订阅建单与建套餐改同一写法（行为
+  不变），`#createFromPlan` 的归属与范围收敛成一个 `scope` 变量；`ApiMerchantScope.of` 在商户密钥
+  却没有商户标识时抛 `IllegalStateException`，宁可 500 也不静默放开成全平台。新增
+  `ApiMerchantScopeIntegrationTest` 三例（平台密钥跨商户查/退/关、商户密钥 404、建单归属）与
+  `ApiMerchantScopeTest` 三例；八段反向验证全红，把 `PaymentController#get` 改回裸用后同一条集成测试
+  立刻 200 → 404
 - M148 控制台读接口必须真的按租户切片（ADR 0196）：控制台的两条防线各管一件事——
   `ConsoleSecurityConfig` 的 matcher 决定「谁能进路径」，方法体里的 `ConsoleSupport.tenantScope(user)`
   决定「进来的人看到哪些商户的数据」——组合起来才正确，但此前**没有任何东西检查这个组合**：ADR 0158

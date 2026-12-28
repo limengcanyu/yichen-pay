@@ -294,3 +294,9 @@ jobs:
       - name: 校验控制台读接口按租户切片且与角色门禁成对
         working-directory: .
         run: python3 scripts/check_console_tenant_scope.py
+
+      # 开放 API 里两种写法只差一个参数：直接传 merchantId 会把平台密钥误限成默认商户，
+      # 查别家商户的支付单 404——权限反转且静默（ADR 0197）
+      - name: 校验开放 API 的商户范围统一经 ApiMerchantScope
+        working-directory: .
+        run: python3 scripts/check_api_merchant_scope.py

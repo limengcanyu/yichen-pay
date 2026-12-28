@@ -37,6 +37,7 @@ public class SubscriptionController {
     @ResponseStatus(HttpStatus.CREATED)
     public IdResponse create(
             @RequestBody CreateSubscriptionRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         String id = service.createSubscription(new SubscriptionApplicationService.CreateSubscriptionCommand(
                 request.customerId(),
@@ -46,7 +47,7 @@ public class SubscriptionController {
                 request.periodStart(),
                 request.periodEnd(),
                 request.trialEnd(),
-                merchantId));
+                ApiMerchantScope.of(merchantKey, merchantId)));
         return new IdResponse(id);
     }
 
@@ -57,11 +58,13 @@ public class SubscriptionController {
             @RequestBody CreateFromPlanRequest request,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
+        // 归属与范围同源：商户密钥落本商户，平台密钥从范围拿不到商户时由服务层回落默认商户
+        String scope = ApiMerchantScope.of(merchantKey, merchantId);
         String id = plans.createSubscriptionFromPlan(
                 new PlanApplicationService.CreateSubscriptionFromPlanCommand(
                         request.customerId(), request.planCode(), request.startAt()),
-                merchantId,
-                ApiMerchantScope.of(merchantKey, merchantId));
+                scope,
+                scope);
         return new IdResponse(id);
     }
 

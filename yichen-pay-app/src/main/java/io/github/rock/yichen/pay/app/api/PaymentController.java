@@ -28,9 +28,10 @@ public class PaymentController {
     @ResponseStatus(HttpStatus.CREATED)
     public IdResponse create(
             @RequestBody CreatePaymentRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         String id = service.createPayment(new PaymentApplicationService.CreatePaymentCommand(
-                merchantId,
+                ApiMerchantScope.of(merchantKey, merchantId),
                 request.merchantOrderNo(),
                 Money.ofMinor(request.amountMinor(), Currency.getInstance(request.currency())),
                 request.subject(),
@@ -41,8 +42,9 @@ public class PaymentController {
     @GetMapping("/{orderNo}")
     public PaymentApplicationService.PaymentDetail get(
             @PathVariable("orderNo") String orderNo,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.queryPayment(merchantId, orderNo);
+        return service.queryPayment(ApiMerchantScope.of(merchantKey, merchantId), orderNo);
     }
 
     @PostMapping("/{orderNo}/refunds")
@@ -50,9 +52,10 @@ public class PaymentController {
     public IdResponse refund(
             @PathVariable("orderNo") String orderNo,
             @RequestBody RefundRequest request,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
         String refundId = service.refund(new PaymentApplicationService.RefundCommand(
-                merchantId,
+                ApiMerchantScope.of(merchantKey, merchantId),
                 orderNo,
                 Money.ofMinor(request.amountMinor(), Currency.getInstance(request.currency())),
                 request.idempotencyKey(),
@@ -63,8 +66,9 @@ public class PaymentController {
     @PostMapping("/{orderNo}/close")
     public PaymentApplicationService.PaymentDetail close(
             @PathVariable("orderNo") String orderNo,
+            @RequestAttribute(name = ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE, required = false) Boolean merchantKey,
             @RequestAttribute(name = ApiKeyFilter.MERCHANT_ATTRIBUTE, required = false) String merchantId) {
-        return service.closePayment(merchantId, orderNo);
+        return service.closePayment(ApiMerchantScope.of(merchantKey, merchantId), orderNo);
     }
 
     public record CreatePaymentRequest(
