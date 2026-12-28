@@ -21,6 +21,12 @@ public enum AuditAction {
     CHARGE_RECOVER,
     /** 对失败的扣款尝试手动重扣。 */
     CHARGE_RETRY,
+    /** 控制台登录成功（ADR 0195）：账号被借用时这是唯一的线索。 */
+    CONSOLE_LOGIN,
+    /** 控制台主动登出（ADR 0195）：与自然过期区分开。 */
+    CONSOLE_LOGOUT,
+    /** 新建一个控制台用户（ADR 0195）：账号生命周期最敏感的入口。 */
+    CONSOLE_USER_CREATE,
     /** 手动为订阅出账。 */
     INVOICE_ISSUE,
     /** 作废一张账单，需填写原因。 */
@@ -33,6 +39,8 @@ public enum AuditAction {
     MANUAL_REVIEW_MARK,
     /** 撤销此前打的人工结论标记（资源运行期取自被撤销的记录）。 */
     MANUAL_REVIEW_REVOKE,
+    /** 新建一个商户（ADR 0195）：此后该商户的一切流水都挂在它名下。 */
+    MERCHANT_CREATE,
     /** 修改某商户的每分钟请求配额。 */
     MERCHANT_QUOTA_UPDATE,
     /** 停用或恢复某商户，停用后开放 API 立即拒绝。 */

@@ -182,6 +182,7 @@
 | M144 | 请求体文本的列宽上限必须显式拒绝 | ✅ 已完成（M144 ADR 0192） |
 | M145 | 「商户不存在」只有一个出口，且是 404 | ✅ 已完成（M145 ADR 0193） |
 | M146 | CI 必须真的把构建产物起起来跑一遍（镜像冒烟 + e2e） | ✅ 已完成（M146 ADR 0194） |
+| M147 | 控制台每个写入口都必须留痕（建商户/建用户/登录/登出补审计） | ✅ 已完成（M147 ADR 0195） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1182,6 +1183,31 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M147 控制台每个写入口都必须留痕（ADR 0195）：47 个控制台写映射里有 4 个方法体连 `AuditAction.*`
+  都没有——`POST /api/console/merchants`（`createMerchant`）、`POST /api/console/users`
+  （`createUser`，带密码）、`POST /api/console/auth/login`、`POST /api/console/auth/logout`。
+  既有守卫只守「已登记的动作用得对不对」（ADR 0162 / 0171 / 0173 的三方一致、无死动作、不跨资源、
+  引用侧纳管），**从不问「这个写入口登记了没有」**：建商户意味着此后一切流水挂在它名下、建用户意味着
+  多一个人能登进控制台，这两条没有任何痕迹；成功登录也是零记录（M24 的 limiter 只统计失败、M124 只盯
+  落库失败），账号被借用时无线索，也分不清自然过期与主动登出。且这个洞不会自己暴露：审计页筛
+  「新建商户」只有空结果，看的人会得出「这段时间没人建过」。决策：① `AuditAction` 补
+  `MERCHANT_CREATE` / `CONSOLE_USER_CREATE` / `CONSOLE_LOGIN` / `CONSOLE_LOGOUT`（共 46 个），资源
+  `MERCHANT` / `CONSOLE_USER`，登录登出的 targetId 取用户 id、detail 记 `ip=`；② 登出必须在
+  `clearContext()` 之前取 `Authentication`（清完就拿不到「是谁退出的」），未登录的登出是幂等 no-op、
+  不写没有 actor 的审计；③ 建用户 detail 只写用户名与角色，明文密码绝不进审计（默认保留 180 天）；
+  ④ 来源只取 `getRemoteAddr()`，不解析 `X-Forwarded-For`（无可信代理配置时可被伪造，等于给追责链掺假）；
+  ⑤ 三方一致同步：`AuditAction` 46 常量、`AuditLogView.vue` 的 `ACTION_OPTIONS` 46 项、契约三处 enum
+  （`AuditLogRow.action`、审计查询参数、`ReconTicketTimelineEntry.action`）与「那 42 个审计动作」改 46；
+  ⑥ 新增第 38 个脚本 `check_console_write_audit.py` 六段（R1 每个写映射方法体必须有
+  `auditRecorder.record(`、R2 第 2 个实参必须 `AuditAction.<CONST>`、R3 一个方法只记一条、R4 豁免表
+  默认空且理由必须命中、R5 自证计数 ≥ 40 且覆盖数 = 写入口数 − 豁免数、R6 引用动作必须已声明）；
+  ⑦ 新增 `ConsoleWriteAuditIntegrationTest` 五例（建商户 / 建用户 detail 不含明文密码 / 登录 actor 是
+  本人 / 主动登出 / 无会话登出被拒且不留空 actor 审计）。取舍：不记登录失败（失败时没有可信 actor，
+  记一条等于造假记录）、不给 GET 记审计（写入口边界要清晰）、不用 AOP 自动织入（记不到业务动作名与
+  资源，且会让 R1 的按方法体核对失去判据）、不因审计失败回滚主流程。已知限制：不含失败尝试、detail
+  不含请求体、反代后 ip 是网关地址、R1 判不了「被 `if` 挡住」。七段反向验证（删建商户审计、动作写裸串、
+  同方法记两条、豁免死条目与空理由、抬上下限、引用不存在的枚举常量、基线绿）全红且各自指向该处；
+  另加一层不靠脚本的证据：把密码写进 detail 时 `detail 不含明文密码` 一例会红。
 - M146 CI 必须真的把构建产物起起来跑一遍（ADR 0194）：`docker` job 用 `build-push-action` 构建出
   `yichen-pay:ci`、用 Trivy 扫过，**但从未 `docker run` 它**；`scripts/e2e.sh` 的 30 项断言只在开发者
   机器上跑过，`check_e2e_endpoints.py` 保证的是「脚本里的 URL 都在契约里」，不是「服务能起来」。

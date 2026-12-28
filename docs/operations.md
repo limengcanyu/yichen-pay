@@ -809,7 +809,7 @@ e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 37 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 38 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -992,7 +992,7 @@ python3 scripts/check_state_machine_doc.py
 
 ## 审计动作枚举（ADR 0171）
 
-控制台 42 个审计动作名，唯一来源是 `app/src/main/java/io/github/rock/yichen/pay/app/console/AuditAction.java`。
+控制台 46 个审计动作名，唯一来源是 `app/src/main/java/io/github/rock/yichen/pay/app/console/AuditAction.java`。
 控制器调用 `auditRecorder.record(authentication, AuditAction.PAYMENT_CLOSE, "PAYMENT_ORDER", …)`，
 写库取 `action.name()`；旧的字符串重载保留，但新代码一律传枚举（拼错编译期就红）。
 
@@ -1013,6 +1013,26 @@ R6 的两条白名单写在脚本 `RESOURCE_EXEMPTIONS` 里，命不中同样报
 **R6 的边界**：它只守「同一动作在不同调用点写了不同 `targetType`」。单调用点动作把资源写成另一个
 **合法**类型，静态看不出来——没有「动作 → 应然资源」的映射，也刻意不建（两者不是一对一）。这类错由
 「写入后按资源过滤查得到」的集成测试守。
+
+## 写入口必须留痕（ADR 0195）
+
+上面那组守卫只问「已登记的动作用得对不对」，**不问「这个写入口登记了没有」**。M147 之前 47 个控制台
+写映射里有 4 个一条审计都不写：`POST /api/console/merchants`（建商户）、`POST /api/console/users`
+（建用户）、`POST /api/console/auth/login`、`POST /api/console/auth/logout`。后果是审计页筛
+「新建商户」「登录」只有空结果，看的人会得出「这段时间没人做过」。
+
+```
+python3 scripts/check_console_write_audit.py
+```
+
+六段守卫：R1 每个写映射（`@Post/Put/Patch/DeleteMapping`）的方法体里必须有 `auditRecorder.record(`、
+R2 第 2 个实参必须 `AuditAction.<CONST>`（裸串报红）、R3 一个方法只记一条、R4 豁免表默认空（写了理由
+且必须命中）、R5 自证计数（写映射 ≥ 40 且覆盖数 = 写入口数 − 豁免数）、R6 引用的动作必须在
+`AuditAction` 里声明。
+
+登录/登出两条的细节：登录成功后 targetId 是用户 id、detail 记 `ip=`；登出必须在 `clearContext()`
+之前取 `Authentication`，未登录的登出是幂等 no-op、不写一条没有 actor 的审计。建用户的 detail 只写
+用户名与角色，**明文密码不进审计**。
 
 `targetType` 本身不建枚举：审计表的 `target_type` 列里还有 `MONTH_STATEMENT` 这种为了长度的短写法，
 硬建会把注释里的取舍变成编译约束。

@@ -7,6 +7,24 @@
 
 ### 新增
 
+- M147 控制台每个写入口都必须留痕（ADR 0195）：47 个控制台写映射里有 4 个方法体一条审计都不写——
+  `POST /api/console/merchants`（`createMerchant`）、`POST /api/console/users`（`createUser`，带密码）、
+  `POST /api/console/auth/login`、`POST /api/console/auth/logout`。既有守卫只守「已登记的动作用得对不对」，
+  **从不问「这个写入口登记了没有」**：建商户意味此后一切流水挂在该 id 名下、建用户意味多一个人能登进
+  控制台，两条都没有痕迹；成功登录也是零记录（登录失败限流只统计失败、审计落库失败告警只盯失败写入），
+  账号被借用时没有任何线索，也分不清会话自然过期与主动登出。审计页筛「新建商户」只有空结果，看的人
+  会得出「这段时间没人建过」。本次新增 `MERCHANT_CREATE` / `CONSOLE_USER_CREATE` / `CONSOLE_LOGIN` /
+  `CONSOLE_LOGOUT` 四个动作（共 46 个）并在四个方法里补 `auditRecorder.record(...)`；登出必须在
+  `SecurityContextHolder.clearContext()` 之前取 `Authentication`，未登录的登出是幂等 no-op、不写一条
+  没有 actor 的审计；建用户的 detail 只写用户名与角色，**明文密码绝不进审计**；登录来源只取
+  `getRemoteAddr()`，不解析 `X-Forwarded-For`（无可信代理时可被伪造）。前端 `AuditLogView.vue` 的
+  `ACTION_OPTIONS` 与契约三处 enum（`AuditLogRow.action`、审计查询参数、`ReconTicketTimelineEntry.action`）
+  同步到 46 值。新增第 38 个校验脚本 `check_console_write_audit.py` 六段（覆盖、动作必须是枚举、
+  一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）与
+  `ConsoleWriteAuditIntegrationTest` 五例（建商户、建用户 detail 不含明文密码、登录、主动登出、
+  无会话登出被拒且不留空 actor 审计）；`AuditActionTest` 的动作总数断言由 42 改 46，并新增一例
+  断言这四个动作都在枚举里。
+
 - M146 CI 必须真的把构建产物起起来跑一遍（ADR 0194）：`docker` job 构建出 `yichen-pay:ci` 并用 Trivy
   扫过，但**从未 `docker run` 它**；`scripts/e2e.sh` 的 30 项断言只在开发者机器上跑过
   （`check_e2e_endpoints.py` 保证的是「脚本里的 URL 都在契约里」，不是「服务能起来」）。于是 Flyway

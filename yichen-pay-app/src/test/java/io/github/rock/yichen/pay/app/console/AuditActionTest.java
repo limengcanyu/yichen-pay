@@ -10,9 +10,19 @@ import org.junit.jupiter.api.Test;
 class AuditActionTest {
 
     @Test
-    void declaresFortyTwoActions() {
-        // 42 是 ADR 0171 收敛时的真实动作数：改这个是刻意的决定，不是顺手加一个常量
-        assertThat(AuditAction.values()).hasSize(42);
+    void declaresFortySixActions() {
+        // 42 是 ADR 0171 收敛时的真实动作数，46 是 ADR 0195 补上「建商户 / 建用户 / 登录 / 登出」之后的数量：
+        // 改这个是刻意的决定，不是顺手加一个常量
+        assertThat(AuditAction.values()).hasSize(46);
+    }
+
+    @Test
+    void consoleEntryActionsAreDeclared() {
+        // ADR 0195：这四条入口以前一条审计都不写，删掉任何一个都会让某个写入口重新静默
+        assertThat(AuditAction.MERCHANT_CREATE).isNotNull();
+        assertThat(AuditAction.CONSOLE_USER_CREATE).isNotNull();
+        assertThat(AuditAction.CONSOLE_LOGIN).isNotNull();
+        assertThat(AuditAction.CONSOLE_LOGOUT).isNotNull();
     }
 
     @Test

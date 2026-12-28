@@ -283,3 +283,8 @@ jobs:
       - name: 校验 CI 真的启动镜像并跑了一遍 e2e
         working-directory: .
         run: python3 scripts/check_smoke_wiring.py
+
+      # 47 个写入口里有 4 个完全不写审计：建商户、建用户、登录、登出（ADR 0195）
+      - name: 校验控制台每个写入口都留了审计痕迹
+        working-directory: .
+        run: python3 scripts/check_console_write_audit.py

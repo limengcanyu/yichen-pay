@@ -29,14 +29,17 @@ public class ConsoleAuthController {
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository securityContextRepository;
     private final ConsoleLoginAttemptLimiter loginAttemptLimiter;
+    private final ConsoleAuditRecorder auditRecorder;
 
     public ConsoleAuthController(
             AuthenticationManager authenticationManager,
             SecurityContextRepository securityContextRepository,
-            ConsoleLoginAttemptLimiter loginAttemptLimiter) {
+            ConsoleLoginAttemptLimiter loginAttemptLimiter,
+            ConsoleAuditRecorder auditRecorder) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.loginAttemptLimiter = loginAttemptLimiter;
+        this.auditRecorder = auditRecorder;
     }
 
     @PostMapping("/auth/login")
@@ -65,16 +68,40 @@ public class ConsoleAuthController {
         httpRequest.changeSessionId();
         securityContextRepository.saveContext(context, httpRequest, httpResponse);
 
-        return ConsoleViews.UserView.from((ConsoleUser) authentication.getPrincipal());
+        ConsoleUser user = (ConsoleUser) authentication.getPrincipal();
+        // 成功登录必须留痕（ADR 0195）：账号被借用时，审计是唯一能把「谁在什么时候进来」说清的地方。
+        auditRecorder.record(
+                authentication,
+                AuditAction.CONSOLE_LOGIN,
+                "CONSOLE_USER",
+                user.id(),
+                user.merchantId(),
+                "ip=" + clientIp);
+        return ConsoleViews.UserView.from(user);
     }
 
     @PostMapping("/auth/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(HttpServletRequest request) {
+        // 先取认证再清上下文（ADR 0195）：clearContext 之后就拿不到是谁退出的。
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        ConsoleUser user = authentication != null && authentication.getPrincipal() instanceof ConsoleUser consoleUser
+                ? consoleUser
+                : null;
         SecurityContextHolder.clearContext();
         HttpSession session = request.getSession(false);
         if (session != null) {
             session.invalidate();
+        }
+        if (user != null) {
+            // 未登录的登出不记录：那是幂等 no-op，没有 actor 可写。
+            auditRecorder.record(
+                    authentication,
+                    AuditAction.CONSOLE_LOGOUT,
+                    "CONSOLE_USER",
+                    user.id(),
+                    user.merchantId(),
+                    "ip=" + request.getRemoteAddr());
         }
     }
 

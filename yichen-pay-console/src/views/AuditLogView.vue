@@ -104,8 +104,10 @@ const ACTION_OPTIONS = [
   { value: 'RECON_TICKET_RESOLVE', label: '处理工单' },
   { value: 'RECON_STATEMENT_IMPORT', label: '导入流水' },
   // 商户与密钥
+  { value: 'MERCHANT_CREATE', label: '新建商户' },
   { value: 'MERCHANT_STATUS_UPDATE', label: '启停商户' },
   { value: 'MERCHANT_QUOTA_UPDATE', label: '调整配额' },
+  { value: 'CONSOLE_USER_CREATE', label: '新建用户' },
   { value: 'API_KEY_ISSUE', label: '签发密钥' },
   { value: 'API_KEY_ROTATE', label: '轮换密钥' },
   { value: 'API_KEY_REVOKE', label: '吊销密钥' },
@@ -146,7 +148,10 @@ const ACTION_OPTIONS = [
   { value: 'SETTLEMENT_STATEMENT', label: '生成结算对账单' },
   { value: 'SETTLEMENT_MONTH_STATEMENT', label: '生成月度对账单' },
   { value: 'SETTLEMENT_MONTH_STATEMENT_BATCH', label: '月度批量出单' },
-  { value: 'SETTLEMENT_MONTH_STATEMENT_EXPORT', label: '导出月度对账单' }
+  { value: 'SETTLEMENT_MONTH_STATEMENT_EXPORT', label: '导出月度对账单' },
+  // 会话（ADR 0195）
+  { value: 'CONSOLE_LOGIN', label: '登录' },
+  { value: 'CONSOLE_LOGOUT', label: '登出' }
 ]
 
 const actor = ref('')

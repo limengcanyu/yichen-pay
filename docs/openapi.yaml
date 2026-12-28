@@ -3068,12 +3068,16 @@ paths:
               - API_KEY_ROTATE
               - CHARGE_RECOVER
               - CHARGE_RETRY
+              - CONSOLE_LOGIN
+              - CONSOLE_LOGOUT
+              - CONSOLE_USER_CREATE
               - INVOICE_ISSUE
               - INVOICE_VOID
               - MANUAL_ENTRY_POST
               - MANUAL_ENTRY_REVERSE
               - MANUAL_REVIEW_MARK
               - MANUAL_REVIEW_REVOKE
+              - MERCHANT_CREATE
               - MERCHANT_QUOTA_UPDATE
               - MERCHANT_STATUS_UPDATE
               - PAYMENT_CLOSE
@@ -5211,6 +5215,10 @@ components:
             - REFUND_REPLAY
             - CHARGE_RETRY
             - CHARGE_RECOVER
+            - CONSOLE_LOGIN
+            - CONSOLE_LOGOUT
+            - CONSOLE_USER_CREATE
+            - MERCHANT_CREATE
             - MANUAL_REVIEW_MARK
             - MANUAL_REVIEW_REVOKE
             - MANUAL_ENTRY_POST
@@ -7876,7 +7884,7 @@ components:
           type: string
           x-enum-source: enum:AuditAction
           description: 工单处置留痕的动作名，与 `AuditLogRow.action` 同源（同一张 `audit_log` 的 `action` 列，
-            来源 `app.console.AuditAction`），取值域是那 42 个审计动作；虽然一张工单实际只会出现其中几条，取值声明仍是全集
+            来源 `app.console.AuditAction`），取值域是那 46 个审计动作；虽然一张工单实际只会出现其中几条，取值声明仍是全集
           example: RECON_TICKET_RESOLVE
           enum:
             - RECON_BATCH_TRIGGER
@@ -7895,6 +7903,10 @@ components:
             - REFUND_REPLAY
             - CHARGE_RETRY
             - CHARGE_RECOVER
+            - CONSOLE_LOGIN
+            - CONSOLE_LOGOUT
+            - CONSOLE_USER_CREATE
+            - MERCHANT_CREATE
             - MANUAL_REVIEW_MARK
             - MANUAL_REVIEW_REVOKE
             - MANUAL_ENTRY_POST

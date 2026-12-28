@@ -56,7 +56,8 @@ public class ConsoleMerchantController {
 
     @PostMapping("/merchants")
     @ResponseStatus(HttpStatus.CREATED)
-    public ConsoleViews.MerchantRow createMerchant(@RequestBody ConsoleViews.CreateMerchantRequest request) {
+    public ConsoleViews.MerchantRow createMerchant(
+            @RequestBody ConsoleViews.CreateMerchantRequest request, Authentication authentication) {
         String code = ColumnWidths.requireWithin(
                 ColumnWidths.MERCHANT_CODE, ConsoleSupport.requireText(request.code(), "商户编码不能为空"));
         String name = ColumnWidths.requireWithin(
@@ -65,6 +66,9 @@ public class ConsoleMerchantController {
         if (!adminRepository.insertMerchant(id, code, name)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "商户编码已存在");
         }
+        // 建档必须留痕（ADR 0195）：此后该商户的一切流水都挂在它名下。
+        auditRecorder.record(
+                authentication, AuditAction.MERCHANT_CREATE, "MERCHANT", id, id, "code=" + code + ", name=" + name);
         return new ConsoleViews.MerchantRow(id, code, name, "ACTIVE", null);
     }
 
@@ -210,7 +214,8 @@ public class ConsoleMerchantController {
 
     @PostMapping("/users")
     @ResponseStatus(HttpStatus.CREATED)
-    public ConsoleViews.UserRow createUser(@RequestBody ConsoleViews.CreateUserRequest request) {
+    public ConsoleViews.UserRow createUser(
+            @RequestBody ConsoleViews.CreateUserRequest request, Authentication authentication) {
         String merchantId = ConsoleSupport.requireMerchant(
                 adminRepository, ConsoleSupport.requireText(request.merchantId(), "商户不能为空"));
         String username = ColumnWidths.requireWithin(
@@ -220,6 +225,14 @@ public class ConsoleMerchantController {
         if (!adminRepository.insertUser(id, merchantId, username, passwordEncoder.encode(password))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "用户名已存在");
         }
+        // 开账号必须留痕（ADR 0195）；detail 只写用户名与角色，密码绝不进审计。
+        auditRecorder.record(
+                authentication,
+                AuditAction.CONSOLE_USER_CREATE,
+                "CONSOLE_USER",
+                id,
+                merchantId,
+                "username=" + username + ", role=MERCHANT_USER");
         return new ConsoleViews.UserRow(id, username, "MERCHANT_USER", merchantId, true);
     }
 
