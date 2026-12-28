@@ -1220,6 +1220,11 @@ function coverageStatusClass(status: string): string {
  * 它只读，跟着月报的月份与币种走，不另设筛选器。
  */
 async function openCoverage(): Promise<void> {
+  // 出单覆盖是跨商户的运营视图（ADR 0103 决策 2）：后端门禁只给平台管理员，
+  // 按钮已按 isAdmin 隐藏，这里再挡一层（ADR 0196）
+  if (!isAdmin.value) {
+    return
+  }
   if (!monthly.month) {
     ElMessage.warning('先选月份')
     return
@@ -1243,6 +1248,10 @@ async function openCoverage(): Promise<void> {
 
 /** 覆盖是「此刻」的视图，任何动作之后都要重拉，不能拿旧行改状态糊过去。 */
 async function refreshCoverage(): Promise<void> {
+  // 接口只给平台管理员：动作回调里也会走到这里，非管理员直接跳过（ADR 0196）
+  if (!isAdmin.value) {
+    return
+  }
   coverage.value = await getMonthStatementCoverage({
     month: monthly.month,
     currency: statementCurrency.value,
@@ -1430,6 +1439,10 @@ async function openScan(): Promise<void> {
 
 /** 体检是「此刻」的视图，补发之后必须重拉，不能拿旧行改状态糊过去。 */
 async function refreshScan(): Promise<void> {
+  // 接口只给平台管理员：动作回调里也会走到这里，非管理员直接跳过（ADR 0196）
+  if (!isAdmin.value) {
+    return
+  }
   scan.value = await getMonthStatementDriftScan({
     month: monthly.month,
     currency: statementCurrency.value,

@@ -288,3 +288,9 @@ jobs:
       - name: 校验控制台每个写入口都留了审计痕迹
         working-directory: .
         run: python3 scripts/check_console_write_audit.py
+
+      # 控制台的两道防线此前无人成对检查：读接口忘切片、切片被管理员门禁覆盖、
+      # matcher 路径拼错（coverage 写成 POST、drift-scan 没有 matcher）都静默通过（ADR 0196）
+      - name: 校验控制台读接口按租户切片且与角色门禁成对
+        working-directory: .
+        run: python3 scripts/check_console_tenant_scope.py

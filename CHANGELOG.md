@@ -7,6 +7,30 @@
 
 ### 新增
 
+- M148 控制台读接口必须真的按租户切片（ADR 0196）：控制台的两条防线各管一件事——
+  `ConsoleSecurityConfig` 的 matcher 决定「谁能进路径」，方法体里的 `ConsoleSupport.tenantScope(user)`
+  决定「进来的人看到哪些商户的数据」——组合起来才正确，但此前**没有任何东西检查这个组合**：ADR 0158
+  守前端菜单/路由与后端角色三方一致、ADR 0190 守契约的 `security` 声明，都只问角色，不问切片。三个
+  拆法都能在构建全绿的情况下发生：新增 GET 忘切片（`OpenApiContractTest` 只比路径与方法，控制台集成
+  测试大多用管理员账号，而管理员 `tenantScope` 返回 null、切片与否结果一样，商户登进控制台就看到全平台）、
+  把按商户切的 GET 挪进管理员门禁（商户 403，方法体里的切片变成永远 `null` 的死代码）、matcher 路径拼错
+  （端点静默落到 `/api/console/**` 的 `authenticated()`）。实测现状 57 个控制台 GET：`authenticated()`
+  44 个（切片 43、`/auth/me` 白名单）、管理员档 12 个、`permitAll` 1 个（`/auth/csrf`），把 `tenantScope`
+  当切片用的管理员端点 0 个——正确性完全靠人记着。守卫一建就抓出两处真缺口，都是跨商户运营视图把门禁
+  写在方法体里、配置里没有对应 matcher：`GET /api/console/settlements/monthly/statements/coverage`
+  （ADR 0103 决策 2 的「哪家还没出」视图）被错列在 `HttpMethod.POST` 那组管理员 matcher 里、GET 从未
+  命中，`GET /api/console/settlements/monthly/statements/drift-scan`（ADR 0107 的整月漂移体检）压根没有
+  matcher 且 javadoc 明写「安全配置不加新规则，由这里按 403 拒绝」。本次把两条并进一条
+  `HttpMethod.GET` 管理员 matcher（方法体判断保留作纵深防御，`driftScan` 的 javadoc 同步改写）；
+  新增第 39 个校验脚本 `check_console_tenant_scope.py` 六段（GET 必须有切片或显式管理员门禁、把
+  `tenantScope` 当切片用的 GET 不得被管理员门禁覆盖、每条 matcher 必须命中控制器映射、白名单写理由且
+  必须命中、切片结果必须被消费、自证计数 GET ≥ 50 / `authenticated()` ≥ 40 / 管理员 ≥ 8 / matcher
+  命中 ≥ 20），并把 `tenantScope` 的「切片」与「反向门禁」（`if (tenantScope(user) != null) throw`）
+  两种用法分开判，否则纵深防御会被自己误报；新增 `ConsoleTenantScopeIntegrationTest` 四例（商户列表
+  只剩本商户、传别家 `?merchantId=` 不能放宽、coverage / drift-scan / `GET /api/console/merchants`
+  对商户 403 对管理员 200、管理员看到两个商户并可按 `merchantId` 收窄）。七段反向验证全红；另做一层
+  运行时反证：把 `listSubscriptions` 的切片去掉后脚本仍绿（`tenantScope` 五个字还在），集成测试两例红。
+
 - M147 控制台每个写入口都必须留痕（ADR 0195）：47 个控制台写映射里有 4 个方法体一条审计都不写——
   `POST /api/console/merchants`（`createMerchant`）、`POST /api/console/users`（`createUser`，带密码）、
   `POST /api/console/auth/login`、`POST /api/console/auth/logout`。既有守卫只守「已登记的动作用得对不对」，

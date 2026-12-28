@@ -809,7 +809,7 @@ e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 38 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 39 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1036,6 +1036,35 @@ R2 第 2 个实参必须 `AuditAction.<CONST>`（裸串报红）、R3 一个方�
 
 `targetType` 本身不建枚举：审计表的 `target_type` 列里还有 `MONTH_STATEMENT` 这种为了长度的短写法，
 硬建会把注释里的取舍变成编译约束。
+
+## 读接口必须切片（ADR 0196）
+
+控制台的租户隔离由两条防线合起来完成，缺一条就漏：
+
+| 防线 | 在哪 | 管什么 |
+|---|---|---|
+| 角色门禁 | `ConsoleSecurityConfig` 的 `requestMatchers(...)` 链 | 这个角色能不能进这个路径 |
+| 租户切片 | 控制器方法体里的 `ConsoleSupport.tenantScope(user)` | 进来的人看到哪些商户的数据 |
+
+正确组合：路径落在 `authenticated()` 就必须切片，落在 `hasRole("PLATFORM_ADMIN")` 就不该把
+`tenantScope` 当切片值用。`tenantScope(user)` 存在第二种合法用法——反向门禁
+`if (tenantScope(user) != null) throw new AccessDeniedException(...)`，它要求「必须不是商户」，
+出现在管理员端点里是纵深防御，脚本不会按切片误判。
+
+```
+python3 scripts/check_console_tenant_scope.py
+```
+
+六段守卫：R1 每个 GET 的方法体必须有 `tenantScope(` 或 `requireMerchant(`，两者都没有就必须在管理员
+门禁下或进白名单（public 读入口不在白名单即红）；R2 把 `tenantScope` 当切片值用的 GET 不得被管理员
+门禁覆盖；R3 安全配置里每条 `/api/console/` 开头的 matcher 必须命中一个「方法 + 路径」（`*` / `**`
+通配），命不中就是拼错、端点静默落 catch-all；R4 白名单（`/auth/me`、`/auth/csrf`）写理由且必须命中；
+R5 `String scope = ConsoleSupport.tenantScope(user);` 的局部变量必须在同一方法体里再被引用一次；
+R6 自证计数 GET ≥ 50、`authenticated()` ≥ 40、管理员 ≥ 8、matcher 命中 ≥ 20。
+
+运行时这一层由 `ConsoleTenantScopeIntegrationTest` 兜：商户用户只看到本商户的行、传别家
+`?merchantId=` 不能放宽（切片优先于参数）、跨商户运营视图对商户 403 对管理员 200。静态守卫证明
+「代码里有 `tenantScope`」，运行时用例证明「切片真的生效」——两者不重叠，缺一个都会留缝。
 
 ## 定时任务清单（ADR 0163）
 

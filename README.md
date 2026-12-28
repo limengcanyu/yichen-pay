@@ -642,6 +642,30 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M148 控制台读接口必须真的按租户切片，且切片与角色门禁必须成对
+  - [x] 现状：控制台两条防线各管一件事——`ConsoleSecurityConfig` 的 matcher 决定「谁能进路径」、
+    方法体里的 `ConsoleSupport.tenantScope(user)` 决定「看到哪些商户的数据」，组合才正确，但无人检查
+    这个组合。ADR 0158 守前端菜单/路由与角色三方一致、ADR 0190 守契约 `security` 声明，都只问角色。
+    三个拆法构建全绿也能发生：GET 忘切片（管理员 `tenantScope` 返回 null，集成测试大多用管理员账号，
+    切片与否结果一样）、按商户切的 GET 被挪进管理员门禁（商户 403、切片变死代码）、matcher 路径拼错
+    （端点静默落 `/api/console/**` 的 `authenticated()`）
+  - [x] 守卫一建就抓出两处真缺口，都是跨商户运营视图把门禁写在方法体里、配置里没有对应 matcher：
+    `GET /api/console/settlements/monthly/statements/coverage`（ADR 0103 决策 2）被错列在
+    `HttpMethod.POST` 那组管理员 matcher 里，GET 从未命中；`GET
+    /api/console/settlements/monthly/statements/drift-scan`（ADR 0107）压根没有 matcher，javadoc 明写
+    「安全配置不加新规则，由这里按 403 拒绝」。两条改为一条 `HttpMethod.GET` 管理员 matcher，
+    方法体判断保留作纵深防御
+  - [x] 新增第 39 个脚本 `check_console_tenant_scope.py` 六段判定（GET 必须有切片或显式管理员门禁；
+    把 `tenantScope` 当切片用的 GET 不得被管理员门禁覆盖；matcher 必须命中控制器映射；白名单写理由
+    且必须命中；切片结果必须被消费；自证计数 GET ≥ 50 / `authenticated()` ≥ 40 / 管理员 ≥ 8 /
+    matcher 命中 ≥ 20），并把 `tenantScope` 的「切片」与「反向门禁」两种用法分开判，否则纵深防御会被
+    自己误报
+  - [x] 新增 `ConsoleTenantScopeIntegrationTest` 四例：商户列表只剩本商户、传别家 `?merchantId=`
+    不能放宽、coverage 与 drift-scan 与 `GET /api/console/merchants` 对商户 403 对管理员 200、
+    管理员看到两个商户且可传 `merchantId` 收窄。七段反向验证全红；把 `listSubscriptions` 的切片去掉后
+    脚本绿（`tenantScope` 五个字还在）而集成测试两例红，证明「有没有写」与「写了是否生效」是两层守卫
+    （ADR 0196）
+
 ## API 契约
 
 HTTP 契约以 [docs/openapi.yaml](docs/openapi.yaml) 为唯一事实来源，覆盖支付、退款、通知、对账、套餐、订阅与账单、

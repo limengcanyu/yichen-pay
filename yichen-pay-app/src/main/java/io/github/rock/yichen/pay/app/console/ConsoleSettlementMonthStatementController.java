@@ -202,8 +202,8 @@ public class ConsoleSettlementMonthStatementController {
     /**
      * 整月漂移体检（ADR 0107）：这个月该币种已出的单逐份跑一遍自检，只留不一致的那些。
      *
-     * <p>与出单覆盖同一道门：跨商户的运营动作，只给平台管理员（安全配置不加新规则，
-     * 路径落在 {@code /api/console/**} 的 {@code authenticated()}，由这里按 403 拒绝）。
+     * <p>与出单覆盖同一道门：跨商户的运营动作，只给平台管理员（安全配置里显式声明 GET 门禁，
+     * 方法体里的 {@code tenantScope} 判断保留作纵深防御，ADR 0196）。
      * 只读、不写审计、不修正快照；{@code truncated} 表示当月单据数触到上限，收窄商户或换币种再看。</p>
      */
     @GetMapping("/settlements/monthly/statements/drift-scan")

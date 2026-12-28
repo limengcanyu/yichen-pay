@@ -183,6 +183,7 @@
 | M145 | 「商户不存在」只有一个出口，且是 404 | ✅ 已完成（M145 ADR 0193） |
 | M146 | CI 必须真的把构建产物起起来跑一遍（镜像冒烟 + e2e） | ✅ 已完成（M146 ADR 0194） |
 | M147 | 控制台每个写入口都必须留痕（建商户/建用户/登录/登出补审计） | ✅ 已完成（M147 ADR 0195） |
+| M148 | 控制台读接口必须按租户切片，切片与角色门禁必须成对 | ✅ 已完成（M148 ADR 0196） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1183,6 +1184,18 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M148 控制台读接口必须按租户切片（ADR 0196）：两条防线各管一件事——`ConsoleSecurityConfig` 的
+  matcher 决定「谁能进路径」、方法体里的 `ConsoleSupport.tenantScope(user)` 决定「看到哪些商户的数据」
+  ——组合才正确，此前无人检查。三个拆法构建全绿也能发生：GET 忘切片（集成测试大多用管理员账号，
+  管理员 `tenantScope` 返回 null）、按商户切的 GET 被挪进管理员门禁（商户 403、切片成死代码）、
+  matcher 路径拼错（端点静默落 catch-all）。守卫一建就抓出两处真缺口：
+  `GET /api/console/settlements/monthly/statements/coverage` 被错列在 POST 管理员 matcher 里、
+  `GET .../drift-scan` 压根没有 matcher，两条一直靠方法体判断兜住；已并进一条 `HttpMethod.GET`
+  管理员 matcher（方法体判断保留作纵深）。新增第 39 个脚本 `check_console_tenant_scope.py` 六段
+  （切片覆盖、门禁成对、matcher 命中、白名单、切片结果被消费、自证计数），并把 `tenantScope` 的
+  「切片」与「反向门禁」分开判；新增 `ConsoleTenantScopeIntegrationTest` 四例（越权参数不能放宽、
+  跨商户视图商户 403 / 管理员 200、管理员可见多商户）。七段反向验证全红；去掉 `listSubscriptions`
+  切片后脚本绿而集成测试两例红，证明「有没有写」与「写了是否生效」是两层守卫。
 - M147 控制台每个写入口都必须留痕（ADR 0195）：47 个控制台写映射里有 4 个方法体连 `AuditAction.*`
   都没有——`POST /api/console/merchants`（`createMerchant`）、`POST /api/console/users`
   （`createUser`，带密码）、`POST /api/console/auth/login`、`POST /api/console/auth/logout`。

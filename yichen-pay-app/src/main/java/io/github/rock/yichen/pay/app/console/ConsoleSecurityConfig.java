@@ -150,11 +150,18 @@ public class ConsoleSecurityConfig {
                                 "/api/console/settlements",
                                 // 批量出单是跨商户的运营动作，商户用户走单份生成（ADR 0101 决策 4）
                                 "/api/console/settlements/monthly/statements/batch",
-                                // 出单覆盖是跨商户的运营视图，商户用户看自己的单据列表就够（ADR 0103 决策 2）
-                                "/api/console/settlements/monthly/statements/coverage",
                                 "/api/console/settlements/*/void",
                                 "/api/console/settlements/*/settle",
                                 "/api/console/settlements/*/reverse")
+                        .hasRole("PLATFORM_ADMIN")
+                        // 出单覆盖（ADR 0103）与整月漂移体检（ADR 0107）都是跨商户的运营视图，只给平台管理员。
+                        // 这两条此前只靠方法体里的 tenantScope 判断按 403 拒绝：coverage 的 matcher 被错写成
+                        // POST，从未命中过；drift-scan 压根没有 matcher。门禁必须写成配置（ADR 0196），
+                        // 方法体里的判断保留作纵深防御
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/console/settlements/monthly/statements/coverage",
+                                "/api/console/settlements/monthly/statements/drift-scan")
                         .hasRole("PLATFORM_ADMIN")
                         // 账本一致性巡检刻意只给平台管理员（ADR 0063）：账本异常属平台运维职责，
                         // 修复必然要平台介入，因此不要把它补进上面的商户只读组
