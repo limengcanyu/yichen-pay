@@ -642,6 +642,26 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M151 Actuator 的对外路径必须由 `management.endpoints.web.base-path` 单一来源派生
+  - [x] 现状盘点：`/actuator` 前缀硬编码九处——安全三处（`ActuatorSecurityFilter` 的前缀判定与
+    health 豁免、`ConsoleSecurityConfig` 的 CSRF 放行与 `permitAll`、`SpaFallbackResourceResolver`
+    的「不进 SPA 回退」）、部署四处（compose healthcheck、Prometheus `metrics_path`、`smoke.sh`、
+    `e2e.sh`）、文档两处；而 yml 从来没写过 `management.endpoints.web.base-path`，靠 Spring 默认值活着
+  - [x] 真缺口：运维加一行 `base-path: /manage` 就同时静默失效——过滤器判 `startsWith("/actuator/")`
+    不命中，**含商户维度指标的 `/manage/prometheus` 绕过运维密钥**；该路径不在后端前缀里，被 SPA
+    回退成 `index.html`（**200 + HTML**）；compose healthcheck 与 `smoke.sh` 打 404 → unhealthy；
+    Prometheus 抓 404 → `up == 0` 误报。这四件在 `./mvnw verify` 里全隐形
+  - [x] 修法：yml 显式声明 `base-path: ${YICHEN_ACTUATOR_BASE_PATH:/actuator}`，新增 `ActuatorPaths`
+    从同一个键取值（`base/health/isHealth/matches/spaPrefix`，按路径段匹配），安全侧三个消费者全部改派生
+  - [x] 关键取舍：**历史默认前缀 `actuator/` 永远算后端路径**——改 base-path 后旧地址必须稳定 404，
+    不能变成 200 的首页（先写集成测试才发现首轮返回 200）
+  - [x] 部署四处保持字面量（运行时读不到应用 yml），由新增的第 42 个脚本 `check_actuator_path.py`
+    六段守一致性；八段反向验证全红
+  - [x] 连带修掉：`check_console_tenant_scope.py` 与 `check_console_route_guard.py` 把
+    `actuatorPaths.health() + "/**"` 里的 `"/**"` 当成完整路径，那条 `permitAll` 变成「匹配一切」，
+    控制台 44 个 GET 的门禁当场全塌——改为「纯字符串字面量才算路径」，动态参数单独计数
+  - [x] `ActuatorBasePathIntegrationTest` 五例（`/manage/health` 200、`/actuator/health` 404 且非
+    HTML、`/manage/prometheus` 无密钥 401 / 带密钥 200 + `text/plain`、`/actuator/prometheus` 404）
 - [x] M150 开放 API 的路径清单必须单一来源，四个消费者不得各列一遍
   - [x] 现状：一条开放 API 路径要在四处清单里生效——`ApiKeyFilter` 决定要不要验 API Key、
     `RateLimitFilter` 决定要不要按 IP 限流、`MerchantRateLimitFilter` 决定要不要计入商户配额、

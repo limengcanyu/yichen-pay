@@ -306,3 +306,9 @@ jobs:
       - name: 校验开放 API 的路径清单单一来源
         working-directory: .
         run: python3 scripts/check_api_prefix_lists.py
+
+      # 改一行 management.endpoints.web.base-path 会让保护 / SPA 回退 / healthcheck / 抓取同时静默失效：
+      # /manage/prometheus 既绕过运维密钥、又回退成 index.html（200），只判状态码的探针以为活着（ADR 0199）
+      - name: 校验 Actuator 对外路径由 base-path 单一来源派生
+        working-directory: .
+        run: python3 scripts/check_actuator_path.py

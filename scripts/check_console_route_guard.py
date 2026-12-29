@@ -62,6 +62,76 @@ def read(path: Path) -> str:
 
 # ---------------------------------------------------------------- 后端：规则序列
 
+PURE_LITERAL = re.compile(r'^"([^"]*)"$')
+
+
+def strip_comments(src: str) -> str:
+    """去掉 // 与 /* */ 注释（保留字符串内容），注释里的中文逗号/括号会打乱实参切分。"""
+    out: list[str] = []
+    i = 0
+    while i < len(src):
+        c = src[i]
+        if c == '"':
+            j = i + 1
+            while j < len(src):
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            out.append(src[i:j])
+            i = j
+            continue
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            i = len(src) if j < 0 else j
+            continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = len(src) if j < 0 else j + 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def split_args(text: str) -> list[str]:
+    """按顶层逗号切 matcher 实参（不切字符串里和括号里的逗号）。"""
+    parts: list[str] = []
+    depth = 0
+    quote = ""
+    buf: list[str] = []
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            buf.append(c)
+            if c == "\\" and i + 1 < len(text):
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+        elif c in "\"'":
+            quote = c
+            buf.append(c)
+        elif c in "([{":
+            depth += 1
+            buf.append(c)
+        elif c in ")]}":
+            depth -= 1
+            buf.append(c)
+        elif c == "," and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(c)
+        i += 1
+    parts.append("".join(buf))
+    return parts
+
 
 class Rule:
     def __init__(self, methods: list[str], patterns: list[str], action: str, order: int):
@@ -94,28 +164,39 @@ def segment_match(pattern: str, path: str) -> bool:
     return walk(0, 0)
 
 
-def parse_rules() -> list[Rule]:
+def parse_rules() -> tuple[list["Rule"], int]:
+    """读安全配置的规则序列，返回 (规则, 动态路径 matcher 数)。
+
+    只有「整个 matcher 参数就是一个字符串字面量」才算一条路径。像
+    `actuatorPaths.health() + "/**"`（ADR 0199 让 Actuator 前缀从 base-path 派生）里的 `"/**"`
+    只是拼串的一段，当成完整路径会让这条 permitAll 规则匹配所有控制台路径、
+    整张门禁表塌成公开。动态参数不绑定路径，由 `check_actuator_path.py` 专管。
+    """
     src = read(SECURITY)
     begin = src.index(".authorizeHttpRequests(")
     end = src.index(".formLogin(")
-    body = src[begin:end]
+    body = strip_comments(src[begin:end])
     rules: list[Rule] = []
+    dynamic = 0
     pattern = re.compile(
         r"requestMatchers\(\s*(.*?)\)\s*\.\s*(hasRole|authenticated|permitAll)\s*\(", re.S
     )
     for order, m in enumerate(pattern.finditer(body)):
-        args = m.group(1)
-        rules.append(
-            Rule(
-                re.findall(r"HttpMethod\.([A-Z]+)", args),
-                re.findall(r'"([^"]+)"', args),
-                m.group(2),
-                order,
-            )
-        )
+        args = [a.strip() for a in split_args(m.group(1)) if a.strip()]
+        methods = [a.split(".", 1)[1].strip().upper() for a in args if a.startswith("HttpMethod.")]
+        paths: list[str] = []
+        for arg in args:
+            if arg.startswith("HttpMethod."):
+                continue
+            literal = PURE_LITERAL.match(arg)
+            if literal:
+                paths.append(literal.group(1))
+            else:
+                dynamic += 1
+        rules.append(Rule(methods, paths, m.group(2), order))
     if len(rules) < MIN_RULES:
         raise SystemExit(f"[FAIL] 安全配置只解析出 {len(rules)} 条规则（下限 {MIN_RULES}）")
-    return rules
+    return rules, dynamic
 
 
 def rule_of(rules: list[Rule], method: str, path: str) -> Rule | None:
@@ -275,7 +356,7 @@ def guard_state(component: str, func: str) -> list[tuple[str | None, str]]:
 
 
 def main() -> int:
-    rules = parse_rules()
+    rules, dynamic_rules = parse_rules()
     api = parse_api_funcs()
     routes = parse_routes()
     navs = parse_nav()
@@ -362,7 +443,8 @@ def main() -> int:
         f"[OK] 控制台菜单、路由门禁与后端角色一致："
         f"{len(routes)} 条路由（{sum(1 for r in routes if r.admin)} 条管理员专属）、"
         f"菜单 {len(customer_paths)} 项商户可见 / {len(navs['adminNav'])} 项管理员专属、"
-        f"后端 {len(rules)} 条规则；商户可见页面里的 {admin_only_calls} 处管理员专属调用"
+        f"后端 {len(rules)} 条规则（另有 {dynamic_rules} 个动态路径 matcher 交给 "
+        f"check_actuator_path.py）；商户可见页面里的 {admin_only_calls} 处管理员专属调用"
         f"逐个核对守卫，函数体内 isAdmin 或模板按钮 isAdmin 至少命中一处"
     )
     return 0

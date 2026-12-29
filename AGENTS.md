@@ -186,6 +186,7 @@
 | M148 | 控制台读接口必须按租户切片，切片与角色门禁必须成对 | ✅ 已完成（M148 ADR 0196） |
 | M149 | 开放 API 商户范围统一经 ApiMerchantScope，平台密钥不得被误限 | ✅ 已完成（M149 ADR 0197） |
 | M150 | 开放 API 路径清单单一来源（四处消费者不得各列一遍，商户配额曾漏 `/api/plans`） | ✅ 已完成（M150 ADR 0198） |
+| M151 | Actuator 对外路径必须由 `management.endpoints.web.base-path` 单一来源派生（改 base-path 会让运维密钥保护、SPA 回退、healthcheck、抓取同时静默失效） | ✅ 已完成（M151 ADR 0199） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1186,6 +1187,24 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M151 Actuator 对外路径单一来源（ADR 0199）：`/actuator` 前缀硬编码九处（安全三处、部署四处、文档两处），
+  而 yml 从来没写过 `management.endpoints.web.base-path`。运维加一行 `base-path: /manage` 就同时静默失效：
+  `ActuatorSecurityFilter` 判 `startsWith("/actuator/")` 不命中 → **含商户维度指标的 `/manage/prometheus`
+  绕过运维密钥**；该路径不在后端前缀里 → `SpaFallbackResourceResolver` 回退成 `index.html`（**200 + HTML，
+  只判状态码的探针以为活着**）；compose healthcheck 与 `smoke.sh` 打 404 → unhealthy；Prometheus 抓 404 →
+  `up == 0` 误报。修法：yml 显式声明 `base-path: ${YICHEN_ACTUATOR_BASE_PATH:/actuator}`，新增
+  `ActuatorPaths`（`@Value` 同键同默认值，`base/health/isHealth/matches/spaPrefix` 按路径段匹配），
+  `ActuatorSecurityFilter`、`ConsoleSecurityConfig`（`csrfFreePaths()` + `permitAll(health(), health()+"/**")`）、
+  `SpaFallbackResourceResolver` + `ConsoleWebConfig` 全部改派生；**历史默认前缀 `actuator/` 永远算后端路径**
+  （改 base-path 后旧地址必须稳定 404，不能变成 200 的首页——先写集成测试才发现首轮返回 200）；部署四处保持
+  字面量，由第 42 个脚本 `check_actuator_path.py` 六段守一致性（R1 字面量、R2 yml 声明与默认值一致、
+  R3 四个部署工件路径 = base+/health 或 base+/prometheus、R4 抓取端点在 exposure 里、R5 三个消费者引用、
+  R6 自证计数）。连带修掉两处解析：`check_console_tenant_scope.py` 与 `check_console_route_guard.py` 把
+  `actuatorPaths.health() + "/**"` 里的 `"/**"` 当成完整路径，那条 `permitAll` 变成「匹配一切」，控制台
+  44 个 GET 的门禁与管理员专属判定当场全塌——改为「纯字符串字面量才算路径」、动态参数单独计数，并给路由
+  守卫补上先剥离注释。八段反向验证全红；`ActuatorBasePathIntegrationTest` 五例（`/manage/health` 200、
+  `/actuator/health` 404 且非 HTML、`/manage/prometheus` 无密钥 401 / 带密钥 200 + `text/plain`、
+  `/actuator/prometheus` 404）。
 - M150 开放 API 路径清单单一来源（ADR 0198）：一条开放 API 路径要在四处清单里生效——
   `ApiKeyFilter` 验不验 Key、`RateLimitFilter` 按不按 IP 限流、`MerchantRateLimitFilter` 计不计商户配额、
   `ConsoleSecurityConfig` 放不放行 CSRF，四处此前各列一遍字面量（7 / 7 / **6** / 8）。`/api/plans`

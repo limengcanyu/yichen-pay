@@ -809,7 +809,7 @@ e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 41 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 42 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1135,6 +1135,53 @@ R5 `PUBLIC` 下端点委派的方法体必须含 `verify`（公开端点不验�
 
 新增 `/api/*` 前缀时仍需人工往 `ApiPaths` 里加一条：脚本只保证「加了之后四处一致」，判断不了
 「这个前缀该不该受鉴权保护」。
+
+
+## Actuator 的对外路径只有一份来源（ADR 0199）
+
+`/actuator` 这个前缀此前硬编码在九处：安全三处（`ActuatorSecurityFilter` 的前缀判定与 health 豁免、
+`ConsoleSecurityConfig` 的 CSRF 放行与 `permitAll`、`SpaFallbackResourceResolver` 的「不进 SPA 回退」），
+部署四处（compose healthcheck、Prometheus `metrics_path`、`smoke.sh`、`e2e.sh`），文档两处。而
+`application.yml` 里从来没写过 `management.endpoints.web.base-path`，一直靠 Spring 的默认值活着。
+
+运维要「别把 Actuator 暴露在 `/actuator`」（反代白名单、扫描器噪声）很常见，一旦加上
+`base-path: /manage`，四处同时静默失效，且失败方向最糟：
+
+| 后果 | 机制 |
+|---|---|
+| 运维密钥保护失效、指标对外裸奔 | 过滤器判 `startsWith("/actuator/")` 不命中 `/manage/prometheus`，直接放行 |
+| `/manage/prometheus` 变成一张网页 | 不在后端前缀里 → 被 SPA 回退成 `index.html`（**200 + HTML**） |
+| 部署卡住 | compose healthcheck 与 `smoke.sh` 打 404，重试耗尽后 unhealthy |
+| `ServiceDown` 误报 | Prometheus 抓 404，`up == 0` |
+
+现在唯一来源是配置本身：
+
+```yaml
+management:
+  endpoints:
+    web:
+      base-path: ${YICHEN_ACTUATOR_BASE_PATH:/actuator}
+```
+
+代码侧 `ActuatorPaths` 用 `@Value` 读同一个键、同一默认值，提供 `base()` / `health()` /
+`isHealth(path)` / `matches(path)` / `spaPrefix()`，按路径段匹配（`/manage/healthcheck`、
+`/manage-archive` 都不算）。三个 Java 消费者全部改派生，不再出现 `/actuator` 字面量。
+
+**改 base-path 时，部署四处必须人工同步**（它们是部署工件，运行时读不到应用的 yml）。所以守卫脚本
+负责在「不同步」时当场报红：
+
+```
+python3 scripts/check_actuator_path.py
+```
+
+六段：R1 除 `ActuatorPaths` 外不得出现 `/actuator` 字面量；R2 yml 必须显式声明且默认值与代码里的
+`@Value` 默认值一致；R3 四个部署工件的路径必须等于 `base + /health` 或 `base + /prometheus`；
+R4 `metrics_path` 的末段必须在 `exposure.include` 里；R5 三个 Java 消费者都必须引用 `ActuatorPaths`；
+R6 自证计数——部署点 ≥ 4、消费者 ≥ 3。
+
+**旧地址保持 404，不会变成首页**：`SpaFallbackResourceResolver` 的后端前缀集合里永远包含历史的
+`actuator/`。base-path 改成 `/manage` 后 `/actuator/prometheus` 在 Spring 里已不存在，但它必须是 404——
+若被 SPA 回退成 200 的 `index.html`，人和探针都会以为端点还在。
 
 ## 定时任务清单（ADR 0163）
 

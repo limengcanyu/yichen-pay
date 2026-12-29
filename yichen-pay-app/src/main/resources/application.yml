@@ -24,6 +24,9 @@ spring:
 management:
   endpoints:
     web:
+      # Actuator 的对外前缀（ADR 0199）：改这里必须同步 compose healthcheck、Prometheus metrics_path、
+      # scripts/smoke.sh、scripts/e2e.sh——`scripts/check_actuator_path.py` 会拦下不同步。
+      base-path: ${YICHEN_ACTUATOR_BASE_PATH:/actuator}
       exposure:
         include: health,info,metrics,prometheus
   endpoint:

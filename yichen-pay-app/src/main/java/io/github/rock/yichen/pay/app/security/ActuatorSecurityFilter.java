@@ -24,8 +24,13 @@ public class ActuatorSecurityFilter extends OncePerRequestFilter {
     /** 运维密钥字节；为空表示不启用 Actuator 鉴权。 */
     private final byte[] expectedKey;
 
-    public ActuatorSecurityFilter(@Value("${yichen.security.actuator-api-key:}") String apiKey) {
+    /** Actuator 的对外路径（ADR 0199）；不再硬编码 `/actuator`，改 base-path 时保护不会静默失效。 */
+    private final ActuatorPaths actuatorPaths;
+
+    public ActuatorSecurityFilter(
+            @Value("${yichen.security.actuator-api-key:}") String apiKey, ActuatorPaths actuatorPaths) {
         this.expectedKey = apiKey == null ? new byte[0] : apiKey.getBytes(StandardCharsets.UTF_8);
+        this.actuatorPaths = actuatorPaths;
     }
 
     @Override
@@ -34,10 +39,10 @@ public class ActuatorSecurityFilter extends OncePerRequestFilter {
             return true;
         }
         String path = request.getRequestURI();
-        if (path.equals("/actuator/health") || path.startsWith("/actuator/health/")) {
+        if (actuatorPaths.isHealth(path)) {
             return true;
         }
-        return !path.equals("/actuator") && !path.startsWith("/actuator/");
+        return !actuatorPaths.matches(path);
     }
 
     @Override

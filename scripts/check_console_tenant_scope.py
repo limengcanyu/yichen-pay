@@ -241,10 +241,20 @@ def read_endpoints() -> list[dict[str, object]]:
     return found
 
 
-def read_matchers() -> list[dict[str, object]]:
-    """按声明顺序读安全配置的 matcher：(方法或 None, 路径, 门禁档位, 原文)。"""
+PURE_LITERAL = re.compile(r'^"([^"]*)"$')
+
+
+def read_matchers() -> tuple[list[dict[str, object]], int]:
+    """按声明顺序读安全配置的 matcher：(方法或 None, 路径, 门禁档位, 原文)。
+
+    只收「整个参数就是一个字符串字面量」的路径。像 `actuatorPaths.health() + "/**"` 这种拼出来的
+    参数是动态路径（ADR 0199 把 Actuator 前缀改成从 base-path 派生），不能把里面的 `"/**"` 当成
+    完整路径——那会让这条 permitAll 规则匹配到所有控制台端点，整张门禁表全部塌成公开。
+    动态参数不参与路径绑定，由 `check_actuator_path.py` 专管，这里只计数。
+    """
     text = strip_comments(SECURITY_FILE.read_text(encoding="utf-8"))
     found: list[dict[str, object]] = []
+    dynamic = 0
     for m in MATCHER_CALL.finditer(text):
         close = match_paren(text, m.end() - 1)
         args = [a.strip() for a in split_args(text[m.end() : close - 1]) if a.strip()]
@@ -266,16 +276,19 @@ def read_matchers() -> list[dict[str, object]]:
         else:
             gate = OTHER
         for arg in args:
-            for q in QUOTED.finditer(arg):
-                found.append(
-                    {
-                        "method": method,
-                        "path": q.group(1),
-                        "gate": gate,
-                        "raw": f"{gate_raw}({gate_arg})" if gate_arg else f"{gate_raw}()",
-                    }
-                )
-    return found
+            literal = PURE_LITERAL.match(arg)
+            if not literal:
+                dynamic += 1
+                continue
+            found.append(
+                {
+                    "method": method,
+                    "path": literal.group(1),
+                    "gate": gate,
+                    "raw": f"{gate_raw}({gate_arg})" if gate_arg else f"{gate_raw}()",
+                }
+            )
+    return found, dynamic
 
 
 def slice_uses(body: str) -> list[str]:
@@ -335,7 +348,7 @@ def main() -> int:
     problems: list[str] = []
     all_endpoints = read_endpoints()
     endpoints = [e for e in all_endpoints if e["http"] == "GET"]
-    matchers = read_matchers()
+    matchers, dynamic_matchers = read_matchers()
 
     distribution = {PUBLIC: 0, AUTH: 0, ADMIN: 0, OTHER: 0}
     counted = {"sliced_auth": 0, "white_auth": 0, "guarded_auth": 0}
@@ -427,7 +440,7 @@ def main() -> int:
         f"[OK] 控制台 GET {len(endpoints)} 个全部通过：AUTH 档 {distribution[AUTH]} 个"
         f"（切片 {counted['sliced_auth']}、requireMerchant {counted['guarded_auth']}、"
         f"白名单 {counted['white_auth']}），ADMIN 档 {distribution[ADMIN]} 个都没有当切片用，"
-        f"公开档 {distribution[PUBLIC]} 个都在白名单；{len(matched)} 条 matcher 命中控制器（ADR 0196）"
+        f"公开档 {distribution[PUBLIC]} 个都在白名单；{len(matched)} 条 matcher 命中控制器，{dynamic_matchers} 个动态路径 matcher 交给 check_actuator_path.py（ADR 0196 / 0199）"
     )
     return 0
 

@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M151 Actuator 对外路径单一来源（ADR 0199）：`/actuator` 前缀硬编码九处（安全三处、部署四处、文档两处），
+  而 `application.yml` 从来没写过 `management.endpoints.web.base-path`。运维加一行 `base-path: /manage` 会
+  同时静默失效：`ActuatorSecurityFilter` 判 `startsWith("/actuator/")` 不命中 → 含商户维度指标的
+  `/manage/prometheus` 绕过运维密钥；该路径不在后端前缀里 → 被 SPA 回退成 `index.html`（200 + HTML）；
+  compose healthcheck 与 `smoke.sh` 打 404 → unhealthy；Prometheus 抓 404 → `up == 0` 误报。
+  修法：yml 显式声明 `base-path: ${YICHEN_ACTUATOR_BASE_PATH:/actuator}`，新增 `ActuatorPaths`
+  （`base/health/isHealth/matches/spaPrefix`，按路径段匹配），`ActuatorSecurityFilter`、
+  `ConsoleSecurityConfig`、`SpaFallbackResourceResolver`、`ConsoleWebConfig` 全部改派生；历史默认前缀
+  `actuator/` 永远算后端路径，旧地址保持 404（不会变成 200 首页）；部署四处保持字面量，由第 42 个脚本
+  `check_actuator_path.py` 六段守一致性。连带修掉 `check_console_tenant_scope.py` 与
+  `check_console_route_guard.py` 把 `actuatorPaths.health() + "/**"` 里的 `"/**"` 当完整路径、导致那条
+  `permitAll` 匹配一切的问题（改为纯字面量才算路径，动态参数单独计数，路由守卫补剥注释）。
+  新增 `ActuatorPathsTest` 五例与 `ActuatorBasePathIntegrationTest` 五例，`SpaFallbackResourceResolverTest`
+  增一例旧前缀必须 404。
 - M150 开放 API 路径清单单一来源（ADR 0198）：一条开放 API 路径要在四处清单里生效——
   `ApiKeyFilter` 决定要不要验 API Key、`RateLimitFilter` 决定要不要按 IP 限流、
   `MerchantRateLimitFilter` 决定要不要计入商户配额、`ConsoleSecurityConfig` 决定要不要放行 CSRF，

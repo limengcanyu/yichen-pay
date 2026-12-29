@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.rock.yichen.pay.app.security.ActuatorPaths;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,7 +26,8 @@ class SpaFallbackResourceResolverTest {
     @TempDir
     Path staticRoot;
 
-    private final SpaFallbackResourceResolver resolver = new SpaFallbackResourceResolver();
+    private final SpaFallbackResourceResolver resolver =
+            new SpaFallbackResourceResolver(new ActuatorPaths("/actuator"));
     private Resource location;
 
     @BeforeEach
@@ -79,8 +81,20 @@ class SpaFallbackResourceResolverTest {
     @Test
     @DisplayName("带扩展名的未知路径按静态资源处理")
     void dottedPathIsTreatedAsAsset() {
-        assertFalse(SpaFallbackResourceResolver.isConsoleRoute("robots.txt"));
-        assertFalse(SpaFallbackResourceResolver.isConsoleRoute("old-page.html"));
-        assertTrue(SpaFallbackResourceResolver.isConsoleRoute("payments/PO-1"));
+        assertFalse(resolver.isConsoleRoute("robots.txt"));
+        assertFalse(resolver.isConsoleRoute("old-page.html"));
+        assertTrue(resolver.isConsoleRoute("payments/PO-1"));
+    }
+
+    @Test
+    @DisplayName("base-path 改了，SPA 回退跟着改（ADR 0199）")
+    void backendPrefixFollowsActuatorBasePath() throws IOException {
+        SpaFallbackResourceResolver moved = new SpaFallbackResourceResolver(new ActuatorPaths("/manage"));
+
+        for (String path : List.of("manage", "manage/prometheus", "api/payments")) {
+            assertNull(moved.getResource(path, location), "后端路径不应回退: " + path);
+        }
+        assertNull(moved.getResource("actuator/prometheus", location), "旧前缀也必须保持 404，不能变成 200 的 index.html");
+        assertNotNull(moved.getResource("manage-archive", location), "按路径段匹配，不能误伤 manage-archive");
     }
 }

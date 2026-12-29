@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.security.ActuatorPaths;
 import io.github.rock.yichen.pay.app.security.ApiPaths;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -34,12 +35,13 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 public class ConsoleSecurityConfig {
 
     /**
-     * CSRF 放行清单从 {@link ApiPaths} 派生（ADR 0198）：受鉴权保护的开放 API 走 API Key、渠道通知由适配器验签，
-     * 都不该被控制台的 CSRF 拦成 403；只有 Actuator 是本文件独有的例外。
+     * CSRF 放行清单从 {@link ApiPaths} 与 {@link ActuatorPaths} 派生（ADR 0198 / 0199）：受鉴权保护的
+     * 开放 API 走 API Key、渠道通知由适配器验签、Actuator 走运维密钥，都不该被控制台的 CSRF 拦成 403。
      */
-    private static String[] csrfFreePaths() {
+    private String[] csrfFreePaths() {
         return Stream.concat(
-                        Stream.concat(ApiPaths.PROTECTED.stream(), ApiPaths.PUBLIC.stream()), Stream.of("/actuator"))
+                        Stream.concat(ApiPaths.PROTECTED.stream(), ApiPaths.PUBLIC.stream()),
+                        Stream.of(actuatorPaths.base()))
                 .map(prefix -> prefix + "/**")
                 .toArray(String[]::new);
     }
@@ -50,6 +52,12 @@ public class ConsoleSecurityConfig {
      */
     private static String[] publicPaths() {
         return ApiPaths.PUBLIC.stream().map(prefix -> prefix + "/**").toArray(String[]::new);
+    }
+
+    private final ActuatorPaths actuatorPaths;
+
+    public ConsoleSecurityConfig(ActuatorPaths actuatorPaths) {
+        this.actuatorPaths = actuatorPaths;
     }
 
     @Bean
@@ -63,7 +71,8 @@ public class ConsoleSecurityConfig {
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository(cookieSameSite, cookieSecure))
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         .ignoringRequestMatchers(csrfFreePaths()))
-                .authorizeHttpRequests(auth -> auth.requestMatchers("/actuator/health", "/actuator/health/**")
+                .authorizeHttpRequests(auth -> auth.requestMatchers(
+                                actuatorPaths.health(), actuatorPaths.health() + "/**")
                         .permitAll()
                         .requestMatchers(publicPaths())
                         .permitAll()

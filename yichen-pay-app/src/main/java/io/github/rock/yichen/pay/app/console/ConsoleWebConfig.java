@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.security.ActuatorPaths;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -15,11 +16,17 @@ public class ConsoleWebConfig implements WebMvcConfigurer {
 
     private static final String STATIC_LOCATION = "classpath:/static/";
 
+    private final ActuatorPaths actuatorPaths;
+
+    public ConsoleWebConfig(ActuatorPaths actuatorPaths) {
+        this.actuatorPaths = actuatorPaths;
+    }
+
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/**")
                 .addResourceLocations(STATIC_LOCATION)
                 .resourceChain(true)
-                .addResolver(new SpaFallbackResourceResolver());
+                .addResolver(new SpaFallbackResourceResolver(actuatorPaths));
     }
 }
