@@ -190,6 +190,7 @@
 | M152 | 定时任务触发时区单一来源、容器基础时区不得靠镜像默认（3 个重任务按 UTC 触发 = 北京 09:30 / 12:40 / 11:30） | ✅ 已完成（M152 ADR 0200） |
 | M153 | 配置键必须在 yml 有定义、默认值两侧一致（16 个键只活在注解默认值里，6 个已被文档当可配置项写出） | ✅ 已完成（M153 ADR 0201） |
 | M154 | 请求路径口径单一来源（context-path 剥离；挂到 `/pay` 下四道守卫曾同时静默放行，`/pay/api/payments` 401→404、`/pay/actuator/prometheus` 401→200） | ✅ 已完成（M154 ADR 0202） |
+| M157 | 控制台写入口必须按登录商户收口、归属判定只有一处（`requireKeyOwner` 是 `tenantScope` 的重复实现，未绑商户两处给出 403 / 404 两种答案） | ✅ 已完成（M157 ADR 0205） |
 | M156 | 控制台写入口必须自己有一条门禁、兜底只承载读（10 个写端点只靠 catch-all 的 `authenticated()` 活着，12 个被宽/精确规则双重覆盖） | ✅ 已完成（M156 ADR 0204） |
 | M155 | 契约声明的拒绝响应必须覆盖真实出口（10 个开放 API 声明 429 却无 401、27 个带 body 操作无 413、登录端点无 429） | ✅ 已完成（M155 ADR 0203） |
 
@@ -1192,6 +1193,20 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M157 控制台写入口必须按登录商户收口、归属判定只有一处（ADR 0205）：控制台三道防线各有守卫——谁能进
+  （ADR 0204）、读到哪些商户（ADR 0196）、动手后有没有留痕（ADR 0195）——中间缺一格「写入口进来之后改的
+  是不是自己商户的数据」。ADR 0196 明写「只覆盖 GET」、0204 补的是门禁，所以**写侧越权今天没有任何静态
+  检查**：新增 `AUTH` 档写端点忘了传 scope，商户就能改他商户的订阅/账单/结算/套餐，而集成测试都用管理员
+  （`tenantScope` 返回 null，切不切片结果一样）。另一处：`ConsoleMerchantController` 的私有
+  `requireKeyOwner` 是 `tenantScope` 的重复实现，还让「未绑商户」在两处得到 404 与 403 两种答案
+  （ADR 0193 只收敛了 `requireMerchant`）。修法：`requireKeyOwner` 搬进 `ConsoleSupport` 改名
+  `requireOwnedApiKey`，内部只经 `tenantScope`（管理员放行 / 商户自限 / 越权 404 / 未绑商户 403）；
+  新增第 48 个脚本 `check_console_write_scope.py` 六段（归属覆盖、反向成对、切片被消费、单点实现、
+  越权出口 404、自证计数），解析器 import 复用租户切片脚本；新增 `ConsoleWriteScopeIntegrationTest` 三例。
+  **四步法第四步**：八段静态反验全红（删归档的 tenantScope、硬写 user.merchantId()、ADMIN 用
+  requireOwnedApiKey、切片被扔掉、养回第三份 requireKeyOwner、越权改抛 IllegalArgumentException、
+  MIN_AUTH 抬 500、白名单塞 ADMIN 端点）+ 运行时反验（越权不抛直接 return）红一例（商户 A 轮换他商户密钥
+  返回 200）+ 基线绿 + 恢复后绿。
 - M156 控制台写入口必须自己有一条门禁、兜底只承载读（ADR 0204）：`ConsoleSecurityConfig` 末尾原来是一条
   `/api/console/**` → `authenticated()` 的 catch-all，语义是「控制台下没被上文命中的路径，登录就能访问」——对读接口
   是正确默认值（切片由 ADR 0196 成对检查），对**写接口**是最坏默认值。实测 47 个写端点（45 POST + 1 DELETE + 1 PUT）

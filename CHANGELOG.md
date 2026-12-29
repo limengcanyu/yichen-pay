@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M157 控制台写入口必须按登录商户收口、归属判定只有一处（ADR 0205）：控制台有四道防线各有分工——谁能进
+  （ADR 0204）、读到哪些商户（ADR 0196）、动手后有没有留痕（ADR 0195），而「写入口进来之后改的是不是自己
+  商户的数据」此前没有任何静态检查。失败方向：新增 `AUTH` 档写端点忘了传 `scope`，商户能改他商户的订阅、
+  账单、结算、套餐，而构建全绿（集成测试几乎都跑管理员账号，`tenantScope` 返回 `null` 时切不切片结果一样）。
+  现有 26 个需归属的 `AUTH` 写入口里 24 个走 `ConsoleSupport.tenantScope`，2 个走 `ConsoleMerchantController`
+  私有的 `requireKeyOwner`——后者是 `tenantScope` 的重复实现，且让「非管理员账号未绑定商户」在轮换密钥时得到
+  404「API Key 不存在」、在取消订阅时得到 403「账号未绑定商户」，同一账号问题两种答案（ADR 0193 只收敛了
+  `requireMerchant`）。修法：`requireKeyOwner` 搬进 `ConsoleSupport` 改名 `requireOwnedApiKey`，内部只经
+  `tenantScope(user)`：管理员（`scope == null`）放行、商户只能动自己商户的资源、越权抛 `NoSuchElementException`
+  → 404（与不存在不可区分，不泄露存在性）、未绑商户统一 403；新增第 48 个脚本 `check_console_write_scope.py`
+  六段（归属覆盖、反向成对、切片被消费、单点实现、越权出口 404、自证计数），解析器 import 复用租户切片守卫
+  的 `read_endpoints` / `read_matchers` / `gate_of`；新增 `ConsoleWriteScopeIntegrationTest` 三例（商户 A 轮换
+  商户 B 的密钥 404、管理员轮换任意商户密钥 200、未绑商户账号 403）。八段静态反验全红 + 运行时反验红一例
+  （越权判定改成直接 `return` 时，商户 A 轮换他商户密钥成功返回 200 与新密钥）。
 - M156 控制台写入口必须自己有一条门禁、兜底只承载读（ADR 0204）：`ConsoleSecurityConfig` 末尾原来是一条
   `/api/console/**` → `authenticated()` 的 catch-all，语义是「控制台下没被上文命中的路径，登录就能访问」。
   对读接口这是正确默认值（商户范围由 `ConsoleSupport.tenantScope` 切片，ADR 0196 成对检查），对**写接口**是最坏

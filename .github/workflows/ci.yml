@@ -342,3 +342,9 @@ jobs:
       - name: 校验控制台写入口各有显式门禁、兜底只承载读
         working-directory: .
         run: python3 scripts/check_console_write_guard.py
+
+      # 写侧越权到今天没有任何静态检查：AUTH 档写入口忘了传 scope，商户就能改他商户的订阅/账单/结算，
+      # 而集成测试都用管理员（tenantScope 返回 null，切不切片结果一样）；归属判定还曾有两份实现（ADR 0205）
+      - name: 校验控制台写入口按登录商户收口、归属判定只有一处
+        working-directory: .
+        run: python3 scripts/check_console_write_scope.py

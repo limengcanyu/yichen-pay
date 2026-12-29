@@ -23,6 +23,19 @@ final class ConsoleSupport {
         return user.merchantId();
     }
 
+    /**
+     * 密钥归属：管理员放行；商户只能动自己商户的密钥，越权与不存在同样 404（ADR 0193）。
+     *
+     * <p>范围只经 {@link #tenantScope} 取，不另写一份「管理员放行 + 商户比对」——那是同一语义的第二份实现，
+     * 而且会让「账号未绑定商户」在两处得到 404 与 403 两种答案（ADR 0205）。</p>
+     */
+    static void requireOwnedApiKey(ConsoleUser user, String ownerMerchantId, String keyId) {
+        String scope = tenantScope(user);
+        if (scope != null && !scope.equals(ownerMerchantId)) {
+            throw new NoSuchElementException("API Key 不存在: " + keyId);
+        }
+    }
+
     static String requireText(String value, String message) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(message);

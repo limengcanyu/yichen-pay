@@ -165,7 +165,7 @@ public class ConsoleMerchantController {
         MerchantApiKeyRepository.ApiKeyRecord existing = merchantApiKeyRepository
                 .findById(keyId)
                 .orElseThrow(() -> new NoSuchElementException("API Key 不存在: " + keyId));
-        requireKeyOwner(user, existing.merchantId(), keyId);
+        ConsoleSupport.requireOwnedApiKey(user, existing.merchantId(), keyId);
         if (!"ACTIVE".equals(existing.status())) {
             throw new IllegalArgumentException("仅 ACTIVE 状态的密钥可以轮换: " + keyId);
         }
@@ -205,7 +205,7 @@ public class ConsoleMerchantController {
         MerchantApiKeyRepository.ApiKeyRecord existing = merchantApiKeyRepository
                 .findById(keyId)
                 .orElseThrow(() -> new NoSuchElementException("API Key 不存在: " + keyId));
-        requireKeyOwner(user, existing.merchantId(), keyId);
+        ConsoleSupport.requireOwnedApiKey(user, existing.merchantId(), keyId);
         if (!merchantApiKeyRepository.revoke(keyId, clock.instant())) {
             throw new NoSuchElementException("API Key 不存在或已吊销: " + keyId);
         }
@@ -259,12 +259,4 @@ public class ConsoleMerchantController {
     }
 
     /** 平台管理员可操作全部密钥；商户用户只能操作本商户密钥，越权按不存在处理。 */
-    private static void requireKeyOwner(ConsoleUser user, String keyMerchantId, String keyId) {
-        if (user.platformAdmin()) {
-            return;
-        }
-        if (user.merchantId() == null || !user.merchantId().equals(keyMerchantId)) {
-            throw new NoSuchElementException("API Key 不存在: " + keyId);
-        }
-    }
 }

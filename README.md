@@ -642,6 +642,17 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M157 控制台的写入口必须按登录商户收口，归属判定只有一处
+  - [x] 现状盘点：读侧有「切片与门禁成对」（ADR 0196）、写侧上一轮只补了「谁能进」（ADR 0204），
+    中间那格「进来后改的是不是自己商户的数据」没有任何静态检查；26 个需归属的 `AUTH` 写端点里
+    24 个走 `tenantScope`、2 个走 `ConsoleMerchantController` 私有的 `requireKeyOwner`
+    （`tenantScope` 的重复实现），且「未绑商户」在两处得到 403 与 404 两种答案
+  - [x] 收敛：`requireKeyOwner` 搬进 `ConsoleSupport` 改名 `requireOwnedApiKey`，内部只经 `tenantScope`
+    取范围——管理员放行、商户只能动自己商户、越权 404（与不存在不可区分）；未绑商户统一 403
+  - [x] 守卫：第 48 个脚本 `check_console_write_scope.py` 六段（归属覆盖、反向成对、切片被消费、
+    单点实现、越权出口是 404、自证计数），解析器复用租户切片守卫；`ConsoleWriteScopeIntegrationTest`
+    三例（越权 404 / 管理员 200 / 未绑商户 403）；八段反向验证全红（ADR 0205）
+
 - [x] M156 控制台的写入口必须自己有一条门禁，兜底只承载读
   - [x] 现状盘点：`ConsoleSecurityConfig` 末尾的 `/api/console/**` → `authenticated()` 是 catch-all，
     47 个写端点里 10 个（登出、支付回查、套餐四件、结算确认 + 单份出单 + 单批快照、Webhook 死信重试）

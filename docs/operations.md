@@ -1131,6 +1131,51 @@ GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口�
 排障：控制台某动作突然 403 而菜单还在，先跑 `check_console_write_guard.py`——它绿说明 matcher 与端点对得上，
 问题多半在「宽规则被挪到精确规则之前」或角色不对；它红时 R5 会直接指认是哪条规则按精确度胜出。
 
+## 写入口的商户收口（ADR 0205）
+
+上一节管的是「谁能进这条写入口」，这一节管「进来之后改的是不是自己商户的数据」。两者不能互相替代：
+门禁写对了而归属没传给用例层，商户用户仍然能改他商户的订阅、账单、结算、套餐，构建全绿——
+控制台集成测试几乎都用管理员账号，而管理员的 `tenantScope` 返回 `null`，切不切片结果完全一样。
+
+归属判定的唯一入口是 `ConsoleSupport.tenantScope(user)`：
+
+| 调用者 | 返回值 | 语义 |
+|---|---|---|
+| 平台管理员 | `null` | 无租户限制（全平台） |
+| 商户用户（已绑定商户） | 自己的商户号 | 只能看/写本商户 |
+| 商户用户（未绑定商户） | 抛 403「账号未绑定商户」 | 账号配置问题，不是资源不存在 |
+
+写入口按门禁分两档，要求相反：
+
+| 档 | 典型入口 | 归属要求 |
+|---|---|---|
+| `AUTH` | 订阅 cancel/pause/resume、账单 void、支付关单、套餐四件、结算确认、Webhook 重试 | **必须**把 `tenantScope(user)` 传给用例层，或用 `ConsoleSupport.requireOwnedApiKey` 判资源归属；只有 `auth/logout` 在白名单（只动自己的会话） |
+| `ADMIN` | 建商户/建用户、对账重跑、结算出账与冲红、密钥签发、账本红冲 | 管理员天然全平台，可以内联传 `null`；但**不得**用按登录商户判的 `requireOwnedApiKey`（那会把管理员锁在自己商户） |
+
+越权与不存在必须不可区分，都是 404（`NoSuchElementException`，`ApiExceptionHandler` 统一映射）：
+403 会告诉他商户「这个资源存在但你不能动」，本身是一次信息泄露。
+
+`scripts/check_console_write_scope.py`（第 48 个脚本）六段：
+
+1. **归属覆盖**：每个 `AUTH` 档写端点必须出现 `ConsoleSupport.tenantScope(` 或
+   `ConsoleSupport.requireOwnedApiKey(`；顺手禁掉 `user.merchantId().equals(` 手写比对。
+2. **反向成对**：`ADMIN` 档写端点不得出现 `requireOwnedApiKey(`；每个调用点必须落在 `AUTH` 档里。
+3. **切片被消费**：`String scope = ConsoleSupport.tenantScope(user)` 的同名变量必须再被引用——
+   切了片却把 `scope` 扔掉、写操作照样落到全平台，是最难看出来的一种（ADR 0196 R5 的写侧版）。
+4. **单点实现**：`tenantScope` / `requireOwnedApiKey` / `requireKeyOwner` 的定义只允许在 `ConsoleSupport`。
+5. **越权出口**：`requireOwnedApiKey` 必须抛 `NoSuchElementException`，不得抛
+   `IllegalArgumentException` / `ResponseStatusException`，`ApiExceptionHandler` 必须映射 404。
+6. **自证计数**：写端点 ≥ 45、`AUTH` 档 ≥ 25、需归属 ≥ 25、归属形态命中 ≥ 25、
+   `requireOwnedApiKey` 调用 = 2、切片被消费 ≥ 20、matcher 总数 ≥ 50。
+
+运行时证据是 `ConsoleWriteScopeIntegrationTest` 三例：商户 A 轮换商户 B 的密钥 → 404（越权与不存在
+不可区分）、管理员轮换任一商户密钥 → 200（证明 `tenantScope` 返回 `null` 的放行没丢）、未绑定商户的
+账号 → 403「账号未绑定商户」（收敛前这里是 404「API Key 不存在」，两处答案不一致）。
+
+排障：商户报「我的操作 404 但资源明明存在」，先跑 `check_console_write_scope.py`——它绿说明入口都接了
+集中判定，问题多半在用例层的 `BillingMerchantScope.requireOwned`（数据归属）或 `scope` 实参位置；
+若商户报 403「账号未绑定商户」，那是 `app_user.merchant_id` 为空，补绑定即可。
+
 ## 拒绝响应的覆盖范围（ADR 0203）
 
 契约里的 `401` / `413` / `429` 不是「文档装饰」，而是**代码里真实存在的出口**的镜像。三者的真实覆盖范围
@@ -1158,7 +1203,7 @@ GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 47 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 48 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
