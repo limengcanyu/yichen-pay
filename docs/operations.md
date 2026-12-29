@@ -1363,7 +1363,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 53 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 54 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1874,8 +1874,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：53 个脚本，`docs` job 16 个 + `console` job 37 个；引入 ADR 点名 53/53；序号 25–53 连续、
-最大 53 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：54 个脚本，`docs` job 17 个 + `console` job 37 个；引入 ADR 点名 54/54；序号 25–54 连续、
+最大 54 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

@@ -198,6 +198,7 @@
 | M160 | 定时任务的每轮失败必须被计数（14 个 `@Scheduled` 入口全部只 log.warn；日志走 stdout 会被轮转、up 与健康检查仍是绿的，账本巡检/日终对账连续失败两周面板上与「一切正常」一样） | ✅ 已完成（M160 ADR 0208） |
 | M161 | 校验脚本的登记簿必须完整（51 个脚本的「谁设计的、在哪跑、序号是几、一共几个」无单一登记簿：18 引入 ADR 不点名、0198/0199 说的 test job 实际在 console、operations.md 总数停在 50；序号是隐式主键却无人核对） | ✅ 已完成（M161 ADR 0209） |
 | M162 | 定时任务的启用矩阵必须可见（默认部署 14 个 `@Scheduled` 任务只有 4 个真跑：8 个 `@ConditionalOnProperty` 关掉连失败序列都没有、2 个 early return 恒 0，PromQL 对不存在的序列返回空集不报错；默认不跑的正是账本巡检、日终对账、订阅扣款、悬置回查） | ✅ 已完成（M162 ADR 0210） |
+| M163 | quickstart 的示例必须命中契约（`docs/quickstart.md` 手写四份第二事实：curl 的「方法 + 路径」、内联 body 字段、配置表 13 行默认值、示例端口，而现有守卫一个都不看它；实测唯一漂移是占位符写 `<id>` 3 处、契约是 `{orderNo}`；`mkdocs --strict` 只查链接与语法） | ✅ 已完成（M163 ADR 0211） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1265,6 +1266,19 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M163 quickstart 的示例必须命中契约（ADR 0211）：`docs/quickstart.md` 是新人第一份文档，同时手写了
+  四个事实的第二份——示例 `curl` 的「方法 + 路径」、内联 JSON body 的字段、「常用配置」表 13 行的默认值、
+  示例里的端口——而现有守卫一个都不看它（0181 守 `docs/api.md`、0182 守 `scripts/e2e.sh`、
+  0152 守控制台请求体、0201 守 `docs/operations.md`、0202 守 context-path 不是端口）。失败方向都是读者侧
+  才炸：契约改字段名，读者照抄示例拿到 400 看不出缺哪个字段；yml 调了默认值，表里还是旧数。
+  `mkdocs build --strict` 只查链接与语法，示例里的字段名对它完全合法。实测：`/api` 请求 4 个全部命中契约、
+  body 2 处逐字一致、配置表 13 行与 yml 全一致、带路径 `localhost:8080` 6 处等于 `server.port`；
+  **唯一真实漂移是路径占位符写 `<id>`（3 处）、契约是 `{orderNo}`**（与 ADR 0161 不合）。修法：第 54 个脚本
+  `check_quickstart_contract.py` 五段——R1 端点（只认 `/api`，`{x}` 与 `<x>` 都算一格）、R2 占位符同名、
+  R3 body 键是 schema `properties` 子集且 `required` 不缺、R4 配置表 ENV 在 yml 有 `${ENV:def}` 且默认值
+  相等（承认 `空` 与 `同 X`）、R5 带路径端口等于 `server.port`；五项自证下限。十段反验全红，并抓出两处
+  判据错：下限检查写在 problems 之前会把业务缺口吞成 exit 2；「取不到 URL」是解析器坏、改计入 `unparsed`。
+  已修 quickstart 3 处 `<id>` → `<orderNo>` 并加一句「填第 1 步返回的支付单号」。
 - M162 定时任务的启用矩阵必须可见（ADR 0210）：M160 给 14 个 `@Scheduled` 方法补了「每轮失败计数」，
   但那只覆盖「跑了之后失败」。「压根没跑」还有两条指标全无的通道——**不装配**（类上
   `@ConditionalOnProperty` 开关默认 false，bean 不存在，`yichen.scheduled.failures` 连序列都没有）与

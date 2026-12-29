@@ -834,6 +834,24 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M163 quickstart 的示例必须命中契约
+  - [x] 现状：`docs/quickstart.md` 手写了四个事实的第二份——示例 `curl` 的「方法 + 路径」、内联 JSON body
+    的字段、「常用配置」表 13 行的默认值、示例里的端口——而现有守卫一个都不看它（ADR 0181 守
+    `docs/api.md`、0182 守 `scripts/e2e.sh`、0152 守控制台请求体、0201 守 `docs/operations.md`、
+    0202 守 context-path）。契约把 `amountMinor` 改名，读者照抄示例拿到 400 却看不出缺哪个字段；
+    yml 调了默认值，表里还是旧数。`mkdocs build --strict` 只查链接与语法，示例里的字段名对它完全合法
+  - [x] 实测：`/api` 请求 4 个全部命中契约；body 2 处与契约逐字一致；配置表 13 行值与 yml 全一致；
+    带路径的 `localhost:8080` 6 处等于 `server.port`。**唯一真实漂移是占位符写 `<id>`（3 处），
+    契约是 `{orderNo}`**——与 ADR 0161 的口径不合，本期修掉
+  - [x] 修法：第 54 个脚本 `check_quickstart_contract.py` 五段——R1 `curl` 的「方法 + 路径」命中契约
+    （只认 `/api` 前缀，`{x}` 与 `<x>` 都算一格）、R2 占位符名等于契约路径变量名、R3 内联 body 键是
+    `requestBody` schema 的 `properties` 子集且 `required` 一个不缺、R4 配置表 ENV 在 yml 有
+    `${ENV:def}` 且默认值相等（承认 `空` 与 `同 X` 两种写法）、R5 带路径的 `localhost:PORT` 等于
+    `server.port`；另加五项自证下限（ADR 0165）
+  - [x] 十段反向验证全红（路径改错、方法改错、占位符改回 `<id>`、body 加键、body 删必填、配置默认值写错、
+    配置表加假 ENV、端口改 9090、删空 `/api` 示例、解析器正则改坏）+ 基线绿 + 恢复后绿，
+    并抓出两处判据错：下限检查写在 problems 之前会把业务缺口吞成退出码 2；「取不到 URL」是解析器坏、
+    不该算文档写错，改计入 `unparsed` 落进下限
 - [x] M162 定时任务的启用矩阵必须可见
   - [x] 现状：14 个 `@Scheduled` 方法（9 个类）里，**默认部署只有 4 个真的会跑**。8 个类上有
     `@ConditionalOnProperty` 且开关默认 false（订阅计费 6 个、悬置回查、日终对账）——bean 不存在，

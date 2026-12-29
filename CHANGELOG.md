@@ -7,6 +7,27 @@
 
 ### 新增
 
+- M163 quickstart 的示例必须命中契约（ADR 0211）：`docs/quickstart.md` 是新人第一份文档，却同时手写了
+  四个事实的第二份——示例 `curl` 的「方法 + 路径」、内联 JSON body 的字段、「常用配置」表 13 行的默认值、
+  示例里的端口——而现有守卫一个都不看它（ADR 0181 守 `docs/api.md`、0182 守 `scripts/e2e.sh`、
+  0152 守控制台请求体、0201 守 `docs/operations.md`、0202 守的是 context-path 不是端口）。失败方向都是
+  读者侧才炸：契约把 `amountMinor` 改名（ADR 0152 在控制台侧就发生过），示例照旧，读者第一次 `curl`
+  拿到 400 却看不出缺哪个字段；yml 调了默认值，表里还是旧数。`mkdocs build --strict` 只查链接与语法，
+  示例里的字段名对它完全合法。实测：`/api` 请求 4 个全部命中契约、内联 body 2 处与契约逐字一致、
+  配置表 13 行值与 yml 的 `def` 全一致、带路径的 `localhost:8080` 6 处等于 `server.port`；
+  **唯一真实漂移是路径占位符写 `<id>`（3 处）、契约是 `{orderNo}`**，与 ADR 0161「路径变量按业务对象
+  命名」不合。决策五段：R1 端点（只认 `/api` 前缀，`{x}` 与 `<x>` 都算一格占位）、R2 占位符名必须与契约
+  同位置的路径变量名相同、R3 内联 body 的键集合是 `requestBody` schema 的 `properties` 子集且 `required`
+  一个不缺（JSON 解析失败按 FAIL 不静默跳过）、R4 配置表每行 ENV 在 `application.yml` 有 `${ENV:def}` 且
+  文档默认值等于 `def`（单独承认 `空` = 空串、`同 X` = 引用形态）、R5 带路径的 `localhost:PORT` 等于
+  `server.port`；另加五项自证下限（`/api` ≥ 4、body ≥ 2、占位符 ≥ 3、配置行 ≥ 10、带路径端口 ≥ 3）。
+  第 54 个脚本 `check_quickstart_contract.py` 接进 CI 的 `docs` job（与 `check_api_doc_contract.py` 同 job，
+  都需要 PyYAML，必须排在「安装依赖」之后）。十段反向验证全红（路径改错、方法改错、占位符改回 `<id>`、
+  body 加键、body 删必填、配置默认值写错、配置表加假 ENV、端口改 9090、删空 `/api` 示例、解析器正则
+  改坏），并抓出两处判据错：① 下限检查写在 problems 之前，把「路径改错」「方法改错」的业务缺口吞成
+  退出码 2，改成 problems 优先；② 「这条 curl 没有 URL」原是脚本正则坏了，不该算文档写错，改成计入
+  `unparsed` 落进下限（ADR 0165 的原意）。已修 quickstart 的 3 处 `<id>` → `<orderNo>`，并加一句
+  「填第 1 步返回的支付单号」。
 - M162 定时任务的启用矩阵必须可见（ADR 0210）：M160 给 14 个 `@Scheduled` 方法补了「每轮失败计数」，
   但那只覆盖「跑了之后失败」。「压根没跑」还有两条通道全无指标——**不装配**（类上
   `@ConditionalOnProperty` 开关默认 false → bean 不存在，`yichen.scheduled.failures` 连序列都没有）与

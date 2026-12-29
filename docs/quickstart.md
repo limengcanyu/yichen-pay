@@ -41,6 +41,8 @@ Compose 会等待 PostgreSQL 健康后启动应用，容器以非 root 用户运
 
 ## 演示请求（fake 渠道）
 
+`<orderNo>` 是第 1 步响应里的支付单号（`orderNo` 字段），照抄时替换掉尖括号本身。
+
 ```bash
 # 1. 创建支付
 curl -s -X POST localhost:8080/api/payments \
@@ -48,13 +50,13 @@ curl -s -X POST localhost:8080/api/payments \
   -d '{"merchantOrderNo":"M-1001","amountMinor":9900,"currency":"CNY","subject":"Pro 订阅","idempotencyKey":"idem-1001"}'
 
 # 2. 查询支付单
-curl -s localhost:8080/api/payments/<id>
+curl -s localhost:8080/api/payments/<orderNo>
 
 # 3. 模拟渠道回调成功
-curl -s -X POST localhost:8080/api/dev/payments/<id>/pay
+curl -s -X POST localhost:8080/api/dev/payments/<orderNo>/pay
 
 # 4. 全额退款
-curl -s -X POST localhost:8080/api/payments/<id>/refunds \
+curl -s -X POST localhost:8080/api/payments/<orderNo>/refunds \
   -H 'Content-Type: application/json' \
   -d '{"amountMinor":9900,"currency":"CNY","idempotencyKey":"refund-1","reason":"取消"}'
 ```
