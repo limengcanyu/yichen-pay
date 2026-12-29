@@ -131,7 +131,8 @@ GET 里 44 个「门禁是 permitAll」、商户可见页面里的管理员专�
 
 ## 守卫
 
-新增 `scripts/check_actuator_path.py`（第 42 个校验脚本，进 CI 的 test job），六段：
+新增 `scripts/check_actuator_path.py`（第 42 个校验脚本，进 CI 的 console job——原文误记为
+`test` job，M161 按实测修正，见 ADR 0209），六段：
 
 | 段 | 判什么 | 反例 |
 |---|---|---|

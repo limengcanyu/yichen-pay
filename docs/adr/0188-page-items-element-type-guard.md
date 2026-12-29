@@ -113,6 +113,12 @@ Page schema 只有 `items / total / page / size` 四个字段，唯一的 `$ref`
 本脚本的报错要能直接说清 `GhostPage` 的元素 `GhostRow` 不存在。两处都对同一件事报错不是冗余，
 是让失败信息落在正确的位置上（ADR 0187 的教训反过来用一次）。
 
+**六、脚本落在 `scripts/check_page_items_contract.py`，接进 CI 的 console job。**
+
+上面一~五是它的判据段，自证计数与退出码沿用 ADR 0165。脚本名此前只写在它自己的 docstring 里，
+本节补上：ADR 0209 要求每个校验脚本的引入 ADR 正文必须点名它，否则「这个文件为什么存在」只能靠
+读它自己的 docstring。
+
 ## 取舍
 
 **不引 `openapi-typescript` 从契约生成前端类型。** 那会一次性消灭这一整类洞，代价是把 123 个

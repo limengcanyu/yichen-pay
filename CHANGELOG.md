@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M161 校验脚本的登记簿必须完整（ADR 0209）：51 个 `scripts/check_*.py` 是这个仓库唯一的质量基础设施，
+  但「谁设计的、在哪跑、序号是几、一共几个」没有单一登记簿。实测三处已漂：`check_page_items_contract.py`
+  的 docstring 写「（ADR 0188）」而 0188 正文一次没写它的名字；ADR 0198 / 0199 写「进 CI 的 `test` job」，
+  实际两个都在 `console` job——按文档去 `test` 的日志里找永远找不到，最自然的结论是「它没跑」；
+  `docs/operations.md` 的总数停在 50。序号「第 N 个脚本」还是这堆脚本的隐式主键，加脚本不写、删脚本
+  不改都没有东西会红。新增第 52 个脚本 `check_script_registry.py` 七段：引入 ADR 点名（docstring **首个**
+  `ADR NNNN` 指向的正文必须点名该脚本，取任意等于废掉守卫；删掉首个编号只会把依据挪到下一篇，仍红）、
+  CI 恰好一次并解析所在 job、ADR 编号存在、文档同行 job 声明等于实测、现在时总数等于脚本总数、
+  序号两两不同且 max 等于总数（退役走 `RETIRED` 双向登记，`check_status_literals` → `check_column_domains`
+  是 ADR 0175 的改名）、自证下限。修现状 4 处，八段反向验证全红、基线绿、恢复后绿
+  （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52）。
 - M160 定时任务的每轮失败必须被计数（ADR 0208）：14 个 `@Scheduled` 方法（9 个类）全部写成
   `try { runOnce(); } catch (RuntimeException ex) { log.warn(…); }`。吞异常是对的（一个任务崩一次不能带倒
   其它任务，ADR 0163），但失败本身没有任何出口——日志走 stdout 会被宿主机轮转，`up` 与

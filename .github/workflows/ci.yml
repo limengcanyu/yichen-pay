@@ -148,6 +148,9 @@ jobs:
       # （console job 用的是 runner 系统 python，自带 yaml，所以那边几个同依赖脚本一直没踩到）
       - name: 校验 docs/api.md 端点表格与契约双向一致
         run: python3 scripts/check_api_doc_contract.py
+      # 51 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
+        run: python3 scripts/check_script_registry.py
       - name: 构建文档站
         run: mkdocs build --strict
 

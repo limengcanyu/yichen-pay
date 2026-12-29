@@ -79,7 +79,8 @@ public final class ApiPaths {
 
 ## 守卫
 
-新增 `scripts/check_api_prefix_lists.py`（第 41 个校验脚本，进 CI 的 test job），六段：
+新增 `scripts/check_api_prefix_lists.py`（第 41 个校验脚本，进 CI 的 console job——原文误记为
+`test` job，M161 按实测修正，见 ADR 0209），六段：
 
 | 段 | 判什么 | 反例 |
 |---|---|---|
