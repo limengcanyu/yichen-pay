@@ -25,7 +25,7 @@ public class PaymentRecoverScheduler {
         this.job = job;
     }
 
-    @Scheduled(cron = "${yichen.payment.recover.cron:0 20 */2 * * ?}", zone = "${yichen.payment.zone:Asia/Shanghai}")
+    @Scheduled(cron = "${yichen.payment.recover.cron:0 20 */2 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledRun() {
         try {
             PaymentRecoverJob.RecoverRunSummary summary = job.runOnce();

@@ -429,8 +429,8 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 ### 普通支付单悬置回查
 
 与上面的「结果未知收口」互补但**不复用**同一个开关：独立 `yichen.payment.recover.enabled`
-（默认 `false`）与独立 cron `yichen.payment.recover.cron`（默认每两小时第 20 分，时区
-`yichen.payment.zone`）。参数：`recover.after-hours`（安静期，默认 24）、`recover.window-days`
+（默认 `false`）与独立 cron `yichen.payment.recover.cron`（默认每两小时第 20 分，时区与其他 cron 一样取
+`yichen.schedule.zone`，ADR 0200）。参数：`recover.after-hours`（安静期，默认 24）、`recover.window-days`
 （回查窗口，默认 7）、`recover.batch-size`（单批条数，默认 20）。
 
 它只扫 `invoice_id IS NULL` 且 `status='PAYING'` 且 `provider` 非空的单，**只回查、绝不重放**——
@@ -809,7 +809,7 @@ e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 42 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 43 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1183,6 +1183,72 @@ R6 自证计数——部署点 ≥ 4、消费者 ≥ 3。
 `actuator/`。base-path 改成 `/manage` 后 `/actuator/prometheus` 在 Spring 里已不存在，但它必须是 404——
 若被 SPA 回退成 200 的 `index.html`，人和探针都会以为端点还在。
 
+## 定时任务的触发时区只有一份来源（ADR 0200）
+
+`cron` 的语义是**本地时间**，Spring 取 JVM 默认时区。基础镜像 `eclipse-temurin:21-jre`（Ubuntu）
+默认 `TZ=UTC`，而 `Dockerfile` 里从来没有 `ENV TZ`——所以容器里的 cron 实际按 UTC 触发。
+
+14 个 `@Scheduled` 里 10 个是 cron，其中 **3 个完全没写 `zone`**，正好是最重的三个：
+
+| 任务 | cron | 不写 zone 时容器里的实际触发时刻（北京时间） | 为什么这个时刻有害 |
+|---|---|---|---|
+| `ReconciliationScheduler` | `0 30 1 * * ?` | 09:30 | 对账撞营业高峰，与回调、退款重放争同一批行锁 |
+| `LedgerIntegrityMonitor` | `0 40 4 * * ?` | 12:40 | 全账试算平衡要扫 `journal_line` 全表，白天借走 IO 与连接池 |
+| `AuditLogRetentionJob` | `0 30 3 * * ?` | 11:30 | 批量 `DELETE` 超期审计，持锁与审计写入互斥 |
+
+`ReconciliationScheduler` 尤其刺眼：它已经在构造器里注入 `yichen.reconciliation.zone` 用来**算业务日**
+（算得对），`@Scheduled` 却没有 zone——**同一个类里两套时区**，一个决定「算哪一天的钱」，
+一个决定「什么时候跑」，后者随镜像漂走。
+
+这件事在 `./mvnw verify` 里完全隐形：测试直接调 `runOnce()`，`@Scheduled` 不真触发；本机是
+`Asia/Shanghai`，本地 compose 看到的也是「凌晨跑」；ADR 0163 的守卫只看「键有没有定义、默认值是否一致、
+文档覆盖」，从不看 `zone` 属性；ADR 0143 只要求 yml 键有读者，不要求注解有时区。
+
+现在唯一来源是配置本身：
+
+```yaml
+yichen:
+  schedule:
+    zone: ${YICHEN_SCHEDULE_ZONE:Asia/Shanghai}
+```
+
+10 个 cron 型注解的 `zone` **逐字**写着 `${yichen.schedule.zone:Asia/Shanghai}`；4 个
+`fixedDelayString` 任务（Webhook 投递轮询、积压检查、退款补偿、Outbox 清理）**不带** zone，因为相对间隔
+与时区无关。容器侧由 `Dockerfile` 的 `ENV TZ=Asia/Shanghai` 兜底，与上面的默认值同值。
+
+**触发时区与业务时区是两件事**：`yichen.billing.zone` / `yichen.reconciliation.zone` 决定
+「一笔钱算哪一天、账期从哪一刻切」，`yichen.schedule.zone` 决定「这批后台任务在本地时间什么时候跑」。
+今天同值是巧合，将来业务按 UTC 结算但仍希望凌晨本地跑时，混用一个键就只能二选一。
+
+**不给 compose 的 app 服务加 `TZ`**：`check_compose_env.py`（ADR 0145）要求 compose 设的每个变量都能在
+`application*.yml` 里找到 `${NAME}` 占位符，而 `TZ` 是 JVM 级变量、不该出现在 Spring 配置里。
+`Dockerfile` 的 `ENV` 会进入容器环境，`docker compose up` 一样拿得到。
+
+守卫脚本：
+
+```
+python3 scripts/check_schedule_zone.py
+```
+
+六段：R1 每个 cron 型 `@Scheduled` 的 `zone` 必须**逐字**等于单一来源字面量（非空只挡住「忘了写」，
+挡不住「写了另一个键」）；R2 yml 必须声明 `yichen.schedule.zone` 且默认值与注解一致；R3 `Dockerfile`
+必须有 `ENV TZ=` 且与 R2 同值；R4 固定间隔任务不得带 zone；R5 `yichen-pay-app/src/main` 不得出现
+**空参**的 `ZoneId.systemDefault()` / `TimeZone.getDefault()` / `LocalDate.now()` / `LocalTime.now()` /
+`LocalDateTime.now()` / `new Date()`；R6 自证计数（cron ≥ 9、固定间隔 ≥ 3、涉及文件 ≥ 5）。
+
+R5 只认空参：`LocalDate.now(reconciliationZone)` 这种**带参**形式显式传了配置的时区，是正确写法
+（控制台有两处就是这么写的）。
+
+**要确认时区在容器里真的生效，只能实跑**（脚本只静态核对）：
+
+```bash
+docker run --rm --entrypoint date <镜像>            # 应输出 CST
+docker run --rm -e YICHEN_SCHEDULE_ZONE=UTC <镜像>  # 只改 Spring 配置，date 仍是 CST
+```
+
+第二条是刻意的：`ENV TZ` 决定 JVM 默认时区（进程级），`YICHEN_SCHEDULE_ZONE` 只改注解上的触发时区。
+两者分开意味着「日志时间戳」和「任务触发时刻」可以分别调，但也意味着**只改一个不会同时变**。
+
 ## 定时任务清单（ADR 0163）
 
 20 个定时配置键全部列在这里：`application.yml` 里有定义、`@Scheduled` 占位符里的默认值与之一致、
@@ -1198,8 +1264,8 @@ python3 scripts/check_timing_config.py
 
 | 任务 | 配置键 | 默认值 | 说明 |
 |---|---|---|---|
+| 定时任务触发时区 | `yichen.schedule.zone` | `Asia/Shanghai` | 所有 cron 任务共用的触发时区（ADR 0200），与 Dockerfile 的 `ENV TZ` 同值 |
 | 悬置支付单回查 | `yichen.payment.recover.cron` | `0 20 */2 * * ?` | 每两小时第 20 分，结果未知的支付单重放或只读回查（ADR 0036 / 0115） |
-| 悬置回查时区 | `yichen.payment.zone` | `Asia/Shanghai` | 上面那个 cron 的时区 |
 | 账本一致性巡检 | `yichen.ledger.integrity.cron` | `0 40 4 * * ?` | 每天 04:40，受 `yichen.ledger.integrity.enabled` 控制（默认关） |
 | 审计日志保留 | `yichen.audit.retention.cron` | `0 30 3 * * ?` | 每天 03:30 分批删除超期审计日志（ADR 0026） |
 | 订阅计费推进 | `yichen.billing.cron` | `0 30 2 * * ?` | 每天 02:30 推进到期账期并出账（ADR 0031），受 `scheduler-enabled` 控制 |

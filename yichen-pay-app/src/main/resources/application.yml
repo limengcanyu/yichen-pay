@@ -43,6 +43,11 @@ yichen:
   gateways: ${YICHEN_GATEWAYS:${YICHEN_GATEWAY:fake}}
   # 是否开放 /api/dev 演示端点（仅 fake 渠道下生效），生产必须关闭
   dev-endpoints-enabled: ${YICHEN_DEV_ENDPOINTS_ENABLED:false}
+  # 所有 cron 定时任务的触发时区（ADR 0200）：与 Dockerfile 的 `ENV TZ` 必须一致，
+  # `scripts/check_schedule_zone.py` 会拦下不一致；业务时区（payment / billing / reconciliation 的 zone）
+  # 是另一件事——一个决定「任务什么时候跑」，一个决定「一笔钱算哪一天」。
+  schedule:
+    zone: ${YICHEN_SCHEDULE_ZONE:Asia/Shanghai}
   security:
     # 非空时保护支付、退款、对账与调试接口；渠道回调仍由适配器验签
     api-key: ${YICHEN_API_KEY:}
@@ -63,8 +68,6 @@ yichen:
       cron: ${YICHEN_LEDGER_INTEGRITY_CRON:0 40 4 * * ?}
   # 悬置支付单回查（ADR 0036 / 0115）：默认关闭，开关与 cron 见下
   payment:
-    # 回查任务的时区；与 @Scheduled 占位符里的默认值必须一致（ADR 0163）
-    zone: ${YICHEN_PAYMENT_ZONE:Asia/Shanghai}
     recover:
       # 每两小时第 20 分回查「结果未知」的支付单；默认值须与注解一致（ADR 0163）
       cron: ${YICHEN_PAYMENT_RECOVER_CRON:0 20 */2 * * ?}

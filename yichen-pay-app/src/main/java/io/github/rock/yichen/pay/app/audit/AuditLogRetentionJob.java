@@ -51,7 +51,7 @@ public class AuditLogRetentionJob {
         this.maxBatches = Math.max(1, maxBatches);
     }
 
-    @Scheduled(cron = "${yichen.audit.retention.cron:0 30 3 * * ?}")
+    @Scheduled(cron = "${yichen.audit.retention.cron:0 30 3 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledPurge() {
         try {
             runOnce();

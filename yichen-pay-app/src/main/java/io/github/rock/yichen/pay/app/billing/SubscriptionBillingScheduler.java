@@ -40,7 +40,7 @@ public class SubscriptionBillingScheduler {
         this.trialExpiryJob = trialExpiryJob;
     }
 
-    @Scheduled(cron = "${yichen.billing.cron:0 30 2 * * ?}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    @Scheduled(cron = "${yichen.billing.cron:0 30 2 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledRun() {
         try {
             SubscriptionBillingJob.BillingRunSummary summary = job.runOnce();
@@ -51,7 +51,7 @@ public class SubscriptionBillingScheduler {
     }
 
     /** 自动扣款，默认每小时第 5 分钟，与计费任务共用开关。 */
-    @Scheduled(cron = "${yichen.billing.charge-cron:0 5 * * * *}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    @Scheduled(cron = "${yichen.billing.charge-cron:0 5 * * * *}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledChargeRun() {
         try {
             SubscriptionChargeJob.ChargeRunSummary summary = chargeJob.runOnce();
@@ -64,7 +64,7 @@ public class SubscriptionBillingScheduler {
     /** 扣款结果未知的收口，默认每 10 分钟，与计费任务共用开关。 */
     @Scheduled(
             cron = "${yichen.billing.charge-resolve-cron:0 */10 * * * *}",
-            zone = "${yichen.billing.zone:Asia/Shanghai}")
+            zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledChargeResolveRun() {
         try {
             ChargeUnknownResolveJob.ResolveRunSummary summary = resolveJob.runOnce();
@@ -75,7 +75,7 @@ public class SubscriptionBillingScheduler {
     }
 
     /** 逾期订阅收口，默认 04:30，与计费任务共用开关。 */
-    @Scheduled(cron = "${yichen.billing.past-due.cron:0 30 4 * * ?}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    @Scheduled(cron = "${yichen.billing.past-due.cron:0 30 4 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledPastDueClosureRun() {
         try {
             PastDueClosureJob.ClosureRunSummary summary = pastDueJob.runOnce();
@@ -86,7 +86,9 @@ public class SubscriptionBillingScheduler {
     }
 
     /** 试用到期处理，默认每小时第 15 分钟，与计费任务共用开关（ADR 0050）。 */
-    @Scheduled(cron = "${yichen.billing.trial-expiry-cron:0 15 * * * *}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    @Scheduled(
+            cron = "${yichen.billing.trial-expiry-cron:0 15 * * * *}",
+            zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledTrialExpiryRun() {
         try {
             TrialExpiryJob.TrialRunSummary summary = trialExpiryJob.runOnce();
@@ -97,7 +99,7 @@ public class SubscriptionBillingScheduler {
     }
 
     /** 账单逾期检查，默认 03:00，与计费任务共用开关。 */
-    @Scheduled(cron = "${yichen.billing.overdue-cron:0 0 3 * * ?}", zone = "${yichen.billing.zone:Asia/Shanghai}")
+    @Scheduled(cron = "${yichen.billing.overdue-cron:0 0 3 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledOverdueRun() {
         try {
             InvoiceOverdueJob.OverdueRunSummary summary = overdueJob.runOnce();

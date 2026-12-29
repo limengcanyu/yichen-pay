@@ -87,7 +87,7 @@ public class LedgerIntegrityMonitor {
         }
     }
 
-    @Scheduled(cron = "${yichen.ledger.integrity.cron:0 40 4 * * ?}")
+    @Scheduled(cron = "${yichen.ledger.integrity.cron:0 40 4 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledCheck() {
         if (!properties.isEnabled()) {
             return;

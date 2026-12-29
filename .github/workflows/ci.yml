@@ -312,3 +312,9 @@ jobs:
       - name: 校验 Actuator 对外路径由 base-path 单一来源派生
         working-directory: .
         run: python3 scripts/check_actuator_path.py
+
+      # cron 的语义是本地时间，取 JVM 默认时区；镜像默认 UTC，三个重任务（对账/全账巡检/审计保留）
+      # 不带 zone 就在北京时间 09:30/12:40/11:30 跑，与回调退单争锁、白天扫全表（ADR 0200）
+      - name: 校验定时任务触发时区单一来源、容器基础时区一致
+        working-directory: .
+        run: python3 scripts/check_schedule_zone.py

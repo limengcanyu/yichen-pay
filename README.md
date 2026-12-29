@@ -642,6 +642,25 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M152 定时任务的触发时区必须单一来源，容器基础时区不得靠镜像默认
+  - [x] 现状盘点：14 个 `@Scheduled` = 10 个 `cron` + 4 个 `fixedDelayString`；`cron` 的语义是本地时间，
+    取 JVM 默认时区，而镜像 `eclipse-temurin:21-jre`（Ubuntu）默认 `TZ=UTC`、`Dockerfile` 从未写 `ENV TZ`
+  - [x] 真缺口：3 个 cron 完全没写 `zone`，正好是最重的三个——`ReconciliationScheduler`（对前一业务日
+    对账）、`LedgerIntegrityMonitor`（全账试算平衡）、`AuditLogRetentionJob`（批量删超期审计）。容器里按
+    UTC 触发，换算北京时间为 09:30 / 12:40 / 11:30，全部落在营业时段：对账与回调、退款重放争同一批行锁，
+    全表巡检白天借走 IO，审计批量 `DELETE` 与审计写入互斥。`ReconciliationScheduler` 更是同一个类里两套
+    时区：算业务日注入了 `yichen.reconciliation.zone`（算得对），触发却走 JVM 默认
+  - [x] 为什么构建全绿：测试直接调 `runOnce()`，`@Scheduled` 不真触发；本机是 `Asia/Shanghai`、本地
+    compose 看到的也是「凌晨跑」；ADR 0163 只看「键有定义 + 默认值一致 + 文档覆盖」不看 `zone` 属性；
+    ADR 0143 只认「多了个键」不认「少了个属性」，两头都不在判据里
+  - [x] 修法：yml 新增 `yichen.schedule.zone`（`${YICHEN_SCHEDULE_ZONE:Asia/Shanghai}`），10 个 cron 注解
+    的 `zone` 逐字统一为同一字面量，4 个固定间隔任务明确**不带** zone；`Dockerfile` 加
+    `ENV TZ=Asia/Shanghai` 兜底；删掉失去读者的 `yichen.payment.zone`——触发时区（任务何时跑）与业务时区
+    （一笔钱算哪一天）是两件事，不混用一个键
+  - [x] 新增第 43 个脚本 `check_schedule_zone.py` 六段（cron 逐字同源 / yml 默认值 / `ENV TZ` 同值 /
+    固定间隔不带 zone / 禁止空参隐式时区 API / 自证计数）+ `ScheduleZoneTest` 五例（遍历 `target/classes`
+    下全部已编译类反射读 `@Scheduled`，不看容器扫描结果）；八段反向验证全红（ADR 0200）
+
 - [x] M151 Actuator 的对外路径必须由 `management.endpoints.web.base-path` 单一来源派生
   - [x] 现状盘点：`/actuator` 前缀硬编码九处——安全三处（`ActuatorSecurityFilter` 的前缀判定与
     health 豁免、`ConsoleSecurityConfig` 的 CSRF 放行与 `permitAll`、`SpaFallbackResourceResolver`

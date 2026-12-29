@@ -36,7 +36,7 @@ public class ReconciliationScheduler {
         this.zone = ZoneId.of(zone);
     }
 
-    @Scheduled(cron = "${yichen.reconciliation.cron:0 30 1 * * ?}")
+    @Scheduled(cron = "${yichen.reconciliation.cron:0 30 1 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
     public void scheduledRun() {
         try {
             ReconciliationService.BatchSummary batch = runOnce();

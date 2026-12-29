@@ -36,6 +36,10 @@ RUN apt-get update \
     && groupadd --system --gid 1001 yichen \
     && useradd --system --uid 1001 --gid yichen --create-home yichen
 
+# 容器基础时区（ADR 0200）：与 application.yml 的 yichen.schedule.zone 必须一致，
+# 否则 cron 型 @Scheduled 会按镜像默认的 UTC 触发（凌晨任务落到营业时段）
+ENV TZ=Asia/Shanghai
+
 WORKDIR /app
 COPY --from=build /workspace/yichen-pay-app/target/yichen-pay-app-${APP_VERSION}.jar app.jar
 

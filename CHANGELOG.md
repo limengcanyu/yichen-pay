@@ -7,6 +7,34 @@
 
 ### 新增
 
+- M152 定时任务触发时区单一来源（ADR 0200）：14 个 `@Scheduled` = 10 个 `cron` + 4 个 `fixedDelayString`，
+  `cron` 取 JVM 默认时区，而镜像 `eclipse-temurin:21-jre`（Ubuntu）默认 `TZ=UTC`、`Dockerfile` 无 `ENV TZ`。
+  实测 3 个 cron 完全没写 `zone`，正好是最重的三个：`ReconciliationScheduler`（`0 30 1 * * ?` 对前一业务日
+  对账）、`LedgerIntegrityMonitor`（`0 40 4 * * ?` 全账试算平衡）、`AuditLogRetentionJob`（`0 30 3 * * ?`
+  批量删超期审计）——在容器里按 UTC 触发，换算北京时间 09:30 / 12:40 / 11:30，全落在营业时段：对账与回调、
+  退款重放争同一批行锁，全表巡检白天借走 IO 与连接池，审计批量 `DELETE` 与审计写入互斥。`ReconciliationScheduler`
+  更是同一个类里两套时区：构造器注入 `yichen.reconciliation.zone` 算业务日（算得对），`@Scheduled` 却没有
+  zone。另 7 个有 zone 但散在两个键（`yichen.billing.zone` ×6、`yichen.payment.zone` ×1）。构建全绿的四个原因：
+  `@Scheduled` 在测试里不真触发（直接调 `runOnce()`）、本机 macOS 是 `Asia/Shanghai` 看不出差别、
+  ADR 0163 只守「yml 有键 + 默认值一致 + 文档覆盖」从不看 `zone`、ADR 0143 只认「多了键」不认「少属性」。
+  修法：yml 新增 `yichen.schedule.zone`（`${YICHEN_SCHEDULE_ZONE:Asia/Shanghai}`）作为触发时区单一来源，
+  10 个 cron 注解的 `zone` **逐字**统一（非空挡不住「写了另一个键」），4 个 `fixedDelayString` 任务明确不带
+  zone（相对间隔与时区无关），`Dockerfile` 加 `ENV TZ=Asia/Shanghai` 兜底，**删掉失去读者的
+  `yichen.payment.zone`**——触发时区（任务何时跑）与业务时区（一笔钱算哪一天）是两件事，今天同值是巧合，
+  混用后将来业务改 UTC 结算就只能二选一；**不给 compose app 加 `TZ`**（ADR 0145 要求 compose 每个变量都能在
+  yml 找到 `${NAME}` 占位符，`TZ` 是 JVM 级变量不该进 Spring 配置，`Dockerfile ENV` 自然进容器环境）。
+  新增第 43 个脚本 `check_schedule_zone.py` 六段——R1 cron 必带且逐字等于该字面量、R2 yml 声明且默认值一致、
+  R3 `ENV TZ` 与 R2 同值、R4 固定间隔不得带 zone、R5 `app/src/main` 不得出现**空参**的 `ZoneId.systemDefault()` /
+  `TimeZone.getDefault()` / `LocalDate.now()` / `LocalTime.now()` / `LocalDateTime.now()` / `new Date()`
+  （带参的 `LocalDate.now(zone)` 是正确写法，控制台两处就是这么写的）、R6 自证计数（cron ≥ 9、fixed ≥ 3、
+  文件 ≥ 5）。配套 `ScheduleZoneTest` 五例遍历 `target/classes` 下全部已编译类反射读 `@Scheduled`——第一版用
+  `ClassPathScanningCandidateComponentProvider` 只扫到 6 个任务里的 2 个 cron，计数断言当场拦下，这就是 R6
+  存在的理由。取舍：不用 `spring.task.scheduling.time-zone`（只作用于自建 `ThreadPoolTaskScheduler`，
+  与注解 `zone` 并存时谁生效要看有没有自定义 `TaskScheduler` Bean）、不把 cron 集中到一类、不改业务时区语义、
+  不引入 `TimeZone.setDefault()`。已知限制：脚本只静态核对，时区真生效靠 `docker run ... date` 手工核对（不进 CI）；
+  `ZoneOffset` / `OffsetDateTime` 显式偏移不在 R5 范围；渠道按 UTC 出账单属适配器自身口径；三个业务时区键
+  允许分别设置。八段反向验证全红（对账调度删 zone、计费改回 `yichen.billing.zone`、yml 默认值改 UTC、
+  删 yml 声明、`ENV TZ` 改 UTC、给固定间隔写 zone、插一句空参 `LocalDate.now()`、`MIN_CRON` 抬到 500）
 - M151 Actuator 对外路径单一来源（ADR 0199）：`/actuator` 前缀硬编码九处（安全三处、部署四处、文档两处），
   而 `application.yml` 从来没写过 `management.endpoints.web.base-path`。运维加一行 `base-path: /manage` 会
   同时静默失效：`ActuatorSecurityFilter` 判 `startsWith("/actuator/")` 不命中 → 含商户维度指标的
