@@ -185,6 +185,7 @@
 | M147 | 控制台每个写入口都必须留痕（建商户/建用户/登录/登出补审计） | ✅ 已完成（M147 ADR 0195） |
 | M148 | 控制台读接口必须按租户切片，切片与角色门禁必须成对 | ✅ 已完成（M148 ADR 0196） |
 | M149 | 开放 API 商户范围统一经 ApiMerchantScope，平台密钥不得被误限 | ✅ 已完成（M149 ADR 0197） |
+| M150 | 开放 API 路径清单单一来源（四处消费者不得各列一遍，商户配额曾漏 `/api/plans`） | ✅ 已完成（M150 ADR 0198） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1185,6 +1186,14 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M150 开放 API 路径清单单一来源（ADR 0198）：一条开放 API 路径要在四处清单里生效——
+  `ApiKeyFilter` 验不验 Key、`RateLimitFilter` 按不按 IP 限流、`MerchantRateLimitFilter` 计不计商户配额、
+  `ConsoleSecurityConfig` 放不放行 CSRF，四处此前各列一遍字面量（7 / 7 / **6** / 8）。`/api/plans`
+  抄全了三处、商户配额那处漏了：商户密钥打 `/api/plans**` 不受配额约束。新增 `ApiPaths`（7 / 5 / 1 +
+  按路径段匹配的 `matches`）作为唯一来源，四个消费者全部改派生（CSRF 走 `csrfFreePaths()`、
+  `permitAll` 走 `publicPaths()`，`/actuator` 留作本文件独有例外）；新增第 41 个脚本
+  `check_api_prefix_lists.py` 六段（单一来源、集合关系、端点覆盖、死前缀、公开端点必须验签、自证计数）；
+  `MerchantRateLimitIntegrationTest` 增两例（`/api/plans` 也计配额、对账对商户仍 403）；八段反向验证全红。
 - M149 开放 API 商户范围统一经 ApiMerchantScope（ADR 0197）：`ApiKeyFilter` 对平台全局密钥也会写
   默认商户，只有商户密钥才额外写 `MERCHANT_KEY_ATTRIBUTE`，所以判断必须看后者，收敛入口是
   `ApiMerchantScope.of(merchantKey, merchantId)`。控制器里两种写法只差一个实参：`/api/payments` 的

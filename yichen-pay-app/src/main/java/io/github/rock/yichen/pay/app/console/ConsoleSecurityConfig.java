@@ -1,8 +1,10 @@
 package io.github.rock.yichen.pay.app.console;
 
+import io.github.rock.yichen.pay.app.security.ApiPaths;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,6 +33,25 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 @EnableWebSecurity
 public class ConsoleSecurityConfig {
 
+    /**
+     * CSRF 放行清单从 {@link ApiPaths} 派生（ADR 0198）：受鉴权保护的开放 API 走 API Key、渠道通知由适配器验签，
+     * 都不该被控制台的 CSRF 拦成 403；只有 Actuator 是本文件独有的例外。
+     */
+    private static String[] csrfFreePaths() {
+        return Stream.concat(
+                        Stream.concat(ApiPaths.PROTECTED.stream(), ApiPaths.PUBLIC.stream()), Stream.of("/actuator"))
+                .map(prefix -> prefix + "/**")
+                .toArray(String[]::new);
+    }
+
+    /**
+     * 匿名可达清单同样从 {@link ApiPaths} 派生：唯一公开的开放 API 前缀由渠道适配器自己验签，
+     * 这条安全链不再列第二遍。
+     */
+    private static String[] publicPaths() {
+        return ApiPaths.PUBLIC.stream().map(prefix -> prefix + "/**").toArray(String[]::new);
+    }
+
     @Bean
     public SecurityFilterChain consoleSecurityFilterChain(
             HttpSecurity http,
@@ -41,19 +62,10 @@ public class ConsoleSecurityConfig {
         http.securityContext(security -> security.securityContextRepository(contextRepository))
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository(cookieSameSite, cookieSecure))
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
-                        .ignoringRequestMatchers(
-                                "/api/payments/**",
-                                "/api/reconciliation/**",
-                                "/api/notifications/**",
-                                "/api/dev/**",
-                                "/api/subscriptions/**",
-                                "/api/invoices/**",
-                                "/api/payment-methods/**",
-                                "/api/plans/**",
-                                "/actuator/**"))
+                        .ignoringRequestMatchers(csrfFreePaths()))
                 .authorizeHttpRequests(auth -> auth.requestMatchers("/actuator/health", "/actuator/health/**")
                         .permitAll()
-                        .requestMatchers("/api/notifications/**")
+                        .requestMatchers(publicPaths())
                         .permitAll()
                         .requestMatchers("/api/console/auth/login", "/api/console/auth/csrf")
                         .permitAll()

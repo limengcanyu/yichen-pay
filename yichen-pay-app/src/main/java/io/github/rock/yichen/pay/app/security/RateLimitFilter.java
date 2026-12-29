@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.Ordered;
@@ -22,15 +21,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @ConditionalOnProperty(prefix = "yichen.rate-limit", name = "enabled", havingValue = "true")
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RateLimitFilter extends OncePerRequestFilter {
-
-    private static final List<String> LIMITED_PREFIXES = List.of(
-            "/api/payments",
-            "/api/reconciliation",
-            "/api/dev",
-            "/api/subscriptions",
-            "/api/invoices",
-            "/api/payment-methods",
-            "/api/plans");
 
     /** 单实例、每来源 IP 每分钟允许的请求数。 */
     private final int requestsPerMinute;
@@ -52,7 +42,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return LIMITED_PREFIXES.stream().noneMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
+        return !ApiPaths.matches(ApiPaths.PROTECTED, path);
     }
 
     @Override

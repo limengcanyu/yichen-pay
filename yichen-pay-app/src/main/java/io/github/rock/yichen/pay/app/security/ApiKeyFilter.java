@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Clock;
-import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
@@ -39,18 +38,6 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     /** 商户独立配额；未配置时不存在，由限流过滤器回退到全局配额。 */
     public static final String MERCHANT_QUOTA_ATTRIBUTE = "yichen.merchantQuota";
 
-    private static final List<String> PROTECTED_PREFIXES = List.of(
-            "/api/payments",
-            "/api/reconciliation",
-            "/api/dev",
-            "/api/subscriptions",
-            "/api/invoices",
-            "/api/payment-methods",
-            "/api/plans");
-    /** 商户密钥可访问的路径前缀；对账与调试接口仍只允许平台密钥。 */
-    private static final List<String> MERCHANT_ALLOWED_PREFIXES =
-            List.of("/api/payments", "/api/subscriptions", "/api/invoices", "/api/payment-methods", "/api/plans");
-
     private static final String MERCHANT_STATUS_ACTIVE = "ACTIVE";
     private static final String UNAUTHORIZED_BODY = "{\"message\":\"API Key 缺失或无效\"}";
     private static final String EXPIRED_BODY = "{\"message\":\"API Key 已过期\"}";
@@ -79,7 +66,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return PROTECTED_PREFIXES.stream().noneMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
+        return !ApiPaths.matches(ApiPaths.PROTECTED, path);
     }
 
     @Override
@@ -132,8 +119,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     }
 
     private static boolean isMerchantAllowed(String path) {
-        return MERCHANT_ALLOWED_PREFIXES.stream()
-                .anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
+        return ApiPaths.matches(ApiPaths.MERCHANT_ALLOWED, path);
     }
 
     private static void writeJson(HttpServletResponse response, int status, String body) throws IOException {

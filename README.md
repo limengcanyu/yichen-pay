@@ -642,6 +642,21 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M150 开放 API 的路径清单必须单一来源，四个消费者不得各列一遍
+  - [x] 现状：一条开放 API 路径要在四处清单里生效——`ApiKeyFilter` 决定要不要验 API Key、
+    `RateLimitFilter` 决定要不要按 IP 限流、`MerchantRateLimitFilter` 决定要不要计入商户配额、
+    `ConsoleSecurityConfig` 决定要不要放行 CSRF。四处各自列一遍字面量：7 / 7 / 6 / 8
+  - [x] 真缺口：`/api/plans`（M37-1）抄全了三处、**商户配额那处漏了**——商户密钥打 `/api/plans**`
+    完全不受商户配额约束，同一请求打到 `/api/subscriptions` 立刻 429（默认配额关闭所以线上无感）
+  - [x] 修法：新增 `ApiPaths`（`PROTECTED` / `MERCHANT_ALLOWED` / `PUBLIC` + 按路径段匹配的
+    `matches`），四个消费者全部改派生；`ConsoleSecurityConfig` 的 CSRF 放行走 `csrfFreePaths()`，
+    `permitAll` 那条匿名可达清单也换成 `publicPaths()`
+  - [x] 守卫：新增第 41 个脚本 `check_api_prefix_lists.py` 六段（单一来源、集合关系、端点覆盖、
+    死前缀、公开端点必须验签、自证计数），八段反向验证全红
+  - [x] 运行时证据：`MerchantRateLimitIntegrationTest` 增两例——商户密钥连打 `/api/plans?limit=1`
+    四次第 4 次必须 429，同一密钥打 `/api/reconciliation/batches` 仍 403
+  - [x] 验收：41 个校验脚本全部 `[OK]`、全量 `./mvnw verify`、mkdocs strict、promtool 两行 SUCCESS、CI 四 job 全绿
+
 - [x] M149 开放 API 的商户范围必须统一经 ApiMerchantScope，平台密钥不得被误限成默认商户
   - [x] 现状：`ApiKeyFilter` 对平台全局密钥也会写入默认商户，只有商户密钥才额外写
     `MERCHANT_KEY_ATTRIBUTE`，所以「要不要按商户限制」必须看后者。控制器里两种写法只差一个实参——

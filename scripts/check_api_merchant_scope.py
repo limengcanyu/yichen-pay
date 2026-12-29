@@ -11,7 +11,7 @@
 
 判定分六段：
 
-  R1 前缀诚实：`MERCHANT_ALLOWED_PREFIXES` 非空，每个前缀至少命中一个真实端点（拼错/死前缀报错）。
+  R1 前缀诚实：`ApiPaths.MERCHANT_ALLOWED` 非空，每个前缀至少命中一个真实端点（拼错/死前缀报错）。
   R2 范围覆盖：落在这些前缀下的每个端点，方法体必须至少一次 `ApiMerchantScope.of(`。
   R3 禁止裸用：剔掉 `of(...)` 的实参区间后，方法体不得再出现 `merchantId` 标识符（白名单除外）。
   R4 实参口径：`of(` 的两个实参必须依次是 `merchantKey`、`merchantId`（传反了也编译通过）。
@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 API_DIR = ROOT / "yichen-pay-app/src/main/java/io/github/rock/yichen/pay/app/api"
-FILTER_FILE = ROOT / "yichen-pay-app/src/main/java/io/github/rock/yichen/pay/app/security/ApiKeyFilter.java"
+PATHS_FILE = ROOT / "yichen-pay-app/src/main/java/io/github/rock/yichen/pay/app/security/ApiPaths.java"
 SCOPE_FILE = API_DIR / "ApiMerchantScope.java"
 
 # 解析退化的下限（ADR 0165）：任一侧为 0 都不许报 OK。
@@ -41,7 +41,7 @@ MIN_OF_CALLS = 16
 MAPPING = re.compile(r"@(Get|Post|Put|Patch|Delete)Mapping\b")
 CLASS_PREFIX = re.compile(r"@RequestMapping\s*\(\s*\"([^\"]*)\"")
 QUOTED = re.compile(r"\"([^\"]*)\"")
-PREFIX_BLOCK = re.compile(r"MERCHANT_ALLOWED_PREFIXES\s*=\s*List\s*\.\s*of\s*\((.*?)\)\s*;", re.DOTALL)
+PREFIX_BLOCK = re.compile(r"List<String>\s+MERCHANT_ALLOWED\s*=\s*List\s*\.\s*of\s*\((.*?)\)\s*;", re.DOTALL)
 SCOPE_CALL = re.compile(r"ApiMerchantScope\s*\.\s*of\s*\(")
 OF_DEF = re.compile(r"static\s+String\s+(\w+)\s*\(")
 
@@ -172,7 +172,9 @@ def join_path(prefix: str, path: str) -> str:
 
 
 def read_prefixes() -> list[str]:
-    text = strip_comments(FILTER_FILE.read_text(encoding="utf-8"))
+    """商户可调前缀（ADR 0198 起唯一来源是 `ApiPaths.MERCHANT_ALLOWED`）。"""
+
+    text = strip_comments(PATHS_FILE.read_text(encoding="utf-8"))
     hit = PREFIX_BLOCK.search(text)
     if not hit:
         return []
@@ -256,7 +258,7 @@ def main() -> int:
 
     prefixes = read_prefixes()
     if not prefixes:
-        problems.append("R1 解析不出 MERCHANT_ALLOWED_PREFIXES（ApiKeyFilter 里的 List.of 字面量）")
+        problems.append("R1 解析不出 ApiPaths.MERCHANT_ALLOWED（清单单一来源，ADR 0198）")
     for prefix in prefixes:
         if not prefix.startswith("/api/"):
             problems.append(f"R1 前缀 {prefix} 不是 /api/ 开头，拼错了？")

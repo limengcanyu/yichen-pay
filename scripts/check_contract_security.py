@@ -8,14 +8,14 @@
   * 删掉全局那四行，10 个端点当场从「需要 key」变成「无需鉴权」，契约看起来更干净、
     `OpenApiContractTest` 只校验路径与方法、`mkdocs --strict` 只查链接，全部绿；
   * `security: []`（显式公开）与「不写」（继承全局）只差几个字符，语义相反；
-  * `PROTECTED_PREFIXES` 把 `/api/plans` 写成 `/api/plan`，21 个操作运行时裸奔，
+  * `ApiPaths.PROTECTED` 把 `/api/plans` 写成 `/api/plan`，21 个操作运行时裸奔，
     契约照旧声明 `ApiKeyAuth`，文档看起来完全正常；
   * 控制台的 permitAll（login / csrf）与契约里那两处 `security: []` 是两处独立手抄。
 
 判定分六段：
 
   R1 每个操作必须有 `security` 键（`security: []` 也算），省略即红——不许靠继承全局。
-  R2 路径命中 `ApiKeyFilter.PROTECTED_PREFIXES` → 必须恰好声明 `ApiKeyAuth`。
+  R2 路径命中 `ApiPaths.PROTECTED`（ADR 0198） → 必须恰好声明 `ApiKeyAuth`。
   R3 未命中的非控制台操作 → 必须显式空声明（当前只有 `/api/notifications/**`）。
   R4 控制台端点：`ConsoleSecurityConfig` 的 permitAll → 必须空声明；
      其余 → 必须恰好 `ConsoleSession`。
@@ -37,7 +37,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "docs" / "openapi.yaml"
 JAVA_ROOT = ROOT / "yichen-pay-app" / "src" / "main" / "java"
-API_KEY_FILTER = JAVA_ROOT / "io" / "github" / "rock" / "yichen" / "pay" / "app" / "security" / "ApiKeyFilter.java"
+API_PATHS = JAVA_ROOT / "io" / "github" / "rock" / "yichen" / "pay" / "app" / "security" / "ApiPaths.java"
 CONSOLE_SECURITY = JAVA_ROOT / "io" / "github" / "rock" / "yichen" / "pay" / "app" / "console" / "ConsoleSecurityConfig.java"
 
 OPERATIONS = ("get", "post", "put", "patch", "delete")
@@ -51,10 +51,10 @@ RUNTIME_ONLY = ("/actuator",)
 
 
 def protected_prefixes() -> list[str]:
-    """`ApiKeyFilter.PROTECTED_PREFIXES` 的字面前缀列表。"""
+    """`ApiPaths.PROTECTED` 的字面前缀列表（ADR 0198：清单只有一份）。"""
 
-    src = API_KEY_FILTER.read_text(encoding="utf-8")
-    hit = re.search(r"PROTECTED_PREFIXES\s*=\s*List\.of\((.*?)\);", src, re.S)
+    src = API_PATHS.read_text(encoding="utf-8")
+    hit = re.search(r"List<String>\s+PROTECTED\s*=\s*List\.of\((.*?)\);", src, re.S)
     if not hit:
         return []
     return re.findall(r'"([^"]+)"', hit.group(1))

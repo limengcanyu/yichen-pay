@@ -809,7 +809,7 @@ e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 40 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 41 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1094,6 +1094,47 @@ R2 这些前缀下的每个端点方法体必须至少一次 `ApiMerchantScope.o
 运行时由 `ApiMerchantScopeIntegrationTest` 兜：平台密钥能查/退/关任意商户的支付单、商户密钥跨商户
 一律 404、平台密钥建单落默认商户而商户密钥建单落本商户；`ApiMerchantScopeTest` 另钉住「商户密钥却
 没有商户标识时抛异常，不静默放开」。
+
+## 开放 API 的路径清单只有一份（ADR 0198）
+
+一条开放 API 路径要在四个地方同时生效，此前四处各列一遍字面量：
+
+| 消费者 | 决定 | 改动前条数 |
+|---|---|---|
+| `ApiKeyFilter` | 要不要验 API Key | 7 |
+| `RateLimitFilter` | 要不要按来源 IP 限流 | 7 |
+| `MerchantRateLimitFilter` | 要不要计入商户配额 | **6** |
+| `ConsoleSecurityConfig` | 要不要放行 CSRF | 8 |
+
+`/api/plans` 抄全了三处、**商户配额那处漏了**：商户密钥打 `/api/plans**`（列表、建套餐、建价目、
+归档）完全不受配额约束，同一请求打到 `/api/subscriptions` 立刻 429。默认
+`yichen.rate-limit.merchant-requests-per-minute=0`（关闭）所以线上无感，配置一开就是单个商户可打穿的
+缺口。
+
+现在唯一来源是 `ApiPaths`：
+
+| 常量 | 条数 | 语义 |
+|---|---|---|
+| `PROTECTED` | 7 | 受 API Key 保护的开放 API 前缀 |
+| `MERCHANT_ALLOWED` | 5 | 商户密钥可访问的前缀，必须是 `PROTECTED` 子集（对账与调试只给平台密钥） |
+| `PUBLIC` | 1 | 刻意匿名，`/api/notifications` 由渠道适配器自己验签 |
+
+`matches` 按路径段匹配：`/api/plans` 命中 `/api/plans/PLAN-1`，但不命中 `/api/plans-archive`。
+`/actuator` 不进 `ApiPaths`——它由 `ActuatorSecurityFilter` 用运维密钥单独保护，只出现在
+`ConsoleSecurityConfig` 的 CSRF 放行里，属该文件独有的例外。
+
+```
+python3 scripts/check_api_prefix_lists.py
+```
+
+六段守卫：R1 四个消费者里不得再出现受管前缀的字面量且必须引用 `ApiPaths`；R2 `MERCHANT_ALLOWED ⊆
+PROTECTED`、`PUBLIC` 与 `PROTECTED` 不相交、每条至少两段；R3 `app/api` 的每个端点必须落在
+`PROTECTED` 或 `PUBLIC`（否则这个端点对匿名开放）；R4 三条清单每条都必须命中真实端点（死前缀报红）；
+R5 `PUBLIC` 下端点委派的方法体必须含 `verify`（公开端点不验签等于裸奔）；R6 自证计数——端点 ≥ 24、
+`PROTECTED` ≥ 7、`MERCHANT_ALLOWED` ≥ 5、`PUBLIC` ≥ 1。
+
+新增 `/api/*` 前缀时仍需人工往 `ApiPaths` 里加一条：脚本只保证「加了之后四处一致」，判断不了
+「这个前缀该不该受鉴权保护」。
 
 ## 定时任务清单（ADR 0163）
 

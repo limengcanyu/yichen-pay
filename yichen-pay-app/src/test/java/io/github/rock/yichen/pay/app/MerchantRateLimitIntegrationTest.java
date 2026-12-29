@@ -116,6 +116,36 @@ class MerchantRateLimitIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("套餐接口同样计入商户配额（路径清单单一来源，ADR 0198）")
+    void planEndpointsAreLimited() {
+        String apiKey = createKey(createMerchant());
+
+        for (int i = 0; i < 3; i++) {
+            ResponseEntity<String> ok = rest.exchange(
+                    "/api/plans?limit=1", HttpMethod.GET, new HttpEntity<>(headers(apiKey)), String.class);
+            assertEquals(200, ok.getStatusCode().value());
+        }
+
+        ResponseEntity<String> limited =
+                rest.exchange("/api/plans?limit=1", HttpMethod.GET, new HttpEntity<>(headers(apiKey)), String.class);
+        assertEquals(429, limited.getStatusCode().value());
+        assertTrue(limited.getBody().contains("商户请求超出配额"));
+    }
+
+    @Test
+    @DisplayName("对账接口仍只允许平台密钥，商户密钥不计配额直接 403")
+    void reconciliationStaysPlatformOnly() {
+        String apiKey = createKey(createMerchant());
+        ResponseEntity<String> response = rest.exchange(
+                "/api/reconciliation/batches?bizDate=2026-01-01",
+                HttpMethod.GET,
+                new HttpEntity<>(headers(apiKey)),
+                String.class);
+        assertEquals(403, response.getStatusCode().value());
+        assertTrue(response.getBody().contains("无权访问此接口"));
+    }
+
+    @Test
     @DisplayName("控制台接口不消耗商户配额")
     void consoleRequestsAreNotLimited() {
         for (int i = 0; i < 5; i++) {

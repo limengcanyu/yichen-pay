@@ -300,3 +300,9 @@ jobs:
       - name: 校验开放 API 的商户范围统一经 ApiMerchantScope
         working-directory: .
         run: python3 scripts/check_api_merchant_scope.py
+
+      # 一条开放 API 路径要在四处清单里生效（鉴权/ IP 限流/ 商户配额/ CSRF），此前各列一遍，
+      # /api/plans 抄全了三处、商户配额那处漏了：商户密钥可以无限刷套餐接口（ADR 0198）
+      - name: 校验开放 API 的路径清单单一来源
+        working-directory: .
+        run: python3 scripts/check_api_prefix_lists.py

@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M150 开放 API 路径清单单一来源（ADR 0198）：一条开放 API 路径要在四处清单里生效——
+  `ApiKeyFilter` 决定要不要验 API Key、`RateLimitFilter` 决定要不要按 IP 限流、
+  `MerchantRateLimitFilter` 决定要不要计入商户配额、`ConsoleSecurityConfig` 决定要不要放行 CSRF，
+  四处此前各自列一遍字面量（7 / 7 / **6** / 8）。`/api/plans`（ADR 0043）抄全了三处、**商户配额那处
+  漏了**：商户密钥打 `/api/plans**` 完全不受配额约束，同一请求打到 `/api/subscriptions` 立刻 429。
+  新增 `ApiPaths`（`PROTECTED` 7 / `MERCHANT_ALLOWED` 5 ⊂ `PROTECTED` / `PUBLIC` 1，`matches` 按
+  路径段匹配）作为唯一来源，四个消费者全部改派生：CSRF 放行走 `csrfFreePaths()`、
+  `permitAll` 的匿名可达清单走 `publicPaths()`、`/actuator` 留作 `ConsoleSecurityConfig` 独有的例外。
+  新增第 41 个校验脚本 `check_api_prefix_lists.py` 六段（单一来源、集合关系、端点覆盖、死前缀、
+  公开端点必须走到验签、自证计数）。`MerchantRateLimitIntegrationTest` 增两例把静态判定变成运行时
+  事实：商户密钥连打 `/api/plans?limit=1` 四次第 4 次必须 429（改前是 200），同一密钥打
+  `/api/reconciliation/batches` 仍是 403。八段反向验证全红。
 - M149 开放 API 商户范围统一经 ApiMerchantScope（ADR 0197）：租户防线只藏在
   `ApiMerchantScope.of(merchantKey, merchantId)` 三行里，但 `ApiKeyFilter` 对**平台全局密钥也会写入
   默认商户**，只有商户密钥才额外写 `MERCHANT_KEY_ATTRIBUTE`。控制器里于是有两种看起来一样的写法，
