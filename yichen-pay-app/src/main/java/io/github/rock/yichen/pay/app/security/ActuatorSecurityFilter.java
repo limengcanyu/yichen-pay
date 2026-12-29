@@ -38,7 +38,7 @@ public class ActuatorSecurityFilter extends OncePerRequestFilter {
         if (expectedKey.length == 0) {
             return true;
         }
-        String path = request.getRequestURI();
+        String path = RequestPaths.path(request);
         if (actuatorPaths.isHealth(path)) {
             return true;
         }

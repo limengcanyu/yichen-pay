@@ -189,6 +189,7 @@
 | M151 | Actuator 对外路径必须由 `management.endpoints.web.base-path` 单一来源派生（改 base-path 会让运维密钥保护、SPA 回退、healthcheck、抓取同时静默失效） | ✅ 已完成（M151 ADR 0199） |
 | M152 | 定时任务触发时区单一来源、容器基础时区不得靠镜像默认（3 个重任务按 UTC 触发 = 北京 09:30 / 12:40 / 11:30） | ✅ 已完成（M152 ADR 0200） |
 | M153 | 配置键必须在 yml 有定义、默认值两侧一致（16 个键只活在注解默认值里，6 个已被文档当可配置项写出） | ✅ 已完成（M153 ADR 0201） |
+| M154 | 请求路径口径单一来源（context-path 剥离；挂到 `/pay` 下四道守卫曾同时静默放行，`/pay/api/payments` 401→404、`/pay/actuator/prometheus` 401→200） | ✅ 已完成（M154 ADR 0202） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1189,6 +1190,40 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M154 请求路径口径单一来源（ADR 0202）：`HttpServletRequest#getRequestURI()` 返回**含 context-path** 的完整路径，
+  而 Spring Security 的 `requestMatchers` 匹配 servletPath 域。四个自研过滤器五处判定全用前者
+  （`ApiKeyFilter` 的 `shouldNotFilter` 与 `isMerchantAllowed`、`RateLimitFilter`、`MerchantRateLimitFilter`、
+  `ActuatorSecurityFilter`），而 `server.servlet.context-path` 从来没在 yml 写过（恒为空），两个口径今天同值
+  纯属巧合。`shouldNotFilter` 判不中即返回 `true` **整个跳过**，而 `ConsoleSecurityConfig` 尾部是
+  `anyRequest().permitAll()`（`/api/**` 本就不在 Security 管辖）、Actuator 非 health 全靠 `ActuatorSecurityFilter`
+  ——应用挂到 `/pay` 下时开放 API 鉴权、IP 限流、商户配额、运维密钥保护**同时静默关闭**。实测（真实容器 +
+  `context-path=/pay`，各回退一行取红证据）：`/pay/api/payments` 无 Key `expected: <401> but was: <404>`
+  （鉴权跳过、请求进控制器查库，404 看起来就是「这单不存在」）、`/pay/actuator/prometheus` 无密钥
+  `expected: <401> but was: <200>`（含商户维度指标对外裸奔），而构建全绿；另三例改前是「假绿」——过滤器整个
+  跳过时根本不经过判据，`/pay/api/payments` 带错 Key 也不是 401、`/pay/actuator/health` 200、带密钥读指标 200
+  全都与判据无关（ADR 0165「空真」的运行时版本）。修法四条：① 新增 `RequestPaths`（`path` / `relative` /
+  `normalize`）作**唯一剥离点**——按**路径段**剥（`/payment/api` 不被 `/pay` 剥掉）、去重复斜杠与尾斜杠、
+  空与非规范化输入回落 `/`、不带该前缀时**原样返回**（判据自然判不中，宁可 401/404 也不错放）；**不用
+  `getServletPath()`**（返回值取决于容器对 `DispatcherServlet` 的映射，是容器行为不是规范保证）；
+  ② `application.yml` 显式声明 `server.servlet.context-path: ${YICHEN_CONTEXT_PATH:}`（默认空，不改运行时行为，
+  只把键「看见」），注释写明非空时必须同步 healthcheck / `metrics_path` / `smoke.sh` / `e2e.sh` 四处；
+  ③ 五处判定全部改 `RequestPaths.path(request)`，`ActuatorSecurityFilter` 是一次读入局部变量再传给 `isHealth`；
+  ④ 第 45 个脚本 `check_context_path.py` 六段——R1 除 `RequestPaths` 外不得出现 `getRequestURI()` /
+  `getServletPath()` 判路径、R2 yml 必须有声明且默认值为空、R3 四个部署工件路径必须等于
+  `context-path + base-path` 后接 `/health` 或 `/prometheus`、R4 `getContextPath()` 只允许出现在 `RequestPaths`、
+  R5 `isHealth` 实参必须是 `RequestPaths.path(...)` 或由它赋值的局部变量、R6 自证计数（过滤器 ≥ 4、
+  `RequestPaths.path(` 调用 ≥ 4、裸 `getRequestURI()` 残留 0）。取舍：**不做「非空就拒绝启动」**
+  （healthcheck、抓取、smoke、e2e、SDK `baseUrl`、前端 `baseURL` 都在代码边界之外，与 ADR 0199 一致：代码侧在
+  任何前缀下正确 + 部署工件脚本守默认值一致 + 人工同步）；不在 `ActuatorPaths` 里拼 context-path（两者正交，
+  拼了 `matches` 入参就有两种形态）；不改 Security matcher（它本来就在对的域上）；不加「允许非空」开关。
+  已知限制：R3 看不到运行时环境变量、SDK 与前端是调用方坐标、反代重写路径、`spring.mvc.servlet.path`
+  （`DispatcherServlet` 前缀，与 context-path 不同层）本期不处理。测试踩坑：`TestRestTemplate` 的 rootUri 已含
+  context-path，传 `/pay/...` 实际打到 `/pay/pay/...` 被 SPA 回退成 200（红得没意义），必须用 `@LocalServerPort`
+  + 绝对地址；`-pl yichen-pay-app` 不带 `-am` 时 core 模块 jar 未 install 会 `ClassNotFoundException`。
+  八段反向验证全红（`ApiKeyFilter` 换回 `getRequestURI()`、`RateLimitFilter` 换回、删 yml 声明、yml 默认值改
+  `/pay`、compose healthcheck 带前缀、`RateLimitFilter` 自己读 `getContextPath()`、`isHealth` 换成字面量、
+  `MIN_FILTERS` 抬到 50），基线绿、恢复绿；运行时证据 `ContextPathScopeIntegrationTest` 五例，
+  `RequestPathsTest` 6 例
 - M153 配置键必须在 yml 有定义、默认值两侧一致（ADR 0201）：配置守卫一直只做一个方向——ADR 0143 的
   `check_config_keys.py` docstring 明写「只做 yml → 代码」，反向留白的理由是「几乎每个 `@Value` 都带默认值」；
   ADR 0144 的窄化反向只收**没写默认值**的占位符（那种缺键会让启动就崩 `Could not resolve placeholder`），

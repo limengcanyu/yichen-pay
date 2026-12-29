@@ -1034,9 +1034,65 @@ e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现�
 `${VAR}`（`$APP_NAME）` 会让 bash 把全角字符的前半截当成变量名，`set -u` 下报 unbound variable，
 清理函数中断、容器全留下）。
 
+## 请求路径口径（ADR 0202）
+
+`server.servlet.context-path` 决定应用挂在什么前缀下。它的默认值是空（直接挂在根上），所以「路径怎么看」
+这件事在本地和测试里长期没有分叉；一旦运维把它设成 `/pay`（反代前面还有一层路径、或者多个服务共用域名），
+**四个自研过滤器会在同一次改动里同时静默失效**：
+
+| 判据 | 用 `getRequestURI()` 时看到的 | `ApiPaths` / `ActuatorPaths` 期望的 |
+|---|---|---|
+| 开放 API 鉴权（`ApiKeyFilter`） | `/pay/api/payments` | `/api/payments` |
+| IP 限流（`RateLimitFilter`） | `/pay/api/payments` | `/api/payments` |
+| 商户配额（`MerchantRateLimitFilter`） | `/pay/api/payments` | `/api/payments` |
+| 运维密钥（`ActuatorSecurityFilter`） | `/pay/actuator/prometheus` | `/actuator/prometheus` |
+
+`getRequestURI()` 返回**含 context-path** 的完整路径，而 Spring Security 的 `requestMatchers` 匹配的是
+servletPath 域（不含）。自研过滤器是 `OncePerRequestFilter`，`shouldNotFilter` 判不中就返回 `true`
+——**整个过滤器跳过**，不是「放行这一条」。再叠加两件事：`ConsoleSecurityConfig` 尾部是
+`anyRequest().permitAll()`（`/api/**` 本来就不在 Security 管辖），Actuator 除 `/health` 外全靠
+`ActuatorSecurityFilter`。结果是四道守卫一起消失，而构建、日志、指标、健康检查全绿。
+
+实测（真实容器、`context-path=/pay`）：`/pay/api/payments` 无 Key 返回 **404**（鉴权跳过、请求进控制器查库，
+404 看起来就是「这单不存在」）、`/pay/actuator/prometheus` 无密钥返回 **200**（含商户维度指标对外可读）。
+
+现在的口径：**所有路径判定一律走 `RequestPaths.path(request)`**（`io.github.rock.yichen.pay.app.security`），
+它把 context-path 剥掉后返回 servletPath 域的路径，与 Security matcher 同一域。
+
+- 按**路径段**剥：`/payment/api` 不会被 `/pay` 剥成 `ment/api`。
+- 去重复斜杠、去尾斜杠、空与非规范化输入回落 `/`。
+- 不带该前缀时**原样返回**——判据自然判不中，宁可 401 / 404，绝不错放。
+
+不用 `getServletPath()`：它的返回值取决于容器如何把 `DispatcherServlet` 映射到路径，是容器行为而不是规范
+保证，换容器或换部署方式就可能变。
+
+`application.yml` 里这个键是显式声明的（`${YICHEN_CONTEXT_PATH:}`，默认空），不存在「代码没看见这个键」的情况。
+**它一旦非空，下面四处必须一起改**，否则健康检查、抓取、冒烟、e2e 会同时打错路径：
+
+| 工件 | 内容 |
+|---|---|
+| `docker-compose.yml` | app 的 `healthcheck.test` 里 `localhost:8080<context-path>/actuator/health` |
+| `deploy/observability/prometheus.yml` | `metrics_path: <context-path>/actuator/prometheus` |
+| `scripts/smoke.sh` | `$BASE_URL<context-path>/actuator/health` |
+| `scripts/e2e.sh` | `request GET <context-path>/actuator/health` |
+
+`scripts/check_context_path.py`（第 45 个脚本）守六段，改错一处就红：
+
+1. **口径单一**：`app/src/main` 下除 `RequestPaths` 外不得出现 `getRequestURI()` / `getServletPath()` 判路径。
+2. **配置声明**：yml 必须有 `server.servlet.context-path`，且默认值为空（非空与第 3 段的期望值打架）。
+3. **部署一致**：四个工件的路径必须等于 `context-path + base-path` 后接 `/health` 或 `/prometheus`
+   （base-path 见 ADR 0199，两者叠加时前缀是拼接关系）。
+4. **剥离点唯一**：`getContextPath()` 只允许出现在 `RequestPaths`（第二处剥离就必然出现两套规范化规则）。
+5. **健康检查豁免同源**：`ActuatorSecurityFilter` 的 `isHealth(...)` 实参必须来自 `RequestPaths.path(...)`。
+6. **自证计数**：过滤器 ≥ 4、`RequestPaths.path(` 调用 ≥ 4、裸 `getRequestURI()` 残留 0。
+
+排障：应用挂在前缀下却出现「接口全都 404 / 指标能匿名读到」时，先跑 `check_context_path.py`；如果它绿而现象
+还在，再看反代是否重写了路径（脚本看不到反代）。SDK 的 `baseUrl` 与控制台的 `baseURL` 是**调用方坐标**，
+由使用方自己带上前缀，不在任何守卫范围。
+
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 44 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 45 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 

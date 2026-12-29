@@ -324,3 +324,9 @@ jobs:
       - name: 校验配置键在 yml 有定义、默认值两侧与文档表一致
         working-directory: .
         run: python3 scripts/check_config_defaults.py
+
+      # getRequestURI() 含 context-path，Security 的 matcher 是 servletPath 域。挂到 /pay 下时四个过滤器
+      # 的 shouldNotFilter 判不中即整个跳过：API Key / IP 限流 / 商户配额 / 运维密钥同时失效（ADR 0202）
+      - name: 校验请求路径判定口径单一（剥掉 context-path）
+        working-directory: .
+        run: python3 scripts/check_context_path.py

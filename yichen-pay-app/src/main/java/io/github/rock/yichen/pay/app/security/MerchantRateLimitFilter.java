@@ -51,8 +51,7 @@ public class MerchantRateLimitFilter extends OncePerRequestFilter {
         if (request.getAttribute(ApiKeyFilter.MERCHANT_KEY_ATTRIBUTE) == null || quota(request) <= 0) {
             return true;
         }
-        String path = request.getRequestURI();
-        return !ApiPaths.matches(ApiPaths.MERCHANT_ALLOWED, path);
+        return !ApiPaths.matches(ApiPaths.MERCHANT_ALLOWED, RequestPaths.path(request));
     }
 
     @Override

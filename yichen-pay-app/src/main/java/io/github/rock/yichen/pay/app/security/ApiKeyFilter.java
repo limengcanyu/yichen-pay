@@ -65,8 +65,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return !ApiPaths.matches(ApiPaths.PROTECTED, path);
+        return !ApiPaths.matches(ApiPaths.PROTECTED, RequestPaths.path(request));
     }
 
     @Override
@@ -93,7 +92,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
                     writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, EXPIRED_BODY);
                     return;
                 }
-                if (!isMerchantAllowed(request.getRequestURI())) {
+                if (!isMerchantAllowed(RequestPaths.path(request))) {
                     writeJson(response, HttpServletResponse.SC_FORBIDDEN, FORBIDDEN_BODY);
                     return;
                 }

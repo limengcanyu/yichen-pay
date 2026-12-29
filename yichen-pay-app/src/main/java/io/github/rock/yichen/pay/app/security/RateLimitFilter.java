@@ -41,8 +41,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return !ApiPaths.matches(ApiPaths.PROTECTED, path);
+        return !ApiPaths.matches(ApiPaths.PROTECTED, RequestPaths.path(request));
     }
 
     @Override

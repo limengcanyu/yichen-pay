@@ -1,6 +1,11 @@
 server:
   port: 8080
   servlet:
+    # 应用对外前缀（ADR 0202）。默认空：四个自研守卫与 Spring Security 都按「剥离 context-path 后的路径」
+    # 判定（RequestPaths），所以挂前缀时鉴权、限流、运维密钥保护不会静默失效。
+    # 但 compose healthcheck、Prometheus metrics_path、scripts/smoke.sh、scripts/e2e.sh 写的是无前缀
+    # 绝对路径——非空时必须同步这四处，`scripts/check_context_path.py` 会拦下与 yml 默认值不一致。
+    context-path: ${YICHEN_CONTEXT_PATH:}
     session:
       # 控制台会话超时；默认 30 分钟
       timeout: ${YICHEN_SESSION_TIMEOUT:30m}

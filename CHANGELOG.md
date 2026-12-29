@@ -7,6 +7,21 @@
 
 ### 新增
 
+- M154 请求路径口径单一来源（ADR 0202）：`getRequestURI()` 返回**含 context-path** 的完整路径，而 Spring Security
+  的 `requestMatchers` 匹配 servletPath 域；四个自研过滤器五处判定（`ApiKeyFilter` 两处、`RateLimitFilter`、
+  `MerchantRateLimitFilter`、`ActuatorSecurityFilter`）全用前者，而 `server.servlet.context-path` 从来没在 yml 写过
+  （恒为空），两个口径今天同值纯属巧合。一旦应用挂到 `/pay` 下：`ApiPaths.matches` 判不中 → `shouldNotFilter` 返回
+  `true` → **过滤器整个跳过**，而 `ConsoleSecurityConfig` 尾部是 `anyRequest().permitAll()`（`/api/**` 本就不在
+  Security 管辖）、Actuator 非 health 全靠 `ActuatorSecurityFilter`，于是开放 API 鉴权、IP 限流、商户配额、运维密钥
+  保护**同时静默关闭**。实测（真实容器 + `context-path=/pay`）：`/pay/api/payments` 无 Key 从 401 变 **404**（看起来
+  就是「这单不存在」）、`/pay/actuator/prometheus` 无密钥从 401 变 **200**（含商户维度指标对外可读），构建全绿。
+  修法：新增 `RequestPaths`（`path` / `relative` / `normalize`）作唯一剥离点，按**路径段**剥（`/payment/api` 不被
+  `/pay` 剥掉）、去重复斜杠与尾斜杠、不带前缀时原样返回「宁可 401/404 也不错放」，不用 `getServletPath()`
+  （返回值取决于容器对 `DispatcherServlet` 的映射）；yml 显式声明 `server.servlet.context-path: ${YICHEN_CONTEXT_PATH:}`
+  （默认空，只把键「看见」）；五处判定全部改走 `RequestPaths.path(request)`；新增第 45 个脚本
+  `check_context_path.py` 六段（口径单一 / yml 声明且默认空 / 四个部署工件 == context-path + base-path + `/health`|`/prometheus` /
+  `getContextPath()` 只在 `RequestPaths` / `isHealth` 实参同源 / 自证计数）；八段反向验证全红，
+  `RequestPathsTest` 6 例 + `ContextPathScopeIntegrationTest` 5 例。
 - M153 配置键必须在 yml 有定义、默认值两侧一致（ADR 0201）：配置守卫一直只做一个方向——ADR 0143 的
   `check_config_keys.py` docstring 明写「只做 yml → 代码」，ADR 0144 的窄化反向只收**没写默认值**的占位符
   （那种缺键会让启动就崩），`${yichen.x:默认值}` 完全豁免。豁免下积累：yml 里 71 个 `yichen.*` 叶子键、

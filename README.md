@@ -642,6 +642,17 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M154 自研过滤器判请求路径必须与 Spring Security 同一域（剥掉 context-path）
+  - [x] 现状盘点：`getRequestURI()` 含 context-path，`requestMatchers` 是 servletPath 域；四个过滤器五处判定
+    全用前者（`ApiKeyFilter` 两处、`RateLimitFilter`、`MerchantRateLimitFilter`、`ActuatorSecurityFilter`），
+    而 `context-path` 在 yml 里 0 条，两个口径今天同值纯属巧合
+  - [x] 失败方向：`shouldNotFilter` 判不中即返回 `true` 整个跳过；`/api/**` 本就不在 Security 管辖
+    （尾部 `anyRequest().permitAll()`）、Actuator 非 health 全靠该过滤器 —— 四道守卫同时静默关闭
+  - [x] 运行时证据：`/pay/api/payments` 无 Key 401 → **404**、`/pay/actuator/prometheus` 无密钥 401 → **200**
+  - [x] 修复：`RequestPaths` 唯一剥离点（按路径段剥、不带前缀原样返回）+ 五处判定改造 + yml 显式声明默认空
+  - [x] 守卫：第 45 个脚本六段 + `RequestPathsTest` 6 例 + `ContextPathScopeIntegrationTest` 5 例，
+    八段反向验证全红（ADR 0202）
+
 - [x] M153 Java 读的配置键必须在 yml 里有定义，默认值两侧必须一致
   - [x] 现状盘点：配置守卫只做一个方向。ADR 0143 的 `check_config_keys.py` docstring 明写「只做
     yml → 代码」，ADR 0144 的窄化反向只收「没写默认值」的占位符（那种缺键会让启动就崩），
