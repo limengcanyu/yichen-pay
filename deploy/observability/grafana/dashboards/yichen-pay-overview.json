@@ -460,6 +460,65 @@
           "legendFormat": "{{task}}"
         }
       ]
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "定时任务：装配 / 启用（应装 14）",
+      "description": "默认部署 14 个定时任务里只有 6 个 bean 被装配、其中 4 个真的会执行（ADR 0210）。「装配」＝count(yichen_scheduled_enabled)，序列缺失的任务就是被 @ConditionalOnProperty 关掉了；「启用」＝sum(...)＝1 的任务，值为 0 的是 bean 在但方法体第一句 early return（ledger-integrity 与 webhook-delivery 默认就是）。默认部署只有 audit-retention / refund-recovery / outbox-cleanup / webhook-backlog 在真跑——账本巡检、日终对账、订阅扣款、悬置回查默认都不跑，而上面「定时任务失败」一块对它们是空的。要开哪个任务，见运维文档「定时任务的失败计数」一节的默认矩阵。",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(yichen_scheduled_enabled)",
+          "legendFormat": "装配"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(yichen_scheduled_enabled)",
+          "legendFormat": "启用"
+        }
+      ]
     }
   ]
 }

@@ -42,6 +42,14 @@ public class SubscriptionBillingScheduler {
         this.pastDueJob = pastDueJob;
         this.trialExpiryJob = trialExpiryJob;
         this.jobMetrics = jobMetrics;
+        // 六个任务共用一个装配开关 yichen.billing.scheduler-enabled（默认 false）：
+        // bean 在即等于启用，关掉时 bean 不存在、指标缺失就是「没装」（ADR 0210）
+        jobMetrics.enabled("billing-advance", true);
+        jobMetrics.enabled("billing-charge", true);
+        jobMetrics.enabled("charge-resolve", true);
+        jobMetrics.enabled("past-due-closure", true);
+        jobMetrics.enabled("trial-expiry", true);
+        jobMetrics.enabled("invoice-overdue", true);
     }
 
     @Scheduled(cron = "${yichen.billing.cron:0 30 2 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")

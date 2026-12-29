@@ -369,3 +369,10 @@ jobs:
       - name: 校验控制台按钮的可见状态集合与状态机迁移源集合一致
         working-directory: .
         run: python3 scripts/check_console_button_states.py
+
+      # 默认部署 14 个定时任务只有 4 个真跑：8 个 @ConditionalOnProperty 关掉（bean 不存在、
+      # 连失败序列都没有）、2 个 early return（恒 0），PromQL 对不存在的序列返回空集不报错，
+      # 而默认不跑的正是账本巡检、日终对账、订阅扣款、悬置回查（ADR 0210）
+      - name: 校验定时任务启用矩阵在代码、运维文档、面板三方一致
+        working-directory: .
+        run: python3 scripts/check_scheduled_registry.py

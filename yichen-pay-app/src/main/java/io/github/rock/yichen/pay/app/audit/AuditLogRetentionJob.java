@@ -53,6 +53,8 @@ public class AuditLogRetentionJob {
         this.retentionDays = retentionDays;
         this.batchSize = Math.max(1, batchSize);
         this.maxBatches = Math.max(1, maxBatches);
+        // 装配开关 yichen.audit.retention.enabled 是 matchIfMissing = true：bean 在即等于启用（ADR 0210）
+        jobMetrics.enabled("audit-retention", true);
     }
 
     @Scheduled(cron = "${yichen.audit.retention.cron:0 30 3 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")

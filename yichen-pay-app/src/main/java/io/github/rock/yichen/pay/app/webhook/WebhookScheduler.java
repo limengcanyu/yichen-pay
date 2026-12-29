@@ -23,6 +23,8 @@ public class WebhookScheduler {
         this.dispatcher = dispatcher;
         this.properties = properties;
         this.jobMetrics = jobMetrics;
+        // 默认 yichen.webhook.enabled=false：bean 在、每轮 early return（ADR 0210）
+        jobMetrics.enabled("webhook-delivery", properties.isEnabled());
     }
 
     @Scheduled(

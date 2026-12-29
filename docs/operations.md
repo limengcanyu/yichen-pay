@@ -1268,24 +1268,52 @@ GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口�
 标签用 `task` 而不是 `job`：`job` 是 Prometheus 抓取配置的标签，指标 label 守卫（ADR 0154）把它当外部
 标签白名单跳过，用了就没人校验它是否真的注册在指标上。
 
-14 个 task 名（与 14 个方法体里的字面量逐条对应）：
+14 个 task 名（与 14 个方法体里的字面量逐条对应）。
 
-| `task` | 任务 | 失败没人知道的后果 |
-|---|---|---|
-| `ledger-integrity` | 账本一致性巡检（04:40） | 全账试算平衡没跑；`alerting` 停在上一轮的值，面板看着是干净的 |
-| `reconciliation` | 日终对账（01:30） | 前一业务日没对账；「差异数为 0」与「压根没跑」在面板上长得一样 |
-| `billing-advance` | 订阅账期推进（02:30） | 到期订阅不推进、不出账 |
-| `billing-charge` | 自动扣款（每小时第 05 分） | 到期账单不扣，停在 `OPEN` |
-| `charge-resolve` | 扣款结果未知收口（每 10 分钟） | 未知扣款悬在 `PAYING`，永不收敛 |
-| `invoice-overdue` | 账单逾期检查（03:00） | 到期未付账单的订阅不置 `PAST_DUE` |
-| `past-due-closure` | 逾期宽限收口（04:30） | 过了宽限期的订阅不取消 |
-| `trial-expiry` | 试用到期（每小时第 15 分） | 试用不转到期 |
-| `payment-recover` | 悬置支付单回查（每 2 小时第 20 分） | 结果未知的支付单不重放、不回查 |
-| `refund-recovery` | 退款卡单重放（每 60 秒） | `PROCESSING` 退款永不收敛 |
-| `webhook-delivery` | Outbox 投递（每 2 秒） | 商户收不到回调 |
-| `webhook-backlog` | 积压告警检查（每 60 秒） | **告警的检查器自己死了**：积压与死信都不会再叫醒人 |
-| `outbox-cleanup` | Outbox 保留清理（每 1 小时） | 表持续增长，最终由磁盘报警兜底 |
-| `audit-retention` | 审计日志保留（03:30） | 表持续增长，最终由磁盘报警兜底 |
+**默认部署只有 4 个任务真的在跑**（ADR 0210）：14 个里的 8 个被 `@ConditionalOnProperty` 关掉
+（bean 都不存在）、2 个 bean 在但方法体第一句就 `return`。账本巡检、日终对账、订阅扣款、悬置回查
+**默认都不跑**，而上面「定时任务失败」一块对它们永远是空的——空不是「跑得很顺」，是「没跑」。
+要看当下装配了几个、几个会跑，看面板「定时任务：装配 / 启用（应装 14）」，或直接查：
+
+```bash
+curl -s -H "X-Actuator-Key: $YICHEN_ACTUATOR_API_KEY" http://localhost:8080/actuator/prometheus \
+  | grep yichen_scheduled_enabled
+```
+
+| `task` | 默认 | 任务与触发时刻 | 失败没人知道的后果 |
+|---|---|---|---|
+| `ledger-integrity` | 早退 `yichen.ledger.integrity.enabled` | 账本一致性巡检（04:40） | 全账试算平衡没跑；`alerting` 停在上一轮的值，面板看着是干净的 |
+| `reconciliation` | 不装配 `yichen.reconciliation.scheduler-enabled` | 日终对账（01:30） | 前一业务日没对账；「差异数为 0」与「压根没跑」在面板上长得一样 |
+| `billing-advance` | 不装配 `yichen.billing.scheduler-enabled` | 订阅账期推进（02:30） | 到期订阅不推进、不出账 |
+| `billing-charge` | 不装配 `yichen.billing.scheduler-enabled` | 自动扣款（每小时第 05 分） | 到期账单不扣，停在 `OPEN` |
+| `charge-resolve` | 不装配 `yichen.billing.scheduler-enabled` | 扣款结果未知收口（每 10 分钟） | 未知扣款悬在 `PAYING`，永不收敛 |
+| `invoice-overdue` | 不装配 `yichen.billing.scheduler-enabled` | 账单逾期检查（03:00） | 到期未付账单的订阅不置 `PAST_DUE` |
+| `past-due-closure` | 不装配 `yichen.billing.scheduler-enabled` | 逾期宽限收口（04:30） | 过了宽限期的订阅不取消 |
+| `trial-expiry` | 不装配 `yichen.billing.scheduler-enabled` | 试用到期（每小时第 15 分） | 试用不转到期 |
+| `payment-recover` | 不装配 `yichen.payment.recover.enabled` | 悬置支付单回查（每 2 小时第 20 分） | 结果未知的支付单不重放、不回查 |
+| `refund-recovery` | 跑 | 退款卡单重放（每 60 秒） | `PROCESSING` 退款永不收敛 |
+| `webhook-delivery` | 早退 `yichen.webhook.enabled` | Outbox 投递（每 2 秒） | 商户收不到回调 |
+| `webhook-backlog` | 跑 | 积压告警检查（每 60 秒） | **告警的检查器自己死了**：积压与死信都不会再叫醒人 |
+| `outbox-cleanup` | 跑 | Outbox 保留清理（每 1 小时） | 表持续增长，最终由磁盘报警兜底 |
+| `audit-retention` | 跑 | 审计日志保留（03:30） | 表持续增长，最终由磁盘报警兜底 |
+
+三种「默认」的含义与开法：
+
+- **跑**：无开关，每轮都执行；
+- **不装配**：类上 `@ConditionalOnProperty(havingValue = "true")`，开关默认 false → **bean 不存在**，
+  `yichen_scheduled_enabled` 里连这个 task 的序列都没有。开后指标才会出现；
+- **早退**：bean 在，但方法体第一句 `if (!props.isEnabled()) return;` → `yichen_scheduled_enabled`
+  有这条序列、值为 0，失败计数恒 0。开关键改成 true 后值变 1。
+
+三个关键 ENV（默认 `false`，生产必须显式打开）：
+
+```bash
+YICHEN_LEDGER_INTEGRITY_ENABLED=true       # 账本一致性巡检
+YICHEN_RECON_SCHEDULER_ENABLED=true        # 日终对账
+YICHEN_BILLING_SCHEDULER_ENABLED=true      # 订阅账期推进 / 扣款 / 未知扣款收口 / 逾期宽限 / 试用到期
+YICHEN_PAYMENT_RECOVER_ENABLED=true        # 悬置支付单回查
+YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
+```
 
 `scripts/check_scheduled_failures.py`（第 51 个脚本）五段：
 
@@ -1335,7 +1363,7 @@ GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 52 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 53 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1831,7 +1859,7 @@ python3 scripts/check_timing_config.py
 - `check_page_items_contract.py` 的 docstring 写着「（ADR 0188）」，而 0188 正文一次都没写它的名字；
 - ADR 0198 / 0199 写「进 CI 的 test job」，实际两个都在 `console` job——去 `test` 的日志里找，
   永远找不到，最自然的结论是「它没跑」；
-- 「校验脚本自检」一节的总数曾停在 50，真实 51。
+- 「校验脚本自检」一节的总数曾停在 50，真实 51；M162 又加了一个，现在是 53。
 
 `scripts/check_script_registry.py`（第 52 个脚本）七段：
 
@@ -1846,8 +1874,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：52 个脚本，`docs` job 16 个 + `console` job 36 个；引入 ADR 点名 52/52；序号 25–52 连续、
-最大 52 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：53 个脚本，`docs` job 16 个 + `console` job 37 个；引入 ADR 点名 53/53；序号 25–53 连续、
+最大 53 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

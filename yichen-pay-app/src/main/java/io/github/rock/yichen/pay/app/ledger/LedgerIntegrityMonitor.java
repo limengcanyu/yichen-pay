@@ -64,6 +64,8 @@ public class LedgerIntegrityMonitor {
         this.jobMetrics = jobMetrics;
         this.queryRepository = queryRepository;
         this.properties = properties;
+        // 默认 yichen.ledger.integrity.enabled=false：bean 在、每轮 early return，失败计数永远是 0（ADR 0210）
+        jobMetrics.enabled("ledger-integrity", properties.isEnabled());
         Gauge.builder("yichen.ledger.integrity.findings", findingsGauge, AtomicLong::get)
                 .description("最近一次账本一致性巡检的差异总数")
                 .register(registry);

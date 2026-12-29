@@ -7,6 +7,26 @@
 
 ### 新增
 
+- M162 定时任务的启用矩阵必须可见（ADR 0210）：M160 给 14 个 `@Scheduled` 方法补了「每轮失败计数」，
+  但那只覆盖「跑了之后失败」。「压根没跑」还有两条通道全无指标——**不装配**（类上
+  `@ConditionalOnProperty` 开关默认 false → bean 不存在，`yichen.scheduled.failures` 连序列都没有）与
+  **装了早退**（bean 在，方法体第一句 `if (!props.isEnabled()) return;` → 失败恒 0，与「跑得很顺」无法
+  区分）。PromQL 对不存在的序列返回空集、不报错，于是「默认部署 14 个任务里只有 4 个真的在跑」在告警
+  与面板上都看不见——而默认不跑的恰好是账本巡检、日终对账、订阅扣款、悬置回查四条钱/账。决策五条：
+  ① 统一 Gauge `yichen.scheduled.enabled{task}`（1 会跑 / 0 装了早退 / 序列缺失＝未装配），14 处注册，
+  2 处传真实开关（`ledger-integrity`、`webhook-delivery`）、12 处传 `true`；不新增 `installed` 指标
+  （`count()` 是装配数、`sum()` 是启用数），也不把 `@ConditionalOnProperty` 改成方法体早退（会把 bean
+  从「不存在」变成「存在但空转」，改的是运行行为）；② 面板第 11 项「定时任务：装配 / 启用（应装 14）」
+  两条 query、不带阈值配色（装配 6 / 启用 4 是默认部署的正常值，红线只会教人忽略）；③
+  `ScheduledJobRegistryIntegrationTest` 三例锁死默认矩阵（装配 6、跑 4、早退 2、8 个无序列、
+  `count=6` / `sum=4`）；④ 运维文档 task 表加「默认」列三态（跑 / 不装配 / 早退）+ 五个开关键的 ENV；
+  ⑤ 新增第 53 个脚本 `check_scheduled_registry.py` 七段（failed 与 enabled 双向相等、文档 ↔ 代码 task
+  名双向、文档三态 == 代码推导、非「跑」必须写键且键在 yml 有定义、面板 target ≥ 2、Gauge 名字面量、
+  自证下限），解析器复用 `check_timing_config.yml_leaves()`。九段反向验证全红，**第一轮还抓出三处脚本
+  自身的判据错**：「解析下限」把 R1 的业务缺口吞成退出码 2；R4 的「默认值不为 true」不可达（R3 已隐含）；
+  R5 按整份文本计数被自己 description 里的 PromQL 骗过、改成只数 `targets[].expr` 后又被 `…_enabled_typo`
+  的子串命中骗过——加标识符边界并改成「target ≥ 2」才真的红。基线绿、恢复后绿
+  （14 个 task / 跑 4 + 不装配 8 + 早退 2 / 5 个开关键 / 文档 14 行 / 面板 11 项）。
 - M161 校验脚本的登记簿必须完整（ADR 0209）：51 个 `scripts/check_*.py` 是这个仓库唯一的质量基础设施，
   但「谁设计的、在哪跑、序号是几、一共几个」没有单一登记簿。实测三处已漂：`check_page_items_contract.py`
   的 docstring 写「（ADR 0188）」而 0188 正文一次没写它的名字；ADR 0198 / 0199 写「进 CI 的 `test` job」，

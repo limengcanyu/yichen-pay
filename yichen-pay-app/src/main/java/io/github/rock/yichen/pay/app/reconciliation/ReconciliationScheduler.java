@@ -39,6 +39,8 @@ public class ReconciliationScheduler {
         this.clock = clock;
         this.zone = ZoneId.of(zone);
         this.jobMetrics = jobMetrics;
+        // 装配开关 yichen.reconciliation.scheduler-enabled 默认 false：bean 在即等于启用（ADR 0210）
+        jobMetrics.enabled("reconciliation", true);
     }
 
     @Scheduled(cron = "${yichen.reconciliation.cron:0 30 1 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")

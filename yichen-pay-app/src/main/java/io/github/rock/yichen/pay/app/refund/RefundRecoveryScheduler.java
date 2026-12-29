@@ -21,6 +21,8 @@ public class RefundRecoveryScheduler {
     public RefundRecoveryScheduler(PaymentApplicationServiceImpl service, ScheduledJobMetrics jobMetrics) {
         this.service = service;
         this.jobMetrics = jobMetrics;
+        // 无开关，每轮都执行（ADR 0210）
+        jobMetrics.enabled("refund-recovery", true);
     }
 
     @Scheduled(

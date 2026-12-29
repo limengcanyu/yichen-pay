@@ -30,6 +30,8 @@ public class OutboxCleanupScheduler {
         this.properties = properties;
         this.clock = clock;
         this.jobMetrics = jobMetrics;
+        // 无开关，每轮都执行（ADR 0210）
+        jobMetrics.enabled("outbox-cleanup", true);
     }
 
     @Scheduled(

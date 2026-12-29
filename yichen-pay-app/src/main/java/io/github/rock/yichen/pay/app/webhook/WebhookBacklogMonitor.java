@@ -51,6 +51,8 @@ public class WebhookBacklogMonitor {
         this.properties = properties;
         this.clock = clock;
         this.jobMetrics = jobMetrics;
+        // 无开关，每轮都执行（ADR 0210）
+        jobMetrics.enabled("webhook-backlog", true);
         this.alerts = Counter.builder("yichen.webhook.backlog.alerts")
                 .description("进入 Webhook 投递积压告警的次数")
                 .register(registry);

@@ -26,6 +26,8 @@ public class PaymentRecoverScheduler {
     public PaymentRecoverScheduler(PaymentRecoverJob job, ScheduledJobMetrics jobMetrics) {
         this.job = job;
         this.jobMetrics = jobMetrics;
+        // 装配开关 yichen.payment.recover.enabled 默认 false：bean 在即等于启用（ADR 0210）
+        jobMetrics.enabled("payment-recover", true);
     }
 
     @Scheduled(cron = "${yichen.payment.recover.cron:0 20 */2 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
