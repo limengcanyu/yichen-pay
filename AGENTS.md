@@ -188,6 +188,7 @@
 | M150 | 开放 API 路径清单单一来源（四处消费者不得各列一遍，商户配额曾漏 `/api/plans`） | ✅ 已完成（M150 ADR 0198） |
 | M151 | Actuator 对外路径必须由 `management.endpoints.web.base-path` 单一来源派生（改 base-path 会让运维密钥保护、SPA 回退、healthcheck、抓取同时静默失效） | ✅ 已完成（M151 ADR 0199） |
 | M152 | 定时任务触发时区单一来源、容器基础时区不得靠镜像默认（3 个重任务按 UTC 触发 = 北京 09:30 / 12:40 / 11:30） | ✅ 已完成（M152 ADR 0200） |
+| M153 | 配置键必须在 yml 有定义、默认值两侧一致（16 个键只活在注解默认值里，6 个已被文档当可配置项写出） | ✅ 已完成（M153 ADR 0201） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1188,6 +1189,34 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M153 配置键必须在 yml 有定义、默认值两侧一致（ADR 0201）：配置守卫一直只做一个方向——ADR 0143 的
+  `check_config_keys.py` docstring 明写「只做 yml → 代码」，反向留白的理由是「几乎每个 `@Value` 都带默认值」；
+  ADR 0144 的窄化反向只收**没写默认值**的占位符（那种缺键会让启动就崩 `Could not resolve placeholder`），
+  `${yichen.x:默认值}` 完全豁免。豁免下积累：实测 yml 里 71 个 `yichen.*` 叶子键、Java 读 63 个键，
+  **16 个键只活在注解默认值里、yml 根本没有那一行**，其中 6 个已被 `docs/operations.md` / `docs/api.md` /
+  `docs/state-machine.md` 当成可配置项写出来（`charge.retry-delays-days`、`past-due.grace-days`、
+  `trial-grace-days`、`payment.recover.enabled`、`settlement.require-clean-reconciliation`、
+  `console.overview.manual-action-window-hours`）。文档承诺「可以调」而载体没有那一行，运维只能凭记忆新增，
+  层级写错（`billing.charge-retry-delays-days`）时 Spring 的 relaxed binding 对**未知键不报错**——改错的键
+  安静躺着、任务仍按注解默认值跑，日志/指标/健康检查全绿，「改了配置没生效」没有任何可见信号。另有一层：
+  这 16 个键的默认值只存在于注解里，ADR 0163 只为 19 个定时键建立了「注解 = yml = 文档」三方核对。
+  修法：yml 补齐 16 个键（值 == 原注解默认值，按 `billing.charge` / `billing.past-due` / `payment.recover` /
+  `settlement` / `console.overview` 归段，环境变量名沿用缩写 `YICHEN_BILLING_CHARGE_*` /
+  `YICHEN_PAYMENT_RECOVER_*` / `YICHEN_SETTLEMENT_*`）；`docs/operations.md` 新增「配置参考」整章（87 个
+  `yichen.*` 键 + 16 行 server/spring/management 键，三列「键 / 默认值 / 说明」，是 ADR 0163 定时任务清单
+  19 键的超集）；新增第 44 个脚本 `check_config_defaults.py` 六段——R1 定义（注解里每个 `${yichen.*}` 必须在
+  `application*.yml` 有叶子键）、R2 默认值一致（`${ENV:v}` 含嵌套取最内层 `v` 比对，纯字面量直比，**同一键
+  多处注解默认值不同也报红**）、R3 文档覆盖、R4 文档取值（跳过「（引用 …）」形态）、R5 表无死键、R6 自证计数
+  （yml 的 yichen 键 ≥ 85、注解键 ≥ 60、表行 ≥ 85）。取舍：**不禁止带默认值的占位符**（ADR 0144 已论证，
+  禁止等于把「本地起得来」交给运气，改为「yml 必须有那一行且取值一致」）、不做「键 → 环境变量名」机械校验
+  （`yichen.reconciliation.zone` 绑 `YICHEN_RECON_ZONE` 是缩写，强行统一会逼改名并让存量部署静默失效）、
+  不重复 `@ConfigurationProperties` 前缀类（ADR 0153 已守）。连带对齐 `docs/operations.md`「配置项必须有人读」
+  章节里「只做 yml → 代码一个方向」「带默认值的占位符缺 yml 只是静默取默认值」两句旧措辞，以及脚本计数
+  43 → 44。已知限制：只覆盖 `${yichen.*}`（`spring.*` / `management.*` / `server.*` 没有「Java 侧默认值」
+  可比）、文档表只保证「键存在 + 默认值一致」不保证说明文字准确、运行期拼接键名（当前 0 处）不在判据里。
+  九段反向验证全红（删 yml 的 `charge.batch-size`、删 yml 的 `trial-grace-days`、yml `grace-days` 改 14、
+  注解 `trial-grace-days` 改 30、同一键两处写 14/30、配置参考表漏一行、表里写 900、表里塞死键、
+  `MIN_YML_KEYS` 抬到 500），基线绿、恢复后绿。
 - M152 定时任务触发时区单一来源（ADR 0200）：14 个 `@Scheduled` = 10 个 `cron` + 4 个 `fixedDelayString`，
   `cron` 取 JVM 默认时区，而镜像 `eclipse-temurin:21-jre`（Ubuntu）默认 `TZ=UTC`、`Dockerfile` 无 `ENV TZ`。
   实测 3 个 cron 完全没写 `zone`，正好是最重的三个：`ReconciliationScheduler`（`0 30 1 * * ?` 对前一业务日

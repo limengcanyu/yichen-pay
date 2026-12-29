@@ -672,23 +672,27 @@ python3 scripts/check_config_keys.py
 ```
 
 它扫 `yichen-pay-app/src/main/resources/application*.yml` 里所有 `yichen.*` 叶子键，要求每个键能被下面
-三种读取形态之一解释，**只做 yml → 代码一个方向**（唯一例外是文末那条窄化反向）：
+三种读取形态之一解释。这个脚本只做 yml → 代码一个方向；反方向（代码读的键必须在 yml 里有定义）
+由 `check_config_defaults.py` 守，见本节末尾的「反方向」与 ADR 0201：
 
 - 任意位置的 `${yichen.x.y}` 占位符（`@Value`、`@Scheduled(cron=…)` 都算；嵌套的
   `${a:${b:c}}` 两个键都会命中）
 - `@ConditionalOnProperty` 的 `name`（有 `prefix` 时拼起来）
 - `@ConfigurationProperties(prefix = "…")` 下逐段对字段（`maxAttempts` 与 `max-attempts` 是同一个键）
 
-当前 `[OK] 61 个 yml 叶子键全部可溯源：占位符/条件注解 67 个键，@ConfigurationProperties 4 个前缀；
+当前 `[OK] 87 个 yml 叶子键全部可溯源：占位符/条件注解 67 个键，@ConfigurationProperties 4 个前缀；
 2 个无默认值占位符都在 yml 里有定义`。
 
 同一个脚本还有一条**窄化反向**（ADR 0144）：**没写默认值的占位符**必须在 yml 里有定义。区别在后果——
-`@Value("${yichen.x:默认值}")` 缺 yml 只是静默取默认值，而 `@Value("${yichen.x}")` 缺 yml 会让应用
-**启动就崩**（`Could not resolve placeholder`），且报错要到起上下文或起容器时才出现。脚本看匹配结束的
+`@Value("${yichen.x}")` 缺 yml 会让应用**启动就崩**（`Could not resolve placeholder`），且报错要到起
+上下文或起容器时才出现。脚本看匹配结束的
 下一个字符：紧跟 `}` 就是没写默认值，`${yichen.x:}` 的空默认值算已定义（键已在 context 里、环境变量
 只管取值）。当前只有 `yichen.stripe.secret-key` 与 `yichen.stripe.webhook-secret` 两个这样的键，都绑在
 `${STRIPE_SECRET_KEY:}` / `${STRIPE_WEBHOOK_SECRET:}` 上。新增这类 `@Value` 时忘了在 yml 补键，CI 会直接报出
 键名；真要一个必填项，把它写成 `${ENV:}` 并在 yml 里定义，语义一样但本地启动不会崩。
+
+带默认值的占位符缺 yml 曾经完全豁免（只是静默取默认值，启动不崩）。这个豁免不再成立：
+`${yichen.x:默认值}` 也必须在 yml 里有那一行，且默认值两侧一致——见本节末尾的「反方向」（ADR 0201）。
 
 ### compose 的环境变量必须被配置读到（ADR 0145）
 
@@ -731,6 +735,42 @@ config` 里那个变量在不在。已知不覆盖：`env_file`、Kubernetes man
 已知不覆盖：`@ConfigurationProperties` 的**层级**错误（字段名对得上但套错一层）、值的类型与单位
 （`3000` 写成 `3` 秒）、`src/test/resources/application-test.yml`、用字符串拼出来的占位符键
 （`"${yichen." + name + "}"`，当前 0 处）。
+
+### 反方向：Java 读的键必须在 yml 有定义（ADR 0201）
+
+上面那个脚本只查「yml 的键有人读」。反过来——代码读的键在 yml 里有没有那一行——过去只对**没写默认值**
+的占位符成立（ADR 0144），`${yichen.x:默认值}` 一律豁免；而豁免会积累：本轮实测曾有 16 个键只活在注解里，
+其中 6 个已被 `docs/operations.md` / `docs/api.md` / `docs/state-machine.md` 当成「可配置」写出来了。
+
+```
+python3 scripts/check_config_defaults.py
+```
+
+六条判定：
+
+| 段 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 | 注解里的每个 `yichen.*` 键在 `application*.yml` 有叶子键 | 运维照文档加键，层级写错（`billing.charge-retry-delays-days`）Spring 忽略未知键，不生效也不报错 |
+| R2 | 注解默认值 == yml 的默认值（`${ENV:v}` 取最内层 `v`） | 两边默认值不同：`spring-boot:run` 与容器里行为不一样，各自测试都绿 |
+| R3 | 每个 yml 的 `yichen.*` 键都进「配置参考」表 | 键存在但没人知道，配错了没对照 |
+| R4 | 表里写的默认值 == yml 的默认值 | 文档教人配一个过时值 |
+| R5 | 表里不得有 yml 已删掉的键 | 配置项删了，文档还在教人配它 |
+| R6 | yml 的 yichen 键 ≥ 85、注解键 ≥ 60、表行 ≥ 85 | 解析器退化后空真全绿（ADR 0165） |
+
+```
+[OK] 配置键三方一致：yml 87 个 yichen 键（共 101 个叶子）都有代码读、注解默认值与 yml 默认值逐键相同；
+     注解 63 个键全部在 yml 有定义；配置参考表 87 行与 yml 双向咬合（ADR 0201）
+```
+
+为什么不把带默认值的占位符直接禁掉：ADR 0144 论证过，缺键时启动会因为没有默认值而崩，写默认值是
+让本地能起的最低要求。所以这里不禁止，改为要求「yml 里必须有那一行，且取值与注解一致」。
+
+不做的两件事：把键机械翻译成环境变量名（`yichen.reconciliation.zone` 绑的是 `YICHEN_RECON_ZONE`，
+缩写是历史约定，强行统一会逼改环境变量名，让存量部署静默失效），以及再验一遍
+`@ConfigurationProperties` 前缀类（ADR 0153 已守）。
+
+排障：改了 yml 却不生效，先跑 `check_config_defaults.py` 确认这个键确实被代码读到且默认值没打架，再怀疑
+profile 覆盖与实际生效的环境变量。
 
 ### 观测栈内部的引用必须互相咬得上（ADR 0148）
 
@@ -780,6 +820,193 @@ python3 scripts/check_release_coordinates.py
 
 排障：发布后发现镜像拉不到 / Release 资产 404，先跑这个脚本，再核对 GitHub 上仓库的实际全名。
 
+## 配置参考（ADR 0201）
+
+### 服务与会话
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `server.port` | `8080` | 对外 HTTP 端口 |
+| `server.servlet.session.timeout` | `30m` | 控制台会话空闲超时（ADR 0028） |
+| `server.servlet.session.cookie.http-only` | `true` | 会话 Cookie 禁止 JS 读取，不要改 |
+| `server.servlet.session.cookie.same-site` | `Lax` | 同站部署用 `Lax`；跨站前端需改 `None` 并同时开 `secure` |
+| `server.servlet.session.cookie.secure` | `false` | 生产经 TLS 暴露时必须置 `true`，否则 Cookie 会走明文 |
+
+### 数据源与 Actuator
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `spring.datasource.url` | `jdbc:postgresql://localhost:5432/yichen` | 数据库连接串，容器里由 `DB_URL` 覆盖 |
+| `spring.datasource.username` | `yichen` | 数据库用户 |
+| `spring.datasource.password` | `yichen` | 数据库密码，生产必须由 `DB_PASSWORD` 注入 |
+| `spring.flyway.enabled` | `true` | 启动时执行迁移；关掉它等于让表结构自己漂 |
+| `management.endpoints.web.base-path` | `/actuator` | Actuator 对外前缀（ADR 0199）；改它必须同步 compose healthcheck、Prometheus `metrics_path`、`smoke.sh`、`e2e.sh` |
+| `management.endpoints.web.exposure.include` | `health,info,metrics,prometheus` | 暴露的端点集合；去掉 `prometheus` 会让告警里的指标全部消失 |
+| `management.endpoint.health.show-details` | `never` | 健康检查不返回内部细节（匿名可达） |
+| `management.metrics.tags.application` | `（引用 spring.application.name）` | 指标统一带的 `application` 标签，供 PromQL 过滤 |
+
+### 渠道路由
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.gateway` | `fake` | 默认路由渠道；创建支付时优先走它（ADR 0002） |
+| `yichen.gateways` | `fake` | 启用的渠道集合，逗号分隔；空则回退到 `gateway`，兼容旧配置 |
+| `yichen.dev-endpoints-enabled` | `false` | 是否注册 `/api/dev` 演示端点（仅 `fake` 渠道下生效），生产必须关闭 |
+
+### 定时任务触发时区
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.schedule.zone` | `Asia/Shanghai` | 所有 cron 任务共用的触发时区（ADR 0200），必须与 `Dockerfile` 的 `ENV TZ` 同值 |
+
+### 安全
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.security.api-key` | `（空）` | 非空时保护支付、退款、对账与调试接口；渠道回调仍由适配器验签（ADR 0004） |
+| `yichen.security.actuator-api-key` | `（空）` | 非空时保护除 health 外的 Actuator 端点，独立请求头 `X-Actuator-Key`（ADR 0006） |
+| `yichen.security.max-request-body-bytes` | `1048576` | 所有接口的请求体上限（含 chunked）；`<=0` 关闭（ADR 0005） |
+
+### 账本一致性巡检
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.ledger.integrity.enabled` | `false` | 是否启用后台定时巡检；关闭时控制台手动巡检仍可用 |
+| `yichen.ledger.integrity.scan-limit` | `200` | 单次扫描条数上限（支付链与退款链各算），接口默认同值、上限 1000 |
+| `yichen.ledger.integrity.alert-threshold` | `1` | 差异总数达到该值即告警；`1` 表示任何差异都告警 |
+| `yichen.ledger.integrity.cron` | `0 40 4 * * ?` | 巡检 cron（每天 04:40），触发时区取 `yichen.schedule.zone` |
+
+### 悬置支付单回查
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.payment.recover.enabled` | `false` | 是否启用后台悬置回查；关闭时控制台仍可手动回查（ADR 0115） |
+| `yichen.payment.recover.cron` | `0 20 */2 * * ?` | 每两小时第 20 分回查「结果未知」的支付单 |
+| `yichen.payment.recover.after-hours` | `24` | 安静期（小时）：支付单多久没有动静才算悬置 |
+| `yichen.payment.recover.window-days` | `7` | 回查窗口（天）：超出后不再回查，只计入悬置量 |
+| `yichen.payment.recover.batch-size` | `20` | 单批回查条数 |
+
+### 结算闸门
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.settlement.require-clean-reconciliation` | `true` | 结算出账前是否硬拦未闭合的对账差异；置 `false` 才放行（ADR 0064） |
+
+### 控制台
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.console.default-merchant-id` | `MRC-DEFAULT` | 开放 API 建单的默认归属商户，必须与 V7 迁移的默认商户一致 |
+| `yichen.console.overview.manual-action-window-hours` | `24` | 运营总览的人工介入窗口（小时）：窗口内的人工动作计入效果回看 |
+| `yichen.console.ledger.lock-timeout-ms` | `3000` | 控制台补账/红冲的语句级等锁上限（毫秒，ADR 0134）；`<=0` 退回数据库默认 |
+| `yichen.console.admin.username` | `admin` | 平台管理员账号 |
+| `yichen.console.admin.password` | `（空）` | 平台管理员密码；为空时跳过管理员初始化，生产由 `YICHEN_ADMIN_PASSWORD` 注入 |
+
+### 登录失败限制
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.console-login-limit.enabled` | `true` | 是否按来源 IP 限制登录失败次数（ADR 0025） |
+| `yichen.console-login-limit.max-failures` | `10` | 窗口内允许的最大失败次数，超限返回 429 |
+| `yichen.console-login-limit.window-seconds` | `300` | 统计窗口（秒） |
+| `yichen.console-login-limit.max-clients` | `10000` | 计数表容量上限，超出后清理空闲条目 |
+
+### 审计日志保留
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.audit.retention.enabled` | `true` | 是否启用超期审计清理（ADR 0026） |
+| `yichen.audit.retention.days` | `180` | 保留天数；`<=0` 永久保留 |
+| `yichen.audit.retention.batch-size` | `1000` | 单批删除行数 |
+| `yichen.audit.retention.max-batches` | `50` | 单次运行最大批次数 |
+| `yichen.audit.retention.cron` | `0 30 3 * * ?` | 清理 cron（每天 03:30），触发时区取 `yichen.schedule.zone` |
+
+### 限流
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.rate-limit.enabled` | `false` | 是否按来源 IP 限流（ADR 0005）；多实例全局限流仍由网关负责 |
+| `yichen.rate-limit.requests-per-minute` | `120` | 单 IP 每分钟令牌数 |
+| `yichen.rate-limit.max-clients` | `10000` | 令牌桶表容量上限 |
+| `yichen.rate-limit.merchant-requests-per-minute` | `0` | 按商户维度的开放接口配额（ADR 0018），仅约束商户密钥；`<=0` 关闭，与 `enabled` 独立 |
+
+### 订阅计费
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.billing.scheduler-enabled` | `false` | 计费类任务总开关；开启后推进账期、出账、逾期与扣款才会跑（ADR 0031） |
+| `yichen.billing.cron` | `0 30 2 * * ?` | 账期推进与出账的 cron |
+| `yichen.billing.overdue-cron` | `0 0 3 * * ?` | 账单逾期检查（与计费共用开关） |
+| `yichen.billing.charge-cron` | `0 5 * * * *` | 自动扣款 cron（ADR 0033），每小时第 5 分钟 |
+| `yichen.billing.charge-resolve-cron` | `0 */10 * * * *` | 「结果未知」扣款自动收口 cron（ADR 0035），每 10 分钟 |
+| `yichen.billing.charge.batch-size` | `100` | 单批扣款条数 |
+| `yichen.billing.charge.lead-seconds` | `86400` | 提前量（秒）：账单到期前多久开始尝试扣款 |
+| `yichen.billing.charge.retry-delays-days` | `1,3,5,7` | 失败重试阶梯（天）；长度即重试次数，耗尽转 `PAST_DUE` |
+| `yichen.billing.charge.resolve-after-seconds` | `600` | 支付单安静多久才视为「结果未知」并进入回查 |
+| `yichen.billing.charge.resolve-window-seconds` | `86400` | 回查窗口（秒），对应 Stripe 幂等键有效期；超窗只回查不重放 |
+| `yichen.billing.charge.resolve-batch-size` | `20` | 回查单批条数 |
+| `yichen.billing.past-due.cron` | `0 30 4 * * ?` | 逾期宽限期收口 cron（ADR 0039） |
+| `yichen.billing.past-due.grace-days` | `7` | 逾期宽限期（天）；`<=0` 只统计不取消 |
+| `yichen.billing.past-due.batch-size` | `50` | 单批取消条数 |
+| `yichen.billing.past-due.max-batches` | `20` | 单次运行最大批次数 |
+| `yichen.billing.trial-expiry-cron` | `0 15 * * * *` | 试用到期收口 cron（ADR 0050），每小时第 15 分钟 |
+| `yichen.billing.trial-grace-days` | `14` | 试用到期后的宽限天数；宽限期内仍未付清才转 `PAST_DUE` |
+| `yichen.billing.zone` | `Asia/Shanghai` | 账期与业务日口径的时区（与触发时区是两件事，见 ADR 0200） |
+| `yichen.billing.batch-size` | `100` | 账期推进的单批扫描条数 |
+| `yichen.billing.max-batches` | `20` | 账期推进的单次运行最大批次数 |
+
+### 对账
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.reconciliation.zone` | `Asia/Shanghai` | 业务日口径的时区（决定一笔钱算哪一天） |
+| `yichen.reconciliation.provider` | `fake` | 对账使用的流水渠道，缺省与 `yichen.gateway` 一致 |
+| `yichen.reconciliation.scheduler-enabled` | `false` | 是否启用自动调度；开启后按 cron 对前一业务日对账（ADR 0002） |
+| `yichen.reconciliation.cron` | `0 30 1 * * ?` | 自动对账 cron（凌晨 1:30），触发时区取 `yichen.schedule.zone` |
+
+### 退款
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.refund.processing-timeout-seconds` | `60` | `PROCESSING` 超过该秒数视为卡单，由补偿任务重放渠道 |
+| `yichen.refund.recovery-batch-size` | `20` | 补偿任务单批条数 |
+| `yichen.refund.recovery-interval-ms` | `60000` | 补偿任务执行间隔（毫秒） |
+| `yichen.refund.recovery-initial-delay-ms` | `60000` | 补偿任务首次延迟（毫秒） |
+| `yichen.refund.lock-timeout-ms` | `3000` | 退款结果回写的行锁等待上限（毫秒，ADR 0135）；`<=0` 退回数据库默认 |
+
+### Webhook 与 Outbox
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.webhook.enabled` | `false` | 是否启用出站 Webhook 投递；关闭时事件堆在 `PENDING` |
+| `yichen.webhook.endpoint` | `（空）` | 投递目标地址 |
+| `yichen.webhook.secret` | `（空）` | HMAC-SHA256 签名密钥，验签见 SDK 的 `WebhookSignatureVerifier` |
+| `yichen.webhook.poll-interval-ms` | `2000` | 投递轮询间隔（相对间隔，与时区无关） |
+| `yichen.webhook.initial-delay-ms` | `2000` | 投递器首次延迟 |
+| `yichen.webhook.max-attempts` | `5` | 单事件最大投递次数，超出置 `DEAD` |
+| `yichen.webhook.batch-size` | `20` | 单批投递条数 |
+| `yichen.webhook.timeout-seconds` | `5` | 单次投递的 HTTP 超时（秒） |
+| `yichen.webhook.sending-timeout-seconds` | `300` | `SENDING` 超时回收阈值，防进程崩溃后事件永久卡住 |
+| `yichen.webhook.base-backoff-seconds` | `30` | 指数退避的基数（秒） |
+| `yichen.webhook.max-backoff-seconds` | `3600` | 指数退避的上限（秒） |
+| `yichen.webhook.sent-retention-days` | `7` | `SENT` 事件保留天数；`<=0` 不清理该状态 |
+| `yichen.webhook.dead-retention-days` | `30` | `DEAD` 事件保留天数 |
+| `yichen.webhook.pending-retention-days` | `30` | `PENDING` 事件保留天数，防长期关闭时无限堆积 |
+| `yichen.webhook.cleanup-interval-ms` | `3600000` | Outbox 清理任务间隔（毫秒） |
+| `yichen.webhook.cleanup-initial-delay-ms` | `600000` | 清理任务首次延迟（毫秒） |
+| `yichen.webhook.alert-pending-seconds` | `900` | 积压告警：最老 `PENDING` 等待秒数阈值；`<=0` 关闭该条件（ADR 0022） |
+| `yichen.webhook.alert-dead-threshold` | `50` | 积压告警：`DEAD` 数量阈值 |
+| `yichen.webhook.alert-interval-ms` | `60000` | 积压检查间隔（毫秒） |
+| `yichen.webhook.alert-initial-delay-ms` | `30000` | 积压检查首次延迟（毫秒） |
+
+### Stripe 适配器
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `yichen.stripe.secret-key` | `（空）` | Stripe 密钥，由 `STRIPE_SECRET_KEY` 注入；为空时该渠道不可用 |
+| `yichen.stripe.webhook-secret` | `（空）` | Stripe Webhook 验签密钥，由 `STRIPE_WEBHOOK_SECRET` 注入 |
+| `yichen.stripe.base-url` | `https://api.stripe.com` | Stripe API 基地址，联调桩用的就是它 |
+
 ## 镜像冒烟：CI 真的把镜像起起来（ADR 0194）
 
 `docker` job 的 `build-push-action` 构建出 `yichen-pay:ci`，Trivy 扫完漏洞之后，最后一步是
@@ -809,7 +1036,7 @@ e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 43 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 44 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 

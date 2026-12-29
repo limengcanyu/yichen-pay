@@ -642,6 +642,21 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M153 Java 读的配置键必须在 yml 里有定义，默认值两侧必须一致
+  - [x] 现状盘点：配置守卫只做一个方向。ADR 0143 的 `check_config_keys.py` docstring 明写「只做
+    yml → 代码」，ADR 0144 的窄化反向只收「没写默认值」的占位符（那种缺键会让启动就崩），
+    `${yichen.x:默认值}` 完全豁免
+  - [x] 真缺口：豁免下积累了 16 个「只活在注解默认值里、yml 根本没有那一行」的键，其中 6 个已被
+    `docs/operations.md` / `docs/api.md` / `docs/state-machine.md` 当成可配置项写出来（扣款重试阶梯、
+    逾期宽限、试用宽限、悬置回查开关、结算差异闸门、运营总览人工窗口）。运维照文档改 yml 只能凭记忆
+    新增，层级写错时 Spring 对未知键不报错——改了配置没生效，日志、指标、健康检查全都正常
+  - [x] 修法：yml 补齐 16 个键（值 == 原注解默认值，按 `billing.charge` / `billing.past-due` /
+    `payment.recover` / `settlement` / `console.overview` 归段），`docs/operations.md` 新增「配置参考」
+    整章（87 个 `yichen.*` 键逐键列默认值与说明，是 ADR 0163 定时任务清单的超集）
+  - [x] 新增第 44 个脚本 `check_config_defaults.py` 六段（键必须在 yml 有定义 / 注解默认值与 yml 默认值
+    逐键相同、同一键多处注解默认值不同也报红 / 文档覆盖 / 文档取值 / 表无死键 / 自证计数）；九段反向
+    验证全红（ADR 0201）
+
 - [x] M152 定时任务的触发时区必须单一来源，容器基础时区不得靠镜像默认
   - [x] 现状盘点：14 个 `@Scheduled` = 10 个 `cron` + 4 个 `fixedDelayString`；`cron` 的语义是本地时间，
     取 JVM 默认时区，而镜像 `eclipse-temurin:21-jre`（Ubuntu）默认 `TZ=UTC`、`Dockerfile` 从未写 `ENV TZ`

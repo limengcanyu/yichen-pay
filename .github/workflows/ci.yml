@@ -318,3 +318,9 @@ jobs:
       - name: 校验定时任务触发时区单一来源、容器基础时区一致
         working-directory: .
         run: python3 scripts/check_schedule_zone.py
+
+      # 配置守卫一直只查「yml 的键有人读」。反方向只对没写默认值的占位符成立，`${yichen.x:默认值}`
+      # 完全豁免，积累出 16 个只在注解里活的键——其中 6 个已被文档当可配置项写出来（ADR 0201）
+      - name: 校验配置键在 yml 有定义、默认值两侧与文档表一致
+        working-directory: .
+        run: python3 scripts/check_config_defaults.py

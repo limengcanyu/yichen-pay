@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M153 配置键必须在 yml 有定义、默认值两侧一致（ADR 0201）：配置守卫一直只做一个方向——ADR 0143 的
+  `check_config_keys.py` docstring 明写「只做 yml → 代码」，ADR 0144 的窄化反向只收**没写默认值**的占位符
+  （那种缺键会让启动就崩），`${yichen.x:默认值}` 完全豁免。豁免下积累：yml 里 71 个 `yichen.*` 叶子键、
+  Java 读 63 个键，**16 个键只活在注解默认值里、yml 根本没有那一行**，其中 6 个已被
+  `docs/operations.md` / `docs/api.md` / `docs/state-machine.md` 当成可配置项写出来（扣款重试阶梯、逾期宽限、
+  试用宽限、悬置回查开关、结算差异闸门、运营总览人工窗口）。文档承诺「可以调」而载体没有那一行，运维凭记忆
+  新增时层级写错（`billing.charge-retry-delays-days`）Spring 对未知键不报错——键安静躺着、任务仍按注解默认值
+  跑，日志、指标、健康检查全绿，「改了配置没生效」没有可见信号。修法：yml 补齐 16 个键（值 == 原注解默认值，
+  按 `billing.charge` / `billing.past-due` / `payment.recover` / `settlement` / `console.overview` 归段）；
+  `docs/operations.md` 新增「配置参考」整章（87 个 `yichen.*` 键逐键列默认值与说明，是 ADR 0163 定时任务清单
+  的超集）；新增第 44 个脚本 `check_config_defaults.py` 六段（键在 yml 有定义 / 注解与 yml 默认值逐键一致、
+  同一键多处不同默认值也报红 / 文档覆盖 / 文档取值 / 表无死键 / 自证计数）；九段反向验证全红。
 - M152 定时任务触发时区单一来源（ADR 0200）：14 个 `@Scheduled` = 10 个 `cron` + 4 个 `fixedDelayString`，
   `cron` 取 JVM 默认时区，而镜像 `eclipse-temurin:21-jre`（Ubuntu）默认 `TZ=UTC`、`Dockerfile` 无 `ENV TZ`。
   实测 3 个 cron 完全没写 `zone`，正好是最重的三个：`ReconciliationScheduler`（`0 30 1 * * ?` 对前一业务日
