@@ -354,3 +354,9 @@ jobs:
       - name: 校验里程碑表与 README Roadmap 双向一致、表格行按编号升序
         working-directory: .
         run: python3 scripts/check_milestone_tables.py
+
+      # 「这个状态能不能做这个动作」在控制台由按钮 v-if 独立决定，与后端 ALLOWED 白名单是两次手写：
+      # 多给一个状态点了 400，少给一个状态按钮永不出现且毫无报错（ADR 0207）
+      - name: 校验控制台按钮的可见状态集合与状态机迁移源集合一致
+        working-directory: .
+        run: python3 scripts/check_console_button_states.py
