@@ -1090,9 +1090,34 @@ servletPath 域（不含）。自研过滤器是 `OncePerRequestFilter`，`shoul
 还在，再看反代是否重写了路径（脚本看不到反代）。SDK 的 `baseUrl` 与控制台的 `baseURL` 是**调用方坐标**，
 由使用方自己带上前缀，不在任何守卫范围。
 
+## 拒绝响应的覆盖范围（ADR 0203）
+
+契约里的 `401` / `413` / `429` 不是「文档装饰」，而是**代码里真实存在的出口**的镜像。三者的真实覆盖范围
+与鉴权方式无关，因此不能按「声明了 `ApiKeyAuth` 的操作」来要求：
+
+| 码 | 真实出口 | 覆盖范围 | 契约要求 |
+|---|---|---|---|
+| `413` | `RequestBodyLimitFilter` 直接拒；`ApiExceptionHandler` 在 chunked 请求被截断后按 `causedByPayloadTooLarge` 转 | **任何带请求体的请求**（`shouldNotFilter` 只判 `maxBytes <= 0`） | 每个带 `requestBody` 的操作必须声明 |
+| `429` | `RateLimitFilter` / `MerchantRateLimitFilter`；`ApiExceptionHandler` 映射登录失败限流 | `ApiPaths.PROTECTED` 全前缀 + 登录端点 | 受保护前缀内必须声明、登录端点必须声明，且响应带 `Retry-After` |
+| `401` | `ApiKeyFilter` / `ActuatorSecurityFilter` / `ConsoleSecurityConfig` / `ApiExceptionHandler` | 声明 `ApiKeyAuth` 的开放 API、控制台会话、Actuator 非健康端点 | 每个声明 `ApiKeyAuth` 的操作必须声明 |
+
+`scripts/check_reject_coverage.py`（第 46 个脚本）守六段，改错一处就红：带请求体必须 `413`（反向：声明了
+`413` 必须真带 body，否则是死声明）；受保护前缀与登录端点必须 `429`（反向：`429` 只能出现在这两类端点）；
+声明 `ApiKeyAuth` 必须 `401`；`413` / `429` / `401` 的出口清单与真实文件**双向**比对（多一个文件说明绕开了
+统一出口，少一个说明清单僵化）；三个共享响应必须 `$ref` 到 `ErrorResponse`；自证计数（带 body ≥ 35、
+`ApiKeyAuth` ≥ 30、`413` ≥ 35、`429` ≥ 30、`401` ≥ 120、出口文件 ≥ 7）。
+
+出口判定只认「真的写出状态」的四种形态：`setStatus(...)`、`status(HttpStatus.X)`、`SC_UNAUTHORIZED`
+（过滤器的 401 走私有 helper，状态码是**实参**）、`sendError(...)`。`StatusMessages` 是「状态码 → 中文默认文案」
+的集中兜底类（ADR 0191），它不产出响应；若按「出现码值或常量名」判定，整张文案表都会被扫成出口。
+
+排障：调用方说「按契约不该有这个码」或「按契约看不出要带 Key」时，跑 `check_reject_coverage.py`；它绿而现象
+还在，说明代码里存在一份**绕开统一出口**的写法（自己 `setStatus` / `ResponseEntity.status(413)` 这类数字
+字面量），脚本的正则看不到，需要人工普查。
+
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 45 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 46 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 

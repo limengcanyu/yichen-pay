@@ -642,6 +642,17 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M155 契约声明的拒绝响应必须覆盖代码里真实存在的拒绝出口
+  - [x] 现状盘点：ADR 0191 的 R6 把「429 / 413 必须声明」绑在「声明了 `ApiKeyAuth` 的操作」上，而
+    `RequestBodyLimitFilter` 的 `shouldNotFilter` 只判 `maxBytes <= 0`（任何带请求体的请求都可能 413）、
+    登录端点的限流根本不在 `ApiPaths.PROTECTED` 里
+  - [x] 实测缺口：带请求体的 38 个操作里 27 个没声明 413、登录端点缺 429、10 个最核心的开放 API
+    声明了 429 却没声明 401（调用方看不出要带 `X-API-Key`）；136 个操作 / 413 声明 11 / 401 声明 124
+  - [x] 契约补齐 76 行，全部 `$ref` 到既有组件（401 ×10、413 ×27、429 ×1），补后 38 / 32 / 134 缺口归零
+  - [x] 守卫：第 46 个脚本 `check_reject_coverage.py` 六段（带 body 必须 413、限流前缀与登录端点必须 429、
+    `ApiKeyAuth` 必须 401、出口清单与真实文件双向比对、三组件 `$ref` `ErrorResponse`、自证计数），
+    出口判据只认「真的写出状态」的四种形态（`StatusMessages` 文案表不误判），十段反向验证全红（ADR 0203）
+
 - [x] M154 自研过滤器判请求路径必须与 Spring Security 同一域（剥掉 context-path）
   - [x] 现状盘点：`getRequestURI()` 含 context-path，`requestMatchers` 是 servletPath 域；四个过滤器五处判定
     全用前者（`ApiKeyFilter` 两处、`RateLimitFilter`、`MerchantRateLimitFilter`、`ActuatorSecurityFilter`），

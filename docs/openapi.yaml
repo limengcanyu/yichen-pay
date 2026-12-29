@@ -58,6 +58,8 @@ paths:
                 $ref: '#/components/schemas/IdResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '502':
           $ref: '#/components/responses/ChannelError'
         '413':
@@ -80,6 +82,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OpenPaymentDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -111,6 +115,8 @@ paths:
                 $ref: '#/components/schemas/IdResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -145,6 +151,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OpenPaymentDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -195,6 +203,8 @@ paths:
           description: 已处理或重复通知被忽略
         '400':
           $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/reconciliation/batches:
     post:
       tags: [对账]
@@ -221,6 +231,8 @@ paths:
                 $ref: '#/components/schemas/BatchSummary'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
   /api/reconciliation/batches/{batchId}:
@@ -244,6 +256,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BatchDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -270,6 +284,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BatchSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -302,6 +318,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReconTicket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
@@ -343,6 +361,8 @@ paths:
                 $ref: '#/components/schemas/StatementImportResult'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
@@ -368,6 +388,8 @@ paths:
           description: 已置为支付成功并写入账本与 Outbox
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           description: 调试端点未开启（路由不存在）
           content:
@@ -400,6 +422,10 @@ paths:
                 $ref: '#/components/schemas/ConsoleUser'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /api/console/auth/logout:
     post:
       tags: [控制台]
@@ -666,6 +692,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/merchants/{merchantId}/status:
     post:
       tags: [控制台]
@@ -701,6 +729,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/merchants/{merchantId}/quota:
     post:
       tags: [控制台]
@@ -736,6 +766,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/merchants/{merchantId}/api-keys:
     get:
       tags: [控制台]
@@ -798,6 +830,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/api-keys/{keyId}/revoke:
     post:
       tags: [控制台]
@@ -885,6 +919,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/merchants/{merchantId}/webhook:
     get:
       tags: [控制台]
@@ -945,6 +981,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/webhook/deliveries/summary:
     get:
       tags: [控制台]
@@ -1085,6 +1123,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/plans/{planId}/archive:
     post:
       tags: [控制台]
@@ -1175,6 +1215,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/plans/{planId}/price-migrations:
     get:
       tags: [控制台]
@@ -1240,6 +1282,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/billing/subscriptions:
     get:
       tags: [控制台]
@@ -1494,6 +1538,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/billing/subscriptions/{subscriptionId}/plan-quote:
     get:
       tags: [控制台]
@@ -1598,6 +1644,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/billing/invoices/{invoiceId}/void:
     post:
       tags: [控制台]
@@ -1636,6 +1684,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/billing/invoices/{invoiceId}:
     get:
       tags: [控制台]
@@ -2085,6 +2135,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/billing/charge-attempts/summary:
     get:
       tags: [控制台]
@@ -2225,6 +2277,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/refunds:
     get:
       tags: [控制台]
@@ -2338,6 +2392,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/refunds/{refundNo}/manual-review:
     post:
       tags: [控制台]
@@ -2381,6 +2437,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/manual-reviews:
     get:
       tags: [控制台]
@@ -2598,6 +2656,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/manual-reviews/{reviewId}/ledger-entry:
     post:
       tags: [控制台]
@@ -2695,6 +2755,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/refunds/{refundNo}/replay:
     post:
       tags: [控制台]
@@ -2938,6 +3000,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/reconciliation/batches/{batchId}/items.csv:
     get:
       tags: [控制台]
@@ -3035,6 +3099,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/audit-logs:
     get:
       tags: [控制台]
@@ -3847,6 +3913,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/settlements/monthly:
     get:
       tags: [控制台]
@@ -3954,6 +4022,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
     get:
       tags: [控制台]
       summary: 月度对账单历史
@@ -4037,6 +4107,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/settlements/monthly/statements/drift-scan:
     get:
       tags:
@@ -4496,6 +4568,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
   /api/console/settlements/{batchId}/void:
     post:
       tags: [控制台]
@@ -4531,6 +4605,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
 components:
   securitySchemes:
     ApiKeyAuth:

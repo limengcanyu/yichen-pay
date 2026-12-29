@@ -7,6 +7,23 @@
 
 ### 新增
 
+- M155 契约声明的拒绝响应必须覆盖真实出口（ADR 0203）：ADR 0191 的 R6 只要求「声明了 `ApiKeyAuth` 的操作」
+  声明 429 / 413，但 `RequestBodyLimitFilter` 对所有路径生效（`shouldNotFilter` 只判 `maxBytes <= 0`），
+  `ConsoleLoginAttemptLimiter` 覆盖的登录端点又不在 `ApiPaths.PROTECTED` 里。实测缺口：带请求体的 38 个操作里
+  27 个没声明 413（控制台 27 个写操作 + 公开的通知回调）、`POST /api/console/auth/login` 缺 429、10 个最核心的
+  开放 API（创建支付 / 查支付 / 退款 / 关单 / 对账三件 / 调试回款）声明了 429 却没声明 401——契约看不出要带
+  `X-API-Key`；补前 136 个操作里 413 声明 11、401 声明 124，构建全绿。
+  修法：`docs/openapi.yaml` 补 76 行全部 `$ref` 既有组件（401 ×10 → `Unauthorized`、413 ×27 → `PayloadTooLarge`、
+  429 ×1 → `RateLimited`），补后 413 = 38 / 429 = 32 / 401 = 134 缺口归零（只改可发现性，不改运行时行为）；
+  新增第 46 个脚本 `check_reject_coverage.py` 六段——带请求体必须 413（反向：声明 413 必须真带 body）、`PROTECTED`
+  内必须 429 + 登录端点必须 429 + `RateLimited` 带 `Retry-After`（反向：429 只能在 `PROTECTED` 或登录端点）、
+  声明 `ApiKeyAuth` 必须 401、413 / 429 / 401 的出口清单与真实文件**双向**比对、三个组件 `$ref` `ErrorResponse`、
+  自证计数（带 body ≥ 35 / `ApiKeyAuth` ≥ 30 / 413 ≥ 35 / 429 ≥ 30 / 401 ≥ 120 / 出口文件 ≥ 7）。出口判据只认
+  `setStatus(...)` / `status(HttpStatus.X)` / `SC_UNAUTHORIZED` / `sendError(...)` 四种真的写出状态的形态——
+  `StatusMessages` 是「状态码 → 中文文案」的集中兜底类（ADR 0191），按「出现码值」判定会把整张文案表扫成出口。
+  ADR 0191 的 R6 保留为历史守卫（新判据的超集）。十段反向验证全红（删 payments 的 413 / 401、给无 body 的 GET
+  加 413、删登录 429、给控制台 GET 加 429、删 `Retry-After`、控制器里自己 `setStatus(413)`、清单删掉
+  `ApiExceptionHandler`、改坏 `PayloadTooLarge` 的 `$ref`、`MIN_401` 抬到 500），基线绿、恢复后绿。
 - M154 请求路径口径单一来源（ADR 0202）：`getRequestURI()` 返回**含 context-path** 的完整路径，而 Spring Security
   的 `requestMatchers` 匹配 servletPath 域；四个自研过滤器五处判定（`ApiKeyFilter` 两处、`RateLimitFilter`、
   `MerchantRateLimitFilter`、`ActuatorSecurityFilter`）全用前者，而 `server.servlet.context-path` 从来没在 yml 写过

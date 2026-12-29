@@ -330,3 +330,9 @@ jobs:
       - name: 校验请求路径判定口径单一（剥掉 context-path）
         working-directory: .
         run: python3 scripts/check_context_path.py
+
+      # 413 / 429 曾经只要求「带 ApiKeyAuth 的操作」声明，而 RequestBodyLimitFilter 对所有路径生效、
+      # 登录端点也会 429；10 个开放 API 声明 429 却没声明 401（ADR 0203）
+      - name: 校验契约声明的拒绝响应覆盖真实出口（401 / 413 / 429）
+        working-directory: .
+        run: python3 scripts/check_reject_coverage.py

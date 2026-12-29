@@ -190,6 +190,7 @@
 | M152 | 定时任务触发时区单一来源、容器基础时区不得靠镜像默认（3 个重任务按 UTC 触发 = 北京 09:30 / 12:40 / 11:30） | ✅ 已完成（M152 ADR 0200） |
 | M153 | 配置键必须在 yml 有定义、默认值两侧一致（16 个键只活在注解默认值里，6 个已被文档当可配置项写出） | ✅ 已完成（M153 ADR 0201） |
 | M154 | 请求路径口径单一来源（context-path 剥离；挂到 `/pay` 下四道守卫曾同时静默放行，`/pay/api/payments` 401→404、`/pay/actuator/prometheus` 401→200） | ✅ 已完成（M154 ADR 0202） |
+| M155 | 契约声明的拒绝响应必须覆盖真实出口（10 个开放 API 声明 429 却无 401、27 个带 body 操作无 413、登录端点无 429） | ✅ 已完成（M155 ADR 0203） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1190,6 +1191,17 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M155 契约声明的拒绝响应必须覆盖真实出口（ADR 0203）：ADR 0191 的 R6 把「429 / 413 必须声明」绑在
+  「声明了 `ApiKeyAuth` 的操作」上，而 `RequestBodyLimitFilter` 的 `shouldNotFilter` 只判 `maxBytes <= 0`
+  （任何带请求体的请求都可能 413）、`ConsoleLoginAttemptLimiter` 覆盖的登录端点不在 `ApiPaths.PROTECTED` 里。
+  实测：带请求体的 38 个操作里 27 个没声明 413、`POST /api/console/auth/login` 缺 429、10 个最核心的开放 API
+  （创建支付 / 查支付 / 退款 / 关单 / 对账三件 / 调试回款）声明了 429 却没声明 401——鉴权要求在契约里隐形。
+  契约补 76 行全部 `$ref` 既有组件（补后 413 = 38 / 429 = 32 / 401 = 134）；新增第 46 个脚本
+  `check_reject_coverage.py` 六段，其中 R4 出口收敛与真实文件**双向**比对（413 只 `RequestBodyLimitFilter` 与
+  `ApiExceptionHandler`、429 只三条限流路径与异常映射、401 只四个鉴权件），判据只认 `setStatus` /
+  `status(HttpStatus.X)` / `SC_UNAUTHORIZED` / `sendError` 四种「真的写出状态」形态（`StatusMessages` 是文案表
+  不是出口，按码值判定会整张扫成出口）；ADR 0191 的 R6 保留为历史守卫（新判据的超集）。
+  **四步法第四步**：十段反向验证全红、基线绿、恢复后绿。
 - M154 请求路径口径单一来源（ADR 0202）：`HttpServletRequest#getRequestURI()` 返回**含 context-path** 的完整路径，
   而 Spring Security 的 `requestMatchers` 匹配 servletPath 域。四个自研过滤器五处判定全用前者
   （`ApiKeyFilter` 的 `shouldNotFilter` 与 `isMerchantAllowed`、`RateLimitFilter`、`MerchantRateLimitFilter`、
