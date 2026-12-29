@@ -319,6 +319,12 @@ jobs:
         working-directory: .
         run: python3 scripts/check_schedule_zone.py
 
+      # 14 个 @Scheduled 入口全部 try/catch 吞掉异常、只留一行 log.warn：日志走 stdout 会被轮转，
+      # up 与 /actuator/health 都还是绿的，账本巡检/日终对账连续失败两周在面板上与「一切正常」一样（ADR 0208）
+      - name: 校验定时任务的每轮失败都被计数、且接上了告警与语义测试
+        working-directory: .
+        run: python3 scripts/check_scheduled_failures.py
+
       # 配置守卫一直只查「yml 的键有人读」。反方向只对没写默认值的占位符成立，`${yichen.x:默认值}`
       # 完全豁免，积累出 16 个只在注解里活的键——其中 6 个已被文档当可配置项写出来（ADR 0201）
       - name: 校验配置键在 yml 有定义、默认值两侧与文档表一致

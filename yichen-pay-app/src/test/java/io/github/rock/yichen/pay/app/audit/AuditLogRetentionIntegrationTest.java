@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.rock.yichen.pay.app.AbstractPostgresIntegrationTest;
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -33,6 +34,9 @@ class AuditLogRetentionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired
     private MeterRegistry registry;
+
+    @Autowired
+    private ScheduledJobMetrics jobMetrics;
 
     @Autowired
     private Clock clock;
@@ -80,7 +84,7 @@ class AuditLogRetentionIntegrationTest extends AbstractPostgresIntegrationTest {
     @DisplayName("保留天数小于等于 0 时永久保留，不删除任何记录")
     void nonPositiveRetentionKeepsEverything() {
         insert("OLD-1", clock.instant().minus(Duration.ofDays(1000)));
-        AuditLogRetentionJob unlimited = new AuditLogRetentionJob(repository, registry, clock, 0, 2, 10);
+        AuditLogRetentionJob unlimited = new AuditLogRetentionJob(repository, registry, jobMetrics, clock, 0, 2, 10);
 
         AuditLogRetentionJob.PurgeResult result = unlimited.runOnce();
 

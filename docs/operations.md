@@ -628,6 +628,7 @@ PromQL 对不存在的指标不报错、只返回空集，所以指标在 Java �
 | `YichenChargeUnknownParked` | 计费调度启用且超窗口悬置 > 0（持续 30 分钟） | 控制台「扣款尝试」页按停滞原因定位：`NO_PAYMENT_METHOD` 去绑卡，`EXHAUSTED` 核对后人工重扣；`PAYING` 的行先用「立即回查」确认渠道到底扣没扣（ADR 0116）。幂等键已过期，不能再靠自动重放 |
 | `YichenAuditWriteFailures` | 10 分钟内审计落库失败次数 > 0（持续 1 分钟） | 审计写入刻意 `catch` 异常（主流程已成功），所以失败只有一行 ERROR 日志。按日志里的 `action` 与 SQL 错误定位：`value too long` → 某个取值超过列宽（`check_audit_actions` 的 R7/R8 本该在 CI 拦住，查是否绕过脚本改了枚举或资源名）；连接/锁超时 → 数据库侧问题；表不存在 → schema 漂移。**这段时间的操作审计补不回来**，只能记运维台账（ADR 0172） |
 | `YichenLockTimeouts` | `yichen:lock_timeouts:10m > scalar(yichen:lock_timeouts:threshold)`（阈值记录规则现为 20，持续 5 分钟） | 先看 `zone`：`console` 多是人工重复点击，提示到位即可；`api` 看是否多实例并发撞同一张单；`recovery` 要当故障处理——查 `pg_stat_activity` 里 `state='idle in transaction'` 的会话，确认是否有事务忘了提交或把渠道 HTTP 调用包进了事务（ADR 0136） |
+| `YichenScheduledJobFailures` | 1 小时内该定时任务的失败次数 > 0（持续 1 分钟） | 看告警实例的 `task` 标签、以及面板「定时任务失败（1 小时增量）」，对照「定时任务的失败计数」一节的 task 表判断它负责的钱/账用途：`ledger-integrity` 是账本可能已经不平，`reconciliation` 是前一业务日没对账（差异数为 0 不代表没有差异），`billing-charge` / `charge-resolve` 是账单没扣 / 未知扣款没收口，`refund-recovery` 是退款卡单不再重放，`webhook-backlog` 是告警的检查器自己死了。再看应用日志里同名的 warn 与栈（数据库连不上、连接池耗尽、锁等待超时最常见），修好后等下一轮或从控制台对应入口补跑（ADR 0208） |
 
 阈值是默认起点，不是契约。业务量变化后直接改 `alerts.yml`，不要为了「不告警」把阈值调到失效。
 
@@ -1252,7 +1253,60 @@ GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口�
 已知限制：只解析 `v-if` / `v-else-if` / 外层 `<template v-if>`，不覆盖 `v-show`、`:disabled`、`v-for`
 生成的按钮；一个按钮承担两个方向（商户停用/恢复）不按集合判；角色门禁由 ADR 0158 守，不在这里。
 
+## 定时任务的失败计数（ADR 0208）
 
+14 个 `@Scheduled` 方法（9 个类）都写成 `try { runOnce(); } catch (RuntimeException ex) { log.warn(…); }`。
+吞掉异常是对的——一个任务崩一次不能带倒其它任务（ADR 0163）——但**失败本身没有任何出口**：日志走
+`ConsoleAppender`（容器里就是 stdout，由宿主机轮转决定留存），`up{job="yichen-pay"}` 与
+`/actuator/health` 都还是绿的，`alerts.yml` 也没有一条盯「任务没跑成」。账本巡检连续失败两周，
+面板上与「一切正常」长得一样。
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `yichen_scheduled_failures_total` | Counter（label `task`） | 每个定时任务每轮抛异常的次数。**每涨一次就是一轮任务没跑成**，由 `YichenScheduledJobFailures` 盯住 |
+
+标签用 `task` 而不是 `job`：`job` 是 Prometheus 抓取配置的标签，指标 label 守卫（ADR 0154）把它当外部
+标签白名单跳过，用了就没人校验它是否真的注册在指标上。
+
+14 个 task 名（与 14 个方法体里的字面量逐条对应）：
+
+| `task` | 任务 | 失败没人知道的后果 |
+|---|---|---|
+| `ledger-integrity` | 账本一致性巡检（04:40） | 全账试算平衡没跑；`alerting` 停在上一轮的值，面板看着是干净的 |
+| `reconciliation` | 日终对账（01:30） | 前一业务日没对账；「差异数为 0」与「压根没跑」在面板上长得一样 |
+| `billing-advance` | 订阅账期推进（02:30） | 到期订阅不推进、不出账 |
+| `billing-charge` | 自动扣款（每小时第 05 分） | 到期账单不扣，停在 `OPEN` |
+| `charge-resolve` | 扣款结果未知收口（每 10 分钟） | 未知扣款悬在 `PAYING`，永不收敛 |
+| `invoice-overdue` | 账单逾期检查（03:00） | 到期未付账单的订阅不置 `PAST_DUE` |
+| `past-due-closure` | 逾期宽限收口（04:30） | 过了宽限期的订阅不取消 |
+| `trial-expiry` | 试用到期（每小时第 15 分） | 试用不转到期 |
+| `payment-recover` | 悬置支付单回查（每 2 小时第 20 分） | 结果未知的支付单不重放、不回查 |
+| `refund-recovery` | 退款卡单重放（每 60 秒） | `PROCESSING` 退款永不收敛 |
+| `webhook-delivery` | Outbox 投递（每 2 秒） | 商户收不到回调 |
+| `webhook-backlog` | 积压告警检查（每 60 秒） | **告警的检查器自己死了**：积压与死信都不会再叫醒人 |
+| `outbox-cleanup` | Outbox 保留清理（每 1 小时） | 表持续增长，最终由磁盘报警兜底 |
+| `audit-retention` | 审计日志保留（03:30） | 表持续增长，最终由磁盘报警兜底 |
+
+`scripts/check_scheduled_failures.py`（第 51 个脚本）五段：
+
+1. **逐方法（R1）**：每个 `@Scheduled` 方法体里必须**恰好一次** `jobMetrics.failed("<任务名>")`。
+   0 次＝新增任务忘了计数，2 次＝一次失败涨两份；
+2. **名字唯一（R2）**：任务名两两不同，且总数等于方法数——两个任务共用一个名字，面板与告警上分不清是谁挂了；
+3. **注册点（R3）**：`yichen.scheduled.failures` 必须以字面量出现在 `Counter.builder(…)` 里，写成常量名就溯源不到；
+4. **告警接线（R4）**：`alerts.yml` 必须有一条 `expr` 引用 `yichen_scheduled_failures_total`，
+   `alerts_test.yml` 必须有同名 `alertname` 断言——有指标没告警，面板看得到、但没人被叫醒；
+5. **自证（R5）**：方法 ≥ 12、任务名 ≥ 12、文件 ≥ 6，解析器失灵时不许「0 个方法全部合规」。
+
+排障：
+
+- 面板「定时任务失败（1 小时增量）」上某条非零 → 按 `task` 名查上表，先判断它负责的钱/账是否需要立刻补跑；
+- `YichenScheduledJobFailures` 响了 → 看应用日志里同名的 warn 与栈，修好后等下一轮，或用控制台的对应入口
+  （对账重跑、扣款重扣、立即回查）补跑；
+- 新增一个定时任务 → 方法体 catch 里必须加一行计数，否则 R1 直接红。
+
+已知限制：只计方法体抛出的 `RuntimeException`；任务内部把失败转成返回值的部分（`Summary` 里的
+`failures`）由各自 job 的既有指标覆盖；没有「上次成功时间」Gauge，任务卡住不返回（不抛异常）不在判据内；
+脚本只核对「方法体里恰好一次」，不核对它在 `catch` 里还是 `try` 末尾。
 
 ## 拒绝响应的覆盖范围（ADR 0203）
 

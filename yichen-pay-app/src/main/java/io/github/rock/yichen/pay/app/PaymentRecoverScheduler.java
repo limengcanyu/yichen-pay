@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app;
 
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -20,9 +21,11 @@ public class PaymentRecoverScheduler {
     private static final Logger log = LoggerFactory.getLogger(PaymentRecoverScheduler.class);
 
     private final PaymentRecoverJob job;
+    private final ScheduledJobMetrics jobMetrics;
 
-    public PaymentRecoverScheduler(PaymentRecoverJob job) {
+    public PaymentRecoverScheduler(PaymentRecoverJob job, ScheduledJobMetrics jobMetrics) {
         this.job = job;
+        this.jobMetrics = jobMetrics;
     }
 
     @Scheduled(cron = "${yichen.payment.recover.cron:0 20 */2 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
@@ -31,6 +34,7 @@ public class PaymentRecoverScheduler {
             PaymentRecoverJob.RecoverRunSummary summary = job.runOnce();
             log.info("普通支付单悬置回查调度完成: {}", summary);
         } catch (RuntimeException ex) {
+            jobMetrics.failed("payment-recover");
             log.warn("普通支付单悬置回查调度异常", ex);
         }
     }

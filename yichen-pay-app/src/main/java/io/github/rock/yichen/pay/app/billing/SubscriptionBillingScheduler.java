@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.billing;
 
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -24,6 +25,7 @@ public class SubscriptionBillingScheduler {
     private final ChargeUnknownResolveJob resolveJob;
     private final PastDueClosureJob pastDueJob;
     private final TrialExpiryJob trialExpiryJob;
+    private final ScheduledJobMetrics jobMetrics;
 
     public SubscriptionBillingScheduler(
             SubscriptionBillingJob job,
@@ -31,13 +33,15 @@ public class SubscriptionBillingScheduler {
             SubscriptionChargeJob chargeJob,
             ChargeUnknownResolveJob resolveJob,
             PastDueClosureJob pastDueJob,
-            TrialExpiryJob trialExpiryJob) {
+            TrialExpiryJob trialExpiryJob,
+            ScheduledJobMetrics jobMetrics) {
         this.job = job;
         this.overdueJob = overdueJob;
         this.chargeJob = chargeJob;
         this.resolveJob = resolveJob;
         this.pastDueJob = pastDueJob;
         this.trialExpiryJob = trialExpiryJob;
+        this.jobMetrics = jobMetrics;
     }
 
     @Scheduled(cron = "${yichen.billing.cron:0 30 2 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
@@ -46,6 +50,7 @@ public class SubscriptionBillingScheduler {
             SubscriptionBillingJob.BillingRunSummary summary = job.runOnce();
             log.info("订阅计费自动调度完成: {}", summary);
         } catch (RuntimeException ex) {
+            jobMetrics.failed("billing-advance");
             log.warn("订阅计费自动调度异常", ex);
         }
     }
@@ -57,6 +62,7 @@ public class SubscriptionBillingScheduler {
             SubscriptionChargeJob.ChargeRunSummary summary = chargeJob.runOnce();
             log.info("订阅自动扣款调度完成: {}", summary);
         } catch (RuntimeException ex) {
+            jobMetrics.failed("billing-charge");
             log.warn("订阅自动扣款调度异常", ex);
         }
     }
@@ -70,6 +76,7 @@ public class SubscriptionBillingScheduler {
             ChargeUnknownResolveJob.ResolveRunSummary summary = resolveJob.runOnce();
             log.info("扣款结果未知收口调度完成: {}", summary);
         } catch (RuntimeException ex) {
+            jobMetrics.failed("charge-resolve");
             log.warn("扣款结果未知收口调度异常", ex);
         }
     }
@@ -81,6 +88,7 @@ public class SubscriptionBillingScheduler {
             PastDueClosureJob.ClosureRunSummary summary = pastDueJob.runOnce();
             log.info("逾期订阅收口调度完成: {}", summary);
         } catch (RuntimeException ex) {
+            jobMetrics.failed("past-due-closure");
             log.warn("逾期订阅收口调度异常", ex);
         }
     }
@@ -94,6 +102,7 @@ public class SubscriptionBillingScheduler {
             TrialExpiryJob.TrialRunSummary summary = trialExpiryJob.runOnce();
             log.info("试用到期调度完成: {}", summary);
         } catch (RuntimeException ex) {
+            jobMetrics.failed("trial-expiry");
             log.warn("试用到期调度异常", ex);
         }
     }
@@ -105,6 +114,7 @@ public class SubscriptionBillingScheduler {
             InvoiceOverdueJob.OverdueRunSummary summary = overdueJob.runOnce();
             log.info("账单逾期自动调度完成: {}", summary);
         } catch (RuntimeException ex) {
+            jobMetrics.failed("invoice-overdue");
             log.warn("账单逾期自动调度异常", ex);
         }
     }

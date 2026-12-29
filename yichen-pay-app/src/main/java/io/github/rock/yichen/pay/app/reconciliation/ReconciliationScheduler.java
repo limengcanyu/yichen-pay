@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.reconciliation;
 
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -27,13 +28,17 @@ public class ReconciliationScheduler {
     /** 与手动对账一致的业务日时区。 */
     private final ZoneId zone;
 
+    private final ScheduledJobMetrics jobMetrics;
+
     public ReconciliationScheduler(
             ReconciliationService service,
             Clock clock,
-            @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone) {
+            @Value("${yichen.reconciliation.zone:Asia/Shanghai}") String zone,
+            ScheduledJobMetrics jobMetrics) {
         this.service = service;
         this.clock = clock;
         this.zone = ZoneId.of(zone);
+        this.jobMetrics = jobMetrics;
     }
 
     @Scheduled(cron = "${yichen.reconciliation.cron:0 30 1 * * ?}", zone = "${yichen.schedule.zone:Asia/Shanghai}")
@@ -42,6 +47,7 @@ public class ReconciliationScheduler {
             ReconciliationService.BatchSummary batch = runOnce();
             log.info("日终对账自动调度完成: bizDate={}, batch={}, diffCount={}", batch.bizDate(), batch.id(), batch.diffCount());
         } catch (RuntimeException ex) {
+            jobMetrics.failed("reconciliation");
             log.warn("日终对账自动调度异常", ex);
         }
     }

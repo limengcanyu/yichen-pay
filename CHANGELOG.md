@@ -7,6 +7,21 @@
 
 ### 新增
 
+- M160 定时任务的每轮失败必须被计数（ADR 0208）：14 个 `@Scheduled` 方法（9 个类）全部写成
+  `try { runOnce(); } catch (RuntimeException ex) { log.warn(…); }`。吞异常是对的（一个任务崩一次不能带倒
+  其它任务，ADR 0163），但失败本身没有任何出口——日志走 stdout 会被宿主机轮转，`up` 与
+  `/actuator/health` 都还是绿的，`alerts.yml` 的 15 条告警没有一条盯「任务没跑成」，三个指标类也没有
+  任务级失败计数。后果按任务分并不均匀，其中四条是钱/账：`ledger-integrity` 失败＝账本可能已经不平、
+  `alerting` 停在上一轮的值；`reconciliation` 失败＝前一业务日没对账，「差异数为 0」与「压根没跑」
+  在面板上长得一样；`billing-charge` / `charge-resolve` 失败＝账单没扣、未知扣款没收口；`webhook-backlog`
+  失败更是「告警的检查器自己死了」。决策三条：① 新增 `ScheduledJobMetrics`，`yichen.scheduled.failures{task}`
+  记每轮失败，14 处 `catch` 各加一行计数，任务名逐条手写两两不同；标签用 `task` 不用 `job`（`job` 是
+  Prometheus 抓取标签，label 守卫按外部白名单跳过）；② 告警 `YichenScheduledJobFailures`
+  （`increase(…[1h]) > 0`、`for 1m`）+ 面板第 10 项「定时任务失败（1 小时增量）」+ promtool 语义测试；
+  ③ 新增第 51 个脚本 `check_scheduled_failures.py` 五段（逐方法恰好一次计数、名字唯一、注册点、
+  告警接线、自证计数），解析器复用 `check_schedule_zone.py`。不改调度基础设施：给 `ThreadPoolTaskScheduler`
+  装 `ErrorHandler` 覆盖不到任务名，只能从栈里找 `ScheduledMethodRunnable` 的上一帧，比 14 行显式代码更脆。
+  九段反向验证全红，基线 14 个方法 / 9 个文件 / 14 个任务名
 - M159 控制台按钮的可见状态集合必须等于状态机迁移的源集合（ADR 0207）：状态域有五处呈现，前四处各有
   守卫（建表 `CHECK` ADR 0174/0175、后端 `ALLOWED` 白名单 ADR 0164、契约 enum ADR 0168、控制台状态标签
   ADR 0155），**第五处是按钮的 `v-if`**——「这个状态能不能做这个动作」的运营入口，由前端独立决定，与后端

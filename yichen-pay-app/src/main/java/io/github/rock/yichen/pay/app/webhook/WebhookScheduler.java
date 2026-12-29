@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.webhook;
 
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,10 +16,13 @@ public class WebhookScheduler {
 
     private final WebhookDispatcher dispatcher;
     private final WebhookProperties properties;
+    private final ScheduledJobMetrics jobMetrics;
 
-    public WebhookScheduler(WebhookDispatcher dispatcher, WebhookProperties properties) {
+    public WebhookScheduler(
+            WebhookDispatcher dispatcher, WebhookProperties properties, ScheduledJobMetrics jobMetrics) {
         this.dispatcher = dispatcher;
         this.properties = properties;
+        this.jobMetrics = jobMetrics;
     }
 
     @Scheduled(
@@ -31,6 +35,7 @@ public class WebhookScheduler {
         try {
             dispatcher.dispatchOnce();
         } catch (RuntimeException ex) {
+            jobMetrics.failed("webhook-delivery");
             log.warn("Webhook 轮询异常", ex);
         }
     }

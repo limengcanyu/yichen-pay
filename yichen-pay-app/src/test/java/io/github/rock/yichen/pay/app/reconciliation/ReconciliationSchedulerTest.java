@@ -3,6 +3,8 @@ package io.github.rock.yichen.pay.app.reconciliation;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -26,7 +28,8 @@ class ReconciliationSchedulerTest {
 
         // UTC 02:00 对应上海 10:00，前一业务日应为 12 月 4 日
         Clock clock = Clock.fixed(Instant.parse("2026-12-05T02:00:00Z"), ZoneOffset.UTC);
-        ReconciliationScheduler scheduler = new ReconciliationScheduler(service, clock, "Asia/Shanghai");
+        ReconciliationScheduler scheduler = new ReconciliationScheduler(
+                service, clock, "Asia/Shanghai", new ScheduledJobMetrics(new SimpleMeterRegistry()));
 
         scheduler.runOnce();
 
@@ -83,9 +86,19 @@ class ReconciliationSchedulerTest {
             }
         };
 
-        ReconciliationScheduler scheduler = new ReconciliationScheduler(service, Clock.systemUTC(), "Asia/Shanghai");
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        ReconciliationScheduler scheduler = new ReconciliationScheduler(
+                service, Clock.systemUTC(), "Asia/Shanghai", new ScheduledJobMetrics(registry));
 
         assertDoesNotThrow(scheduler::scheduledRun);
+        // 吞掉异常是对的（不能带倒其它任务），但失败必须留下计数（ADR 0208）：
+        // 否则日志被轮转后，日终对账连续失败两周在面板上与「没有差异」长得一样
+        assertEquals(
+                1.0,
+                registry.get("yichen.scheduled.failures")
+                        .tag("task", "reconciliation")
+                        .counter()
+                        .count());
     }
 
     private ReconciliationService capturingService(AtomicReference<LocalDate> captured) {

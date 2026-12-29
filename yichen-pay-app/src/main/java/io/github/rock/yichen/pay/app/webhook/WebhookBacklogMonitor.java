@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.webhook;
 
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcOutboxRepository;
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -38,11 +39,18 @@ public class WebhookBacklogMonitor {
     /** 最近一次检查结果，用于判断状态切换；仅在单实例内存中保留。 */
     private volatile BacklogStatus status = new BacklogStatus(0, 0, 0, false);
 
+    private final ScheduledJobMetrics jobMetrics;
+
     public WebhookBacklogMonitor(
-            JdbcOutboxRepository outbox, WebhookProperties properties, Clock clock, MeterRegistry registry) {
+            JdbcOutboxRepository outbox,
+            WebhookProperties properties,
+            Clock clock,
+            MeterRegistry registry,
+            ScheduledJobMetrics jobMetrics) {
         this.outbox = outbox;
         this.properties = properties;
         this.clock = clock;
+        this.jobMetrics = jobMetrics;
         this.alerts = Counter.builder("yichen.webhook.backlog.alerts")
                 .description("进入 Webhook 投递积压告警的次数")
                 .register(registry);
@@ -58,6 +66,8 @@ public class WebhookBacklogMonitor {
         try {
             checkOnce();
         } catch (RuntimeException ex) {
+            // 这是「告警的检查器」自己失败：既没有日志长久留存，也不会叫醒任何人（ADR 0208）
+            jobMetrics.failed("webhook-backlog");
             log.warn("Webhook 积压告警检查异常", ex);
         }
     }

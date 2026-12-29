@@ -811,6 +811,29 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     「只改一边」必须红：九段反向验证全红（账单作废漏 `DRAFT`、结算确认多给 `PAID`、归档换成未登记
     handler、`PAUSED` 拼成 `PAUSE`、死信重试 `v-if` 改 `false`、清空豁免理由、`MANUAL` 删一条被
     引用的迁移、`MANUAL` 塞一条不存在的迁移、`MIN_LITERALS` 抬到 999）
+- [x] M160 定时任务的每轮失败必须被计数
+  - [x] 现状：14 个 `@Scheduled` 方法（9 个类）全部写成 `try { runOnce(); } catch (RuntimeException ex)
+    { log.warn(…); }`。吞异常是对的——一个任务崩一次不能带倒其它任务（ADR 0163）——但失败本身没有
+    任何出口：日志走 stdout 会被宿主机轮转，`up` 与 `/actuator/health` 都还是绿的，`alerts.yml` 的
+    15 条告警没有一条盯「任务没跑成」。账本巡检连续失败两周，面板上与「一切正常」长得一样
+  - [x] 后果按任务分并不均匀，其中四条是钱/账：`ledger-integrity`（全账试算平衡没跑，`alerting` 停在
+    上一轮的值，看着是干净的）、`reconciliation`（前一业务日没对账，「差异数为 0」与「压根没跑」在
+    面板上一样）、`billing-charge` / `charge-resolve`（到期账单不扣、未知扣款不收敛）；`webhook-backlog`
+    更是「告警的检查器自己死了」，积压与死信都不会再叫醒人
+  - [x] 修法：新增 `ScheduledJobMetrics`，`yichen.scheduled.failures{task="…"}` 记每轮失败；14 处
+    `catch` 各加一行 `jobMetrics.failed("<任务名>")`，任务名逐条手写、两两不同。标签用 `task` 而不用
+    `job`——`job` 是 Prometheus 抓取配置的标签，label 守卫把它当外部白名单跳过，用了就没人校验
+    （ADR 0154）
+  - [x] 可见性：告警 `YichenScheduledJobFailures`（`increase(…[1h]) > 0`，`for 1m`，窗口对每 2 秒一轮
+    的投递与每天一轮的对账都够用）、面板第 10 项「定时任务失败（1 小时增量）」（`sum by (task)`）、
+    promtool 语义测试一条（ADR 0208）
+  - [x] 守卫：第 51 个脚本 `check_scheduled_failures.py` 五段——逐方法（每个方法体恰好一次计数，
+    0 次是漏了、2 次是一次失败涨两份）、名字唯一（任务名两两不同且总数等于方法数，否则分不清谁挂了）、
+    注册点（指标名必须是 `Counter.builder` 字面量，写成常量就溯源不到）、告警接线（规则与语义测试都要
+    接上，有指标没告警等于面板看得到、没人被叫醒）、自证计数（方法 ≥ 12、任务名 ≥ 12、文件 ≥ 6）
+  - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
+    删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
+    （14 个方法 / 9 个文件 / 14 个任务名）
 - [x] M158 里程碑表与 README Roadmap 必须双向一致，表格行必须按编号升序
   - [x] 现状：`AGENTS.md` 在这张表下写着「README 中的 Roadmap 与本表保持一致」，但这条规则没有任何
     守卫。实测两侧差一期——**M147 只写进了 AGENTS 表，README Roadmap 没有这一行**（对外读者按 README

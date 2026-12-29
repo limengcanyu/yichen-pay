@@ -3,6 +3,7 @@ package io.github.rock.yichen.pay.app.ledger;
 import io.github.rock.yichen.pay.app.console.ConsoleQueryRepository;
 import io.github.rock.yichen.pay.app.console.ConsoleViews;
 import io.github.rock.yichen.pay.app.console.LedgerIntegrityIssue;
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -53,8 +54,14 @@ public class LedgerIntegrityMonitor {
     /** 最近一次巡检结果，用于判断告警状态切换；仅单实例内存保留。 */
     private volatile IntegrityStatus status = new IntegrityStatus(0, 0, false);
 
+    private final ScheduledJobMetrics jobMetrics;
+
     public LedgerIntegrityMonitor(
-            ConsoleQueryRepository queryRepository, LedgerIntegrityProperties properties, MeterRegistry registry) {
+            ConsoleQueryRepository queryRepository,
+            LedgerIntegrityProperties properties,
+            MeterRegistry registry,
+            ScheduledJobMetrics jobMetrics) {
+        this.jobMetrics = jobMetrics;
         this.queryRepository = queryRepository;
         this.properties = properties;
         Gauge.builder("yichen.ledger.integrity.findings", findingsGauge, AtomicLong::get)
@@ -95,7 +102,9 @@ public class LedgerIntegrityMonitor {
         try {
             checkOnce();
         } catch (RuntimeException ex) {
-            // 巡检失败（数据库不可用等）不能影响其他调度任务，只记日志等下一轮
+            // 巡检失败（数据库不可用等）不能影响其他调度任务，只记日志等下一轮；
+            // 但「只记日志」等于账本可能已经不平而面板上一片绿，所以失败必须计数（ADR 0208）
+            jobMetrics.failed("ledger-integrity");
             log.warn("账本一致性巡检执行异常", ex);
         }
     }

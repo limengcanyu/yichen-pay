@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.refund;
 
 import io.github.rock.yichen.pay.app.PaymentApplicationServiceImpl;
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,9 +16,11 @@ public class RefundRecoveryScheduler {
     private static final Logger log = LoggerFactory.getLogger(RefundRecoveryScheduler.class);
 
     private final PaymentApplicationServiceImpl service;
+    private final ScheduledJobMetrics jobMetrics;
 
-    public RefundRecoveryScheduler(PaymentApplicationServiceImpl service) {
+    public RefundRecoveryScheduler(PaymentApplicationServiceImpl service, ScheduledJobMetrics jobMetrics) {
         this.service = service;
+        this.jobMetrics = jobMetrics;
     }
 
     @Scheduled(
@@ -30,6 +33,7 @@ public class RefundRecoveryScheduler {
                 log.info("退款补偿完成: recovered={}", recovered);
             }
         } catch (RuntimeException ex) {
+            jobMetrics.failed("refund-recovery");
             log.warn("退款补偿任务异常", ex);
         }
     }

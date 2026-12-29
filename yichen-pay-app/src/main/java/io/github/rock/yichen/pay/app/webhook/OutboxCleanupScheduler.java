@@ -1,6 +1,7 @@
 package io.github.rock.yichen.pay.app.webhook;
 
 import io.github.rock.yichen.pay.app.infrastructure.persistence.JdbcOutboxRepository;
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -21,11 +22,14 @@ public class OutboxCleanupScheduler {
     private final JdbcOutboxRepository outbox;
     private final WebhookProperties properties;
     private final Clock clock;
+    private final ScheduledJobMetrics jobMetrics;
 
-    public OutboxCleanupScheduler(JdbcOutboxRepository outbox, WebhookProperties properties, Clock clock) {
+    public OutboxCleanupScheduler(
+            JdbcOutboxRepository outbox, WebhookProperties properties, Clock clock, ScheduledJobMetrics jobMetrics) {
         this.outbox = outbox;
         this.properties = properties;
         this.clock = clock;
+        this.jobMetrics = jobMetrics;
     }
 
     @Scheduled(
@@ -35,6 +39,7 @@ public class OutboxCleanupScheduler {
         try {
             cleanupOnce();
         } catch (RuntimeException ex) {
+            jobMetrics.failed("outbox-cleanup");
             log.warn("Outbox 保留策略清理异常", ex);
         }
     }

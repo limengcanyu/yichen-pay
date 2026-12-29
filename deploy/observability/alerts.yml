@@ -156,3 +156,17 @@ groups:
         annotations:
           summary: "10 分钟内等行锁超时超过 20 次"
           description: "先看 zone 标签：console 多是人工重复点击或两个操作互相占用，提示到位即可；api 看是否多实例并发撞同一张单；recovery 最需要处理——定时补偿每轮都撞上限，说明有事务长期持着这一行（忘了提交，或把渠道 HTTP 调用包进了事务），卡单不会自己收敛。查当前持锁：pg_stat_activity 里 state='idle in transaction' 的会话。"
+
+      - alert: YichenScheduledJobFailures
+        # 14 个定时任务的调度入口都刻意吞掉异常、只留一行 log.warn（ADR 0163），
+        # 那个日志走 stdout 会被宿主机轮转，且 `up == 1` 与健康检查都还是绿的——
+        # 任务连续失败两周在面板上与「一切正常」长得一样。这条规则是它唯一的可见出口（ADR 0208）
+        # 窗口 1 小时：最频繁的任务 2 秒一轮、最稀的每天一轮，两种节奏都能在窗口内被抓到
+        # for 1m 过滤抓取毛刺，与 YichenAuditWriteFailures 同口径
+        expr: increase(yichen_scheduled_failures_total[1h]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "定时任务每轮都在抛异常"
+          description: "进程是活的、抓取是通的，所以这条失败只会出现在日志里。先看这条告警实例的 task 标签（面板「定时任务失败（1 小时增量）」按 task 分组）确认是哪个任务，再对照 docs/operations.md 的定时任务清单看它负责的钱/账用途：ledger-integrity 失败说明全账试算平衡没在跑，账本可能已经不平；reconciliation 失败说明前一业务日没对账，差异数为 0 不代表没有差异；billing-charge / charge-resolve 失败说明到期账单没扣、结果未知的单没收敛；refund-recovery 失败说明退款卡单不再重放；webhook-backlog 失败是「告警的检查器自己死了」，积压与死信都不会再叫醒人。再看应用日志里同名的 warn 与栈：数据库连不上、连接池耗尽、锁等待超时最常见；修好后补跑对应任务（控制台的重跑/重扣入口，或等下一轮）。"

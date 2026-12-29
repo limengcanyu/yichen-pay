@@ -195,6 +195,7 @@
 | M157 | 控制台写入口必须按登录商户收口、归属判定只有一处（`requireKeyOwner` 是 `tenantScope` 的重复实现，未绑商户两处给出 403 / 404 两种答案） | ✅ 已完成（M157 ADR 0205） |
 | M158 | 里程碑表与 README Roadmap 必须双向一致、表格行必须按编号升序（M147 只写进 AGENTS 表、README 漏行；表尾 M154→M157→M156→M155 逆序；87 处 ADR 引用无人溯源） | ✅ 已完成（M158 ADR 0206） |
 | M159 | 控制台按钮的可见状态集合必须等于状态机迁移的源集合（「这个状态能不能点」是状态域的第五处呈现，与后端白名单两次手写、无人比对；多给一个状态点了 400，少给一个状态按钮永不出现且毫无报错） | ✅ 已完成（M159 ADR 0207） |
+| M160 | 定时任务的每轮失败必须被计数（14 个 `@Scheduled` 入口全部只 log.warn；日志走 stdout 会被轮转、up 与健康检查仍是绿的，账本巡检/日终对账连续失败两周面板上与「一切正常」一样） | ✅ 已完成（M160 ADR 0208） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1212,6 +1213,35 @@ M8-M19 摘要：
   `PAUSED` 拼成 `PAUSE`、死信重试 `v-if` 改 `false`、清空豁免理由、`MANUAL` 删一条被引用的迁移、
   `MANUAL` 塞一条不存在的迁移、`MIN_LITERALS` 抬到 999）+ 基线绿 + 恢复后绿（154 个按钮 / 14 个状态
   推进 / 13 条人工迁移 / 14 个不动状态 / 54 处字面量 / 23 个状态域）。
+- M160 定时任务的每轮失败必须被计数（ADR 0208）：14 个 `@Scheduled` 方法（9 个类）全部写成
+  `try { runOnce(); } catch (RuntimeException ex) { log.warn(…); }`——吞异常是对的（一个任务崩一次不能
+  带倒其它任务，ADR 0163），但**失败没有任何出口**：日志走 `ConsoleAppender`，容器里就是 stdout、
+  由宿主机轮转决定留存；`up{job="yichen-pay"}` 与 `/actuator/health` 都还是绿的；`alerts.yml` 的
+  15 条告警没有一条盯「任务没跑成」；三个指标类也没有任务级失败计数。后果按任务分并不均匀，其中四条
+  是钱/账：`ledger-integrity` 失败＝全账试算平衡没跑、`alerting` 停在上一轮的值（看着是干净的）；
+  `reconciliation` 失败＝前一业务日没对账，「差异数为 0」与「压根没跑」在面板上长得一样；
+  `billing-charge` / `charge-resolve` 失败＝到期账单不扣、结果未知的单悬在 `PAYING`；`refund-recovery`
+  失败＝退款卡单永不收敛；`webhook-backlog` 失败更是「告警的检查器自己死了」，积压与死信都不会再叫醒人。
+  修法：新增 `ScheduledJobMetrics`（`yichen.scheduled.failures{task="…"}`，按任务名缓存 Counter），
+  14 处 `catch` 各加一行 `jobMetrics.failed("<任务名>")`，任务名逐条手写、两两不同（`payment-recover`
+  / `reconciliation` / `ledger-integrity` / `audit-retention` / `refund-recovery` / `outbox-cleanup` /
+  `webhook-delivery` / `webhook-backlog` / `billing-advance` / `billing-charge` / `charge-resolve` /
+  `past-due-closure` / `trial-expiry` / `invoice-overdue`）。**标签用 `task` 不用 `job`**：`job` 是
+  Prometheus 抓取配置的标签，`check_metric_labels.py` 把它放 `SCRAPE_LABELS` 白名单跳过，用了就没人
+  校验它是否真的注册（ADR 0154 要防的正是这个）。配套：告警 `YichenScheduledJobFailures`
+  （`increase(yichen_scheduled_failures_total[1h]) > 0`，`for 1m`，窗口对每 2 秒一轮的投递与每天一轮的
+  对账都够用）、面板第 10 项「定时任务失败（1 小时增量）」（`sum by (task)`）、promtool 语义测试一条。
+  修法第二笔是**不改调度基础设施**：另一条路是给 `ThreadPoolTaskScheduler` 装自定义 `ErrorHandler`
+  一处覆盖全部任务、还能删掉 14 个 `catch`，但 `handleError(Throwable)` 只拿到异常、拿不到任务名，
+  只能从栈里找 `ScheduledMethodRunnable` 的上一帧——对框架内部实现的隐式依赖比 14 行显式代码更脆，
+  且删 `catch` 会改变「异常不扩散」的既有语义。**四步法第四步**：新增第 51 个脚本
+  `check_scheduled_failures.py` 五段（逐方法：每个方法体**恰好一次**计数，0 次漏了、2 次一次失败涨两份；
+  名字唯一：任务名两两不同且总数等于方法数；注册点：指标名必须是 `Counter.builder` **字面量**，写成
+  常量会让 ADR 0141 的溯源直接失效；告警接线：`alerts.yml` 有 expr 引用且 `alerts_test.yml` 有同名断言；
+  自证计数：方法 ≥ 12、任务名 ≥ 12、文件 ≥ 6），解析器 import 复用 `check_schedule_zone.py` 的
+  `strip_comments` / `match_paren`。九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、
+  指标名改成 `yichen.scheduled.failure`、删规则、删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、
+  注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿（14 个方法 / 9 个文件 / 14 个任务名）。
 - M158 里程碑表与 README Roadmap 必须双向一致、表格行必须按编号升序（ADR 0206）：同一批里程碑有两份
   人工维护的呈现——本文件的「项目规划」表与 README 的 Roadmap，表下那句「README 中的 Roadmap 与本表
   保持一致」只是声明、没有守卫。每期收尾要手工改五处（表行、本文件的进度 bullet、README Roadmap、

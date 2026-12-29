@@ -277,3 +277,32 @@ tests:
         exp_annotations:
           summary: 控制台操作没有留下审计记录（审计落库失败）
           description: 审计是事后追责的唯一凭据，丢了就补不回来。先看应用日志里「写入审计日志失败」的 action 与 SQL 错误：value too long 说明某个取值超过列宽（ADR 0172 的 R7/R8 本该在 CI 拦住，检查是否绕过脚本改了枚举或资源名）；连接或锁超时说明数据库这一侧有问题；表不存在说明 schema 漂移。修好后这段时间的操作无法回补，只能记进运维台账。
+
+  # 定时任务失败（ADR 0208）：14 个调度入口都吞掉异常只记日志，这条规则是唯一出口
+  # 用 task="reconciliation" 而不是裸序列：告警实例必须能看出是哪个任务挂了
+  - interval: 1m
+    input_series:
+    - series: yichen_scheduled_failures_total{task="reconciliation"}
+      values: 0x60
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: YichenScheduledJobFailures
+      exp_alerts: []
+
+  - interval: 1m
+    input_series:
+    - series: yichen_scheduled_failures_total{task="reconciliation"}
+      values: 0+1x60
+    alert_rule_test:
+    - eval_time: 1m
+      alertname: YichenScheduledJobFailures
+      exp_alerts: []
+    - eval_time: 3m
+      alertname: YichenScheduledJobFailures
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          task: reconciliation
+        exp_annotations:
+          summary: 定时任务每轮都在抛异常
+          description: 进程是活的、抓取是通的，所以这条失败只会出现在日志里。先看这条告警实例的 task 标签（面板「定时任务失败（1 小时增量）」按 task 分组）确认是哪个任务，再对照 docs/operations.md 的定时任务清单看它负责的钱/账用途：ledger-integrity 失败说明全账试算平衡没在跑，账本可能已经不平；reconciliation 失败说明前一业务日没对账，差异数为 0 不代表没有差异；billing-charge / charge-resolve 失败说明到期账单没扣、结果未知的单没收敛；refund-recovery 失败说明退款卡单不再重放；webhook-backlog 失败是「告警的检查器自己死了」，积压与死信都不会再叫醒人。再看应用日志里同名的 warn 与栈：数据库连不上、连接池耗尽、锁等待超时最常见；修好后补跑对应任务（控制台的重跑/重扣入口，或等下一轮）。

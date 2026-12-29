@@ -406,6 +406,60 @@
           "legendFormat": "告警阈值（记录规则）"
         }
       ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "定时任务失败（1 小时增量）",
+      "description": "14 个定时任务的调度入口都吞掉异常、只留一行日志（ADR 0163/0208），日志会被轮转，而进程与抓取都是绿的——任务连续失败两周在这块面板上和「一切正常」长得一样。按 task 拆，任何一条非零都说明该任务这一小时每轮都在失败：ledger-integrity＝账本试算平衡没在跑，reconciliation＝前一业务日没对账，billing-charge/charge-resolve＝账单没扣、未知扣款没收口。",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (task) (increase(yichen_scheduled_failures_total[1h]))",
+          "legendFormat": "{{task}}"
+        }
+      ]
     }
   ]
 }

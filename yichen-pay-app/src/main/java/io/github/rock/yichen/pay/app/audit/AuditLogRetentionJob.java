@@ -1,5 +1,6 @@
 package io.github.rock.yichen.pay.app.audit;
 
+import io.github.rock.yichen.pay.app.metrics.ScheduledJobMetrics;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -30,6 +31,7 @@ public class AuditLogRetentionJob {
 
     private final AuditLogRepository repository;
     private final Counter purged;
+    private final ScheduledJobMetrics jobMetrics;
     private final Clock clock;
     private final int retentionDays;
     private final int batchSize;
@@ -38,6 +40,7 @@ public class AuditLogRetentionJob {
     public AuditLogRetentionJob(
             AuditLogRepository repository,
             MeterRegistry registry,
+            ScheduledJobMetrics jobMetrics,
             Clock clock,
             @Value("${yichen.audit.retention.days:180}") int retentionDays,
             @Value("${yichen.audit.retention.batch-size:1000}") int batchSize,
@@ -45,6 +48,7 @@ public class AuditLogRetentionJob {
         this.repository = repository;
         this.purged =
                 Counter.builder("yichen.audit.purged").description("清理的审计日志行数").register(registry);
+        this.jobMetrics = jobMetrics;
         this.clock = clock;
         this.retentionDays = retentionDays;
         this.batchSize = Math.max(1, batchSize);
@@ -56,6 +60,7 @@ public class AuditLogRetentionJob {
         try {
             runOnce();
         } catch (RuntimeException ex) {
+            jobMetrics.failed("audit-retention");
             log.warn("审计日志清理异常，本次跳过", ex);
         }
     }
