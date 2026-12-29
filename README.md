@@ -794,7 +794,15 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     不能放宽、coverage 与 drift-scan 与 `GET /api/console/merchants` 对商户 403 对管理员 200、
     管理员看到两个商户且可传 `merchantId` 收窄。七段反向验证全红；把 `listSubscriptions` 的切片去掉后
     脚本绿（`tenantScope` 五个字还在）而集成测试两例红，证明「有没有写」与「写了是否生效」是两层守卫
-    （ADR 0196）
+- [x] M158 里程碑表与 README Roadmap 必须双向一致，表格行必须按编号升序
+  - [x] 现状：`AGENTS.md` 在这张表下写着「README 中的 Roadmap 与本表保持一致」，但这条规则没有任何
+    守卫。实测两侧差一期——**M147 只写进了 AGENTS 表，README Roadmap 没有这一行**（对外读者按 README
+    读项目会以为写入口留痕没做）；AGENTS 表尾连续三期插入位置前移，形成
+    `M154 → M157 → M156 → M155` 的逆序；表行内 87 处 `ADR NNNN` 引用没有任何脚本核对是否指向存在的 ADR
+  - [x] 修法：README 补 M147 行，AGENTS 表尾三行按编号升序重排
+  - [x] 守卫：第 49 个脚本 `check_milestone_tables.py` 六段（双向覆盖、编号连续、行序升序、
+    ADR 溯源、CHANGELOG 覆盖最近 30 期、自证计数）；八段反向验证全红（ADR 0206）
+- [x] M147 控制台每个写入口都必须留痕（建商户、建用户已留痕，登录与登出补审计），审计落库失败必须可见
 
 ## API 契约
 

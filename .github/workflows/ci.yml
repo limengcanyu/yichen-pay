@@ -348,3 +348,9 @@ jobs:
       - name: 校验控制台写入口按登录商户收口、归属判定只有一处
         working-directory: .
         run: python3 scripts/check_console_write_scope.py
+
+      # 里程碑有两份人工维护的呈现（AGENTS 规划表 / README Roadmap）加 CHANGELOG 条目，每期手工改五处，
+      # 此前只有 ADR 索引有守卫：M147 曾只写进 AGENTS 表、README 漏行（ADR 0206）
+      - name: 校验里程碑表与 README Roadmap 双向一致、表格行按编号升序
+        working-directory: .
+        run: python3 scripts/check_milestone_tables.py

@@ -1176,6 +1176,46 @@ GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口�
 集中判定，问题多半在用例层的 `BillingMerchantScope.requireOwned`（数据归属）或 `scope` 实参位置；
 若商户报 403「账号未绑定商户」，那是 `app_user.merchant_id` 为空，补绑定即可。
 
+## 里程碑清单的两份呈现（ADR 0206）
+
+同一批里程碑有两份人工维护的清单：`AGENTS.md` 的「项目规划」表（每期一行、带 ADR 编号，是所有 AI 协作
+工具的入口）与 `README.md` 的「Roadmap」列表（对外叙事、带子项）。表下面那句「README 中的 Roadmap 与本表
+保持一致；有冲突时以本表为准」是**声明**，不是守卫——每期收尾要手工改五处，只有 `docs/adr/index.md`
+有脚本（ADR 0150）。
+
+| 每期要改的地方 | 守卫 |
+|---|---|
+| `AGENTS.md` 表行 | `check_milestone_tables.py` R1/R2/R3 |
+| `AGENTS.md` 进度 bullet | 无（自由文本，只影响可读性） |
+| `README.md` Roadmap 行 | `check_milestone_tables.py` R1 |
+| `CHANGELOG.md` 条目 | `check_milestone_tables.py` R5（最近 30 期） |
+| `docs/adr/index.md` 行 | `check_adr_index.py`（ADR 0150） |
+
+实测漂移（构建、文档站、ADR 索引全绿时）：
+
+- **M147「控制台每个写入口都必须留痕」只写进了 AGENTS 表，README Roadmap 没有这一行**——对外读者按
+  README 读项目，会把这一期当成没做。
+- AGENTS 表尾连续三期插入位置前移：`M154 → M157 → M156 → M155`。不影响任何判据，但审阅时同一段里
+  「哪期更晚」会读反。
+- 表行内 87 处 `ADR NNNN` 引用没有任何脚本核对是否指向存在的 ADR（`check_adr_index.py` 只扫 ADR 目录内
+  的正文，不看这张表）。
+
+`scripts/check_milestone_tables.py`（第 49 个脚本）六段：
+
+1. **双向覆盖**：AGENTS 表编号集合 == README Roadmap 顶层编号集合，两个方向分别报差异。
+2. **编号连续**：从 M0 起无缺口、无重复（漏行会让后续编号的「上一期」指向错误的里程碑）。
+3. **行序升序**：AGENTS 表数据行按编号严格升序。README 不约束顺序——它按阶段分段，M0–M7 升序展开、
+   M8 之后逐期倒序追加，顺序本身有叙事含义。
+4. **ADR 溯源**：两侧出现的 `ADR NNNN` 必须在 `docs/adr/NNNN-*.md` 存在。
+5. **CHANGELOG 覆盖最近 30 期**：编号最大的 30 个里程碑必须出现在 `CHANGELOG.md`；早期里程碑从未逐期
+   记（从 M128 起才有条目），补写等于伪造历史，因此不追溯。
+6. **自证计数**：AGENTS 行 ≥ 155、README 项 ≥ 155、交集 ≥ 155、`ADR NNNN` 引用 ≥ 60、最近期覆盖 = 30。
+
+排障：`README` 里某一期看起来「没做」，先跑 `check_milestone_tables.py`——R1 会直接列出「只在 AGENTS 表
+里/只在 README 里」的编号；它绿而文档站仍缺页，那是 `mkdocs.yml` 的 nav 没收录该 ADR（ADR 0150 只管索引）。
+
+
+
 ## 拒绝响应的覆盖范围（ADR 0203）
 
 契约里的 `401` / `413` / `429` 不是「文档装饰」，而是**代码里真实存在的出口**的镜像。三者的真实覆盖范围
@@ -1203,7 +1243,7 @@ GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口�
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 48 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 49 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
