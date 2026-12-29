@@ -190,6 +190,7 @@
 | M152 | 定时任务触发时区单一来源、容器基础时区不得靠镜像默认（3 个重任务按 UTC 触发 = 北京 09:30 / 12:40 / 11:30） | ✅ 已完成（M152 ADR 0200） |
 | M153 | 配置键必须在 yml 有定义、默认值两侧一致（16 个键只活在注解默认值里，6 个已被文档当可配置项写出） | ✅ 已完成（M153 ADR 0201） |
 | M154 | 请求路径口径单一来源（context-path 剥离；挂到 `/pay` 下四道守卫曾同时静默放行，`/pay/api/payments` 401→404、`/pay/actuator/prometheus` 401→200） | ✅ 已完成（M154 ADR 0202） |
+| M156 | 控制台写入口必须自己有一条门禁、兜底只承载读（10 个写端点只靠 catch-all 的 `authenticated()` 活着，12 个被宽/精确规则双重覆盖） | ✅ 已完成（M156 ADR 0204） |
 | M155 | 契约声明的拒绝响应必须覆盖真实出口（10 个开放 API 声明 429 却无 401、27 个带 body 操作无 413、登录端点无 429） | ✅ 已完成（M155 ADR 0203） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
@@ -1191,6 +1192,20 @@ M8-M19 摘要：
   验证（契约与保护前缀**一起**删掉 `/api/payments`）脚本绿、集成测试红，证明两层守卫不重叠。
   踩坑：`requestMatchers((.*?))\.permitAll()` 跨括号会把 60 多个控制台路径误判成 permitAll
   （70 个「permitAll 路径」里 60 多个是假的），改成 `[^()]*` 并排除 `anyRequest().permitAll()`。
+- M156 控制台写入口必须自己有一条门禁、兜底只承载读（ADR 0204）：`ConsoleSecurityConfig` 末尾原来是一条
+  `/api/console/**` → `authenticated()` 的 catch-all，语义是「控制台下没被上文命中的路径，登录就能访问」——对读接口
+  是正确默认值（切片由 ADR 0196 成对检查），对**写接口**是最坏默认值。实测 47 个写端点（45 POST + 1 DELETE + 1 PUT）
+  里 **10 个只靠它活着**：`auth/logout`、`payments/{orderNo}/recover`、套餐四件、结算确认 + 单份出单 + 单批快照、
+  `webhook/deliveries/{id}/retry`（恰好都该对商户开放，所以没人抱怨）；另 **12 个**被「精确 `authenticated`」与宽
+  `/api/console/billing/**` 的 `hasRole` 双重覆盖，语义完全由声明顺序决定——宽规则上移一行这 10 个商户自助动作
+  立刻全变 403 而脚本全绿。三条既有防线都不覆盖（租户切片脚本「只覆盖 GET」、路由守卫只管前端、写审计只管留痕）。
+  修法：兜底拆成 `GET` / `HEAD` → `authenticated()` + 无方法 catch-all → `denyAll()`，失败方向翻成 403；
+  10 个写端点补显式 matcher 并注释为何对商户开放；新增第 47 个脚本 `check_console_write_guard.py` 六段，
+  **解析器 import 复用** `check_console_tenant_scope` 的 `read_endpoints` / `read_matchers` / `path_matches` / `gate_of`，
+  其中 R5 是**精确度优先**（路径段数最多者决定门禁，同段数不同档位算歧义）——不用「覆盖对登记表」，登记会随端点
+  增减腐烂；租户切片脚本的 R3 同步把 `HEAD` 视同 `GET`（否则合法的 HEAD 规则被判拼错）。
+  **四步法第四步**：八段静态反验全红 + `ConsoleWriteGuardIntegrationTest` 三例（PATCH / DELETE 只读路径 403 而非 405、
+  商户建本商户套餐 201）+ 基线绿 + 恢复后绿。
 - M155 契约声明的拒绝响应必须覆盖真实出口（ADR 0203）：ADR 0191 的 R6 把「429 / 413 必须声明」绑在
   「声明了 `ApiKeyAuth` 的操作」上，而 `RequestBodyLimitFilter` 的 `shouldNotFilter` 只判 `maxBytes <= 0`
   （任何带请求体的请求都可能 413）、`ConsoleLoginAttemptLimiter` 覆盖的登录端点不在 `ApiPaths.PROTECTED` 里。

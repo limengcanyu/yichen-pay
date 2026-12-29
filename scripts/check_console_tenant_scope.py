@@ -31,6 +31,9 @@ M148 之前这份正确性没有任何东西检查，下面三种拆法都能在
 
 只覆盖 GET：写入口的租户语义是 `tenantScope` 当 scope 实参、`requireMerchant` 校验、私有归属校验
 三种混着，同一套规则会大面积误报，而且写侧「有没有留痕」已由 ADR 0195 的脚本守着。
+「读」按语义算 GET **和 HEAD**（ADR 0204 把兜底拆成 GET/HEAD 读 + 其余 denyAll，R3 若只认 GET
+会把合法的 `HEAD /api/console/**` 判成拼错）；写侧「这条 matcher 是谁的门禁」由 ADR 0204 的
+`check_console_write_guard.py` 管。
 
 只读脚本，不修改任何文件。CI 在 console job 里运行。
 """
@@ -397,10 +400,16 @@ def main() -> int:
         path = str(one["path"])
         if not path.startswith("/api/console"):
             continue
+        # `HEAD` 与 `GET` 同档：ADR 0204 把读接口拆成 GET / HEAD 两条，控制器只有 GET 映射，
+        # HEAD 请求由 Spring 交给 GET handler 处理，按「方法必须相等」判会把合法的 HEAD 规则判成拼错。
         hit = [
             e
             for e in all_endpoints
-            if (one["method"] is None or one["method"] == e["http"])
+            if (
+                one["method"] is None
+                or one["method"] == e["http"]
+                or (one["method"] == "HEAD" and e["http"] == "GET")
+            )
             and path_matches(path, str(e["path"]))
         ]
         if not hit:

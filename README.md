@@ -642,6 +642,17 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
     （覆盖、动作必须是枚举、一个方法只记一条、豁免表必须写理由且命中、自证计数、引用动作必须已声明）
     + `ConsoleWriteAuditIntegrationTest` 五例；七段反向验证全红（ADR 0195）
 
+- [x] M156 控制台的写入口必须自己有一条门禁，兜底只承载读
+  - [x] 现状盘点：`ConsoleSecurityConfig` 末尾的 `/api/console/**` → `authenticated()` 是 catch-all，
+    47 个写端点里 10 个（登出、支付回查、套餐四件、结算确认 + 单份出单 + 单批快照、Webhook 死信重试）
+    没有自己的 matcher、只靠它活着；另 12 个被「精确 `authenticated`」与宽 `billing/**` 的 `hasRole`
+    双重覆盖，语义全由声明顺序决定
+  - [x] 兜底拆成「读」与「其余」：`GET` / `HEAD` → `authenticated()`，无方法 catch-all → `denyAll()`，
+    失败方向从「静默对所有登录用户开放」翻成 403；10 个写端点补显式 matcher 并注释为何对商户开放
+  - [x] 守卫：第 47 个脚本 `check_console_write_guard.py` 六段（显式门禁、公开写端点恰好一条、兜底结构、
+    写 matcher 必活、**精确度优先**、自证计数），解析器复用租户切片守卫；`ConsoleWriteGuardIntegrationTest`
+    三例证明 PATCH / DELETE 只读路径得到 403 而非 405、商户自助未被误伤；八段反向验证全红（ADR 0204）
+
 - [x] M155 契约声明的拒绝响应必须覆盖代码里真实存在的拒绝出口
   - [x] 现状盘点：ADR 0191 的 R6 把「429 / 413 必须声明」绑在「声明了 `ApiKeyAuth` 的操作」上，而
     `RequestBodyLimitFilter` 的 `shouldNotFilter` 只判 `maxBytes <= 0`（任何带请求体的请求都可能 413）、

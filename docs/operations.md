@@ -1090,6 +1090,47 @@ servletPath 域（不含）。自研过滤器是 `OncePerRequestFilter`，`shoul
 还在，再看反代是否重写了路径（脚本看不到反代）。SDK 的 `baseUrl` 与控制台的 `baseURL` 是**调用方坐标**，
 由使用方自己带上前缀，不在任何守卫范围。
 
+## 控制台写入口的门禁归属（ADR 0204）
+
+控制台的授权表是「一条条 matcher 从上往下匹配」的，末尾原来那条 `/api/console/**` → `authenticated()` 是
+catch-all：**任何没被上文命中的控制台路径，登录即可访问**。对读接口这是正确默认值（商户范围由
+`ConsoleSupport.tenantScope` 切片，ADR 0196 成对检查）；对**写接口**是最坏默认值——新增写端点只要忘了
+写 matcher，它就自动对**所有登录用户**开放，构建全绿。今天 47 个写端点里有 10 个只靠这条兜底活着
+（`auth/logout`、`payments/{orderNo}/recover`、套餐四件、结算确认 + 单份出单 + 单批快照、Webhook 死信重试），
+它们恰好都该对商户开放，所以没人抱怨；机制本身不区分「该开放」与「不该开放」。
+
+现在的结构是三段收口：
+
+| 位置 | 规则 | 语义 |
+|---|---|---|
+| 精确规则区 | 各写端点自己的 matcher | 谁能写这一条，注释写明为什么对商户开放 |
+| 读兜底 | `requestMatchers(HttpMethod.GET, "/api/console/**").authenticated()` + `HEAD` 同档 | 任何未声明的**读**路径，登录即可看 |
+| 写兜底 | `requestMatchers("/api/console/**").denyAll()` | 任何未声明的**写**路径一律 403 |
+
+失败方向因此翻过来：漏写 matcher 以前是「静默对所有人开放」，现在是 403（`accessDeniedHandler` 返回
+`{"message":"无权访问"}`，前端拦截器立刻报错）。`HEAD` 与 `GET` 同档是因为它是读语义（Spring 把 HEAD 交给
+GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口会 403，需要显式声明并写理由。
+
+`scripts/check_console_write_guard.py`（第 47 个脚本）守六段，解析器直接 import `check_console_tenant_scope`
+的 `read_endpoints` / `read_matchers` / `path_matches` / `gate_of`，两侧共用同一套 Java 解析：
+
+1. **显式门禁**：每个写端点（POST/PUT/PATCH/DELETE）必须命中至少一条剔掉 catch-all 后仍活着（存活）的 matcher。
+2. **公开写端点恰好一条**：白名单只有 `auth/login`，僵尸白名单报错。
+3. **兜底结构**：必须存在 `GET` / `HEAD` 的 `authenticated()` 两条 + 一条无方法的 `denyAll()`。
+4. **写 matcher 必活**：每条带写方法的 matcher 必须命中**同方法**的真实端点（抓「方法写成 GET」「路径拼错」）。
+5. **精确度优先**：写端点被多条规则覆盖时，**路径段数最多**的那条决定门禁，最终门禁必须等于它的档位；
+   同段数不同档位算歧义，也红。现有 12 个写端点被「精确 `authenticated`」与宽 `billing/**` 的 `hasRole`
+   双重覆盖，语义完全由声明顺序决定——把宽规则上移一行，这 10 个商户自助动作立刻全变 403 而所有脚本仍绿。
+6. **自证计数**：写端点 ≥ 45、显式命中 ≥ 45、写 matcher ≥ 30、`authenticated` 档 ≥ 25、管理员档 ≥ 15、
+   matcher 总数 ≥ 50。
+
+运行时证据是 `ConsoleWriteGuardIntegrationTest` 三例：`PATCH /api/console/overview`（控制器只有 GET）得到
+**403 而不是 405**——403 说明停在授权层，405 说明权限层放行后到了方法匹配；`DELETE` 同路径同理；商户仍可
+`POST /api/console/plans` 建本商户套餐（201），证明显式门禁没把商户自助弄成 403。
+
+排障：控制台某动作突然 403 而菜单还在，先跑 `check_console_write_guard.py`——它绿说明 matcher 与端点对得上，
+问题多半在「宽规则被挪到精确规则之前」或角色不对；它红时 R5 会直接指认是哪条规则按精确度胜出。
+
 ## 拒绝响应的覆盖范围（ADR 0203）
 
 契约里的 `401` / `413` / `429` 不是「文档装饰」，而是**代码里真实存在的出口**的镜像。三者的真实覆盖范围
@@ -1117,7 +1158,7 @@ servletPath 域（不含）。自研过滤器是 `OncePerRequestFilter`，`shoul
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 46 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 47 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 

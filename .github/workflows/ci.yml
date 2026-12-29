@@ -336,3 +336,9 @@ jobs:
       - name: 校验契约声明的拒绝响应覆盖真实出口（401 / 413 / 429）
         working-directory: .
         run: python3 scripts/check_reject_coverage.py
+
+      # 写入口此前靠 `/api/console/**` 的 authenticated() 兜底：忘了写 matcher 就自动对所有登录用户开放，
+      # 10 个写端点今天正只靠它活着；另 12 个被宽 / 精确两条规则双重覆盖，语义全由声明顺序决定（ADR 0204）
+      - name: 校验控制台写入口各有显式门禁、兜底只承载读
+        working-directory: .
+        run: python3 scripts/check_console_write_guard.py

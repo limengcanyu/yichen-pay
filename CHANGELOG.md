@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M156 控制台写入口必须自己有一条门禁、兜底只承载读（ADR 0204）：`ConsoleSecurityConfig` 末尾原来是一条
+  `/api/console/**` → `authenticated()` 的 catch-all，语义是「控制台下没被上文命中的路径，登录就能访问」。
+  对读接口这是正确默认值（商户范围由 `ConsoleSupport.tenantScope` 切片，ADR 0196 成对检查），对**写接口**是最坏
+  默认值：新增写端点忘了写 matcher 就自动对**所有登录用户**开放、构建全绿。实测 47 个写端点（45 POST + 1 DELETE
+  + 1 PUT）里 10 个没有自己的门禁、只靠这条兜底（`auth/logout`、`payments/{orderNo}/recover`、套餐四件、结算确认 +
+  单份出单 + 单批快照、`webhook/deliveries/{id}/retry`），它们恰好都该对商户开放所以没人抱怨；另 12 个被「精确
+  `authenticated`」与宽 `/api/console/billing/**` 的 `hasRole` 双重覆盖，语义完全由声明顺序决定（宽规则上移一行，
+  这 10 个商户自助动作立刻变 403 而所有脚本仍绿）。修法：兜底拆成 `requestMatchers(HttpMethod.GET, "/api/console/**")
+  .authenticated()` + `HEAD` 同档 + `requestMatchers("/api/console/**").denyAll()`，失败方向从「静默开放」翻成 403；
+  10 个写端点补显式 matcher 并注释为何对商户开放；新增第 47 个脚本 `check_console_write_guard.py` 六段（显式门禁、
+  公开写端点恰好一条、兜底结构、写 matcher 必活、**精确度优先**、自证计数），解析器 import 复用
+  `check_console_tenant_scope` 的四个函数；`check_console_tenant_scope.py` 的 R3 把 `HEAD` 视同 `GET`；
+  新增 `ConsoleWriteGuardIntegrationTest` 三例（PATCH / DELETE 只读路径得到 403 而非 405、读接口仍登录可见、
+  商户仍可建本商户套餐 201）。
 - M155 契约声明的拒绝响应必须覆盖真实出口（ADR 0203）：ADR 0191 的 R6 只要求「声明了 `ApiKeyAuth` 的操作」
   声明 429 / 413，但 `RequestBodyLimitFilter` 对所有路径生效（`shouldNotFilter` 只判 `maxBytes <= 0`），
   `ConsoleLoginAttemptLimiter` 覆盖的登录端点又不在 `ApiPaths.PROTECTED` 里。实测缺口：带请求体的 38 个操作里

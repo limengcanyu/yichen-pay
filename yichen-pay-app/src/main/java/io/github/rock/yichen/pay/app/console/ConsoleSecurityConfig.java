@@ -188,8 +188,40 @@ public class ConsoleSecurityConfig {
                         // 修复必然要平台介入，因此不要把它补进上面的商户只读组
                         .requestMatchers("/api/console/billing/**")
                         .hasRole("PLATFORM_ADMIN")
-                        .requestMatchers("/api/console/**")
+                        // 下面这组写入口此前只靠末尾 `/api/console/**` 的 authenticated() 兜着：商户能用，
+                        // 但配置里看不出有人审核过，新增写入口也会同样静默开放（ADR 0204）
+                        .requestMatchers(HttpMethod.POST, "/api/console/auth/logout")
                         .authenticated()
+                        // 回查只读渠道、绝不再扣一次，与 charge-attempts/*/recover 同档（ADR 0116）
+                        .requestMatchers(HttpMethod.POST, "/api/console/payments/*/recover")
+                        .authenticated()
+                        // 套餐归商户：建、归档、追加价目、把存量订阅迁到新价目都由商户自助，越权由用例层 404
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/console/plans",
+                                "/api/console/plans/*/archive",
+                                "/api/console/plans/*/prices",
+                                "/api/console/plans/*/price-migrations")
+                        .authenticated()
+                        // 确认只是「这批数我认了」，单份出单与单批快照是商户自助动作；
+                        // 批量出单、出账、作废仍在上面的 PLATFORM_ADMIN 组（ADR 0092 / 0093 / 0101）
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/console/settlements/*/confirm",
+                                "/api/console/settlements/*/statements",
+                                "/api/console/settlements/monthly/statements")
+                        .authenticated()
+                        // 重试死信投递：管理员可重试全部，商户用户仅本商户（越权 404，ADR 0019）
+                        .requestMatchers(HttpMethod.POST, "/api/console/webhook/deliveries/*/retry")
+                        .authenticated()
+                        // 兜底只管读：控制台下所有 GET / HEAD 放给登录用户（商户按租户切片，ADR 0196），
+                        // 写方法必须自己有一条门禁；没声明的写方法一律 403，而不是静默对所有人开放（ADR 0204）
+                        .requestMatchers(HttpMethod.GET, "/api/console/**")
+                        .authenticated()
+                        .requestMatchers(HttpMethod.HEAD, "/api/console/**")
+                        .authenticated()
+                        .requestMatchers("/api/console/**")
+                        .denyAll()
                         .anyRequest()
                         .permitAll())
                 .formLogin(AbstractHttpConfigurer::disable)
