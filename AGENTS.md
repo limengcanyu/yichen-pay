@@ -203,6 +203,7 @@
 | M165 | 告警/面板/告警测试/指标字典里写死的 PromQL label 取值必须能溯源到代码取值域（ADR 0154 只守 label 名不守值；PromQL 对不存在的取值返回空集不报错，`alerts_test.yml` 喂的是手写同一套值是最大盲点；实测漂移：指标字典漏列 `yichen_payments_total{result="closed"}`；新增 `check_metric_label_values.py` 按 (指标, label) 溯源 + 四组穷举域双向 + 十三段反验） | ✅ 已完成（M165 ADR 0213） |
 | M166 | 运维文档的指标字典必须覆盖全部注册指标、类型与注册点一致、不残留旧行（引用侧有守卫但字典本身是否完整没人看：漏列 9 个实证——`past_due_*` 5 个、`late_callbacks`、两个告警启用门 `*_enabled`、`scheduled_enabled`；类型写反、残留旧行同样静默；新增 `check_metrics_dictionary.py` R1 覆盖 / R2 类型 / R3 反方向 / R4 `_total` 后缀 + 九段反验） | ✅ 已完成（M166 ADR 0214） |
 | M167 | Grafana 面板里手写的数字、图例与引用必须对得上单一来源（标题「应装 14」↔ `@Scheduled` 方法数、标题增量窗口 ↔ 查询窗口含记录规则、数字阈值与配色 ↔ 关联告警/`vector(N)`/边界 N+1、`legendFormat {{label}}` ↔ 查询可用标签、文档与告警的面板名引用 ↔ 唯一标题、文档阈值上色句 ↔ 面板阈值、panel id/title/refId 唯一与 gridPos 不重叠、expr 与 datasource.uid 非空；新增 `check_dashboard_facts.py` 七段 R1–R7 + 十四段反验，首跑零漂移） | ✅ 已完成（M167 ADR 0215） |
+| M168 | 运维文档与告警测试注释里写死的数量必须对得上单一来源（`docs/operations.md` 的「N 个 `@Scheduled` 方法（M 个类）」「N 个 task 名」「默认在跑 N / 关掉 M / 早退 K」「cron 注解与 `fixedDelayString` 任务数」「N 个定时配置键全部列在这里」、`alerts_test.yml` 头的「覆盖 N 条告警」「每条至少 M 个断言」；首跑抓到 3 处既有漂移：文档 13 条短 for 规则实际 15、测试头覆盖 14 实际 15、两条告警只有「会触发」没有「不触发」断言；新增 `check_ops_doc_counts.py` 八段 R1–R8 + 补两条反方向断言 + 十七段反验） | ✅ 已完成（M168 ADR 0216） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1270,6 +1271,26 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M168 运维文档与告警测试注释里写死的数量必须对得上单一来源（ADR 0216）：`docs/operations.md` 与
+  `alerts_test.yml` 文件头里有一批手抄的「现在有多少」——方法数 / 类数 / task 数 / 默认三态 / cron 与
+  fixedDelay 注解数 / 定时配置键数 / 覆盖告警数 / 每条断言数，源码与规则一改不会跟着变、没有构建会失败。
+  首跑抓到 3 处既有漂移：(1) 文档写「`alerts_test.yml`（13 条短 for 规则）」实际 15 条；(2) 文件头写
+  「覆盖全部 14 条告警」实际 15 条（`alerts.yml` 共 16 条，第 16 条 `for: 26h` 的巡检盲区规则在
+  `alerts_test_long_for.yml`）；(3) 文件头写「每条至少两个断言：条件未满足时不触发、满足且经过 for 之后
+  触发」，而 `YichenChannelErrors` 与 `YichenLockTimeouts` 各只有一条「触发」断言、没有任何「不触发」断言。
+  修法：新增第 59 个脚本 `check_ops_doc_counts.py`（R1 方法数与类数 == 去注释后 `@Scheduled` 注解与文件数；
+  R2 task 字面量数 == `jobMetrics.failed("…")` 不同 task 数且 == 方法数；R3 默认三态四数 == 复用 ADR 0210
+  `expected_state()`/`file_facts()` 的推导「跑 4 / 不装配 8 / 早退 2」；R4 cron 与 fixedDelay 注解数各自
+  对上且和 == 方法数；R5 定时配置键句 == 紧随清单表行数、行键不重复且在 yml 有定义、`@Scheduled` 引用的
+  键全部在表里；R6 短 for 规则数 == 该文件不同 `alertname` 数、两测试文件并集 == `alerts.yml` 告警集；
+  R7 头里「覆盖 N 条」「每条至少 M 个断言」== 实际，且每条同时有不触发 `exp_alerts: []` 与触发断言；
+  R8 自证下限 + 七个数字句式各命中恰好一次，0/2 次都判红）。同轮修法：文档 13→15；文件头改「覆盖 15 条
+  告警（第 16 条在 `alerts_test_long_for.yml`）」「每条至少 2 个断言」；给 `YichenChannelErrors`（每分钟+1、
+  10 分钟增量 10、规则 `> 10`）与 `YichenLockTimeouts`（单 zone 每分钟+1、增量 10、阈值 `vector(20)`）各补
+  一条 `exp_alerts: []` 断言，`promtool test rules` 实跑通过。十七段反向验证全红（方法 14→15、类 9→8、
+  task 14→13、在跑 4→3、关掉 8→7、早退 2→1、cron 10→9、fixedDelay 4→3、配置键 20→19、短 for 15→13、
+  覆盖 15→14、断言 2→3、删不触发断言、改告警名并集对不上、源码加 `@Scheduled`、句式改成中文数字命中 0 次、
+  测试无 alertname exit 2）+ 基线绿 + 复位后绿（14 方法 / 9 类 / 14 task / 16 告警 / 15 条短 for / 20 键）。
 - M167 Grafana 面板里手写的数字、图例与引用必须对得上单一来源（ADR 0215）：面板 JSON 里除了查询
   expr，还有一层手写的第二事实——标题「应装 14」不跟着 `@Scheduled` 方法数走、标题「10 分钟增量」与
   查询窗口 / 记录规则不一致、阈值记录规则 `vector(20)` 改了面板红虚线还停在 20 或颜色反了（ADR 0139

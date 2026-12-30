@@ -7,6 +7,23 @@
 
 ### 新增
 
+- M168 运维文档与告警测试注释里写死的数量必须对得上单一来源（ADR 0216）：`docs/operations.md` 与
+  `alerts_test.yml` 文件头里写着一批手抄的「现在有多少」——方法数 / 类数 / task 数 / 默认三态 / cron 与
+  fixedDelay 注解数 / 定时配置键数 / 覆盖告警数 / 每条断言数；源码与规则一改不会跟着变、没有构建会失败。
+  首跑实测 3 处既有漂移：文档写「`alerts_test.yml`（13 条短 for 规则）」实际 15 条（`alerts.yml` 共 16 条、
+  第 16 条 `for: 26h` 的巡检盲区规则在 `alerts_test_long_for.yml`）；文件头写「覆盖全部 14 条告警」实际 15
+  条；文件头写「每条至少两个断言：条件未满足时不触发、满足且经过 for 之后触发」，而 `YichenChannelErrors`
+  与 `YichenLockTimeouts` 各只有一条「触发」断言、没有「不触发」断言。第 59 个脚本 `check_ops_doc_counts.py`
+  八段——R1 方法数与类数 == 去注释后 `@Scheduled` 注解与文件数；R2 task 字面量数 == `jobMetrics.failed("…")`
+  不同 task 数且 == 方法数；R3 默认三态四数 == 复用 ADR 0210 `expected_state()` 推导的「跑 4 / 不装配 8 /
+  早退 2」；R4 cron 与 fixedDelay 注解数各自对上且和 == 方法数；R5 定时配置键句 == 紧随清单表行数、行键不
+  重复、在 yml 有定义、`@Scheduled` 引用的键全部在表里；R6 短 for 规则数 == 该文件不同 `alertname` 数、两测
+  试文件并集 == `alerts.yml` 告警集；R7 文件头「覆盖 N 条」「每条至少 M 个断言」== 实际，且每条告警同时有
+  `exp_alerts: []` 与触发断言；R8 自证下限 + 七个数字句式各命中恰好一次（0/2 次都判红）；接进 CI 的 docs
+  job（紧随 `check_dashboard_facts.py`）。同轮修法：文档 13→15；文件头改「覆盖 15 条告警（第 16 条在
+  `alerts_test_long_for.yml`）」「每条至少 2 个断言」；两条告警各补一条 `exp_alerts: []` 断言，`promtool test
+  rules` 实跑通过。十七段反向验证全红 + 基线绿 + 复位后绿（14 方法 / 9 类 / 14 task / 16 告警 / 15 条短 for /
+  20 个定时键）。
 - M167 Grafana 面板里手写的数字、图例与引用必须对得上单一来源（ADR 0215）：面板 JSON 里除了查询表达式，
   还有一层手写的第二事实——标题「应装 14」不跟着 `@Scheduled` 方法数走、标题「10 分钟/1 小时增量」与
   查询窗口 / 记录规则不一致、阈值记录规则 `vector(20)` 改了面板红虚线还停在 20 或颜色反了、`legendFormat`

@@ -834,6 +834,35 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M168 运维文档与告警测试注释里写死的数量必须对得上单一来源
+  - [x] 现状：`docs/operations.md` 与 `alerts_test.yml` 文件头里写着一批手抄的「现在有多少」——方法数 /
+    类数 / task 数 / 默认三态 / cron 与 fixedDelay 注解数 / 定时配置键数 / 覆盖告警数 / 每条断言数。源码与
+    规则一改它们不会跟着变，也没有任何构建会失败：新增一条告警测试照写、头里仍写旧条数；某条告警只写
+    「会触发」没写「不触发」、头里却写「每条至少两个断言」；加一个 `@Scheduled` 方法文档仍写「14 个方法
+    （9 个类）」；定时配置键表加了一行句子里仍是「20 个」
+  - [x] 实测漂移 3 处：文档写「`alerts_test.yml`（13 条短 for 规则）」实际 15 条（`alerts.yml` 共 16 条，
+    另 1 条 `for: 26h` 的巡检盲区规则在 `alerts_test_long_for.yml`）；文件头写「覆盖全部 14 条告警」实际
+    15 条；文件头写「每条至少两个断言：条件未满足时不触发、满足且经过 for 之后触发」，而
+    `YichenChannelErrors` 与 `YichenLockTimeouts` 各只有一条「触发」断言、没有「不触发」断言（只写会响
+    挡不住永远响：阈值或 `for` 写错仍全绿）
+  - [x] 修法：第 59 个脚本 `check_ops_doc_counts.py` 八段——R1 方法数与类数 == 去注释后 `@Scheduled`
+    注解数与文件数；R2 task 字面量数与「方法体里的字面量」数 == `jobMetrics.failed("…")` 不同 task 数
+    与 `@Scheduled` 方法数；R3 默认三态（在跑 / 总数 / 被 `@ConditionalOnProperty` 关掉 / 首句 `return`
+    早退）== 复用 ADR 0210 `expected_state()` 推导的「跑 4 / 不装配 8 / 早退 2」；R4 cron 注解数与
+    fixedDelay 任务数各自对上且和 == 方法数；R5 定时配置键句 == 紧随清单表行数、行键不重复、都在 yml 有
+    定义、`@Scheduled` 引用的键全部在表里；R6 短 for 规则数 == 该文件不同 `alertname` 数、两测试文件并集
+    == `alerts.yml` 告警集；R7 文件头「覆盖 N 条」「每条至少 M 个断言」== 实际且在每条告警上成立，同一
+    条告警必须同时有「不触发」（`exp_alerts: []`）与「触发」断言；R8 自证下限 + 七个数字句式各命中恰好
+    一次（0 次措辞被改、2 次复制了一份）；接进 CI 的 docs job 紧随 `check_dashboard_facts.py`
+  - [x] 同轮修法：文档 13→15；文件头改「覆盖 15 条告警（第 16 条 `for: 26h` 的巡检盲区规则在
+    `alerts_test_long_for.yml`）」「每条至少 2 个断言：条件未满足时不触发、满足后触发（有 for 的经过 for
+    之后触发）」；给 `YichenChannelErrors`（每分钟 +1、10 分钟增量 10、规则 `> 10`）与 `YichenLockTimeouts`
+    （单个 zone 每分钟 +1、增量 10、阈值 `vector(20)`）各补一条 `exp_alerts: []` 断言，`promtool test rules`
+    实跑通过
+  - [x] 十七段反向验证全红（方法 14→15、类 9→8、task 14→13、在跑 4→3、关掉 8→7、早退 2→1、cron 10→9、
+    fixedDelay 4→3、配置键 20→19、短 for 15→13、覆盖 15→14、断言 2→3、删不触发断言、`alerts.yml` 改一条
+    告警名、源码加 `@Scheduled`、句式改成中文数字命中 0 次、测试文件无 `alertname` exit 2）+ 基线绿 +
+    复位后绿（14 方法 / 9 类 / 14 task / 16 告警 / 15 条短 for / 20 个定时键）
 - [x] M167 Grafana 面板里手写的数字、图例与引用必须对得上单一来源
   - [x] 现状：ADR 0141 / 0154 / 0213 守的都是查询 expr 里的指标名 / label 名 / label 取值，面板 JSON
     里还有一层手写的第二事实无人看——标题「应装 14」不跟着 `@Scheduled` 方法数走、标题「10 分钟增量」

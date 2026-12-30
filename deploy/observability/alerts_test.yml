@@ -2,7 +2,8 @@
 #
 # `promtool check rules` 只校验语法：窗口写成 [5m]、阈值少一个 0、for 从 5m 变成 0m 都能通过。
 # 这个文件按 promtool 的规则测试格式描述「喂什么序列、应当得到什么」，由 `promtool test rules` 执行。
-# 覆盖全部 14 条告警，每条至少两个断言：条件未满足时不触发、满足且经过 for 之后触发。
+# 覆盖 15 条告警（第 16 条 `for: 26h` 的巡检盲区规则在 `alerts_test_long_for.yml`），
+# 每条至少 2 个断言：条件未满足时不触发、满足后触发（有 for 的经过 for 之后触发）。
 #
 # 运行（镜像与本地 compose、CI 同版本）：
 #   docker run --rm -v "$PWD/deploy/observability:/rules:ro" \
@@ -182,6 +183,16 @@ tests:
           description: 控制台对账页确认差异类型；补录流水后重跑批次，或按工单结论关闭。
 
   # ══ increase 类：窗口与阈值两个方向都要对
+  # 先证「没超过阈值就不响」：同样每分钟累加，10 分钟只到 10 次（规则是 > 10）
+  - interval: 1m
+    input_series:
+    - series: yichen_channel_errors_total{provider="fake"}
+      values: 0+1x60
+    alert_rule_test:
+    - eval_time: 20m
+      alertname: YichenChannelErrors
+      exp_alerts: []
+
   - interval: 1m
     input_series:
     - series: yichen_channel_errors_total{provider="stripe"}
@@ -232,6 +243,16 @@ tests:
         exp_annotations:
           summary: 5 分钟内按商户配额拒绝超过 50 次
           description: 确认是否某商户流量突增，或配额配置过低；平台全局密钥不受该限制。
+
+  # 先证「没超过阈值就不响」：单个 zone 每分钟 +1，10 分钟增量 10，低于阈值记录规则 vector(20)
+  - interval: 1m
+    input_series:
+    - series: yichen_lock_timeouts_total{zone="api"}
+      values: 0+1x60
+    alert_rule_test:
+    - eval_time: 20m
+      alertname: YichenLockTimeouts
+      exp_alerts: []
 
   - interval: 1m
     input_series:

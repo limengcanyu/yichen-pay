@@ -564,7 +564,7 @@ Gauge 会停在上一轮的值——不带这个条件就是一条永不熄灭�
 面板上色的 20 仍写在面板 JSON 的 `fieldConfig.thresholds` 里（Grafana 阈值不能引用查询结果），
 它只决定曲线颜色，不决定是否告警。
 
-规则本身有语义测试：`alerts_test.yml`（13 条短 for 规则）与 `alerts_test_long_for.yml`
+规则本身有语义测试：`alerts_test.yml`（15 条短 for 规则）与 `alerts_test_long_for.yml`
 （`for: 26h` 的巡检盲区规则，按小时评估）由 `promtool test rules` 执行。
 `promtool check rules` 只校语法、拦不住窗口与阈值写错。本地跑法与 CI 一致：
 
@@ -834,6 +834,36 @@ python3 scripts/check_dashboard_facts.py
 
 排障：改了阈值记录规则 `yichen:lock_timeouts:threshold`（ADR 0139）或加了定时任务后先跑本脚本，
 再跑 `promtool check/test`；它红时按报错里的面板标题定位到 `yichen-pay-overview.json` 对应块。
+
+### 文档与告警测试注释里写死的数量对得上单一来源（ADR 0216）
+
+第 59 个脚本 `check_ops_doc_counts.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_ops_doc_counts.py
+```
+
+本页与 `alerts_test.yml` 文件头里写着不少「现在有多少」：几个 `@Scheduled` 方法、几个类、几个 task、
+默认几个真的在跑、几个 cron 带 zone、几个定时配置键、测试文件覆盖几条告警、每条至少几个断言。
+它们是手抄的第二事实，源码与规则一改不会跟着变，也没有任何构建会失败：
+
+| 判定 | 文档/注释里的手写数字（句式见下文脚本判定） | 单一来源 |
+|---|---|---|
+| R1 | 方法数句与括号里的类数 | 去注释后的 `@Scheduled` 注解数与含它的文件数 |
+| R2 | task 名个数与「方法体里的字面量」个数 | `jobMetrics.failed("…")` 的不同 task 名数与 `@Scheduled` 方法数 |
+| R3 | 默认在跑 / 总数 / 被 `@ConditionalOnProperty` 关掉 / 首句 `return` 早退 四个数 | 代码形态 + yml 默认值推导的三态（复用 ADR 0210 的 `expected_state`） |
+| R4 | cron 型注解个数与 `fixedDelayString` 任务个数 | `@Scheduled` 注解块的属性形态，两者之和等于方法数 |
+| R5 | 定时配置键清单的条目数（「全部列在这里」句） | 紧随其后的清单表行数；行键不重复、都在 `application.yml` 有定义、`@Scheduled` 引用的键全在表里 |
+| R6 | `alerts_test.yml` 后的「短 for 规则」条数 | 该文件里出现过的不同 `alertname` 数；两个测试文件的 alertname 并集 == `alerts.yml` 的告警条数 |
+| R7 | 文件头的覆盖告警数与「每条至少几个断言」 | 文件里断言的告警数；每条告警断言数不少于头部承诺，且「不触发」（`exp_alerts: []`）与「触发」两类断言齐全 |
+
+最后一段是自证下限（ADR 0165）：`@Scheduled` 方法 ≥ 12、告警 ≥ 10、短 for 规则 ≥ 10、
+定时配置键表 ≥ 15 行、带断言的告警 ≥ 10；七个数字句式各须命中恰好一次（0 次＝措辞被改、2 次＝
+复制了一份，守卫失去锚点直接判红）。源码 / 告警解析不到下限退出码 2，业务不一致退出码 1。
+
+排障：加了一个 `@Scheduled` 方法、改了一条告警或给配置表加了一行后先跑本脚本，按报错里的
+句子定位到 `docs/operations.md` 的对应块或 `alerts_test.yml` 的文件头；R7 报「缺一类断言」时
+要补的是该告警的**反方向**断言（没超过阈值时不响），而不是改小头里的数字。
 
 ### 发布坐标必须一致（ADR 0149）
 
@@ -1400,7 +1430,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 58 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 59 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1911,8 +1941,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：58 个脚本，`docs` job 21 个 + `console` job 37 个；引入 ADR 点名 58/58；序号 25–58 连续、
-最大 58 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：59 个脚本，`docs` job 22 个 + `console` job 37 个；引入 ADR 点名 59/59；序号 25–59 连续、
+最大 59 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
