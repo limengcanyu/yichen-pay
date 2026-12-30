@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M174 API 文档里的限流、请求体与区间 / 分页上限必须与配置和代码常量一致（ADR 0222）：`docs/api.md`
+  里的「默认每来源 IP 120 次/分钟」「请求体默认最大 1 MiB」「`YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE`
+  （默认 0 关闭）」、趋势「默认近 7 天 / 上限 92 天」（支付与对账两处）、退款明细「最多 200 条」、
+  重跑历史「`limit` 默认 20、上限 200」、价目迁移「版本倒序，`limit` 默认 20」，与 `application.yml`
+  默认值、`ConsoleSupport` / `ConsoleQueryRepository` 常量、控制器 `@RequestParam(defaultValue)` 与
+  `requireRange` 上限是两份独立事实；配置或代码改大改小，文档原地不动，任何构建都不会失败。首跑核对
+  8 组 / 11 个数字全部一致（零既有漂移）。第 65 个脚本 `check_api_doc_limits.py` 八段——R1 限流默认、
+  R2 请求体默认（按字节支持 B / KiB / MiB 换算）、R3 商户配额默认、R4 支付趋势区间、R5 对账趋势区间、
+  R6 退款明细上限、R7 重跑历史分页、R8 价目迁移历史分页；八个文案锚点各恰好命中 1 次、自证下限锚点
+  ≥ 8 / 数字 ≥ 10；yml 键、Java 常量或控制器方法解析不到或命中多处 exit 2，数字不一致或锚点数量不对
+  exit 1；接进 CI 的 docs job 紧随 `check_alert_annotation_facts.py`。十八段反向验证（V1–V3、V5–V18
+  红或 exit 2，V4 1 MiB→1024 KiB 正对照绿）+ 基线绿 + 复位后绿。
 - M173 告警注解里的阈值、窗口与持续时间必须与规则一致（ADR 0221）：`deploy/observability/alerts.yml`
   每条告警的 `annotations.summary` / `description` 是值班第一眼看到的话，写着阈值、聚合窗口与持续时间
   （如「超过 15 分钟」「10 分钟内…10 次」「连续 26 小时」「默认超时 60 秒的 5 倍」），与规则文件 /

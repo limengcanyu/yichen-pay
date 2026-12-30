@@ -995,6 +995,34 @@ python3 scripts/check_alert_annotation_facts.py
 description 连续时长 ≥ 1、默认超时倍数 ≥ 1；规则或配置解析退化退出码 2，业务不一致退出码 1。
 首跑零既有漂移（16 条告警 / 8 条数字 summary / 12 处断言）。
 
+### API 文档限额数字对得上配置与代码常量（ADR 0222）
+
+第 65 个脚本 `check_api_doc_limits.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_api_doc_limits.py
+```
+
+`docs/api.md` 里的限流次数、请求体上限、商户配额默认值、趋势区间、退款明细与分页默认 / 上限，
+与 `application.yml` 默认值、`ConsoleSupport` / `ConsoleQueryRepository` 常量、控制器
+`@RequestParam(defaultValue = ...)` 与 `requireRange(...)` 是两份独立事实。配置或代码改大改小，
+文档原地不动，任何构建都不会失败。
+
+| 判定 | 来源 | 文档必须一致的对象 |
+|---|---|---|
+| R1 限流默认 | `yichen.rate-limit.requests-per-minute` 的 yml 默认值 | 「默认每来源 IP N 次/分钟」 |
+| R2 请求体默认 | `yichen.max-request-body-bytes` 的 yml 默认值 | 「请求体默认最大 X B/KiB/MiB」（按字节换算） |
+| R3 商户配额默认 | `yichen.rate-limit.merchant-requests-per-minute` 的 yml 默认值 | 「`YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE`（默认 N 关闭）」 |
+| R4 支付趋势区间 | `ConsoleSupport.DEFAULT_TREND_DAYS` / `MAX_TREND_DAYS` | 「默认近 N 天」「上限 M 天」 |
+| R5 对账趋势区间 | 同一对常量 | 「空日补 0、默认 N 天、上限 M 天」 |
+| R6 退款明细上限 | `ConsoleQueryRepository.REFUND_DETAIL_LIMIT` | 「按创建时间倒序，最多 N 条」 |
+| R7 重跑历史分页 | `ConsoleReconciliationController.listRerunLogs` 注解默认值与 `requireRange` 上限 | 「rerun-logs?...（`limit` 默认 N、上限 M）」 |
+| R8 价目迁移历史分页 | `ConsolePlanController.listMigrations` 注解默认值 | 表格行「版本倒序，`limit` 默认 N」 |
+
+自证下限（ADR 0165）：文案锚点 ≥ 8（每个恰好命中 1 次）、数字断言 ≥ 10；yml 键 / Java 常量 /
+控制器方法解析不到或命中多处退出码 2，数字不一致、锚点 0 次或 2 次退出码 1。首跑零既有漂移
+（8 组 / 11 个数字）。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1560,7 +1588,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 64 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 65 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2071,8 +2099,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：64 个脚本，`docs` job 28 个 + `console` job 36 个；引入 ADR 点名 64/64；序号 26–64 连续、
-最大 64 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：65 个脚本，`docs` job 29 个 + `console` job 36 个；引入 ADR 点名 65/65；序号 26–65 连续、
+最大 65 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

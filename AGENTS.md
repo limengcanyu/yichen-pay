@@ -209,6 +209,7 @@
 | M171 | 文档声明的基础工具链版本必须与仓库真实配置一致（`./mvnw` 固定 Maven / 根 pom `java.version` ↔ Dockerfile 两阶段基镜像 ↔ CI `java-version` / 文档 JDK、JRE / 插件 `nodeVersion` ↔ CI `node-version`；首跑抓到三份文档仍写 Maven Wrapper 固定 3.9.9，实际已升到 3.10.3；新增 `check_toolchain_versions.py` 四段 R1–R4 + 十八段反验） | ✅ 已完成（M171 ADR 0219） |
 | M172 | README 的模块依赖表必须与 Maven 模块实际依赖一致（根 pom `<modules>` ↔ README「## 模块」表 / 各模块 pom 非 test 内依赖 ↔ 表「依赖」列；首跑抓到 `yichen-pay-app` 漏写 ledger 与 adapter-stripe 两条直接依赖；新增 `check_module_dependencies.py` 四段 R1–R4 + 十五段反验） | ✅ 已完成（M172 ADR 0220） |
 | M173 | 告警注解里的阈值、窗口与持续时间必须与规则一致（summary 数字 ↔ 规则窗口 / `for` / 业务阈值含 `vector(N)`；description「连续 X 时长」↔ `for`、「默认超时 A 秒的 B 倍」↔ 退款超时默认值 × 倍数 = 规则阈值；首跑零漂移 16 条告警；新增 `check_alert_annotation_facts.py` 四段 R1–R4 + 十七段反验） | ✅ 已完成（M173 ADR 0221） |
+| M174 | API 文档里的限流、请求体与区间 / 分页上限必须与配置和代码常量一致（限流默认 120/分钟、请求体 1 MiB、商户配额默认 0、趋势 7/92 天两处、退款明细 200、重跑 20/200、价目迁移 20；首跑零漂移 8 组 / 11 个数字；新增 `check_api_doc_limits.py` 八段 R1–R8 + 十八段反验） | ✅ 已完成（M174 ADR 0222） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1298,6 +1299,22 @@ M8-M19 摘要：
   V12 等价时长 `15 分钟`→`900 秒` 正对照绿，V13–V17 缺 summary / 缺 description 红、缺配置 / 非
   `vector(N)` / 缺 expr / 数字低于下限 exit 2）+ 基线绿 + 复位后绿（16 条告警 / 16 条双注解 / 8 条数字
   summary / 12 处断言 / description 专项 1+1）。
+- M174 API 文档里的限流、请求体与区间 / 分页上限必须与配置和代码常量一致（ADR 0222）：
+  `docs/api.md`「限流与请求体」及趋势 / 退款详情 / 重跑历史 / 价目迁移几段写着「默认每来源 IP
+  120 次/分钟」「请求体默认最大 1 MiB」「`YICHEN_RATE_LIMIT_MERCHANT_REQUESTS_PER_MINUTE`（默认 0
+  关闭）」「默认近 7 天」「上限 92 天」（支付与对账两处）「最多 200 条」「`limit` 默认 20、上限
+  200」「版本倒序，`limit` 默认 20」，与 `application.yml` 默认值、`ConsoleSupport` /
+  `ConsoleQueryRepository` 常量、控制器注解与 `requireRange` 上限是两份独立事实；只改配置或只改代码
+  文档不会跟着变，任何构建都不会失败。首跑核对 8 组 / 11 个数字全部一致（零既有漂移）。修法：新增
+  第 65 个脚本 `check_api_doc_limits.py` 八段——R1 限流默认、R2 请求体默认（按字节支持 B / KiB /
+  MiB 换算）、R3 商户配额默认、R4 支付趋势区间、R5 对账趋势区间、R6 退款明细上限、R7 重跑历史分页、
+  R8 价目迁移历史分页；八个文案锚点各恰好命中 1 次、自证下限锚点 ≥ 8、数字 ≥ 10；yml / Java 常量 /
+  控制器方法解析不到或命中多处 exit 2，数字不一致或锚点数量不对 exit 1。取舍：只识别明确指向配置 /
+  常量的八个句式，不扫 `docs/api.md` 全文所有数字；控制器按完整方法签名 + 固定窗口截取（短签名会
+  命中调用处）。已知限制：未纳入人工结案备注 0–512、批量工单 1..200、账本巡检默认 200 / 上限 1000
+  等其余限额，也不校验 `docs/api.md` 末尾复述的 `check_console_api_paths.py` `[OK]` 输出。
+  十八段反向验证（V1–V3、V5–V18 红或 exit 2，V4 1 MiB→1024 KiB 正对照绿）+ 基线绿 + 复位后绿
+  （8 组 / 11 个数字）。
 - M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表的
   「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的 `<modules>`、各模块 `pom.xml`
   的内依赖是两份独立事实，依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码分层不读
