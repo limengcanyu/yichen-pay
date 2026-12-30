@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M165 告警 / 面板 / 告警测试 / 指标字典里写死的 label 取值必须能溯源到代码取值域（ADR 0213）：ADR 0154 守住了
+  label 名（`{state="DEAD"}` 当场红），label 值没人看——PromQL 对不存在的取值只返回空集不报错：`alerts.yml` 的
+  `yichen_outbox_events{status="DEAD"} > 50` 在状态改名后永不响、面板 `yichen_payments_total{result="succeeded"}`
+  改名后永远空白；`alerts_test.yml` 喂的是手写的同一套值，规则与测试一起写错时语义测试反而把错误钉死；指标字典
+  写出来的取值也没人核对。实测 1 处漂移：`PayMetrics` 的 `counter(registry, "closed")` 在指标字典漏列，已补一行
+  `yichen_payments_total{result="closed"}`。第 56 个脚本 `check_metric_label_values.py` 按 (指标, label) 找代码
+  取值域（`result` ← `PayMetrics` 的 `counter/refundCounter(registry, "…")` 实参、Outbox `status` ←
+  `OUTBOX_STATUSES`、工单 `status` ← `ReconTicketStatus`、`zone`/`target` ← `LockScope` 字段且成对写时校验是
+  一组合法组合、`provider` ← 各 `provider()` 返回字面量、`task` ← `jobMetrics.failed("…")`、`job` ←
+  `prometheus.yml` 的 `job_name`），扫 `alerts.yml` / 两个告警测试 / 面板 expr 与 `docs/operations.md` 指标字典
+  （`label="v1|v2"` 按 `|` 拆值）；四组穷举域（支付/退款 `result`、Outbox/工单 `status`）双向一致，其余只查
+  文档值不越界；未登记取值域直接红；`exp_labels` 不重复查（promtool 强一致于 `input_series`）；三项自证下限 +
+  域解析为空即退出码 2（ADR 0165）。接进 CI 的 `docs` job（紧挨 `check_metric_labels.py`）。十三段反向验证全红
+  （9 段越界/漏列、1 段未登记域、1 段域解析为空、2 段解析退化到退出码 2）。
 - M164 README 的示例必须与 quickstart 同源并命中契约（ADR 0212）：ADR 0211 把 `docs/quickstart.md` 的示例钉到契约与
   yml 上并明写「README 暂不纳入」，而 README 才是 GitHub 第一页，它上面四个事实没人核对：演示流程代码块是
   quickstart「演示请求」块的逐字复制第二份（**M163 只改了 quickstart 的 3 处 `<id>`，README 那 3 处没动**——实测两份

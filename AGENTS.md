@@ -200,6 +200,7 @@
 | M162 | 定时任务的启用矩阵必须可见（默认部署 14 个 `@Scheduled` 任务只有 4 个真跑：8 个 `@ConditionalOnProperty` 关掉连失败序列都没有、2 个 early return 恒 0，PromQL 对不存在的序列返回空集不报错；默认不跑的正是账本巡检、日终对账、订阅扣款、悬置回查） | ✅ 已完成（M162 ADR 0210） |
 | M163 | quickstart 的示例必须命中契约（`docs/quickstart.md` 手写四份第二事实：curl 的「方法 + 路径」、内联 body 字段、配置表 13 行默认值、示例端口，而现有守卫一个都不看它；实测唯一漂移是占位符写 `<id>` 3 处、契约是 `{orderNo}`；`mkdocs --strict` 只查链接与语法） | ✅ 已完成（M163 ADR 0211） |
 | M164 | README 的示例必须与 quickstart 同源并命中契约（README 演示流程块是 quickstart「演示请求」的逐字复制，M163 只修了 quickstart 的 3 处 `<id>`、README 那 3 处没动；README 另有自己的 `/api/payments/PO-xxx`、带路径 `localhost:8080` 8 处、24 个 `YICHEN_*`/`STRIPE_*` ENV 名；新增 `check_readme_examples.py` 五段 + 五项自证下限） | ✅ 已完成（M164 ADR 0212） |
+| M165 | 告警/面板/告警测试/指标字典里写死的 PromQL label 取值必须能溯源到代码取值域（ADR 0154 只守 label 名不守值；PromQL 对不存在的取值返回空集不报错，`alerts_test.yml` 喂的是手写同一套值是最大盲点；实测漂移：指标字典漏列 `yichen_payments_total{result="closed"}`；新增 `check_metric_label_values.py` 按 (指标, label) 溯源 + 四组穷举域双向 + 十三段反验） | ✅ 已完成（M165 ADR 0213） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1267,6 +1268,21 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M165 要写死的 label 取值必须能溯源到代码取值域（ADR 0213）：ADR 0154 只守住 label **名**（`{state="DEAD"}`
+  当场红），label **值**没人看——`alerts.yml` 的 `yichen_outbox_events{status="DEAD"} > 50` 在状态改名后永不响、
+  面板 `yichen_payments_total{result="succeeded"}` 改名后永远空白、`alerts_test.yml` 喂的是手写的同一套值
+  （规则与测试一起写错时语义测试反而把错误钉死）、`docs/operations.md` 指标字典写出来的取值也没人看。实测已有
+  一处漂移：`PayMetrics` 的 `counter(registry, "closed")` 在指标字典漏列（`created/succeeded/failed` 三行里没有
+  `closed`，照运维文档查「关单次数」查不到）。修法：第 56 个脚本 `check_metric_label_values.py`，每个等值 matcher
+  按 (指标, label) 找代码取值域——`result` ← `PayMetrics` 的 `counter/refundCounter(registry, "…")` 实参、
+  Outbox `status` ← `OUTBOX_STATUSES`、工单 `status` ← `ReconTicketStatus`、`zone`/`target` ← `LockScope` 字段
+  （成对写时还校验是一组合法组合）、`provider` ← 各 `provider()` 返回字面量、`task` ← `jobMetrics.failed("…")`、
+  `job` ← `prometheus.yml` 的 `job_name`；扫 `alerts.yml` / `alerts_test.yml` / `alerts_test_long_for.yml` /
+  面板 expr 与 `docs/operations.md` 指标字典（`label="v1|v2"` 按 `|` 拆值）；四组穷举域（支付/退款 `result`、
+  Outbox/工单 `status`）双向一致、其余只查文档值不越界；未登记取值域直接红（ADR 0178 思路）；`exp_labels` 不重复查
+  （promtool 强一致于 `input_series`）；三项自证下限 + 域解析为空即 exit 2（ADR 0165）。十三段反验全红（9 段
+  越界/漏列、1 段未登记域、1 段域解析为空、2 段解析退化 exit 2）+ 基线绿 + 复位后绿（观测配置 18 个等值 matcher
+  含 2 组 zone+target、指标字典 14 个取值、4 组穷举域双向一致）；已修指标字典补一行 `yichen_payments_total{result="closed"}`。
 - M164 README 的示例必须与 quickstart 同源并命中契约（ADR 0212）：ADR 0211 把 quickstart 钉上契约并明写
   「README 暂不纳入」，README 这一页的四个事实因此没人核对：演示流程块是 quickstart「演示请求」块的逐字复制
   （**M163 只改了 quickstart 的 3 处 `<id>`，README 那 3 处没动**，两份 15 行块只差这 3 行）、README 自己那条

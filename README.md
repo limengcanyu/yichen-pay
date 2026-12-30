@@ -834,6 +834,22 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M165 告警 / 面板 / 告警测试 / 指标字典里写死的 label 取值必须能溯源到代码取值域
+  - [x] 现状：ADR 0154 守住了 label 名（`{state="DEAD"}` 立刻红），label 值没人看——PromQL 对不存在的取值
+    同样只返回空集不报错：`alerts.yml` 的 `yichen_outbox_events{status="DEAD"} > 50` 在状态改名后永不响、
+    面板 `yichen_payments_total{result="succeeded"}` 改名后永远空白；`alerts_test.yml` 是最大盲点（喂的是手写
+    的同一套值，规则与测试一起写错时语义测试反而把错误钉死）；指标字典写出来的取值也没人核对
+  - [x] 实测漂移 1 处：`PayMetrics` 的 `counter(registry, "closed")` 在 `docs/operations.md` 指标字典漏列
+    （`created/succeeded/failed` 三行里没有 `closed`），本期补一行 `yichen_payments_total{result="closed"}`
+  - [x] 修法：第 56 个脚本 `check_metric_label_values.py`，每个等值 matcher 按 (指标, label) 找代码取值域——
+    `result` ← `PayMetrics` 的 `counter/refundCounter(registry, "…")` 实参、Outbox `status` ← `OUTBOX_STATUSES`、
+    工单 `status` ← `ReconTicketStatus`、`zone`/`target` ← `LockScope`（成对写时校验是一组合法组合）、
+    `provider` ← 各 `provider()` 返回字面量、`task` ← `jobMetrics.failed("…")`、`job` ← `prometheus.yml` 的
+    `job_name`；扫 `alerts.yml` / 两个告警测试 / 面板 expr 与指标字典（`label="v1|v2"` 按 `|` 拆值）；四组
+    穷举域（支付/退款 `result`、Outbox/工单 `status`）双向一致，其余只查文档值不越界；未登记取值域直接红；
+    `exp_labels` 不重复查（promtool 强一致于 `input_series`）；三项自证下限 + 域解析为空即 exit 2（ADR 0165）
+  - [x] 十三段反向验证全红（9 段取值越界/漏列、1 段未登记域、1 段域解析为空、2 段解析退化到退出码 2）
+    + 基线绿 + 复位后绿（观测配置 18 个等值 matcher 含 2 组 zone+target、指标字典 14 个取值、4 组穷举域双向一致）
 - [x] M164 README 的示例必须与 quickstart 同源并命中契约
   - [x] 现状：M163 把 `docs/quickstart.md` 的示例钉到契约与 yml 上，但明写了「README 暂不纳入」。README 才是
     GitHub 第一页，它上面四个事实没人核对：演示流程代码块是 quickstart「演示请求」的逐字复制第二份（**M163 只改了

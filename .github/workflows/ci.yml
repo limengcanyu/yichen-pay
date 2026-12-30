@@ -103,6 +103,9 @@ jobs:
       # 名字对了 label 也可能写错：PromQL 对不存在的 label 只返回空集，面板空白、告警不响（ADR 0154）
       - name: 校验告警与面板用的 label 名可溯源
         run: python3 scripts/check_metric_labels.py
+      # label 名对了取值还可能不在代码域里：PromQL 对不存在的取值只返回空集，告警测试喂的又是手写同一套值（ADR 0213）
+      - name: 校验写死的 label 取值可溯源到代码取值域
+        run: python3 scripts/check_metric_label_values.py
       # 状态域的取值必须来自枚举、建表 CHECK 或显式清单；扫文件的大写串当域会让域随噪音漂移（ADR 0176）
       - name: 校验后端状态取值与前端状态标签一致
         run: python3 scripts/check_status_labels.py
@@ -154,7 +157,7 @@ jobs:
       # README 的演示流程是 quickstart 的第二份拷贝，还另有自己的 curl / 端口 / ENV，两份漂了没人管（ADR 0212）
       - name: 校验 README 的示例与 quickstart 同源、命中契约
         run: python3 scripts/check_readme_examples.py
-      # 55 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # 56 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站
