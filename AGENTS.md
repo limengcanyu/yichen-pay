@@ -207,6 +207,7 @@
 | M169 | 运维文档里复述的校验脚本「当前输出 / 当前实测」必须与脚本实跑一致（六个句式：配置键 `[OK]` 整段 / compose 变量与 `${NAME}` 占位符 / 默认值比对行 / 配置键三方一致整段 / 控制台按钮状态六个数 / 脚本登记簿九个数；首跑抓到 4 处既有漂移：占位符 68→96、叶子 101→102、docs/console 分布 22/37→24/36、现役序号 25→26 起；新增 `check_ops_doc_outputs.py` 八段 R1–R8 + 十六段反验） | ✅ 已完成（M169 ADR 0217） |
 | M170 | 运维文档告警表的触发条件必须与 `alerts.yml` 一致（展开记录规则后的 `[N单位]` 窗口 / `for` 持续时长 / 业务阈值与 `vector(N)`；首跑抓到 6 行漏写持续时间，其中 `YichenOutboxPendingStuck` 同时漏 5 分钟窗口；新增 `check_alert_doc_facts.py` 五段 R1–R5 + 十九段反验） | ✅ 已完成（M170 ADR 0218） |
 | M171 | 文档声明的基础工具链版本必须与仓库真实配置一致（`./mvnw` 固定 Maven / 根 pom `java.version` ↔ Dockerfile 两阶段基镜像 ↔ CI `java-version` / 文档 JDK、JRE / 插件 `nodeVersion` ↔ CI `node-version`；首跑抓到三份文档仍写 Maven Wrapper 固定 3.9.9，实际已升到 3.10.3；新增 `check_toolchain_versions.py` 四段 R1–R4 + 十八段反验） | ✅ 已完成（M171 ADR 0219） |
+| M172 | README 的模块依赖表必须与 Maven 模块实际依赖一致（根 pom `<modules>` ↔ README「## 模块」表 / 各模块 pom 非 test 内依赖 ↔ 表「依赖」列；首跑抓到 `yichen-pay-app` 漏写 ledger 与 adapter-stripe 两条直接依赖；新增 `check_module_dependencies.py` 四段 R1–R4 + 十五段反验） | ✅ 已完成（M172 ADR 0220） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1274,6 +1275,21 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表的
+  「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的 `<modules>`、各模块 `pom.xml`
+  的内依赖是两份独立事实，依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码分层不读
+  README。首跑抓到 2 处既有漂移：`yichen-pay-app` 的 `pom.xml` 直接依赖 `yichen-pay-core`、
+  `yichen-pay-ledger`、`yichen-pay-adapter-stripe`，README 依赖列只写 `core`，漏了 `ledger` 与
+  `adapter-stripe`。修法：新增第 63 个脚本 `check_module_dependencies.py` 四段——R1 根 pom
+  `<modules>` 与 README 表第一列双向一致、每个模块恰好一行；R2 表内每个依赖 token（全名 `yichen-pay-xxx`
+  或去前缀简称 `xxx`）必须是已知模块，且该模块 pom 确实有这条非 test scope 的 `io.github.rock`
+  直接依赖；R3 每条内依赖反向必须在表「依赖」列出现；R4 自证下限（模块 ≥ 5、表行 ≥ 5、内依赖边
+  ≥ 4；根 pom 或表解析为空、模块 pom 缺失、内依赖指向 reactor 之外 exit 2；业务不一致优先于下限
+  exit 1；全绿但数量低于下限 exit 2）。同轮修法：README `yichen-pay-app` 依赖改成
+  `core、ledger、adapter-stripe`。十五段反向验证（V1–V11 依赖改回 core / 多加 sdk / ledger 改无 /
+  adapter 多加 ledger / 未知 token foo / 重复行 / 删 sdk 行 / 幽灵模块 / 根 pom 删 sdk /
+  ledger pom 加 adapter / adapter pom 删 core，V12 test 内依赖正对照保持绿，V13–V15 解析退化
+  exit 2）+ 基线绿 + 复位后绿（5 模块 / 5 行 / 5 条内依赖边）。
 - M171 文档声明的基础工具链版本必须与仓库真实配置一致（ADR 0219）：README、quickstart、code-style
   里手写着「`./mvnw` 固定 X」「JDK N」「JRE N」这类环境声明，与 `.mvn/wrapper/maven-wrapper.properties`、
   根 `pom.xml` 的 `<java.version>`、`Dockerfile` 两阶段 temurin 基镜像、CI `java-version` /

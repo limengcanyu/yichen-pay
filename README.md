@@ -34,7 +34,7 @@
 |---|---|---|
 | `yichen-pay-core` | 领域模型、状态机、端口定义，无框架依赖 | 无 |
 | `yichen-pay-ledger` | 复式记账模型 | core |
-| `yichen-pay-app` | 应用服务（用例编排） | core |
+| `yichen-pay-app` | 应用服务（用例编排） | core、ledger、adapter-stripe |
 | `yichen-pay-adapter-stripe` | Stripe 渠道适配器 | core |
 | `yichen-pay-sdk` | Java 客户端与 Webhook 验签工具 | 无 |
 
@@ -834,6 +834,17 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M172 README 的模块依赖表必须与 Maven 模块实际依赖一致
+  - [x] 现状：README「## 模块」表「依赖」列与根 `pom.xml` `<modules>`、各模块 `pom.xml` 内依赖
+    是两份独立事实；依赖变了表不跟着变构建照常通过
+  - [x] 首跑抓到 2 处漂移：`yichen-pay-app` 的 pom 直接依赖 core、ledger、adapter-stripe，
+    README 只写 `core`，漏 `ledger` 与 `adapter-stripe`
+  - [x] 修法：第 63 个脚本 `check_module_dependencies.py` 四段——R1 模块集合双向且每模块一行；
+    R2 表内依赖 token 必须是已知模块且 pom 确有该非 test 内依赖；R3 每条内依赖反向必须在表里；
+    R4 自证下限（模块 ≥ 5 / 表行 ≥ 5 / 内依赖边 ≥ 4；解析退化 exit 2）；接进 CI docs job
+    紧随 `check_toolchain_versions.py`
+  - [x] 同轮修法：README `yichen-pay-app` 依赖改 `core、ledger、adapter-stripe`
+  - [x] 十五段反向验证全红/全绿 + 基线绿 + 复位后绿（5 模块 / 5 行 / 5 条内依赖边）
 - [x] M171 文档声明的基础工具链版本必须与仓库真实配置一致
   - [x] 现状：README、quickstart、code-style 里手写着「`./mvnw` 固定 X」「JDK N」「JRE N」等
     环境声明，与 `.mvn/wrapper/maven-wrapper.properties`、根 `pom.xml` `<java.version>`、

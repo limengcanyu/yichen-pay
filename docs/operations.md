@@ -949,6 +949,29 @@ Maven、JDK / JRE 主版本、Node 主版本。它们与仓库真实配置是两
 `CHANGELOG.md` 是历史记录，README 的 Roadmap 章节也跳过，均不纳入。修法：`README.md`、
 `docs/quickstart.md`、`docs/code-style.md` 的旧版本号 3.9.9 改成 3.10.3。
 
+### README 的模块依赖表对得上 Maven 依赖（ADR 0220）
+
+第 63 个脚本 `check_module_dependencies.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_module_dependencies.py
+```
+
+README「## 模块」表的「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的
+`<modules>`、各模块 `pom.xml` 的内依赖是两份独立事实。首跑实测：`yichen-pay-app` 的
+`pom.xml` 直接依赖 core、ledger、adapter-stripe，README 只写了 core，漏了 ledger 与
+adapter-stripe。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 模块集合 | 根 `pom.xml` `<modules>` | README 表第一列（双向、每个模块恰好一行） |
+| R2 依赖声明 | 各模块 `pom.xml` 非 test 的 `io.github.rock` 直接依赖 | 表「依赖」列 token（全名或去 `yichen-pay-` 前缀简称） |
+| R3 反向覆盖 | 模块 `pom.xml` 每条内依赖 | 必须出现在 README 该行「依赖」列 |
+
+自证下限（ADR 0165）：模块 ≥ 5、表行 ≥ 5、内依赖边 ≥ 4；根 pom 或表解析为空、模块 `pom.xml`
+缺失、内依赖指向 reactor 之外都退出码 2，业务不一致退出码 1。修法：README `yichen-pay-app`
+行的依赖改成 `core、ledger、adapter-stripe`。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1514,7 +1537,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 62 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 63 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2025,8 +2048,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：62 个脚本，`docs` job 26 个 + `console` job 36 个；引入 ADR 点名 62/62；序号 26–62 连续、
-最大 62 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：63 个脚本，`docs` job 27 个 + `console` job 36 个；引入 ADR 点名 63/63；序号 26–63 连续、
+最大 63 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

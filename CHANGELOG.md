@@ -7,6 +7,19 @@
 
 ### 新增
 
+- M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表列着
+  5 个模块及「依赖」列，是新人理解「谁依赖谁」的第一张图，与根 `pom.xml` 的 `<modules>`、各模块
+  `pom.xml` 的内依赖是两份独立事实；依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码
+  分层不读 README。首跑抓到 2 处既有漂移：`yichen-pay-app` 的 `pom.xml` 直接依赖 core、ledger、
+  adapter-stripe，README 的「依赖」列只写 `core`，漏了 `ledger` 与 `adapter-stripe`。第 63 个脚本
+  `check_module_dependencies.py` 四段——R1 根 pom `<modules>` 与 README 表第一列双向一致且每个模块
+  恰好一行；R2 表内每个依赖 token（全名或去 `yichen-pay-` 前缀简称）必须是已知模块且 pom 确实有这条
+  非 test scope 的 `io.github.rock` 直接依赖；R3 每条内依赖反向必须在表「依赖」列出现；R4 自证下限
+  （模块 ≥ 5、表行 ≥ 5、内依赖边 ≥ 4；根 pom 或表解析为空、模块 pom 缺失、内依赖指向 reactor 之外
+  exit 2；业务不一致优先于下限 exit 1）；接进 CI 的 docs job 紧随 `check_toolchain_versions.py`。
+  同轮修法：README `yichen-pay-app` 依赖改成 `core、ledger、adapter-stripe`。十五段反向验证
+  （V1–V11 红、V12 test 依赖正对照绿、V13–V15 解析退化 exit 2）+ 基线绿 + 复位后绿（5 模块 / 5 行 /
+  5 条内依赖边）。
 - M171 文档声明的基础工具链版本必须与仓库真实配置一致（ADR 0219）：README、quickstart、code-style
   里手写着「`./mvnw` 固定 X」「JDK N」「JRE N」这类环境声明，与 `.mvn/wrapper/maven-wrapper.properties`、
   根 `pom.xml` 的 `<java.version>`、`Dockerfile` 两阶段基镜像、CI `java-version` / `node-version`、
