@@ -199,6 +199,7 @@
 | M161 | 校验脚本的登记簿必须完整（51 个脚本的「谁设计的、在哪跑、序号是几、一共几个」无单一登记簿：18 引入 ADR 不点名、0198/0199 说的 test job 实际在 console、operations.md 总数停在 50；序号是隐式主键却无人核对） | ✅ 已完成（M161 ADR 0209） |
 | M162 | 定时任务的启用矩阵必须可见（默认部署 14 个 `@Scheduled` 任务只有 4 个真跑：8 个 `@ConditionalOnProperty` 关掉连失败序列都没有、2 个 early return 恒 0，PromQL 对不存在的序列返回空集不报错；默认不跑的正是账本巡检、日终对账、订阅扣款、悬置回查） | ✅ 已完成（M162 ADR 0210） |
 | M163 | quickstart 的示例必须命中契约（`docs/quickstart.md` 手写四份第二事实：curl 的「方法 + 路径」、内联 body 字段、配置表 13 行默认值、示例端口，而现有守卫一个都不看它；实测唯一漂移是占位符写 `<id>` 3 处、契约是 `{orderNo}`；`mkdocs --strict` 只查链接与语法） | ✅ 已完成（M163 ADR 0211） |
+| M164 | README 的示例必须与 quickstart 同源并命中契约（README 演示流程块是 quickstart「演示请求」的逐字复制，M163 只修了 quickstart 的 3 处 `<id>`、README 那 3 处没动；README 另有自己的 `/api/payments/PO-xxx`、带路径 `localhost:8080` 8 处、24 个 `YICHEN_*`/`STRIPE_*` ENV 名；新增 `check_readme_examples.py` 五段 + 五项自证下限） | ✅ 已完成（M164 ADR 0212） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1266,6 +1267,18 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M164 README 的示例必须与 quickstart 同源并命中契约（ADR 0212）：ADR 0211 把 quickstart 钉上契约并明写
+  「README 暂不纳入」，README 这一页的四个事实因此没人核对：演示流程块是 quickstart「演示请求」块的逐字复制
+  （**M163 只改了 quickstart 的 3 处 `<id>`，README 那 3 处没动**，两份 15 行块只差这 3 行）、README 自己那条
+  `curl localhost:8080/api/payments/PO-xxx`、带路径的 `localhost:8080` 8 处、24 个 `YICHEN_*` / `STRIPE_*` ENV 名
+  （写错一个字母是静默的：Spring 对未知环境变量不报错不告警，读配置取默认值）。修法：第 55 个脚本
+  `check_readme_examples.py` 五段——R1 同源（两侧含「# 1. 创建支付」的 fenced bash 块逐行相同、各恰好 1 块）、
+  R2 README 全文 curl 的 `/api` 路径命中契约（`{x}` 段允许同名占位符 `<x>` 或具体样例值 `PO-xxx`）、R3 内联 body
+  键是 `properties` 子集且 `required` 不缺、R4 带路径的 `localhost:PORT` == `server.port`、R5 ENV 名必须在 yml 有
+  `${ENV:...}`；五项自证下限（ADR 0165）；契约解析与 curl 折行复用 `check_quickstart_contract`（ADR 0211）。
+  十二段反验全红（占位符改回 `<id>`、body 加键、body 删必填、路径写错、占位符改名、方法改 GET、端口改 9090、
+  加假 ENV、只动 quickstart 一行、删演示块标记、`localhost` 写坏、ENV 前缀全改名致解析退化 exit 2）+ 基线绿 +
+  复位后绿；已修 README 3 处 `<id>` → `<orderNo>` 并加一句说明。
 - M163 quickstart 的示例必须命中契约（ADR 0211）：`docs/quickstart.md` 是新人第一份文档，同时手写了
   四个事实的第二份——示例 `curl` 的「方法 + 路径」、内联 JSON body 的字段、「常用配置」表 13 行的默认值、
   示例里的端口——而现有守卫一个都不看它（0181 守 `docs/api.md`、0182 守 `scripts/e2e.sh`、

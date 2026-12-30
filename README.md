@@ -834,6 +834,22 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M164 README 的示例必须与 quickstart 同源并命中契约
+  - [x] 现状：M163 把 `docs/quickstart.md` 的示例钉到契约与 yml 上，但明写了「README 暂不纳入」。README 才是
+    GitHub 第一页，它上面四个事实没人核对：演示流程代码块是 quickstart「演示请求」的逐字复制第二份（**M163 只改了
+    quickstart 的 3 处 `<id>`，README 那 3 处没动**——两份 15 行演示块只差这 3 行）、README 自己那条带 API Key 的
+    `/api/payments/PO-xxx` 示例、带路径的 `localhost:8080` 8 处、24 个 `YICHEN_*` / `STRIPE_*` ENV 名
+    （写错一个字母是静默的：Spring 对未知环境变量不报错不告警，读配置取默认值）
+  - [x] 修法：第 55 个脚本 `check_readme_examples.py` 五段——R1 同源（两侧含「# 1. 创建支付」的 fenced bash 块逐行
+    相同、各恰好 1 块）、R2 README 全文 curl 的 `/api` 路径命中契约（`{x}` 段允许同名占位符 `<x>` 或具体样例值
+    `PO-xxx`）、R3 内联 body 键是 `properties` 子集且 `required` 不缺、R4 带路径的 `localhost:PORT` == `server.port`、
+    R5 ENV 名必须在 yml 有 `${ENV:...}`；另加五项自证下限（ADR 0165）；契约解析与 curl 折行复用
+    `check_quickstart_contract`（ADR 0211）
+  - [x] 实测修前后：修前 4 处判红（R1 第 7 行起不同 + R2 占位符 `<id>` 3 处）→ 修后 8 条 curl / 5 条 `/api` 命中契约 /
+    2 处 body / 8 处端口 = 8080 / 24 个 ENV 名全在 yml，基线绿
+  - [x] 十二段反向验证全红（占位符改回 `<id>`、body 加键、body 删必填、路径写错、占位符改名、方法改 GET、端口改
+    9090、加假 ENV、只动 quickstart 一行、删演示块标记、把 `localhost` 写坏、ENV 前缀全改名致解析退化为退出码 2）
+    + 基线绿 + 复位后绿
 - [x] M163 quickstart 的示例必须命中契约
   - [x] 现状：`docs/quickstart.md` 手写了四个事实的第二份——示例 `curl` 的「方法 + 路径」、内联 JSON body
     的字段、「常用配置」表 13 行的默认值、示例里的端口——而现有守卫一个都不看它（ADR 0181 守
@@ -1003,6 +1019,8 @@ YICHEN_GATEWAY=stripe STRIPE_SECRET_KEY=sk_test_xxx docker compose up --build -d
 
 演示流程（fake 渠道，不涉及真实资金）：
 
+`<orderNo>` 是第 1 步响应里的支付单号（`orderNo` 字段），照抄时替换掉尖括号本身。
+
 ```bash
 # 1. 创建支付
 curl -s -X POST localhost:8080/api/payments \
@@ -1010,13 +1028,13 @@ curl -s -X POST localhost:8080/api/payments \
   -d '{"merchantOrderNo":"M-1001","amountMinor":9900,"currency":"CNY","subject":"Pro 订阅","idempotencyKey":"idem-1001"}'
 
 # 2. 查询支付单
-curl -s localhost:8080/api/payments/<id>
+curl -s localhost:8080/api/payments/<orderNo>
 
 # 3. 模拟渠道回调成功
-curl -s -X POST localhost:8080/api/dev/payments/<id>/pay
+curl -s -X POST localhost:8080/api/dev/payments/<orderNo>/pay
 
 # 4. 全额退款
-curl -s -X POST localhost:8080/api/payments/<id>/refunds \
+curl -s -X POST localhost:8080/api/payments/<orderNo>/refunds \
   -H 'Content-Type: application/json' \
   -d '{"amountMinor":9900,"currency":"CNY","idempotencyKey":"refund-1","reason":"取消"}'
 ```

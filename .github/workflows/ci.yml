@@ -151,7 +151,10 @@ jobs:
       # quickstart 是新人第一份文档，示例 curl 与配置表全是手写的第二份，mkdocs --strict 只看链接（ADR 0211）
       - name: 校验 quickstart 的示例命中契约、配置表命中 yml
         run: python3 scripts/check_quickstart_contract.py
-      # 54 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # README 的演示流程是 quickstart 的第二份拷贝，还另有自己的 curl / 端口 / ENV，两份漂了没人管（ADR 0212）
+      - name: 校验 README 的示例与 quickstart 同源、命中契约
+        run: python3 scripts/check_readme_examples.py
+      # 55 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站
