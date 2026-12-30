@@ -834,6 +834,16 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M173 告警注解里的阈值、窗口与持续时间必须与规则一致
+  - [x] 现状：`alerts.yml` 的 `annotations.summary` / `description` 是值班第一眼看到的话，写着阈值、窗口、
+    持续时间，与规则文件 / `application.yml` 默认值是两份独立事实；ADR 0218 只守运维文档告警表，
+    `promtool test rules` 只验规则语义，改规则不会让注解跟着变
+  - [x] 守卫：第 64 个脚本 `check_alert_annotation_facts.py` 四段——R1 summary 数字按秒等价或数字比对
+    规则窗口 / `for` / 业务阈值（含 `scalar(记录规则)` 的 `vector(N)`）；R2 description「连续 X 时长」
+    等于 `for`；R3「默认超时 A 秒的 B 倍」A 等于退款超时配置默认值且乘积等于规则阈值；R4 双注解非空
+    + 自证下限（解析退化 exit 2、业务不一致 exit 1）；接进 CI docs job 紧随 `check_alert_doc_facts.py`
+  - [x] 首跑零既有漂移（16 条告警 / 8 条数字 summary / 12 处断言）；十七段反向验证（V1–V11 红、
+    V12 等价时长正对照绿、V13–V17 exit 2）+ 基线绿 + 复位后绿
 - [x] M172 README 的模块依赖表必须与 Maven 模块实际依赖一致
   - [x] 现状：README「## 模块」表「依赖」列与根 `pom.xml` `<modules>`、各模块 `pom.xml` 内依赖
     是两份独立事实；依赖变了表不跟着变构建照常通过

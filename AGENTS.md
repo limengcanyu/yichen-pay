@@ -208,6 +208,7 @@
 | M170 | 运维文档告警表的触发条件必须与 `alerts.yml` 一致（展开记录规则后的 `[N单位]` 窗口 / `for` 持续时长 / 业务阈值与 `vector(N)`；首跑抓到 6 行漏写持续时间，其中 `YichenOutboxPendingStuck` 同时漏 5 分钟窗口；新增 `check_alert_doc_facts.py` 五段 R1–R5 + 十九段反验） | ✅ 已完成（M170 ADR 0218） |
 | M171 | 文档声明的基础工具链版本必须与仓库真实配置一致（`./mvnw` 固定 Maven / 根 pom `java.version` ↔ Dockerfile 两阶段基镜像 ↔ CI `java-version` / 文档 JDK、JRE / 插件 `nodeVersion` ↔ CI `node-version`；首跑抓到三份文档仍写 Maven Wrapper 固定 3.9.9，实际已升到 3.10.3；新增 `check_toolchain_versions.py` 四段 R1–R4 + 十八段反验） | ✅ 已完成（M171 ADR 0219） |
 | M172 | README 的模块依赖表必须与 Maven 模块实际依赖一致（根 pom `<modules>` ↔ README「## 模块」表 / 各模块 pom 非 test 内依赖 ↔ 表「依赖」列；首跑抓到 `yichen-pay-app` 漏写 ledger 与 adapter-stripe 两条直接依赖；新增 `check_module_dependencies.py` 四段 R1–R4 + 十五段反验） | ✅ 已完成（M172 ADR 0220） |
+| M173 | 告警注解里的阈值、窗口与持续时间必须与规则一致（summary 数字 ↔ 规则窗口 / `for` / 业务阈值含 `vector(N)`；description「连续 X 时长」↔ `for`、「默认超时 A 秒的 B 倍」↔ 退款超时默认值 × 倍数 = 规则阈值；首跑零漂移 16 条告警；新增 `check_alert_annotation_facts.py` 四段 R1–R4 + 十七段反验） | ✅ 已完成（M173 ADR 0221） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1275,6 +1276,28 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M173 告警注解里的阈值、窗口与持续时间必须与规则一致（ADR 0221）：`deploy/observability/alerts.yml`
+  每条告警的 `annotations.summary` / `description` 是值班第一眼看到的话，写着「超过 15 分钟」
+  「10 分钟内…10 次」「连续 26 小时」「默认超时 60 秒的 5 倍」等口径，与规则文件 / `application.yml`
+  默认值是两份独立事实；ADR 0218（`check_alert_doc_facts.py`）只守 `docs/operations.md` 告警表，
+  `promtool test rules` 只验规则语义——改规则阈值 / `for` / 默认值后注解不会跟着变，告警按新口径响、
+  值班按旧口径判断，任何构建都不会失败。首跑核对 16 条告警注解数字与规则 / 配置全部一致（零既有
+  漂移：8 条带数字 summary / 12 处断言，`YichenAppDown` description 连续 2 分钟 = `for: 2m`，
+  `YichenRefundProcessingStuck` description「默认超时 60 秒的 5 倍」= 配置默认值 60 × 5 = 阈值 300）。
+  修法：新增第 64 个脚本 `check_alert_annotation_facts.py` 四段——R1 summary 每个数字（可带秒 / 分钟 /
+  小时 / 天 / 条 / 次）按秒等价或数字比对规则窗口 / `for` / 业务阈值（0 / 1 开关边界不算，
+  `scalar(记录规则)` 取 `vector(N)`，与 ADR 0218 同口径）；R2 description「连续 X 时长」等于 `for`
+  （无 `for` 不得出现）；R3 description「默认超时 A 秒的 B 倍」满足 A = `application.yml` 的
+  `processing-timeout-seconds` 默认值且 A × B 等于规则阈值；R4 每条告警双注解非空 + 自证下限
+  （告警 ≥ 14、双注解 ≥ 14、数字 summary ≥ 6、数字断言 ≥ 10、连续时长 ≥ 1、超时倍数 ≥ 1；
+  规则或配置解析退化 / 缺默认值 / `scalar` 指向非 `vector(N)` exit 2，业务不一致 exit 1）。
+  取舍：description 不做全文数字扫描（避免命中 `/actuator/health`、`5xx`、`ADR 0172 的 R7/R8`
+  这类非事实数字），只认「连续 X 时长」「默认超时 A 秒的 B 倍」两种句式；时长与 ADR 0218 一样允许
+  等价写法。已知限制：非数字描述语义、labels、多行注解与 `docs/api.md` 正文限额数字不在范围。
+  十七段反向验证（V1–V11 summary 阈值 / 窗口 / 次数、config 默认值、规则阈值 / `for` / `vector(20)` 红，
+  V12 等价时长 `15 分钟`→`900 秒` 正对照绿，V13–V17 缺 summary / 缺 description 红、缺配置 / 非
+  `vector(N)` / 缺 expr / 数字低于下限 exit 2）+ 基线绿 + 复位后绿（16 条告警 / 16 条双注解 / 8 条数字
+  summary / 12 处断言 / description 专项 1+1）。
 - M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表的
   「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的 `<modules>`、各模块 `pom.xml`
   的内依赖是两份独立事实，依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码分层不读

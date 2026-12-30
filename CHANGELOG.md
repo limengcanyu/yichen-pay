@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M173 告警注解里的阈值、窗口与持续时间必须与规则一致（ADR 0221）：`deploy/observability/alerts.yml`
+  每条告警的 `annotations.summary` / `description` 是值班第一眼看到的话，写着阈值、聚合窗口与持续时间
+  （如「超过 15 分钟」「10 分钟内…10 次」「连续 26 小时」「默认超时 60 秒的 5 倍」），与规则文件 /
+  `application.yml` 默认值是两份独立事实；ADR 0218 只守运维文档告警表，`promtool test rules` 只验规则
+  语义，改阈值 / `for` / 默认值不会让注解跟着变。首跑核对 16 条告警注解数字与规则 / 配置全部一致
+  （零既有漂移：8 条数字 summary / 12 处断言，description 连续时长与默认超时倍数各 1 处）。第 64 个
+  脚本 `check_alert_annotation_facts.py` 四段——R1 summary 每个数字按秒等价或数字比对规则窗口 / `for` /
+  业务阈值（含 `scalar(记录规则)` 的 `vector(N)`，0 / 1 开关边界不算）；R2 description「连续 X 时长」
+  等于 `for`（无 `for` 不得出现）；R3 description「默认超时 A 秒的 B 倍」A 等于
+  `yichen.refund.processing-timeout-seconds` 默认值且乘积等于规则阈值；R4 双注解非空 + 自证下限
+  （告警 ≥ 14、双注解 ≥ 14、数字 summary ≥ 6、数字断言 ≥ 10、连续时长 ≥ 1、超时倍数 ≥ 1；解析退化
+  exit 2、业务不一致 exit 1）；接进 CI 的 docs job 紧随 `check_alert_doc_facts.py`。十七段反向验证
+  （V1–V11 红、V12 等价时长正对照绿、V13–V17 exit 2）+ 基线绿 + 复位后绿（16 条告警 / 16 条双注解 /
+  8 条数字 summary / 12 处断言）。
 - M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表列着
   5 个模块及「依赖」列，是新人理解「谁依赖谁」的第一张图，与根 `pom.xml` 的 `<modules>`、各模块
   `pom.xml` 的内依赖是两份独立事实；依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码

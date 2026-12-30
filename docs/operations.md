@@ -972,6 +972,29 @@ adapter-stripe。
 缺失、内依赖指向 reactor 之外都退出码 2，业务不一致退出码 1。修法：README `yichen-pay-app`
 行的依赖改成 `core、ledger、adapter-stripe`。
 
+### 告警注解数字对得上规则与配置（ADR 0221）
+
+第 64 个脚本 `check_alert_annotation_facts.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_alert_annotation_facts.py
+```
+
+每条告警的 `annotations.summary` / `description` 是值班第一眼看到的话，里面写死的阈值、聚合窗口、
+持续时间与规则文件、`application.yml` 默认值是两份独立事实。ADR 0218 只守运维文档的告警表，
+`promtool test rules` 只验规则语义，注解文案里的数字无人比对。
+
+| 判定 | 规则 / 配置来源 | 注解必须一致的对象 |
+|---|---|---|
+| R1 summary 数字 | 展开记录规则后的窗口 / `for` / 业务阈值（含 `scalar(记录规则)` 的 `vector(N)`） | summary 每个数字（时长按秒等价、其余按数字） |
+| R2 description 连续时长 | 规则的 `for`（没有则不得出现） | description 的「连续 X 时长」 |
+| R3 description 默认超时倍数 | `yichen.refund.processing-timeout-seconds` 默认值 × 倍数，且乘积等于业务阈值 | description 的「默认超时 A 秒的 B 倍」 |
+| R4 注解完整性 | 每条告警都有非空 summary / description | 缺失即红；双注解、数字 summary 等有自证下限 |
+
+自证下限（ADR 0165）：告警 ≥ 14、双注解齐备 ≥ 14、带数字 summary ≥ 6、数字断言 ≥ 10、
+description 连续时长 ≥ 1、默认超时倍数 ≥ 1；规则或配置解析退化退出码 2，业务不一致退出码 1。
+首跑零既有漂移（16 条告警 / 8 条数字 summary / 12 处断言）。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1537,7 +1560,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 63 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 64 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2048,8 +2071,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：63 个脚本，`docs` job 27 个 + `console` job 36 个；引入 ADR 点名 63/63；序号 26–63 连续、
-最大 63 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：64 个脚本，`docs` job 28 个 + `console` job 36 个；引入 ADR 点名 64/64；序号 26–64 连续、
+最大 64 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
