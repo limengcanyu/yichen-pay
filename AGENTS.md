@@ -201,6 +201,7 @@
 | M163 | quickstart 的示例必须命中契约（`docs/quickstart.md` 手写四份第二事实：curl 的「方法 + 路径」、内联 body 字段、配置表 13 行默认值、示例端口，而现有守卫一个都不看它；实测唯一漂移是占位符写 `<id>` 3 处、契约是 `{orderNo}`；`mkdocs --strict` 只查链接与语法） | ✅ 已完成（M163 ADR 0211） |
 | M164 | README 的示例必须与 quickstart 同源并命中契约（README 演示流程块是 quickstart「演示请求」的逐字复制，M163 只修了 quickstart 的 3 处 `<id>`、README 那 3 处没动；README 另有自己的 `/api/payments/PO-xxx`、带路径 `localhost:8080` 8 处、24 个 `YICHEN_*`/`STRIPE_*` ENV 名；新增 `check_readme_examples.py` 五段 + 五项自证下限） | ✅ 已完成（M164 ADR 0212） |
 | M165 | 告警/面板/告警测试/指标字典里写死的 PromQL label 取值必须能溯源到代码取值域（ADR 0154 只守 label 名不守值；PromQL 对不存在的取值返回空集不报错，`alerts_test.yml` 喂的是手写同一套值是最大盲点；实测漂移：指标字典漏列 `yichen_payments_total{result="closed"}`；新增 `check_metric_label_values.py` 按 (指标, label) 溯源 + 四组穷举域双向 + 十三段反验） | ✅ 已完成（M165 ADR 0213） |
+| M166 | 运维文档的指标字典必须覆盖全部注册指标、类型与注册点一致、不残留旧行（引用侧有守卫但字典本身是否完整没人看：漏列 9 个实证——`past_due_*` 5 个、`late_callbacks`、两个告警启用门 `*_enabled`、`scheduled_enabled`；类型写反、残留旧行同样静默；新增 `check_metrics_dictionary.py` R1 覆盖 / R2 类型 / R3 反方向 / R4 `_total` 后缀 + 九段反验） | ✅ 已完成（M166 ADR 0214） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1268,6 +1269,22 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M166 运维文档的指标字典必须覆盖全部注册指标、类型一致且无残留旧行（ADR 0214）：ADR 0141 / 0154 / 0213
+  守的都是**引用侧**（写出来的指标名 / label 名 / label 取值能否溯源到注册点），反过来那一半没人看——
+  指标字典是不是一份完整镜像。三种静默形态：漏列（照字典查认为「没这个指标」）、类型列写错（Counter 与
+  Gauge 互换，`rate()` 用在 Gauge 上得数看着像样的错）、残留旧行（改名/删除后查它永远空集）。首跑实测缺
+  **9 个**注册指标（71 个里 62 个有行）：`past_due_*` 5 个（ADR 0039 宽限收口）、`yichen_payments_late_callbacks`
+  （ADR 0083 关单后迟到通知）、`yichen_payments_recover_enabled` 与 `yichen_billing_charge_unknown_enabled`
+  （两条悬置告警的启用门，告警 expr 里就写着它、字典里查不到）、`yichen_scheduled_enabled`（ADR 0210 只在
+  prose 提过、没有带类型的一行）。修法：第 57 个脚本 `check_metrics_dictionary.py`，与 ADR 0201 配置参考表
+  同形做观测侧对偶——R1 每个注册指标（builder 归一化，与 ADR 0141 同口径）在指标表至少一行、R2 每行类型
+  等于注册 builder 类型、R3 每行归一化后必须命中注册点（防残留旧行）、R4 Counter 行以 `_total` 结尾且
+  Gauge 行不得以 `_total` 结尾；文档行只认「首列反引号 `yichen_...`、次列类型词」形态（`{...}` 含 `|` 不切
+  单元格），缺行报错直接带注册处 `description` 与注册位置；自证下限（注册 ≥ 60 / 行 ≥ 55 / 覆盖 ≥ 60），
+  注册侧解析不到下限 exit 2（ADR 0165）。九段反验全红（删 `late_callbacks` 行、类型写反、残留旧名
+  `past_due_done`、Counter 缺 `_total`、Gauge 多 `_total`、代码新增指标不补文档、代码改类型、代码改名、
+  注册侧 `.builder(` 断开致 exit 2）+ 基线绿 + 复位后绿；已修指标字典补 9 行（修后 71 个注册指标全部有行、
+  75 行类型逐一相等）。
 - M165 要写死的 label 取值必须能溯源到代码取值域（ADR 0213）：ADR 0154 只守住 label **名**（`{state="DEAD"}`
   当场红），label **值**没人看——`alerts.yml` 的 `yichen_outbox_events{status="DEAD"} > 50` 在状态改名后永不响、
   面板 `yichen_payments_total{result="succeeded"}` 改名后永远空白、`alerts_test.yml` 喂的是手写的同一套值

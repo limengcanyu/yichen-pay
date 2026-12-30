@@ -834,6 +834,22 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M166 运维文档的指标字典必须覆盖全部注册指标、类型一致且不残留旧行
+  - [x] 现状：ADR 0141 / 0154 / 0213 守的都是引用侧（写出来的指标名 / label 名 / 取值能否溯源），
+    反过来「字典是不是注册点的完整镜像」没人看——漏列（照字典查认为「没这个指标」）、类型列写反
+    （Counter/Gauge 互换，`rate()` 用在 Gauge 上得数看着像样的错）、改名后残留旧行（查它永远空集）
+  - [x] 实测漂移：71 个注册指标里 62 个有指标行，缺 **9 个**——`past_due_*` 5 个（ADR 0039）、
+    `yichen_payments_late_callbacks`（ADR 0083）、两个悬置告警的启用门 `recover_enabled` /
+    `charge_unknown_enabled`（告警 expr 里就写着它、字典里查不到）、`yichen_scheduled_enabled`
+    （ADR 0210 只在 prose 提过、没有带类型的一行）
+  - [x] 修法：第 57 个脚本 `check_metrics_dictionary.py`，与 ADR 0201 配置参考表同形做观测侧对偶——
+    R1 每个注册指标（builder 归一化）在指标表至少一行、R2 每行类型等于注册类型、R3 每行必须命中
+    注册点（防残留旧行）、R4 Counter 行以 `_total` 结尾且 Gauge 不得以 `_total` 结尾；文档行只认
+    「首列反引号 `yichen_...`、次列类型词」形态；缺行报错直接带代码 `description` 与注册位置；
+    自证下限 + 注册侧解析不到下限 exit 2（ADR 0165）
+  - [x] 已修指标字典补 9 行（修后 71 个注册指标全部有行、75 行类型逐一相等）；九段反向验证全红
+    （删行、类型写反、残留旧名、Counter 缺 `_total`、Gauge 多 `_total`、代码新增不补文档、代码改类型、
+    代码改名、注册侧解析退化 exit 2）+ 基线绿 + 复位后绿
 - [x] M165 告警 / 面板 / 告警测试 / 指标字典里写死的 label 取值必须能溯源到代码取值域
   - [x] 现状：ADR 0154 守住了 label 名（`{state="DEAD"}` 立刻红），label 值没人看——PromQL 对不存在的取值
     同样只返回空集不报错：`alerts.yml` 的 `yichen_outbox_events{status="DEAD"} > 50` 在状态改名后永不响、

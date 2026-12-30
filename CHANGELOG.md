@@ -7,6 +7,19 @@
 
 ### 新增
 
+- M166 运维文档的指标字典必须覆盖全部注册指标、类型与注册点一致、不残留旧行（ADR 0214）：ADR 0141 / 0154 / 0213
+  守的都是引用侧，反过来「字典是不是注册点的完整镜像」没人看——漏列、类型列写反（Counter/Gauge 互换，`rate()`
+  用在 Gauge 上）、改名后残留旧行都是静默的。首跑实测缺 **9 个**注册指标：`past_due_*` 5 个（ADR 0039）、
+  `yichen_payments_late_callbacks`（ADR 0083）、`yichen_payments_recover_enabled` 与
+  `yichen_billing_charge_unknown_enabled`（两条悬置告警的启用门，告警 expr 里就写着它、字典里查不到）、
+  `yichen_scheduled_enabled`（ADR 0210 只在 prose 提过、没有带类型的一行）。第 57 个脚本
+  `check_metrics_dictionary.py` 与 ADR 0201 配置参考表同形做观测侧对偶：R1 每个注册指标（builder 归一化）在
+  指标表至少一行、R2 每行类型词等于注册 builder 类型、R3 每行归一化后命中注册点、R4 Counter 行以 `_total`
+  结尾且 Gauge 行不得以 `_total` 结尾；文档行只认「首列反引号 `yichen_...`、次列类型词」形态（`{...}` 含
+  `|` 不切单元格），缺行报错直接带注册处 `description`；自证下限（注册 ≥ 60 / 行 ≥ 55 / 覆盖 ≥ 60），注册侧
+  解析不到下限退出码 2（ADR 0165）。接进 CI 的 `docs` job（紧挨 `check_metric_label_values.py`）。已修指标
+  字典补 9 行；九段反向验证全红（删行、类型写反、残留旧名、Counter 缺 `_total`、Gauge 多 `_total`、代码新增
+  指标不补文档、代码改类型、代码改名、注册侧解析退化到退出码 2）。
 - M165 告警 / 面板 / 告警测试 / 指标字典里写死的 label 取值必须能溯源到代码取值域（ADR 0213）：ADR 0154 守住了
   label 名（`{state="DEAD"}` 当场红），label 值没人看——PromQL 对不存在的取值只返回空集不报错：`alerts.yml` 的
   `yichen_outbox_events{status="DEAD"} > 50` 在状态改名后永不响、面板 `yichen_payments_total{result="succeeded"}`

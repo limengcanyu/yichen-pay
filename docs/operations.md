@@ -37,6 +37,7 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_payments_total{result="succeeded"}` | Counter | 支付成功次数 |
 | `yichen_payments_total{result="failed"}` | Counter | 支付失败次数 |
 | `yichen_payments_total{result="closed"}` | Counter | 支付单关闭次数（ADR 0083） |
+| `yichen_payments_late_callbacks_total` | Counter | 支付单关闭后仍收到成功通知的次数（ADR 0083）；非零表示有资金到了已关闭的单 |
 | `yichen_refunds_total{result="succeeded"}` | Counter | 退款成功次数 |
 | `yichen_refunds_total{result="failed"}` | Counter | 退款失败次数 |
 | `yichen_refund_processing` | Gauge | `PROCESSING` 状态退款单数量 |
@@ -371,12 +372,18 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_billing_charge_unknown_failures_total` | Counter | 收口任务处理异常的未知单笔数 |
 | `yichen_billing_charge_unknown_parked` | Gauge | 超出重放窗口、只能人工处理的悬置单数（客观量） |
 | `yichen_billing_charge_unknown_unreviewed` | Gauge | 其中还没人工结案的单数；悬置告警读这个（ADR 0119） |
+| `yichen_billing_charge_unknown_enabled` | Gauge | 扣款结果未知收口任务是否启用（1 启用）；关闭后 `parked` 停在上一轮的值，悬置告警靠它判断口径（ADR 0114） |
 | `yichen_billing_trial_invoiced_total` | Counter | 试用到期时确保账单存在的次数 |
 | `yichen_billing_trial_grace_total` | Counter | 试用到期无支付方式、仍在宽限期的订阅数 |
 | `yichen_billing_trial_past_due_total` | Counter | 试用到期超过宽限期转入 `PAST_DUE` 的订阅数 |
 | `yichen_billing_trial_skipped_total` | Counter | 试用到期任务的并发冲突数 |
 | `yichen_billing_trial_failures_total` | Counter | 试用到期任务处理失败的订阅数 |
 | `yichen_billing_trial_due` | Gauge | 试用已到期仍处 `TRIALING` 的订阅数 |
+| `yichen_billing_past_due_scanned_total` | Counter | 逾期宽限收口扫描的订阅数（ADR 0039） |
+| `yichen_billing_past_due_canceled_total` | Counter | 逾期超过宽限期被取消的订阅数 |
+| `yichen_billing_past_due_skipped_total` | Counter | 逾期收口跳过的订阅数（只统计模式或并发冲突） |
+| `yichen_billing_past_due_failures_total` | Counter | 逾期收口处理失败的订阅数 |
+| `yichen_billing_past_due_due` | Gauge | 已过宽限期仍处于 `PAST_DUE` 的订阅数（每轮末尾重算） |
 
 任务默认不开启（`yichen.billing.scheduler-enabled=false`）。开启后按 `yichen.billing.cron`
 （默认 02:30，时区 `yichen.billing.zone` 默认 Asia/Shanghai）运行，单次最多处理
@@ -446,6 +453,7 @@ Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，
 | `yichen_payments_recover_failures_total` | Counter | 回查渠道抛异常的单数 |
 | `yichen_payments_recover_parked` | Gauge | 超出回查窗口仍停在 `PAYING` 的普通支付单数（客观量） |
 | `yichen_payments_recover_unreviewed` | Gauge | 其中还没人工结案的单数；悬置告警读这个（ADR 0119） |
+| `yichen_payments_recover_enabled` | Gauge | 普通支付单回查任务是否启用（1 启用）；关闭后 `parked` 停在上一轮的值，悬置告警靠它判断口径（ADR 0114） |
 
 排障要点：
 
@@ -1265,6 +1273,7 @@ GET handler）；不给它留缝隙的另一面是新增的非 GET 只读接口�
 | 指标 | 类型 | 含义 |
 |---|---|---|
 | `yichen_scheduled_failures_total` | Counter（label `task`） | 每个定时任务每轮抛异常的次数。**每涨一次就是一轮任务没跑成**，由 `YichenScheduledJobFailures` 盯住 |
+| `yichen_scheduled_enabled` | Gauge | 定时任务这一轮是否会真的执行（按 `task` 标签：1 启用 / 0 装配但早退 / 序列缺失＝未装配；ADR 0210） |
 
 标签用 `task` 而不是 `job`：`job` 是 Prometheus 抓取配置的标签，指标 label 守卫（ADR 0154）把它当外部
 标签白名单跳过，用了就没人校验它是否真的注册在指标上。
@@ -1364,7 +1373,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 56 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 57 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1875,8 +1884,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：56 个脚本，`docs` job 19 个 + `console` job 37 个；引入 ADR 点名 56/56；序号 25–56 连续、
-最大 56 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：57 个脚本，`docs` job 20 个 + `console` job 37 个；引入 ADR 点名 57/57；序号 25–57 连续、
+最大 57 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
