@@ -1023,6 +1023,27 @@ python3 scripts/check_api_doc_limits.py
 控制器方法解析不到或命中多处退出码 2，数字不一致、锚点 0 次或 2 次退出码 1。首跑零既有漂移
 （8 组 / 11 个数字）。
 
+### API 文档复述的控制台路径守卫输出与实跑一致（ADR 0223）
+
+第 66 个脚本 `check_api_doc_outputs.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_api_doc_outputs.py
+```
+
+`docs/api.md` 末尾把 `check_console_api_paths.py` 的 `[OK]` 输出整段抄进正文，下一条 bullet 又
+复述了一次「契约里有 104 个控制台操作」。前端加删调用、契约增删控制台操作后，路径守卫自己会红或
+输出变了，`docs/api.md` 原地不动，任何构建都不会失败。
+
+| 判定 | 单一来源 | 文档必须一致的对象 |
+|---|---|---|
+| R1 整段 `[OK]` 引用 | `check_console_api_paths.py` 实跑输出整行 | 「当前 `[OK] …`」整段（去空白与反引号后逐字比较） |
+| R2 bullet 操作数 | 实跑输出「契约里控制台的 M 个操作」 | 「只查「前端 → 契约」一个方向：契约里有 N 个控制台操作」 |
+
+自证下限（ADR 0165）：调用 ≥ 80、方法 + 路径 ≥ 80、路径 ≥ 70、契约操作 ≥ 80；依赖脚本返回非 0、
+输出解析不到或低于下限退出码 2；整段文案不一致、bullet 数字不一致或两个句式命中数不是 1 退出码 1。
+首跑零既有漂移（103 处调用 / 103 个「方法 + 路径」 / 91 个路径 / 104 个操作）。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1588,7 +1609,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 65 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 66 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2099,8 +2120,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：65 个脚本，`docs` job 29 个 + `console` job 36 个；引入 ADR 点名 65/65；序号 26–65 连续、
-最大 65 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：66 个脚本，`docs` job 30 个 + `console` job 36 个；引入 ADR 点名 66/66；序号 26–66 连续、
+最大 66 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

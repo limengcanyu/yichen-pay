@@ -127,6 +127,9 @@ jobs:
       # API 文档里的限流 / 请求体 / 趋势区间 / 分页上限与 yml 默认值、Java 常量、控制器注解是两份独立事实（ADR 0222）
       - name: 校验 API 文档限额数字与配置和代码一致
         run: python3 scripts/check_api_doc_limits.py
+      # API 文档末尾复述的 check_console_api_paths.py [OK] 输出与 bullet 操作数是手抄的第二事实（ADR 0223）
+      - name: 校验 API 文档复述的控制台路径守卫输出与实跑一致
+        run: python3 scripts/check_api_doc_outputs.py
       # 文档写「./mvnw 固定 3.9.9」「JDK 21」「JRE 21」是手写第二事实：Wrapper 已升到 3.10.3、三份文档仍停在旧版本（ADR 0219）
       - name: 校验文档声明的工具链版本与仓库配置一致
         run: python3 scripts/check_toolchain_versions.py
@@ -184,7 +187,7 @@ jobs:
       # README 的演示流程是 quickstart 的第二份拷贝，还另有自己的 curl / 端口 / ENV，两份漂了没人管（ADR 0212）
       - name: 校验 README 的示例与 quickstart 同源、命中契约
         run: python3 scripts/check_readme_examples.py
-      # 65 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # 66 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站
