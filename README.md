@@ -834,6 +834,26 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M170 运维文档告警表的触发条件必须与 `alerts.yml` 一致
+  - [x] 现状：`docs/operations.md`「告警与处置」表第二列手写着每条告警的阈值、聚合窗口与持续时间，
+    与规则文件是两份独立事实；ADR 0140 只查告警名在表里有一行不看内容，`promtool test rules` 不读
+    文档，ADR 0215 只比面板阈值与告警阈值。改规则阈值 / `for` / 窗口后文档可能停在旧口径，任何
+    构建都不会失败
+  - [x] 实测漂移 6 行：`YichenAppDown`（`for: 2m`）、`YichenOutboxPendingStuck`（`for: 5m`，同时漏
+    `max_over_time` 的 5 分钟窗口）、`YichenOutboxDeadBacklog`（`10m`）、
+    `YichenWebhookBacklogAlerting`（`5m`）、`YichenRefundProcessingStuck`（`10m`）、
+    `YichenReconciliationTicketsOpen`（`10m`）均漏写持续时长
+  - [x] 修法：第 61 个脚本 `check_alert_doc_facts.py` 五段——R1 展开记录规则后 expr 的每个
+    `[N单位]` 窗口必须出现在文档该行（中文「10 分钟」与 `10m` 都认，按秒比较）；R2 有 `for` 必须
+    恰好声明一次「持续 X」且按秒相等，无 `for` 禁止声明；R3 业务阈值（`> N` / `>= N` / `== N` 等，
+    0 / 1 是开关边界不算）与 `> scalar(记录规则)` 的 `vector(N)` 必须出现，原数字或等价时长均可
+    （86400 写成「24 小时」）；R4 每条告警恰好一行、表内不得有规则里没有的告警名；R5 自证下限
+    （告警 ≥ 14、表行 ≥ 14、带 `for` ≥ 12、带窗口 ≥ 6、业务阈值 ≥ 6），解析退化 exit 2，业务不一致
+    exit 1；接进 CI 的 docs job 紧随 `check_ops_doc_outputs.py`
+  - [x] 同轮修法：6 行触发条件补「（持续 …）」
+  - [x] 十九段反向验证全红（文档阈值 / 窗口 / 持续 / 记录规则名 / 删持续 / 无 for 加持续 / 重复行，
+    规则阈值 / for / 窗口 / `vector(20)`，删 expr 解析退化 exit 2）+ 基线绿 + 复位后绿（16 告警 /
+    16 行 / 窗口 7 处 / for 13 条 / 阈值 8 个）
 - [x] M169 运维文档里复述的校验脚本输出必须与实跑一致
   - [x] 现状：`docs/operations.md` 多处把某个 `scripts/check_*.py` 的 `[OK]` 输出或「当前实测」数字
     抄进正文——配置叶子键 / 占位符 / 前缀 / 无默认值占位符、compose 变量数与 `${NAME}` 占位符数、默认值

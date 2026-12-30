@@ -622,12 +622,12 @@ PromQL 对不存在的指标不报错、只返回空集，所以指标在 Java �
 
 | 告警 | 触发条件 | 先做什么 |
 |---|---|---|
-| `YichenAppDown` | 抓取失败 2 分钟 | `docker compose ps` 看容器状态；`/actuator/health` 是否 `UP`；再查启动日志与数据库连通性 |
-| `YichenOutboxPendingStuck` | 最老 PENDING 超 900 秒 | 看 `YICHEN_WEBHOOK_ENABLED` 是否关闭、端点是否可达、`yichen.webhook` 投递日志；关闭 Webhook 时积压属预期，应调大阈值或关闭该告警 |
-| `YichenOutboxDeadBacklog` | DEAD 超过 50 条 | 控制台投递页按 DEAD 过滤，修复对端后单条重试；确认是签名失败还是持续 5xx |
-| `YichenWebhookBacklogAlerting` | `backlog.alerting=1` | 与应用日志里 `WebhookBacklogMonitor` 的 WARN 对照，确认是最老等待还是 DEAD 数量触发 |
-| `YichenRefundProcessingStuck` | 最老 PROCESSING 超 300 秒 | 查补偿任务是否在跑（`yichen.refund.recovery-interval-ms`）、渠道退款是否幂等、是否有行锁或长事务 |
-| `YichenReconciliationTicketsOpen` | 最老 OPEN 工单超 24 小时 | 控制台对账页确认差异类型；补录流水后重跑批次，或按工单结论关闭 |
+| `YichenAppDown` | 抓取失败（持续 2 分钟） | `docker compose ps` 看容器状态；`/actuator/health` 是否 `UP`；再查启动日志与数据库连通性 |
+| `YichenOutboxPendingStuck` | 最老 PENDING 超 900 秒（持续 5 分钟） | 看 `YICHEN_WEBHOOK_ENABLED` 是否关闭、端点是否可达、`yichen.webhook` 投递日志；关闭 Webhook 时积压属预期，应调大阈值或关闭该告警 |
+| `YichenOutboxDeadBacklog` | DEAD 超过 50 条（持续 10 分钟） | 控制台投递页按 DEAD 过滤，修复对端后单条重试；确认是签名失败还是持续 5xx |
+| `YichenWebhookBacklogAlerting` | `backlog.alerting=1`（持续 5 分钟） | 与应用日志里 `WebhookBacklogMonitor` 的 WARN 对照，确认是最老等待还是 DEAD 数量触发 |
+| `YichenRefundProcessingStuck` | 最老 PROCESSING 超 300 秒（持续 10 分钟） | 查补偿任务是否在跑（`yichen.refund.recovery-interval-ms`）、渠道退款是否幂等、是否有行锁或长事务 |
+| `YichenReconciliationTicketsOpen` | 最老 OPEN 工单超 24 小时（持续 10 分钟） | 控制台对账页确认差异类型；补录流水后重跑批次，或按工单结论关闭 |
 | `YichenChannelErrors` | 10 分钟新增超 10 次 | 按 `provider` 定位渠道，看 Stripe 返回码与网络；确认降级是否生效 |
 | `YichenRateLimitRejected` | 5 分钟拒绝超 50 次 | 区分真实攻击与阈值过低；代理后注意取到的是真实客户端 IP |
 | `YichenMerchantQuotaRejected` | 5 分钟拒绝超 50 次 | 查是否某商户流量突增，或配额配置过低；平台全局密钥不受该限制 |
@@ -898,6 +898,33 @@ python3 scripts/check_ops_doc_outputs.py
 
 排障：改了配置、compose、前端按钮或 CI 接线后先跑本脚本，按报错定位到 `docs/operations.md`
 对应句子并改成实跑输出；不要为了过脚本去改文案里的句式，锚点变了会命中 0 次。
+
+### 告警触发条件对得上规则（ADR 0218）
+
+第 61 个脚本 `check_alert_doc_facts.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_alert_doc_facts.py
+```
+
+本页「告警与处置」表的第二列手写着每条告警的阈值、聚合窗口与持续时间；ADR 0140 只查告警名在表里
+有一行，不看这一行写得对不对。改了 `alerts.yml` 的阈值 / `for` / 窗口后，文档表可能还停在旧口径。
+脚本逐条解析规则与文档表行，按秒比较：
+
+| 判定 | 规则来源 | 文档该行必须写出 |
+|---|---|---|
+| R1 聚合窗口 | 展开记录规则后 expr 里的每个 `[N单位]` | 等价时长（「10 分钟」与 `10m` 都认） |
+| R2 持续时长 | 规则的 `for: X`（没有则不得声明） | 恰好一个「持续 X」且按秒相等 |
+| R3 业务阈值 | `> N` / `>= N` / `== N` 等（0 与 1 是开关边界不算）与 `> scalar(记录规则)` 的 `vector(N)` | 原数字或等价时长（如 `86400` 写成「24 小时」） |
+| R4 文档表 | `alerts.yml` 的告警集合 | 每条恰好一行，表内不得有规则里没有的名字 |
+
+自证下限（ADR 0165）：告警 ≥ 14、文档表行 ≥ 14、带 `for` 的告警 ≥ 12、带窗口的告警 ≥ 6、
+业务阈值 ≥ 6；规则解析退化退出码 2，业务不一致退出码 1。
+
+首跑抓到 6 行触发条件漏写持续时间（`YichenAppDown`、`YichenOutboxPendingStuck`、
+`YichenOutboxDeadBacklog`、`YichenWebhookBacklogAlerting`、`YichenRefundProcessingStuck`、
+`YichenReconciliationTicketsOpen`），其中 `YichenOutboxPendingStuck` 同时漏写了 `max_over_time`
+的 5 分钟窗口；均已补上「（持续 …）」。
 
 ### 发布坐标必须一致（ADR 0149）
 
@@ -1464,7 +1491,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 60 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 61 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1975,8 +2002,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：60 个脚本，`docs` job 24 个 + `console` job 36 个；引入 ADR 点名 60/60；序号 26–60 连续、
-最大 60 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：61 个脚本，`docs` job 25 个 + `console` job 36 个；引入 ADR 点名 61/61；序号 26–61 连续、
+最大 61 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

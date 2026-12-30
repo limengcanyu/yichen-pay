@@ -118,6 +118,9 @@ jobs:
       # 文档里复述的校验脚本 [OK] 输出与「当前实测」数字是手抄的第二事实，源数据或接线一改原文不动（ADR 0217）
       - name: 校验运维文档里复述的校验脚本输出与实跑一致
         run: python3 scripts/check_ops_doc_outputs.py
+      # 告警表的触发条件与 alerts.yml 的阈值 / for / 聚合窗口是两份独立事实，改规则不改文档不会红（ADR 0218）
+      - name: 校验运维文档告警表触发条件与规则一致
+        run: python3 scripts/check_alert_doc_facts.py
       # 状态域的取值必须来自枚举、建表 CHECK 或显式清单；扫文件的大写串当域会让域随噪音漂移（ADR 0176）
       - name: 校验后端状态取值与前端状态标签一致
         run: python3 scripts/check_status_labels.py
@@ -169,7 +172,7 @@ jobs:
       # README 的演示流程是 quickstart 的第二份拷贝，还另有自己的 curl / 端口 / ENV，两份漂了没人管（ADR 0212）
       - name: 校验 README 的示例与 quickstart 同源、命中契约
         run: python3 scripts/check_readme_examples.py
-      # 60 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # 61 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站

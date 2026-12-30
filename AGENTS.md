@@ -205,6 +205,7 @@
 | M167 | Grafana 面板里手写的数字、图例与引用必须对得上单一来源（标题「应装 14」↔ `@Scheduled` 方法数、标题增量窗口 ↔ 查询窗口含记录规则、数字阈值与配色 ↔ 关联告警/`vector(N)`/边界 N+1、`legendFormat {{label}}` ↔ 查询可用标签、文档与告警的面板名引用 ↔ 唯一标题、文档阈值上色句 ↔ 面板阈值、panel id/title/refId 唯一与 gridPos 不重叠、expr 与 datasource.uid 非空；新增 `check_dashboard_facts.py` 七段 R1–R7 + 十四段反验，首跑零漂移） | ✅ 已完成（M167 ADR 0215） |
 | M168 | 运维文档与告警测试注释里写死的数量必须对得上单一来源（`docs/operations.md` 的「N 个 `@Scheduled` 方法（M 个类）」「N 个 task 名」「默认在跑 N / 关掉 M / 早退 K」「cron 注解与 `fixedDelayString` 任务数」「N 个定时配置键全部列在这里」、`alerts_test.yml` 头的「覆盖 N 条告警」「每条至少 M 个断言」；首跑抓到 3 处既有漂移：文档 13 条短 for 规则实际 15、测试头覆盖 14 实际 15、两条告警只有「会触发」没有「不触发」断言；新增 `check_ops_doc_counts.py` 八段 R1–R8 + 补两条反方向断言 + 十七段反验） | ✅ 已完成（M168 ADR 0216） |
 | M169 | 运维文档里复述的校验脚本「当前输出 / 当前实测」必须与脚本实跑一致（六个句式：配置键 `[OK]` 整段 / compose 变量与 `${NAME}` 占位符 / 默认值比对行 / 配置键三方一致整段 / 控制台按钮状态六个数 / 脚本登记簿九个数；首跑抓到 4 处既有漂移：占位符 68→96、叶子 101→102、docs/console 分布 22/37→24/36、现役序号 25→26 起；新增 `check_ops_doc_outputs.py` 八段 R1–R8 + 十六段反验） | ✅ 已完成（M169 ADR 0217） |
+| M170 | 运维文档告警表的触发条件必须与 `alerts.yml` 一致（展开记录规则后的 `[N单位]` 窗口 / `for` 持续时长 / 业务阈值与 `vector(N)`；首跑抓到 6 行漏写持续时间，其中 `YichenOutboxPendingStuck` 同时漏 5 分钟窗口；新增 `check_alert_doc_facts.py` 五段 R1–R5 + 十九段反验） | ✅ 已完成（M170 ADR 0218） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1272,6 +1273,22 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M170 运维文档告警表的触发条件必须与 `alerts.yml` 一致（ADR 0218）：`docs/operations.md`「告警与处置」
+  表第二列手写着每条告警的阈值、聚合窗口与持续时间，与规则文件是两份独立事实。ADR 0140 只查告警名
+  在表里有一行不看内容，`promtool test rules` 不读文档，ADR 0215 只比面板阈值与告警阈值。改规则阈值 /
+  `for` / 窗口后文档可能停在旧口径（告警按新口径响、值班照旧口径等），任何构建都不会失败。首跑抓到
+  6 行触发条件漏写持续时间：`YichenAppDown`（`for: 2m`）、`YichenOutboxPendingStuck`（`for: 5m`，
+  同时漏 `max_over_time` 的 5 分钟窗口）、`YichenOutboxDeadBacklog`（`10m`）、
+  `YichenWebhookBacklogAlerting`（`5m`）、`YichenRefundProcessingStuck`（`10m`）、
+  `YichenReconciliationTicketsOpen`（`10m`）。修法：新增第 61 个脚本 `check_alert_doc_facts.py`
+  （R1 展开记录规则后 expr 的每个 `[N单位]` 窗口必须出现在文档该行，中文「10 分钟」与 `10m` 都认、
+  按秒比较；R2 有 `for` 必须恰好声明一次「持续 X」且按秒相等，无 `for` 禁止声明；R3 业务阈值
+  `> N` / `>= N` / `== N` 等（0 / 1 是开关边界不算）与 `> scalar(记录规则)` 的 `vector(N)` 必须出现，
+  原数字或等价时长均可（86400 写成「24 小时」）；R4 每条告警恰好一行、表内不得有规则里没有的告警名；
+  R5 自证下限：告警 ≥ 14、表行 ≥ 14、带 `for` ≥ 12、带窗口 ≥ 6、业务阈值 ≥ 6，解析退化 exit 2，
+  业务不一致 exit 1）。同轮修法：6 行补「（持续 …）」。十九段反向验证全红（文档阈值 / 窗口 / 持续 /
+  记录规则名 / 删持续 / 无 for 加持续 / 重复行，规则阈值 / for / 窗口 / `vector(20)`，删 expr 解析退化
+  exit 2）+ 基线绿 + 复位后绿（16 告警 / 16 行 / 窗口 7 处 / for 13 条 / 阈值 8 个）。
 - M169 运维文档里复述的校验脚本输出必须与实跑一致（ADR 0217）：`docs/operations.md` 多处把某个
   `scripts/check_*.py` 的 `[OK]` 输出或「当前实测」数字抄进正文（配置叶子键 / 占位符 / 前缀 / 无默认值
   占位符、compose 变量数与 `${NAME}` 占位符数、默认值比对行、配置键三方一致的叶子数、控制台按钮与

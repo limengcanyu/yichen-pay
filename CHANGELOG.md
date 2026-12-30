@@ -7,6 +7,21 @@
 
 ### 新增
 
+- M170 运维文档告警表的触发条件必须与 `alerts.yml` 一致（ADR 0218）：`docs/operations.md`「告警与处置」
+  表第二列手写着每条告警的阈值、聚合窗口与持续时间，与规则文件是两份独立事实；ADR 0140 只查告警名
+  在表里有一行不看内容，`promtool test rules` 不读文档，ADR 0215 只比面板阈值与告警阈值。改规则
+  阈值 / `for` / 窗口后文档可能停在旧口径，任何构建都不会失败。首跑抓到 6 行触发条件漏写持续时间：
+  `YichenAppDown`（`for: 2m`）、`YichenOutboxPendingStuck`（`for: 5m`，同时漏 `max_over_time` 的
+  5 分钟窗口）、`YichenOutboxDeadBacklog`（`10m`）、`YichenWebhookBacklogAlerting`（`5m`）、
+  `YichenRefundProcessingStuck`（`10m`）、`YichenReconciliationTicketsOpen`（`10m`）。第 61 个脚本
+  `check_alert_doc_facts.py` 五段——R1 展开记录规则后 expr 的每个 `[N单位]` 窗口必须出现在文档该行
+  （中文「10 分钟」与 `10m` 都认，按秒比较）；R2 有 `for` 必须恰好声明一次「持续 X」且按秒相等，
+  无 `for` 禁止声明；R3 业务阈值（`> N` / `>= N` / `== N` 等，0 / 1 是开关边界不算）与
+  `> scalar(记录规则)` 的 `vector(N)` 必须出现，原数字或等价时长均可（86400 写成「24 小时」）；
+  R4 每条告警恰好一行、表内不得有规则里没有的告警名；R5 自证下限（告警 ≥ 14、表行 ≥ 14、带 `for`
+  ≥ 12、带窗口 ≥ 6、业务阈值 ≥ 6），解析退化 exit 2，业务不一致 exit 1；接进 CI 的 docs job 紧随
+  `check_ops_doc_outputs.py`。同轮修法：6 行触发条件补「（持续 …）」。十九段反向验证全红 + 基线绿 +
+  复位后绿（16 告警 / 16 行 / 窗口 7 处 / for 13 条 / 阈值 8 个）。
 - M169 运维文档里复述的校验脚本输出必须与实跑一致（ADR 0217）：`docs/operations.md` 多处把某个
   `scripts/check_*.py` 的 `[OK]` 输出或「当前实测」数字抄进正文——配置叶子键 / 占位符 / 前缀 / 无默认值
   占位符、compose 变量数与 `${NAME}` 占位符数、默认值比对行、配置键三方一致的叶子数、控制台按钮与状态
