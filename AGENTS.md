@@ -202,6 +202,7 @@
 | M164 | README 的示例必须与 quickstart 同源并命中契约（README 演示流程块是 quickstart「演示请求」的逐字复制，M163 只修了 quickstart 的 3 处 `<id>`、README 那 3 处没动；README 另有自己的 `/api/payments/PO-xxx`、带路径 `localhost:8080` 8 处、24 个 `YICHEN_*`/`STRIPE_*` ENV 名；新增 `check_readme_examples.py` 五段 + 五项自证下限） | ✅ 已完成（M164 ADR 0212） |
 | M165 | 告警/面板/告警测试/指标字典里写死的 PromQL label 取值必须能溯源到代码取值域（ADR 0154 只守 label 名不守值；PromQL 对不存在的取值返回空集不报错，`alerts_test.yml` 喂的是手写同一套值是最大盲点；实测漂移：指标字典漏列 `yichen_payments_total{result="closed"}`；新增 `check_metric_label_values.py` 按 (指标, label) 溯源 + 四组穷举域双向 + 十三段反验） | ✅ 已完成（M165 ADR 0213） |
 | M166 | 运维文档的指标字典必须覆盖全部注册指标、类型与注册点一致、不残留旧行（引用侧有守卫但字典本身是否完整没人看：漏列 9 个实证——`past_due_*` 5 个、`late_callbacks`、两个告警启用门 `*_enabled`、`scheduled_enabled`；类型写反、残留旧行同样静默；新增 `check_metrics_dictionary.py` R1 覆盖 / R2 类型 / R3 反方向 / R4 `_total` 后缀 + 九段反验） | ✅ 已完成（M166 ADR 0214） |
+| M167 | Grafana 面板里手写的数字、图例与引用必须对得上单一来源（标题「应装 14」↔ `@Scheduled` 方法数、标题增量窗口 ↔ 查询窗口含记录规则、数字阈值与配色 ↔ 关联告警/`vector(N)`/边界 N+1、`legendFormat {{label}}` ↔ 查询可用标签、文档与告警的面板名引用 ↔ 唯一标题、文档阈值上色句 ↔ 面板阈值、panel id/title/refId 唯一与 gridPos 不重叠、expr 与 datasource.uid 非空；新增 `check_dashboard_facts.py` 七段 R1–R7 + 十四段反验，首跑零漂移） | ✅ 已完成（M167 ADR 0215） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1269,6 +1270,18 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M167 Grafana 面板里手写的数字、图例与引用必须对得上单一来源（ADR 0215）：面板 JSON 里除了查询
+  expr，还有一层手写的第二事实——标题「应装 14」不跟着 `@Scheduled` 方法数走、标题「10 分钟增量」与
+  查询窗口 / 记录规则不一致、阈值记录规则 `vector(20)` 改了面板红虚线还停在 20 或颜色反了（ADR 0139
+  明说面板上色是唯一允许的第二份手写）、`legendFormat: {{status}}` 的 label 改名后图例渲染成空、
+  文档与告警里 `面板「…」` 的标题不存在、重复 panel id / title / 重叠格子 / 空 expr。修法：新增第 58 个
+  脚本 `check_dashboard_facts.py`（R1 标题计数、R2 阈值配色按序列名唯一关联告警、R3 legend 占位符
+  按聚合结果算可用标签并复用 `check_metric_labels.registered_tags()`、R4 面板名引用、R5 文档阈值上色句、
+  R6 结构、R7 自证下限）；十四段反向验证全红（标题 14→15、窗口 10→5 分钟、窗口 1→2 小时、阈值
+  20→30、阈值 1→2、颜色 green→red、legend status→state、聚合后 legend 加 instance、文档面板名写错、
+  文档上色数 20→30、重复 panel id、格子重叠、新增 `@Scheduled` 方法、panels 置空 exit 2）+ 基线绿 +
+  复位后绿（11 面板 / 14 方法 / 3 个阈值面板 / 7 个 legend target / 8 个占位符 / 4 处面板名引用 /
+  1 处阈值上色句）；首跑零既有漂移。
 - M166 运维文档的指标字典必须覆盖全部注册指标、类型一致且无残留旧行（ADR 0214）：ADR 0141 / 0154 / 0213
   守的都是**引用侧**（写出来的指标名 / label 名 / label 取值能否溯源到注册点），反过来那一半没人看——
   指标字典是不是一份完整镜像。三种静默形态：漏列（照字典查认为「没这个指标」）、类型列写错（Counter 与

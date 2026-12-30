@@ -808,6 +808,33 @@ python3 scripts/check_observability_wiring.py
 排障：`compose --profile observability up` 之后面板空 / 告警不响，先跑这个脚本；它报 OK 再去
 Prometheus `/targets` 与 `/rules` 看运行态。
 
+### 面板里的数字、图例与引用对得上单一来源（ADR 0215）
+
+第 58 个脚本 `check_dashboard_facts.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_dashboard_facts.py
+```
+
+面板 JSON 里除了查询 expr，还有一层手写的第二事实。它写错不会让任何构建失败，Grafana 照常画线：
+
+| 判定 | 面板里的手写事实 | 单一来源 |
+|---|---|---|
+| R1 标题计数 | 标题「应装 14」 | 源码 `@Scheduled` 方法数（去注释计数） |
+| R1 标题计数 | 标题「10 分钟 / 1 小时增量」 | 该面板所有 target 的查询窗口（含展开到的记录规则 `[10m]` / `[1h]`） |
+| R2 阈值配色 | `fieldConfig.thresholds` 的数字阈值与颜色 | 按序列名唯一关联到的告警：`> scalar(记录规则)` 取 `vector(N)` 且 red；`> N` 取 `N+1` 且 red；`== N` 取 `N+1` 且 green |
+| R3 图例模板 | `legendFormat` 的 `{{label}}` | 该 target 查询结果可用标签（聚合 `by` 只保留列出的，`without` 从注册 tag 减，否则注册 tag 并集 + 抓取标签白名单） |
+| R4 面板名引用 | `docs/operations.md` / `alerts.yml` / `README.md` 里按中文引号引用的面板名 | 面板标题（且标题两两不同） |
+| R5 阈值上色句 | `docs/operations.md` 里写死的阈值上色数字（见「等锁超时」一节正文） | 面板数字阈值集合 |
+| R6 面板结构 | panel id / title / target refId、expr、datasource.uid、gridPos | 唯一非空且格子不重叠 |
+
+最后一段是自证下限（ADR 0165）：面板 ≥ 10、`@Scheduled` 方法 ≥ 12、告警规则 ≥ 10、数字阈值面板
+≥ 2、带占位符的 legendFormat target ≥ 4、面板名引用 ≥ 3、阈值上色文档句 ≥ 1；解析不到下限
+退出码 2，业务不一致退出码 1。
+
+排障：改了阈值记录规则 `yichen:lock_timeouts:threshold`（ADR 0139）或加了定时任务后先跑本脚本，
+再跑 `promtool check/test`；它红时按报错里的面板标题定位到 `yichen-pay-overview.json` 对应块。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1373,7 +1400,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 57 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 58 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1884,8 +1911,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：57 个脚本，`docs` job 20 个 + `console` job 37 个；引入 ADR 点名 57/57；序号 25–57 连续、
-最大 57 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：58 个脚本，`docs` job 21 个 + `console` job 37 个；引入 ADR 点名 58/58；序号 25–58 连续、
+最大 58 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

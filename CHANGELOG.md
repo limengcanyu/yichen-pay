@@ -7,6 +7,21 @@
 
 ### 新增
 
+- M167 Grafana 面板里手写的数字、图例与引用必须对得上单一来源（ADR 0215）：面板 JSON 里除了查询表达式，
+  还有一层手写的第二事实——标题「应装 14」不跟着 `@Scheduled` 方法数走、标题「10 分钟/1 小时增量」与
+  查询窗口 / 记录规则不一致、阈值记录规则 `vector(20)` 改了面板红虚线还停在 20 或颜色反了、`legendFormat`
+  的 `{{status}}` 改名后图例渲染成空、`docs/operations.md` 与告警注释里 `面板「…」` 的标题不存在、
+  重复 panel id / title / 重叠格子 / 空 expr 的 target；写错都不让任何构建失败。第 58 个脚本
+  `check_dashboard_facts.py` 七段——R1 标题计数（「应装 N」== 去注释后 `@Scheduled` 方法数 14；
+  「N 分钟/小时增量」== target 与展开记录规则后的全部查询窗口）、R2 阈值配色（有数字阈值步骤的面板
+  按序列名唯一关联告警：`> scalar(记录规则)` 取 `vector(N)` 且 red；`> N` / `== N` 取 `N+1`，`>`
+  red、`==` green）、R3 图例模板（`legendFormat` 的 `{{label}}` 必须在查询结果可用标签集里：`by` 只
+  保留列出的、`without` 从注册 tag 减，否则注册 tag 并集 + 抓取标签，tag 复用
+  `check_metric_labels.registered_tags()`）、R4 面板名引用、R5 文档「面板上色的 N」命中面板阈值集合、
+  R6 结构（panel id / title / refId 唯一，expr 与 datasource.uid 非空，gridPos 不重叠）、R7 自证下限；
+  接进 CI 的 `docs` job（紧随 `check_metrics_dictionary.py`）。首跑零既有漂移；十四段反向验证全红 +
+  基线绿 + 复位后绿（11 面板 / 14 方法 / 3 个阈值面板 / 7 个 legend target / 8 个占位符 / 4 处面板名
+  引用 / 1 处阈值上色句）。
 - M166 运维文档的指标字典必须覆盖全部注册指标、类型与注册点一致、不残留旧行（ADR 0214）：ADR 0141 / 0154 / 0213
   守的都是引用侧，反过来「字典是不是注册点的完整镜像」没人看——漏列、类型列写反（Counter/Gauge 互换，`rate()`
   用在 Gauge 上）、改名后残留旧行都是静默的。首跑实测缺 **9 个**注册指标：`past_due_*` 5 个（ADR 0039）、
