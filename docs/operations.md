@@ -714,7 +714,7 @@ python3 scripts/check_compose_env.py
 
 `docker-compose.yml` 里 `app` 服务设的每个变量名，都必须作为 `${NAME}` 出现在 `application*.yml`。
 只查这个方向：yml 声明了 `${NAME:默认值}` 而 compose 没设是正常的（`./mvnw spring-boot:run`、
-`docker run`、k8s 都不经过这份 compose）。当前 `app` 的 18 个变量全部命中，yml 共 68 个占位符。
+`docker run`、k8s 都不经过这份 compose）。当前 `app` 的 18 个变量全部命中，yml 共 96 个占位符。
 
 这一步为什么必须有：compose 把 `YICHEN_API_KEY` 拼成 `YICHEN_API_KYE` 时——
 
@@ -768,7 +768,7 @@ python3 scripts/check_config_defaults.py
 | R6 | yml 的 yichen 键 ≥ 85、注解键 ≥ 60、表行 ≥ 85 | 解析器退化后空真全绿（ADR 0165） |
 
 ```
-[OK] 配置键三方一致：yml 87 个 yichen 键（共 101 个叶子）都有代码读、注解默认值与 yml 默认值逐键相同；
+[OK] 配置键三方一致：yml 87 个 yichen 键（共 102 个叶子）都有代码读、注解默认值与 yml 默认值逐键相同；
      注解 63 个键全部在 yml 有定义；配置参考表 87 行与 yml 双向咬合（ADR 0201）
 ```
 
@@ -864,6 +864,40 @@ python3 scripts/check_ops_doc_counts.py
 排障：加了一个 `@Scheduled` 方法、改了一条告警或给配置表加了一行后先跑本脚本，按报错里的
 句子定位到 `docs/operations.md` 的对应块或 `alerts_test.yml` 的文件头；R7 报「缺一类断言」时
 要补的是该告警的**反方向**断言（没超过阈值时不响），而不是改小头里的数字。
+
+### 文档里复述的校验脚本输出必须与实跑一致（ADR 0217）
+
+第 60 个脚本 `check_ops_doc_outputs.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_ops_doc_outputs.py
+```
+
+本页多处把某个校验脚本的 `[OK]` 输出或「当前实测」抄进了正文（配置叶子键、占位符、compose 变量、
+默认值比对、按钮与状态字面量、脚本登记簿的总数与分布）。它们是手抄的第二事实：源数据、脚本或 CI
+接线一改，脚本自己会红、正文不会跟着变，也没有构建会失败。本脚本把六处引用对应的依赖脚本重新跑
+一遍，拿实跑输出比对：
+
+| 判定 | 文档里复述的内容 | 单一来源（脚本实跑） |
+|---|---|---|
+| R1 | 行内引用的「`[OK] … 个 yml 叶子键…`」整段 | `check_config_keys.py` 输出（去空白与反引号后逐字相等） |
+| R2 | 「`app` 的 N 个变量全部命中，yml 共 M 个占位符」 | `check_compose_env.py` 第一段输出 |
+| R3 | 贴出的「比较了 N 个变量：…」整行 | `check_compose_env.py` 第二段输出 |
+| R4 | 贴出的「配置键三方一致：…（ADR 0201）」整段（跨行压平） | `check_config_defaults.py` 输出 |
+| R5 | 「当前实测：N 个按钮 / … / M 个已登记状态域」六个数 | `check_console_button_states.py` 输出 |
+| R6 | 「当前实测：N 个脚本，`docs` job X 个 + `console` job Y 个；…」 | 登记簿脚本实跑输出 + 它自带的 job 分布 / 序号 / 退役登记 |
+
+最后一段是自证下限（ADR 0165）：依赖脚本必须返回 0 且输出解析出的数字不得低于下限；六个句式各须
+命中恰好一次（0 次＝措辞被改、2 次＝复制了一份）。依赖脚本失败或解析不到下限退出码 2，业务不一致
+退出码 1。
+
+首跑抓到 4 处既有漂移：正文写「yml 共 68 个占位符」实际 96；「共 101 个叶子」实际 102；脚本登记簿
+写「`docs` job 22 个 + `console` job 37 个」实际 23 + 36（本期新脚本进 docs job 后为 24 + 36）；序号
+区间写「25–59 连续」实际现役从 26 起（25 是已退役的 `check_status_literals`，本期新脚本后为 26–60）。
+均已按实跑修正。
+
+排障：改了配置、compose、前端按钮或 CI 接线后先跑本脚本，按报错定位到 `docs/operations.md`
+对应句子并改成实跑输出；不要为了过脚本去改文案里的句式，锚点变了会命中 0 次。
 
 ### 发布坐标必须一致（ADR 0149）
 
@@ -1430,7 +1464,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 59 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 60 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -1941,8 +1975,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：59 个脚本，`docs` job 22 个 + `console` job 37 个；引入 ADR 点名 59/59；序号 25–59 连续、
-最大 59 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：60 个脚本，`docs` job 24 个 + `console` job 36 个；引入 ADR 点名 60/60；序号 26–60 连续、
+最大 60 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

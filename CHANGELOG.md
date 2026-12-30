@@ -7,6 +7,22 @@
 
 ### 新增
 
+- M169 运维文档里复述的校验脚本输出必须与实跑一致（ADR 0217）：`docs/operations.md` 多处把某个
+  `scripts/check_*.py` 的 `[OK]` 输出或「当前实测」数字抄进正文——配置叶子键 / 占位符 / 前缀 / 无默认值
+  占位符、compose 变量数与 `${NAME}` 占位符数、默认值比对行、配置键三方一致的叶子数、控制台按钮与状态
+  字面量六个计数、脚本登记簿的总数 / job 分布 / 序号区间 / 退役条数。源数据、脚本或 CI 接线一改，脚本
+  自己会红、文档不会跟着变，也没有构建会失败。首跑抓到 4 处既有漂移：正文写「yml 共 68 个占位符」实跑
+  96（`check_compose_env.py`）；「共 101 个叶子」实跑 102（`check_config_defaults.py`）；登记簿写
+  「`docs` job 22 个 + `console` job 37 个」实际 23 + 36（本期新脚本进 docs job 后 24 + 36）；「序号
+  25–59 连续」实际现役从 26 起（25 属已退役 `check_status_literals`），新脚本后 26–60。第 60 个脚本
+  `check_ops_doc_outputs.py` 八段——R1 配置键 `[OK]` 整段 == `check_config_keys.py` 实跑输出；R2 compose
+  变量数与占位符数 == `check_compose_env.py` 第一段输出；R3 贴出的默认值比对行 == 第二段输出；R4 贴出的
+  配置键三方一致整段 == `check_config_defaults.py` 输出；R5 按钮状态六个数 == `check_console_button_states.py`
+  输出；R6 登记簿九个数 == `check_script_registry.py` 输出 + 它的 `ci_jobs` / `ORDINAL` / `RETIRED` 并反查
+  序号连续 / 分布合计 / 点名 / CI 调用数；R7 六个句式各命中恰好一次；R8 自证下限 + 依赖脚本必须返回 0
+  （解析退化退出码 2）；接进 CI 的 docs job 紧随 `check_ops_doc_counts.py`。同轮修法：正文 68→96、
+  101→102、登记簿分布 24 / 36、序号 26–60；脚本总数 59→60。十六段反向验证全红 + 基线绿 + 复位后绿
+  （60 个脚本 / docs 24 + console 36 / 序号 26–60 / 1 条退役）。
 - M168 运维文档与告警测试注释里写死的数量必须对得上单一来源（ADR 0216）：`docs/operations.md` 与
   `alerts_test.yml` 文件头里写着一批手抄的「现在有多少」——方法数 / 类数 / task 数 / 默认三态 / cron 与
   fixedDelay 注解数 / 定时配置键数 / 覆盖告警数 / 每条断言数；源码与规则一改不会跟着变、没有构建会失败。
