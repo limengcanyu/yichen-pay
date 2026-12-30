@@ -108,7 +108,7 @@ npm run format                              # 格式化前端 TS / Vue
 npm run format:check                        # 校验前端格式
 ```
 
-CI 门禁：`./mvnw -B verify`（Maven Wrapper 固定 3.9.9）执行 `spotless:check`、全量测试与 `ArchitectureTest`；
+CI 门禁：`./mvnw -B verify`（Maven Wrapper 固定 3.10.3）执行 `spotless:check`、全量测试与 `ArchitectureTest`；
 `console` 作业执行 `npm run test`、`npm run lint`、`npm run format:check` 与 `npm run build`（含 `vue-tsc` 类型检查）。
 提交前先本地格式化并跑 lint，避免 CI 因格式或规则失败。
 

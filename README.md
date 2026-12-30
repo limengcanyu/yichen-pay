@@ -834,6 +834,19 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M171 文档声明的基础工具链版本必须与仓库真实配置一致
+  - [x] 现状：README、quickstart、code-style 里手写着「`./mvnw` 固定 X」「JDK N」「JRE N」等
+    环境声明，与 `.mvn/wrapper/maven-wrapper.properties`、根 `pom.xml` `<java.version>`、
+    `Dockerfile` 两阶段基镜像、CI `java-version` / `node-version`、`<nodeVersion>` 是两份独立事实
+  - [x] 首跑抓到 3 处漂移：M59 已把 Maven Wrapper 升到 `3.10.3`，`README.md`、
+    `docs/quickstart.md`、`docs/code-style.md` 仍写旧版本 3.9.9
+  - [x] 修法：第 62 个脚本 `check_toolchain_versions.py` 四段——R1 Wrapper 解析版本 == 文档
+    「固定 X」；R2 根 pom `<java.version>` == Dockerfile 构建/运行 temurin == CI `java-version`
+    == 文档「JDK N」、README「JRE N」；R3 插件 `<nodeVersion>` 主版本 == CI `node-version`；
+    R4 自证下限（Wrapper 文档 ≥ 3 / JDK 文档 ≥ 3 / JRE 文档 ≥ 1；解析退化 exit 2）；接进 CI
+    docs job 紧随 `check_alert_doc_facts.py`
+  - [x] 同轮修法：三份文档 3.9.9 → 3.10.3
+  - [x] 十八段反向验证全红 + 基线绿 + 复位后绿（3 处 Wrapper 声明 / JDK 21 / Node 主版本 22）
 - [x] M170 运维文档告警表的触发条件必须与 `alerts.yml` 一致
   - [x] 现状：`docs/operations.md`「告警与处置」表第二列手写着每条告警的阈值、聚合窗口与持续时间，
     与规则文件是两份独立事实；ADR 0140 只查告警名在表里有一行不看内容，`promtool test rules` 不读
@@ -1086,7 +1099,7 @@ python3 -m venv .venv-docs
 
 ## 开发
 
-需要 JDK 21 + Maven 3.9+。仓库自带 Maven Wrapper（`./mvnw` 固定 3.9.9），本机无需另装 Maven。
+需要 JDK 21 + Maven 3.9+。仓库自带 Maven Wrapper（`./mvnw` 固定 3.10.3），本机无需另装 Maven。
 
 ```bash
 ./mvnw test          # 运行单元测试与集成测试

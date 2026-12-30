@@ -926,6 +926,29 @@ python3 scripts/check_alert_doc_facts.py
 `YichenReconciliationTicketsOpen`），其中 `YichenOutboxPendingStuck` 同时漏写了 `max_over_time`
 的 5 分钟窗口；均已补上「（持续 …）」。
 
+### 文档里的工具链版本对得上仓库配置（ADR 0219）
+
+第 62 个脚本 `check_toolchain_versions.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_toolchain_versions.py
+```
+
+README、quickstart、code-style 里手写着一批「运行这个仓库需要什么」的声明——`./mvnw` 固定哪个
+Maven、JDK / JRE 主版本、Node 主版本。它们与仓库真实配置是两份独立事实，写错不会让任何构建失败。
+首跑实测：M59 已把 Maven Wrapper 升到 `3.10.3`，三份文档仍把 Wrapper 版本写成 3.9.9。
+
+| 判定 | 仓库来源 | 必须一致的对象 |
+|---|---|---|
+| R1 Maven Wrapper | `.mvn/wrapper/maven-wrapper.properties` 的 `distributionUrl` | 文档中 `./mvnw` / `Maven Wrapper` 旁的「固定 X」 |
+| R2 JDK 基线 | 根 `pom.xml` 的 `<java.version>` | Dockerfile 构建/运行阶段 temurin 主版本、CI `java-version`、文档「JDK N」、README「JRE N」 |
+| R3 Node 基线 | `yichen-pay-app/pom.xml` 的 `<nodeVersion>` 主版本 | CI `node-version`（console job 直接跑 npm） |
+
+自证下限（ADR 0165）：Wrapper 文档声明 ≥ 3 处、JDK 文档声明 ≥ 3 处、JRE 文档声明 ≥ 1 处；
+源配置解析不到或声明数不足退出码 2，业务不一致退出码 1。只扫使用者文档，`docs/adr/` 与
+`CHANGELOG.md` 是历史记录，README 的 Roadmap 章节也跳过，均不纳入。修法：`README.md`、
+`docs/quickstart.md`、`docs/code-style.md` 的旧版本号 3.9.9 改成 3.10.3。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1491,7 +1514,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 61 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 62 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2002,8 +2025,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：61 个脚本，`docs` job 25 个 + `console` job 36 个；引入 ADR 点名 61/61；序号 26–61 连续、
-最大 61 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：62 个脚本，`docs` job 26 个 + `console` job 36 个；引入 ADR 点名 62/62；序号 26–62 连续、
+最大 62 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

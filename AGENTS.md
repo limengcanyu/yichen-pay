@@ -206,6 +206,7 @@
 | M168 | 运维文档与告警测试注释里写死的数量必须对得上单一来源（`docs/operations.md` 的「N 个 `@Scheduled` 方法（M 个类）」「N 个 task 名」「默认在跑 N / 关掉 M / 早退 K」「cron 注解与 `fixedDelayString` 任务数」「N 个定时配置键全部列在这里」、`alerts_test.yml` 头的「覆盖 N 条告警」「每条至少 M 个断言」；首跑抓到 3 处既有漂移：文档 13 条短 for 规则实际 15、测试头覆盖 14 实际 15、两条告警只有「会触发」没有「不触发」断言；新增 `check_ops_doc_counts.py` 八段 R1–R8 + 补两条反方向断言 + 十七段反验） | ✅ 已完成（M168 ADR 0216） |
 | M169 | 运维文档里复述的校验脚本「当前输出 / 当前实测」必须与脚本实跑一致（六个句式：配置键 `[OK]` 整段 / compose 变量与 `${NAME}` 占位符 / 默认值比对行 / 配置键三方一致整段 / 控制台按钮状态六个数 / 脚本登记簿九个数；首跑抓到 4 处既有漂移：占位符 68→96、叶子 101→102、docs/console 分布 22/37→24/36、现役序号 25→26 起；新增 `check_ops_doc_outputs.py` 八段 R1–R8 + 十六段反验） | ✅ 已完成（M169 ADR 0217） |
 | M170 | 运维文档告警表的触发条件必须与 `alerts.yml` 一致（展开记录规则后的 `[N单位]` 窗口 / `for` 持续时长 / 业务阈值与 `vector(N)`；首跑抓到 6 行漏写持续时间，其中 `YichenOutboxPendingStuck` 同时漏 5 分钟窗口；新增 `check_alert_doc_facts.py` 五段 R1–R5 + 十九段反验） | ✅ 已完成（M170 ADR 0218） |
+| M171 | 文档声明的基础工具链版本必须与仓库真实配置一致（`./mvnw` 固定 Maven / 根 pom `java.version` ↔ Dockerfile 两阶段基镜像 ↔ CI `java-version` / 文档 JDK、JRE / 插件 `nodeVersion` ↔ CI `node-version`；首跑抓到三份文档仍写 Maven Wrapper 固定 3.9.9，实际已升到 3.10.3；新增 `check_toolchain_versions.py` 四段 R1–R4 + 十八段反验） | ✅ 已完成（M171 ADR 0219） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1273,6 +1274,24 @@ M8-M19 摘要：
   按实测修正、`operations.md` 总数改 52）。八段反向验证全红（删首个 ADR 编号、ADR 正文删脚本名、CI 删
   一行、CI 重复一行、job 声明改 docker、总数改 50、序号改 53、`MIN_SCRIPTS` 抬到 99）+ 基线绿 + 恢复后绿
   （52 个脚本 / `docs` 16 + `console` 36 / 点名 52/52 / 序号 25–52 连续 + 1 条退役 / 13 处 job 声明）。
+- M171 文档声明的基础工具链版本必须与仓库真实配置一致（ADR 0219）：README、quickstart、code-style
+  里手写着「`./mvnw` 固定 X」「JDK N」「JRE N」这类环境声明，与 `.mvn/wrapper/maven-wrapper.properties`、
+  根 `pom.xml` 的 `<java.version>`、`Dockerfile` 两阶段 temurin 基镜像、CI `java-version` /
+  `node-version`、`yichen-pay-app/pom.xml` 的 `<nodeVersion>` 是两份独立事实。首跑抓到 3 处既有漂移：
+  M59 依赖升级已把 Maven Wrapper 升到 `3.10.3`（`CHANGELOG.md` M59 条目有记录），
+  `README.md:1089`、`docs/quickstart.md:6`、`docs/code-style.md:111` 仍写「固定 3.9.9」；JDK 21 与
+  Node 主版本 22 当前一致但同样没有守卫。修法：新增第 62 个脚本 `check_toolchain_versions.py` 四段——
+  R1 Wrapper `distributionUrl` 解析出的版本必须等于文档 `./mvnw` / `Maven Wrapper` 旁的「固定 X」；
+  R2 根 pom `<java.version>`、Dockerfile 构建阶段 `maven:...-eclipse-temurin-N` 与运行阶段
+  `eclipse-temurin:N-jre`、CI `setup-java` 的 `java-version` 互相一致，文档每处「JDK N」等于它、
+  README「JRE N」等于运行镜像主版本；R3 `frontend-maven-plugin` 的 `<nodeVersion>` 主版本等于 CI
+  `node-version`（console job 直接跑 npm，不能与插件下载的 Node 分叉）；R4 自证下限（Wrapper 文档声明
+  ≥ 3 处、JDK 文档声明 ≥ 3 处、JRE 文档声明 ≥ 1 处；源配置解析不到或声明不足 exit 2，业务不一致
+  exit 1）；只扫 `README.md`、`CONTRIBUTING.md`、`docs/*.md`，`docs/adr/` 与 `CHANGELOG.md` 是历史
+  记录不改也不扫。同轮修法：三份文档 3.9.9 → 3.10.3。十八段反向验证全红（V1–V3 三份文档改回 3.9.9、
+  V4 源 Wrapper 升 3.11.0、V5–V8 根 pom / Dockerfile 两阶段 / CI JDK、V9–V12 文档 JDK 与 JRE、
+  V13–V14 插件与 CI Node、V15–V18 删声明/删 java.version/改 FROM/删 JDK 数 exit 2）+ 基线绿 + 复位后绿
+  （3 处 Wrapper 声明 / JDK 21 / Node 主版本 22）。
 - M170 运维文档告警表的触发条件必须与 `alerts.yml` 一致（ADR 0218）：`docs/operations.md`「告警与处置」
   表第二列手写着每条告警的阈值、聚合窗口与持续时间，与规则文件是两份独立事实。ADR 0140 只查告警名
   在表里有一行不看内容，`promtool test rules` 不读文档，ADR 0215 只比面板阈值与告警阈值。改规则阈值 /

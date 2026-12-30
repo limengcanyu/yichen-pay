@@ -7,6 +7,22 @@
 
 ### 新增
 
+- M171 文档声明的基础工具链版本必须与仓库真实配置一致（ADR 0219）：README、quickstart、code-style
+  里手写着「`./mvnw` 固定 X」「JDK N」「JRE N」这类环境声明，与 `.mvn/wrapper/maven-wrapper.properties`、
+  根 `pom.xml` 的 `<java.version>`、`Dockerfile` 两阶段基镜像、CI `java-version` / `node-version`、
+  `frontend-maven-plugin` 的 `<nodeVersion>` 是两份独立事实；改了一边另一边不会让任何构建失败。
+  首跑抓到 3 处既有漂移：M59 依赖升级已把 Maven Wrapper 升到 `3.10.3`（`CHANGELOG.md` M59 条目有
+  记录），`README.md:1089`、`docs/quickstart.md:6`、`docs/code-style.md:111` 仍写「固定 3.9.9」；
+  JDK 21 与 Node 主版本 22 当前一致但同样没有守卫。第 62 个脚本 `check_toolchain_versions.py` 四段——
+  R1 Wrapper `distributionUrl` 解析版本必须等于文档 `./mvnw` / `Maven Wrapper` 旁的「固定 X」；
+  R2 根 pom `<java.version>`、Dockerfile 构建阶段 `maven:...-eclipse-temurin-N` 与运行阶段
+  `eclipse-temurin:N-jre`、CI `setup-java` 的 `java-version` 互相一致，文档每处「JDK N」等于它、
+  README「JRE N」等于运行镜像主版本；R3 `frontend-maven-plugin` 的 `<nodeVersion>` 主版本等于 CI
+  `node-version`（console job 直接跑 npm）；R4 自证下限（Wrapper 文档声明 ≥ 3 处、JDK 文档声明
+  ≥ 3 处、JRE 文档声明 ≥ 1 处；源配置解析不到或声明不足 exit 2，业务不一致 exit 1）；只扫
+  `README.md`、`CONTRIBUTING.md`、`docs/*.md`，`docs/adr/` 与 `CHANGELOG.md` 是历史记录不纳入；
+  接进 CI 的 docs job 紧随 `check_alert_doc_facts.py`。同轮修法：三份文档 3.9.9 → 3.10.3。十八段反向
+  验证全红 + 基线绿 + 复位后绿（3 处 Wrapper 声明 / JDK 21 / Node 主版本 22）。
 - M170 运维文档告警表的触发条件必须与 `alerts.yml` 一致（ADR 0218）：`docs/operations.md`「告警与处置」
   表第二列手写着每条告警的阈值、聚合窗口与持续时间，与规则文件是两份独立事实；ADR 0140 只查告警名
   在表里有一行不看内容，`promtool test rules` 不读文档，ADR 0215 只比面板阈值与告警阈值。改规则
