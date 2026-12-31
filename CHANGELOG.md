@@ -7,6 +7,19 @@
 
 ### 新增
 
+- M177 API 文档其余限额与配置默认值必须与配置和代码常量一致（ADR 0225）：`docs/api.md` 除 ADR 0222
+  守住的八组之外，还手写着人工结案备注 0–512 字 / 撤销原因 1–512 字、补账 / 红冲入口与退款回写等锁
+  上限 3000ms、运营总览人工介入窗口默认 24 小时、账本一致性巡检默认 200 上限 1000、差异工单批量
+  ids 与 remark 各 1..200、重跑差异对比每组明细最多 200 条、逾期收口宽限期默认 7 天；它们与
+  `application.yml` 嵌套默认值、Java 常量、控制器 `@RequestParam(defaultValue)` 与 `requireRange`
+  上限是两份独立事实，改配置或代码文档不跟着变。首跑核对 9 组 / 11 个数字全部一致（零既有漂移）。
+  第 68 个脚本 `check_api_doc_remaining_limits.py` 九段——R1 结案备注 / R2 撤销原因对
+  `ManualReviewService.NOTE_MAX`、R3 / R4 两个同名叶子键 `lock-timeout-ms` 按 yml 嵌套路径解析、
+  R5 人工窗口、R6 账本巡检默认与上限对 `ledgerIntegrity` 注解与 `requireRange`、R7 批量工单 ids /
+  remark 对 `MAX_BATCH_TICKETS` 与 `REMARK_MAX_LENGTH`（接口常量）、R8 重跑明细对
+  `RERUN_DETAIL_LIMIT`、R9 逾期宽限对 yml；九个锚点各恰好 1 次、自证下限锚点 ≥ 9 / 数字 ≥ 11，
+  解析不到或命中多处 exit 2，不一致或锚点数量不对 exit 1；接进 CI 的 docs job 紧随
+  `check_alert_test_series.py`。十八段反向验证（V1–V13 红、V14–V18 exit 2）+ 基线绿 + 复位后绿。
 - M176 告警测试 `input_series` 里的指标名必须可溯源到注册指标（ADR 0224）：`alerts_test.yml` /
   `alerts_test_long_for.yml` 的 `input_series` 手写指标名喂 `promtool`，但 `check_metric_names.py` 只扫
   `alerts.yml` 与面板 expr、label 守卫只看 label、`check_metric_label_values.py` 只看带 matcher 的取值域，

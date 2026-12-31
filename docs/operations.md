@@ -1065,6 +1065,36 @@ ADR 0141 只扫 `alerts.yml` 与面板 expr，ADR 0154 / 0213 只看带 label �
 文件缺失、解析不到 `series:` 行或低于下限退出码 2；指标名不可溯源退出码 1。首跑零既有漂移
 （2 个文件 / 27 条序列 / 20 个唯一指标名，含 `up`；注册指标 71 个）。
 
+### API 文档其余限额与默认值对得上配置和代码常量（ADR 0225）
+
+第 68 个脚本 `check_api_doc_remaining_limits.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_api_doc_remaining_limits.py
+```
+
+ADR 0222 只守住 `docs/api.md` 里八组限流 / 请求体 / 区间 / 分页上限，并在已知限制里点名了其余手写
+运营数字。这些数字与 `application.yml` 嵌套默认值、Java 常量、控制器注解默认值与 `requireRange`
+上限是两份独立事实，改配置或改代码常量不会让文档跟着变。
+
+| 判定 | 单一来源 | 文档必须一致的对象 |
+|---|---|---|
+| R1 结案备注上限 | `ManualReviewService.NOTE_MAX` | 「，备注 0–N 字」 |
+| R2 撤销原因上限 | 同一 `NOTE_MAX` | 「撤销原因必填 1–N 字」 |
+| R3 账本入口等锁上限 | `yichen.console.ledger.lock-timeout-ms` yml 默认值 | `` `yichen.console.ledger.lock-timeout-ms`，默认 Nms `` |
+| R4 退款回写等锁上限 | `yichen.refund.lock-timeout-ms` yml 默认值 | `` `yichen.refund.lock-timeout-ms`，默认 Nms `` |
+| R5 人工介入窗口 | `yichen.console.overview.manual-action-window-hours` yml 默认值 | `` `…manual-action-window-hours`（默认 N， `` |
+| R6 账本巡检分页 | `ConsoleBillingController.ledgerIntegrity` 注解默认值与 `requireRange` 上限 | 「（默认 N、上限 M，支付链与退款链各算）」 |
+| R7 批量工单区间 | `MAX_BATCH_TICKETS` / `ReconciliationService.REMARK_MAX_LENGTH` | 「ids 去重后 1..N，`remark` trim 后 1..M 字」 |
+| R8 重跑对比明细上限 | `ReconciliationServiceImpl.RERUN_DETAIL_LIMIT` | 「明细每组最多 N 条」 |
+| R9 逾期宽限期默认 | `yichen.billing.past-due.grace-days` yml 默认值 | `` `…past-due.grace-days`（默认 N 天） `` |
+
+yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两处同名叶子键，按叶子名会命中两处）；
+控制器方法体按 `\n    }` 截断，避免固定窗口扫到下一个方法。自证下限（ADR 0165）：锚点 ≥ 9（每个恰好
+命中 1 次）、数字断言 ≥ 11；yml 键 / Java 常量 / 控制器方法解析不到或命中多处退出码 2，数字不一致、
+锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
+3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1630,7 +1660,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 67 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 68 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2141,8 +2171,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：67 个脚本，`docs` job 31 个 + `console` job 36 个；引入 ADR 点名 67/67；序号 26–67 连续、
-最大 67 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：68 个脚本，`docs` job 32 个 + `console` job 36 个；引入 ADR 点名 68/68；序号 26–68 连续、
+最大 68 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

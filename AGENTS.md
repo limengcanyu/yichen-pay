@@ -212,6 +212,7 @@
 | M174 | API 文档里的限流、请求体与区间 / 分页上限必须与配置和代码常量一致（限流默认 120/分钟、请求体 1 MiB、商户配额默认 0、趋势 7/92 天两处、退款明细 200、重跑 20/200、价目迁移 20；首跑零漂移 8 组 / 11 个数字；新增 `check_api_doc_limits.py` 八段 R1–R8 + 十八段反验） | ✅ 已完成（M174 ADR 0222） |
 | M175 | API 文档里复述的控制台路径守卫输出必须与实跑一致（整段 `[OK]` 引用 + bullet 契约操作数 104；依赖 `check_console_api_paths.py` 实跑输出；首跑零漂移 103 处调用 / 91 个路径 / 104 个操作；新增 `check_api_doc_outputs.py` 两段 R1–R2 + 十五段反验，V15 抓到下限比较元组字典序 bug） | ✅ 已完成（M175 ADR 0223） |
 | M176 | 告警测试 `input_series` 里的指标名必须可溯源到注册指标（`check_metric_names.py` 只扫 `alerts.yml` 与面板、promtool 对不存在的序列名不报错，期望不触发的用例写错名等于喂空集、测试假绿；首跑零漂移 2 个文件 / 27 条序列 / 20 个唯一指标名 / 71 个注册指标；新增 `check_alert_test_series.py` 三段 R1–R3 + 十五段反验） | ✅ 已完成（M176 ADR 0224） |
+| M177 | API 文档其余限额与配置默认值必须与配置和代码常量一致（人工结案 0–512 / 撤销 1–512、等锁上限 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天；首跑零漂移 9 组 / 11 个数字；新增 `check_api_doc_remaining_limits.py` 九段 R1–R9 + 十八段反验） | ✅ 已完成（M177 ADR 0225） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1351,6 +1352,22 @@ M8-M19 摘要：
   不校验序列与用例的映射语义。十五段反向验证（V1–V5、V8–V10 红，V6 重复内置 `up` / V7 去 `_total` 正对照绿，
   V11 去 `input_series` 块 / V12–V14 下限 / V15 改坏 `series:` 行 → exit 2）+ 基线绿 + 复位后绿
   （2 个文件 / 27 条序列 / 20 个唯一指标名）。
+- M177 API 文档其余限额与配置默认值必须与配置和代码常量一致（ADR 0225）：`docs/api.md` 除 ADR 0222
+  守住的八组之外，还手写着人工结案备注 0–512 字 / 撤销原因 1–512 字、补账与退款回写等锁上限
+  3000ms、运营总览人工介入窗口默认 24 小时、账本一致性巡检默认 200 上限 1000、差异工单批量
+  ids 1..200 与 remark 1..200 字、重跑差异对比明细最多 200 条、逾期收口宽限期默认 7 天；与
+  `application.yml` 嵌套默认值、Java 常量、控制器 `@RequestParam(defaultValue)` 与 `requireRange`
+  上限是两份独立事实。首跑核对 9 组 / 11 个数字全部一致（零既有漂移）。修法：新增第 68 个脚本
+  `check_api_doc_remaining_limits.py` 九段——R1 结案备注 / R2 撤销原因对 `ManualReviewService.NOTE_MAX`、
+  R3 / R4 两个同名叶子键 `lock-timeout-ms` 按 yml 嵌套路径解析、R5 人工窗口、R6 账本巡检默认与上限对
+  `ConsoleBillingController.ledgerIntegrity` 注解与 `requireRange`、R7 批量工单 ids / remark 对
+  `MAX_BATCH_TICKETS` 与 `ReconciliationService.REMARK_MAX_LENGTH`（接口常量）、R8 重跑明细对
+  `ReconciliationServiceImpl.RERUN_DETAIL_LIMIT`、R9 逾期宽限对 yml；九个锚点各恰好 1 次、自证下限
+  锚点 ≥ 9 / 数字 ≥ 11，解析不到或命中多处 exit 2，不一致或锚点数量不对 exit 1。取舍：yml 按嵌套
+  路径解析（叶子名 `lock-timeout-ms` 撞两个键）；控制器方法体按 `\n    }` 截断避免固定窗口扫到下一个
+  方法；常量正则接受接口无 `static final` 的 `int` 常量；不扫 `docs/api.md` 全文裸数字。已知限制：
+  只覆盖 ADR 0222 遗留清单里能落到单一来源的九组，示例值（`limit=20` 等）与散文语义描述不纳入。
+  十八段反向验证（V1–V13 红、V14–V18 exit 2）+ 基线绿 + 复位后绿（9 组 / 11 个数字）。
 - M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表的
   「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的 `<modules>`、各模块 `pom.xml`
   的内依赖是两份独立事实，依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码分层不读

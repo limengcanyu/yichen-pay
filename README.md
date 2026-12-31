@@ -834,6 +834,16 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M177 API 文档其余限额与配置默认值必须与配置和代码常量一致
+  - [x] 现状：`docs/api.md` 除 ADR 0222 守住的八组之外，还手写着人工结案备注 0–512 字 / 撤销原因
+    1–512 字、等锁上限 3000ms 两处、总览人工介入窗口 24 小时、账本巡检默认 200 / 上限 1000、批量工单
+    ids 与 remark 各 1..200、重跑对比明细 200 条、逾期宽限 7 天；与 yml 嵌套默认值、Java 常量、
+    控制器注解与 `requireRange` 是两份独立事实
+  - [x] 守卫：第 68 个脚本 `check_api_doc_remaining_limits.py` 九段——锚点各恰好 1 次 + 自证下限
+    （解析退化 exit 2、业务不一致 exit 1）；yml 按嵌套路径解析、控制器方法体按结束大括号截断；接进
+    CI docs job
+  - [x] 首跑零既有漂移（9 组 / 11 个数字）；十八段反向验证（V1–V13 红、V14–V18 exit 2）+ 基线绿 +
+    复位后绿
 - [x] M176 告警测试 `input_series` 里的指标名必须可溯源到注册指标
   - [x] 现状：`alerts_test.yml` / `alerts_test_long_for.yml` 的 `input_series` 手写指标名喂 promtool，
     `check_metric_names.py` 只扫 `alerts.yml` 与面板、label 守卫只看 label，测试序列名无人比对；
