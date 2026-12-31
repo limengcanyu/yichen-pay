@@ -215,6 +215,7 @@
 | M177 | API 文档其余限额与配置默认值必须与配置和代码常量一致（人工结案 0–512 / 撤销 1–512、等锁上限 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天；首跑零漂移 9 组 / 11 个数字；新增 `check_api_doc_remaining_limits.py` 九段 R1–R9 + 十八段反验） | ✅ 已完成（M177 ADR 0225） |
 | M178 | 契约 query 参数默认值必须与后端 `@RequestParam(defaultValue)` 一致（`schema.default` 与注解双向比对 + 参数存在性；首跑零漂移 119 个参数 / 43 个操作 / 41 处默认值；新增 `check_query_param_defaults.py` 四段 R1–R4 + 十六段反验） | ✅ 已完成（M178 ADR 0226） |
 | M179 | 用户文档里的环境变量名必须命中 `application.yml` 占位符（`README.md`、`docs/*.md` 的 `YICHEN_*` / `STRIPE_*` 与 yml `${ENV:...}` 比对，`docs/operations.md` 的故意反例 `YICHEN_API_KYE` 恰好出现 1 次；首跑零漂移 6 个文件 / 104 处 / 35 个唯一名 / 92 个占位符；新增 `check_docs_env_names.py` 三段 R1–R3 + 十四段反验） | ✅ 已完成（M179 ADR 0227） |
+| M180 | API 文档端点说明里的审计动作必须与后端实际记录一致（`docs/api.md` 端点表 `写 / 写审计` 声明集合 ↔ 控制台实际 `auditRecorder.record` 双向一致，全篇动作名溯源 `AuditAction` 枚举；首跑抓到 7 行文档端点缺动作并已补；新增 `check_api_doc_audit_actions.py` 三段 R1–R3 + 十六段反验） | ✅ 已完成（M180 ADR 0228） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1382,6 +1383,21 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M180 API 文档端点说明里的审计动作必须与后端实际记录一致（ADR 0228）：`docs/api.md` 端点表
+  「说明」列手写着「写审计 `PAYMENT_CLOSE`」「写 `PLAN_REPRICE`」这类动作承诺，与控制器
+  `auditRecorder.record(..., AuditAction.X, ...)` 是两份独立事实；动作名换成另一个合法动作时 M114 的
+  三方集合守卫与 M147 的留痕守卫都不会发现，拼错则审计页照文档查永远查不到。首跑抓到 7 处既有漂移
+  （已补）：`POST /api/console/plans` 缺 `PLAN_CREATE`、归档缺 `PLAN_ARCHIVE`、退款重放缺
+  `REFUND_REPLAY`、工单批量处理缺 `RECON_TICKET_RESOLVE`、批次重跑缺 `RECON_BATCH_RERUN`、手动重扣缺
+  `CHARGE_RETRY`、手动回查缺 `CHARGE_RECOVER`。修法：新增第 71 个脚本 `check_api_doc_audit_actions.py`——
+  R1 端点表逐行（按方法 + 归一化路径匹配控制台映射，说明里动作声明集合必须等于实际记录集合，漏写 /
+  多写 / 写错都报）；R2 全篇声明里的动作名必须是 `AuditAction` 枚举常量；R3 自证下限（docs 端点行 ≥ 60、
+  匹配控制台映射 ≥ 30、带动作端点 ≥ 12、表格声明 ≥ 12、全篇声明 ≥ 18、枚举 ≥ 30、控制台映射 ≥ 80）；
+  解析退化 / 缺文件 / 低于下限 exit 2，声明与代码不一致 exit 1。取舍：只强制已列在端点表里的控制台
+  端点；动作声明只认「写 / 写审计」句式，不按枚举交集硬匹配；散文只查动作名可溯源不强行归属端点。
+  已知限制：拆分的多动作句式、未列入端点表的控制台端点不在判据内。十六段反向验证（V1–V7 红、V8 正对照
+  绿、V9–V16 exit 2）+ 基线绿 + 复位后绿（69 行端点 / 37 个匹配 / 15 个带动作端点 / 15 条表格声明 /
+  21 处全篇声明 / 46 个枚举 / 104 个映射）。
 - M179 用户文档里的环境变量名必须命中 `application.yml` 占位符（ADR 0227）：`README.md` 与
   `docs/*.md` 里的 `YICHEN_*` / `STRIPE_*` 是部署与排障时照抄的名字；Spring 对拼错、yml 里根本没有的
   环境变量既不报错也不告警，只当它不存在、继续用默认值。ADR 0182 / 0211 / 0212 各守 README、

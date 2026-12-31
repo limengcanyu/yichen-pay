@@ -1095,6 +1095,32 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### API 文档端点说明里的审计动作与后端实际记录一致（ADR 0228）
+
+第 71 个脚本 `check_api_doc_audit_actions.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_api_doc_audit_actions.py
+```
+
+`docs/api.md` 端点表的「说明」列手写着「写审计 `PAYMENT_CLOSE`」「写 `PLAN_REPRICE`」这类
+审计动作承诺；后端控制器里实际 `auditRecorder.record(..., AuditAction.X, ...)` 记录的是另一份事实。
+动作名写错一个字母或换成另一个合法动作，M114 的三方枚举守卫与 M147 的留痕守卫都不会发现。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 端点表逐行 | 控制台映射的 `auditRecorder.record` 实参 | 说明里的动作声明集合（`写` / `写审计` 后接反引号动作名）等于该端点实际记录集合，漏写 / 多写 / 写错都报 |
+| R2 全篇声明可溯源 | `AuditAction` 枚举 | `docs/api.md` 全文每处声明里的动作名必须是枚举常量 |
+| R3 自证下限（ADR 0165） | docs / 代码 | 端点行 ≥ 60、匹配控制台映射 ≥ 30、带动作端点 ≥ 12、表格声明 ≥ 12、全篇声明 ≥ 18、枚举报 ≥ 30、控制台映射 ≥ 80 |
+
+解析器复用 `check_api_doc_contract.norm`、`check_console_tenant_scope.read_endpoints`、
+`check_console_write_audit.record_actions` 与 `check_audit_actions.enum_constants`。解析退化 / 低于
+下限退出码 2，声明与代码不一致退出码 1。首跑抓到 7 处既有漂移（已补）：`POST /api/console/plans`
+缺 `PLAN_CREATE`、归档缺 `PLAN_ARCHIVE`、退款重放缺 `REFUND_REPLAY`、工单批量处理缺
+`RECON_TICKET_RESOLVE`、批次重跑缺 `RECON_BATCH_RERUN`、手动重扣缺 `CHARGE_RETRY`、手动回查缺
+`CHARGE_RECOVER`；补后 69 行端点 / 37 个匹配控制台映射 / 15 个带动作端点 / 15 条表格声明 /
+21 处全篇声明 / 46 个 AuditAction 枚举 / 104 个控制台映射，全部一致。
+
 ### 用户文档里的环境变量名对得上 yml 占位符（ADR 0227）
 
 第 70 个脚本 `check_docs_env_names.py`，CI 的 docs job 里运行：
@@ -1705,7 +1731,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 70 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 71 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2216,8 +2242,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：70 个脚本，`docs` job 33 个 + `console` job 37 个；引入 ADR 点名 70/70；序号 26–70 连续、
-最大 70 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：71 个脚本，`docs` job 33 个 + `console` job 38 个；引入 ADR 点名 71/71；序号 26–71 连续、
+最大 71 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

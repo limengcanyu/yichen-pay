@@ -45,8 +45,8 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/subscriptions/{subscriptionId}/payment-methods?limit=50` | 查询支付方式（脱敏，不含 token） |
 | `DELETE` | `/api/payment-methods/{paymentMethodId}` | 解绑支付方式（幂等，204） |
 | `GET` | `/api/console/plans?status=&merchantId=` | 控制台查套餐分页（按登录商户切片） |
-| `POST` | `/api/console/plans` | 控制台创建套餐（归属取登录商户，管理员可指定） |
-| `POST` | `/api/console/plans/{planId}/archive` | 控制台归档套餐（已归档再归档 400） |
+| `POST` | `/api/console/plans` | 控制台创建套餐（归属取登录商户，管理员可指定，写审计 `PLAN_CREATE`） |
+| `POST` | `/api/console/plans/{planId}/archive` | 控制台归档套餐（已归档再归档 400，写审计 `PLAN_ARCHIVE`） |
 | `GET` | `/api/console/plans/{planId}/prices` | 控制台查套餐价目历史（版本倒序） |
 | `POST` | `/api/console/plans/{planId}/prices` | 控制台改价（退役旧版本、插新版本，写 `PLAN_REPRICE`） |
 | `GET` | `/api/console/plans/{planId}/price-migrations` | 控制台查迁移批次历史（版本倒序，`limit` 默认 20） |
@@ -62,7 +62,7 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `POST` | `/api/console/payments/{orderNo}/close` | 控制台关单（商户自助，写审计 `PAYMENT_CLOSE`） |
 | `GET` | `/api/console/payments?from=&to=` | 支付列表按业务日区间收窄（含端点，与状态/订单号可组合） |
 | `GET` | `/api/console/refunds?from=&to=` | 退款列表按退款日区间收窄（与 paymentId、状态可组合） |
-| `POST` | `/api/console/refunds/{refundNo}/replay` | 手动重放卡在处理中的退款（按退款单号幂等，商户自助；等锁超过上限回 409） |
+| `POST` | `/api/console/refunds/{refundNo}/replay` | 手动重放卡在处理中的退款（按退款单号幂等，商户自助，写审计 `REFUND_REPLAY`；等锁超过上限回 409） |
 | `POST` | `/api/console/payments/{orderNo}/manual-review` | 给悬置支付单盖「已核对」（不动单据状态，商户自助，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/refunds/{refundNo}/manual-review` | 给卡在处理中的退款盖「已核对」（同上，写 `MANUAL_REVIEW_MARK`） |
 | `POST` | `/api/console/manual-reviews/{reviewId}/revoke` | 撤销一条结案标记（留痕不删行，写 `MANUAL_REVIEW_REVOKE`） |
@@ -74,13 +74,13 @@ Swagger Editor、Postman 或 Apifox 调试。
 | `GET` | `/api/console/reconciliation/daily?from=&to=` | 对账差异按日趋势（按业务日归日，零差异批次也出现） |
 | `GET` | `/api/console/reconciliation/batches?bizDate=&provider=` | 批次按单个业务日 / 渠道收窄（趋势柱下钻、定位单渠道批次） |
 | `GET` | `/api/console/reconciliation/tickets?status=&diffType=` | 差异工单跨批次分页（待处理优先） |
-| `POST` | `/api/console/reconciliation/tickets/resolve` | 批量处理差异工单（三段结果，备注必填，仅平台管理员） |
+| `POST` | `/api/console/reconciliation/tickets/resolve` | 批量处理差异工单（三段结果，备注必填，仅平台管理员，写审计 `RECON_TICKET_RESOLVE`） |
 | `GET` | `/api/console/reconciliation/tickets/aging` | 工单账龄四档积压（四档固定全量返回，商户切片） |
 | `GET` | `/api/console/reconciliation/tickets/{ticketId}` | 工单详情：工单本体 + 批次摘要 + 处置时间线 + 本地单据回指 |
-| `POST` | `/api/console/reconciliation/batches/{batchId}/rerun` | 重跑批次并返回重跑前后差异对比（仅平台管理员） |
+| `POST` | `/api/console/reconciliation/batches/{batchId}/rerun` | 重跑批次并返回重跑前后差异对比（仅平台管理员，写审计 `RECON_BATCH_RERUN`） |
 | `GET` | `/api/console/reconciliation/rerun-logs?bizDate=&limit=` | 该业务日的重跑历史（只存计数，倒序，仅平台管理员） |
-| `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员） |
-| `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/recover` | 手动回查结果未知的扣款单（只读查渠道，商户自助） |
+| `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/retry` | 手动重扣失败的尝试（仅平台管理员，写审计 `CHARGE_RETRY`） |
+| `POST` | `/api/console/billing/charge-attempts/{paymentOrderId}/recover` | 手动回查结果未知的扣款单（只读查渠道，商户自助，写审计 `CHARGE_RECOVER`） |
 
 ## 订阅与账单
 

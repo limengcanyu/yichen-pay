@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M180 API 文档端点说明里的审计动作必须与后端实际记录一致（ADR 0228）：`docs/api.md` 端点表
+  「说明」列手写着「写审计 `PAYMENT_CLOSE`」「写 `PLAN_REPRICE`」这类动作承诺，与控制器
+  `auditRecorder.record(..., AuditAction.X, ...)` 是两份独立事实；动作换成另一个合法常量时 M114 的
+  三方集合守卫与 M147 的留痕守卫都不会发现，拼错则审计页照文档查永远查不到。首跑抓到 7 行已列在
+  端点表里的控制台写入口没写出实际动作（`POST /api/console/plans` 缺 `PLAN_CREATE`、归档缺
+  `PLAN_ARCHIVE`、退款重放缺 `REFUND_REPLAY`、工单批量处理缺 `RECON_TICKET_RESOLVE`、批次重跑缺
+  `RECON_BATCH_RERUN`、手动重扣缺 `CHARGE_RETRY`、手动回查缺 `CHARGE_RECOVER`），已补进文档。第 71 个
+  脚本 `check_api_doc_audit_actions.py`——R1 端点表逐行（说明里动作声明集合等于该端点实际记录集合，
+  漏写 / 多写 / 写错都报）；R2 全篇声明动作名必须是 `AuditAction` 枚举常量；R3 自证下限（docs 端点行
+  ≥ 60 / 匹配控制台映射 ≥ 30 / 带动作端点 ≥ 12 / 表格声明 ≥ 12 / 全篇声明 ≥ 18 / 枚举 ≥ 30 /
+  控制台映射 ≥ 80）；复用既有路径规范化、控制台端点解析、审计记录解析与枚举读取；解析退化 / 缺失 /
+  低于下限 exit 2，不一致 exit 1；接进 CI 的 console job 紧随 `check_audit_actions.py`。补后 69 行
+  端点 / 37 个匹配 / 15 个带动作端点 / 15 条表格声明 / 21 处全篇声明 / 46 个枚举 / 104 个映射全部
+  一致；十六段反向验证（V1–V7 红、V8 正对照绿、V9–V16 exit 2）+ 基线绿 + 复位后绿。
 - M179 用户文档里的环境变量名必须命中 `application.yml` 占位符（ADR 0227）：`README.md`、`docs/*.md`
   里的 `YICHEN_*` / `STRIPE_*` 是部署与排障时照抄的名字，Spring 对拼错、yml 里根本没有的占位符既不
   报错也不告警，只当它不存在、继续用默认值；ADR 0182 / 0211 / 0212 各守 README、quickstart 与 compose

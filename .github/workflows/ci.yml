@@ -196,7 +196,7 @@ jobs:
       # 文档里的环境变量名是部署时照抄的：Spring 对拼错的名字不报错、静默回落默认值（ADR 0227）
       - name: 校验用户文档里的环境变量名命中 application.yml 占位符
         run: python3 scripts/check_docs_env_names.py
-      # 70 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # 71 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站
@@ -280,6 +280,11 @@ jobs:
       - name: 校验审计动作名三方一致
         working-directory: .
         run: python3 scripts/check_audit_actions.py
+
+      # docs/api.md 端点说明里手写的审计动作名与后端实际 record 的 AuditAction 是两份独立事实（ADR 0228）
+      - name: 校验 API 文档审计动作陈述与后端实际记录一致
+        working-directory: .
+        run: python3 scripts/check_api_doc_audit_actions.py
 
       # docs/api.md 的错误码表承诺「哪些码会出现」和「响应体长什么样」，示例文案还被客户端拿去匹配：
       # 403 整行漏写、409/502 的示例文案在代码里根本不存在，都属于构建全绿但客户端按文档写就错（ADR 0166）
