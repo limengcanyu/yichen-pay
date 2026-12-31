@@ -193,7 +193,7 @@ jobs:
       # README 的演示流程是 quickstart 的第二份拷贝，还另有自己的 curl / 端口 / ENV，两份漂了没人管（ADR 0212）
       - name: 校验 README 的示例与 quickstart 同源、命中契约
         run: python3 scripts/check_readme_examples.py
-      # 68 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # 69 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站
@@ -260,6 +260,11 @@ jobs:
       - name: 校验 GET query 参数在契约、后端、前端一致
         working-directory: .
         run: python3 scripts/check_contract_query_params.py
+
+      # 契约 query 参数 schema.default 与后端 @RequestParam(defaultValue) 是两份独立事实（ADR 0226）
+      - name: 校验 query 参数默认值在契约与后端一致
+        working-directory: .
+        run: python3 scripts/check_query_param_defaults.py
 
       # 路径模板 `{xxx}` 在 M94/M99 的比对里被抹成 `{}`：名字漂移不会红，但 `@PathVariable`
       # 显式名与模板不符线上就是 500；命名本身还要有语义（`{id}` 是把语义交给读者去猜，ADR 0161）

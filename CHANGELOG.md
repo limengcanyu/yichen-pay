@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M178 契约 query 参数默认值必须与后端 `@RequestParam(defaultValue)` 一致（ADR 0226）：ADR 0159 的
+  `check_contract_query_params.py` 只守住 query 参数名字与 `required`，从不比对 `schema.default` 与
+  后端 `@RequestParam(defaultValue = "...")`；契约写 20 后端写 50、一边有一边没写都不会让任何构建
+  失败。首跑核对 119 个参数 / 43 个操作 / 41 处默认值全部一致（零既有漂移）。第 69 个脚本
+  `check_query_param_defaults.py`——R1 契约带 `schema.default` 的每个 query 参数在后端必须有相等的
+  `defaultValue`；R2 后端每个 `defaultValue` 在契约必须有相等的 `schema.default`；R3 契约 query 参数与
+  后端 `@RequestParam` 集合双向一致；R4 自证下限参数 ≥ 100 / 操作 ≥ 35 / 默认值配对 ≥ 35；复用
+  ADR 0159 的路径规范化与属性解析，默认值按标量归一化成字符串比较；解析退化 / 重复 key / 非标量
+  默认值 / 低于下限 exit 2，不一致 exit 1；接进 CI 的 console job 紧随 `check_contract_query_params.py`。
+  十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿。
 - M177 API 文档其余限额与配置默认值必须与配置和代码常量一致（ADR 0225）：`docs/api.md` 除 ADR 0222
   守住的八组之外，还手写着人工结案备注 0–512 字 / 撤销原因 1–512 字、补账 / 红冲入口与退款回写等锁
   上限 3000ms、运营总览人工介入窗口默认 24 小时、账本一致性巡检默认 200 上限 1000、差异工单批量

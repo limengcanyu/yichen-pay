@@ -213,6 +213,7 @@
 | M175 | API 文档里复述的控制台路径守卫输出必须与实跑一致（整段 `[OK]` 引用 + bullet 契约操作数 104；依赖 `check_console_api_paths.py` 实跑输出；首跑零漂移 103 处调用 / 91 个路径 / 104 个操作；新增 `check_api_doc_outputs.py` 两段 R1–R2 + 十五段反验，V15 抓到下限比较元组字典序 bug） | ✅ 已完成（M175 ADR 0223） |
 | M176 | 告警测试 `input_series` 里的指标名必须可溯源到注册指标（`check_metric_names.py` 只扫 `alerts.yml` 与面板、promtool 对不存在的序列名不报错，期望不触发的用例写错名等于喂空集、测试假绿；首跑零漂移 2 个文件 / 27 条序列 / 20 个唯一指标名 / 71 个注册指标；新增 `check_alert_test_series.py` 三段 R1–R3 + 十五段反验） | ✅ 已完成（M176 ADR 0224） |
 | M177 | API 文档其余限额与配置默认值必须与配置和代码常量一致（人工结案 0–512 / 撤销 1–512、等锁上限 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天；首跑零漂移 9 组 / 11 个数字；新增 `check_api_doc_remaining_limits.py` 九段 R1–R9 + 十八段反验） | ✅ 已完成（M177 ADR 0225） |
+| M178 | 契约 query 参数默认值必须与后端 `@RequestParam(defaultValue)` 一致（`schema.default` 与注解双向比对 + 参数存在性；首跑零漂移 119 个参数 / 43 个操作 / 41 处默认值；新增 `check_query_param_defaults.py` 四段 R1–R4 + 十六段反验） | ✅ 已完成（M178 ADR 0226） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1368,6 +1369,18 @@ M8-M19 摘要：
   方法；常量正则接受接口无 `static final` 的 `int` 常量；不扫 `docs/api.md` 全文裸数字。已知限制：
   只覆盖 ADR 0222 遗留清单里能落到单一来源的九组，示例值（`limit=20` 等）与散文语义描述不纳入。
   十八段反向验证（V1–V13 红、V14–V18 exit 2）+ 基线绿 + 复位后绿（9 组 / 11 个数字）。
+- M178 契约 query 参数默认值必须与后端 `@RequestParam(defaultValue)` 一致（ADR 0226）：ADR 0159 的
+  `check_contract_query_params.py` 只守住 query 参数**名字**与 `required`，从不比对 `schema.default`
+  与后端 `@RequestParam(defaultValue = ...)`；契约写 20 后端写 50、一边有一边没写都不让任何构建失败。
+  首跑核对 119 个参数 / 43 个操作 / 41 处默认值全部一致（零既有漂移）。修法：新增第 69 个脚本
+  `check_query_param_defaults.py`——R1 契约带 `schema.default` 的每个 query 参数在后端必须有相等的
+  `defaultValue`；R2 后端每个 `defaultValue` 在契约必须有相等的 `schema.default`；R3 契约 query 参数与
+  后端 `@RequestParam` 集合双向一致；R4 自证下限参数 ≥ 100 / 操作 ≥ 35 / 默认值配对 ≥ 35；复用
+  ADR 0159 的路径规范化与 `@RequestParam` 属性解析，默认值按标量归一化成字符串比较；解析退化 /
+  重复 key / 非标量默认值 / 低于下限 exit 2，默认值不一致 exit 1。取舍：覆盖全部 query 参数而非只看
+  带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
+  不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
+  十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
 - M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表的
   「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的 `<modules>`、各模块 `pom.xml`
   的内依赖是两份独立事实，依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码分层不读

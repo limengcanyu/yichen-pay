@@ -1095,6 +1095,29 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 契约 query 参数默认值与后端注解一致（ADR 0226）
+
+第 69 个脚本 `check_query_param_defaults.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_query_param_defaults.py
+```
+
+ADR 0159 的 `check_contract_query_params.py` 只守住 query 参数的**名字**与 `required`，不比对
+`schema.default` 与后端 `@RequestParam(defaultValue = "...")`。契约写 20、后端写 50，或一边有一边
+没写，都不会让任何构建失败；SDK 与第三方按契约估算每页条数，实际拿到的不是文档承诺的数。
+
+| 判定 | 单一来源 | 必须一致的对象 |
+|---|---|---|
+| R1 契约 → 后端 | `docs/openapi.yaml` 的 `schema.default` | 同操作同参数必须有 `@RequestParam(defaultValue = "...")` 且值相等 |
+| R2 后端 → 契约 | 后端 `@RequestParam(defaultValue = ...)` | 契约必须写 `schema.default` 且值相等 |
+| R3 参数存在性 | 契约 query 参数 ↔ 后端 `@RequestParam` | 双向一致，缺失即报 |
+| R4 自证下限（ADR 0165） | 契约 / 后端 | 参数 ≥ 100、带 query 参数的操作 ≥ 35、默认值配对 ≥ 35 |
+
+复用 ADR 0159 的路径规范化与 `@RequestParam` 解析。默认值按标量归一化成字符串比较（布尔小写、
+数值与字符串 `str`）；双方都无默认值不算不一致。解析退化 / 重复 key / 非标量默认值 / 低于下限退出码 2，
+默认值不一致退出码 1。首跑零既有漂移（119 个参数 / 43 个操作 / 41 处默认值）。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1660,7 +1683,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 68 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 69 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2171,8 +2194,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：68 个脚本，`docs` job 32 个 + `console` job 36 个；引入 ADR 点名 68/68；序号 26–68 连续、
-最大 68 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：69 个脚本，`docs` job 32 个 + `console` job 37 个；引入 ADR 点名 69/69；序号 26–69 连续、
+最大 69 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
