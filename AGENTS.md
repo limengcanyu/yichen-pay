@@ -214,6 +214,7 @@
 | M176 | 告警测试 `input_series` 里的指标名必须可溯源到注册指标（`check_metric_names.py` 只扫 `alerts.yml` 与面板、promtool 对不存在的序列名不报错，期望不触发的用例写错名等于喂空集、测试假绿；首跑零漂移 2 个文件 / 27 条序列 / 20 个唯一指标名 / 71 个注册指标；新增 `check_alert_test_series.py` 三段 R1–R3 + 十五段反验） | ✅ 已完成（M176 ADR 0224） |
 | M177 | API 文档其余限额与配置默认值必须与配置和代码常量一致（人工结案 0–512 / 撤销 1–512、等锁上限 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天；首跑零漂移 9 组 / 11 个数字；新增 `check_api_doc_remaining_limits.py` 九段 R1–R9 + 十八段反验） | ✅ 已完成（M177 ADR 0225） |
 | M178 | 契约 query 参数默认值必须与后端 `@RequestParam(defaultValue)` 一致（`schema.default` 与注解双向比对 + 参数存在性；首跑零漂移 119 个参数 / 43 个操作 / 41 处默认值；新增 `check_query_param_defaults.py` 四段 R1–R4 + 十六段反验） | ✅ 已完成（M178 ADR 0226） |
+| M179 | 用户文档里的环境变量名必须命中 `application.yml` 占位符（`README.md`、`docs/*.md` 的 `YICHEN_*` / `STRIPE_*` 与 yml `${ENV:...}` 比对，`docs/operations.md` 的故意反例 `YICHEN_API_KYE` 恰好出现 1 次；首跑零漂移 6 个文件 / 104 处 / 35 个唯一名 / 92 个占位符；新增 `check_docs_env_names.py` 三段 R1–R3 + 十四段反验） | ✅ 已完成（M179 ADR 0227） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1381,6 +1382,19 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M179 用户文档里的环境变量名必须命中 `application.yml` 占位符（ADR 0227）：`README.md` 与
+  `docs/*.md` 里的 `YICHEN_*` / `STRIPE_*` 是部署与排障时照抄的名字；Spring 对拼错、yml 里根本没有的
+  环境变量既不报错也不告警，只当它不存在、继续用默认值。ADR 0182 / 0211 / 0212 各守 README、
+  quickstart 与 compose 的一处，其余用户文档里的 ENV 名没有守卫。首跑核对 6 个文件 / 104 处 /
+  35 个唯一名全部命中 92 个 yml 占位符（含 1 个故意反例豁免，零既有漂移）。修法：新增第 70 个脚本
+  `check_docs_env_names.py`——R1 文档 → yml（每个 `YICHEN_*` / `STRIPE_*` token 必须在
+  `application.yml` 的 `${ENV:...}` 占位符里）；R2 反例豁免（`docs/operations.md` 的 `YICHEN_API_KYE`
+  恰好出现 1 次，重名、消失或进入 yml 都红）；R3 自证下限（含 ENV 文档 ≥ 5、出现 ≥ 80、唯一名 ≥ 30、
+  yml 占位符 ≥ 60）；扫描 `README.md` 与 `docs/*.md`，不扫 `docs/adr/` 与 `CHANGELOG.md`；解析退化 /
+  缺文件 / 低于下限 exit 2，名称不一致或豁免次数不对 exit 1。取舍：反例豁免必须计数且不能变成任意
+  文档写错名的后门；不要求 92 个 yml 占位符都写进文档。已知限制：不校验文档里的环境变量值，不验证
+  compose / CI 是否真的设置该变量。十四段反向验证（V1–V7 红、V8 正对照绿、V9–V14 exit 2）+ 基线绿 +
+  复位后绿。
 - M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表的
   「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的 `<modules>`、各模块 `pom.xml`
   的内依赖是两份独立事实，依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码分层不读

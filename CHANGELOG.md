@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M179 用户文档里的环境变量名必须命中 `application.yml` 占位符（ADR 0227）：`README.md`、`docs/*.md`
+  里的 `YICHEN_*` / `STRIPE_*` 是部署与排障时照抄的名字，Spring 对拼错、yml 里根本没有的占位符既不
+  报错也不告警，只当它不存在、继续用默认值；ADR 0182 / 0211 / 0212 各守 README、quickstart 与 compose
+  的一处，其余用户文档里的 ENV 名没有守卫。首跑核对 6 个文件 / 104 处 / 35 个唯一名全部命中 92 个
+  yml 占位符（含 1 个故意反例豁免，零既有漂移）。第 70 个脚本 `check_docs_env_names.py`——R1 每个
+  `YICHEN_*` / `STRIPE_*` token 必须在 `application.yml` 的 `${ENV:...}` 占位符里；R2 反例豁免
+  `YICHEN_API_KYE` 恰好出现 1 次，重名、消失或进入 yml 都红；R3 自证下限含 ENV 文档 ≥ 5 / 出现 ≥ 80 /
+  唯一名 ≥ 30 / yml 占位符 ≥ 60；扫描 `README.md` 与 `docs/*.md`，不扫 `docs/adr/` 与 `CHANGELOG.md`；
+  解析退化 / 缺文件 / 低于下限 exit 2，名称不一致或豁免次数不对 exit 1；接进 CI 的 docs job 紧随
+  `check_readme_examples.py`。十四段反向验证（V1–V7 红、V8 正对照绿、V9–V14 exit 2）+ 基线绿 +
+  复位后绿。
 - M178 契约 query 参数默认值必须与后端 `@RequestParam(defaultValue)` 一致（ADR 0226）：ADR 0159 的
   `check_contract_query_params.py` 只守住 query 参数名字与 `required`，从不比对 `schema.default` 与
   后端 `@RequestParam(defaultValue = "...")`；契约写 20 后端写 50、一边有一边没写都不会让任何构建

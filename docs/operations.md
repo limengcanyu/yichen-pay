@@ -1095,6 +1095,28 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 用户文档里的环境变量名对得上 yml 占位符（ADR 0227）
+
+第 70 个脚本 `check_docs_env_names.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_docs_env_names.py
+```
+
+`README.md`、`docs/*.md` 里的 `YICHEN_*` / `STRIPE_*` 是部署与排障时照抄的名字；Spring 对拼错、
+yml 里根本没有的占位符既不报错也不告警，只会当它不存在、继续用默认值。ADR 0182 / 0211 / 0212 各守
+README、quickstart 与 compose 的一处，其余用户文档里的 ENV 名没有守卫。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 文档 → yml | `application.yml` 的 `${ENV:...}` 占位符 | 每个 `YICHEN_*` / `STRIPE_*` token 必须命中 |
+| R2 反例豁免 | `docs/operations.md` 第 719 行的故意拼错反例 | 该反例恰好出现 1 次；重名或消失都报红 |
+| R3 自证下限（ADR 0165） | 用户文档 / yml | 含 ENV 文档 ≥ 5、出现 ≥ 80、唯一名 ≥ 30、yml 占位符 ≥ 60 |
+
+扫描范围是 `README.md` 与 `docs/*.md`（`docs/adr/`、`CHANGELOG.md` 是历史记录不扫）。解析退化 /
+缺失文件 / 低于下限退出码 2；名称不在 yml 占位符里、反例次数不对退出码 1。首跑零既有漂移
+（6 个文件 / 104 处 / 35 个唯一名，含 1 个反例豁免 / 92 个 yml 占位符）。
+
 ### 契约 query 参数默认值与后端注解一致（ADR 0226）
 
 第 69 个脚本 `check_query_param_defaults.py`，CI 的 console job 里运行：
@@ -1683,7 +1705,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 69 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 70 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2194,8 +2216,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：69 个脚本，`docs` job 32 个 + `console` job 37 个；引入 ADR 点名 69/69；序号 26–69 连续、
-最大 69 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：70 个脚本，`docs` job 33 个 + `console` job 37 个；引入 ADR 点名 70/70；序号 26–70 连续、
+最大 70 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

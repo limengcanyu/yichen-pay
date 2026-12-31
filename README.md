@@ -834,6 +834,16 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M179 用户文档里的环境变量名必须命中 `application.yml` 占位符
+  - [x] 现状：`README.md`、`docs/*.md` 里的 `YICHEN_*` / `STRIPE_*` 是部署时照抄的名字，
+    Spring 对拼错或 yml 里不存在的占位符不报错、静默用默认值；ADR 0182 / 0211 / 0212 只覆盖
+    README、quickstart 与 compose，`docs/operations.md`、`docs/api.md`、`docs/sdk.md`、
+    `docs/security-audit.md` 里的 ENV 名无人比对
+  - [x] 守卫：第 70 个脚本 `check_docs_env_names.py`——R1 文档 → yml 占位符、R2 故意拼错反例
+    恰好出现 1 次、R3 自证下限（含 ENV 文档 ≥ 5 / 出现 ≥ 80 / 唯一名 ≥ 30 / yml 占位符 ≥ 60）；
+    接进 CI docs job
+  - [x] 首跑零既有漂移（6 个文件 / 104 处 / 35 个唯一名，含 1 个反例豁免 / 92 个 yml 占位符）；
+    十四段反向验证（V1–V7 红、V8 正对照绿、V9–V14 exit 2）+ 基线绿 + 复位后绿
 - [x] M178 契约 query 参数默认值必须与后端 `@RequestParam(defaultValue)` 一致
   - [x] 现状：`check_contract_query_params.py` 只比参数名与 `required`，不比对契约 `schema.default`
     与后端 `defaultValue`；契约写 20 后端写 50、或一边有一边没写都不让构建失败
