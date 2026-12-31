@@ -211,6 +211,7 @@
 | M173 | 告警注解里的阈值、窗口与持续时间必须与规则一致（summary 数字 ↔ 规则窗口 / `for` / 业务阈值含 `vector(N)`；description「连续 X 时长」↔ `for`、「默认超时 A 秒的 B 倍」↔ 退款超时默认值 × 倍数 = 规则阈值；首跑零漂移 16 条告警；新增 `check_alert_annotation_facts.py` 四段 R1–R4 + 十七段反验） | ✅ 已完成（M173 ADR 0221） |
 | M174 | API 文档里的限流、请求体与区间 / 分页上限必须与配置和代码常量一致（限流默认 120/分钟、请求体 1 MiB、商户配额默认 0、趋势 7/92 天两处、退款明细 200、重跑 20/200、价目迁移 20；首跑零漂移 8 组 / 11 个数字；新增 `check_api_doc_limits.py` 八段 R1–R8 + 十八段反验） | ✅ 已完成（M174 ADR 0222） |
 | M175 | API 文档里复述的控制台路径守卫输出必须与实跑一致（整段 `[OK]` 引用 + bullet 契约操作数 104；依赖 `check_console_api_paths.py` 实跑输出；首跑零漂移 103 处调用 / 91 个路径 / 104 个操作；新增 `check_api_doc_outputs.py` 两段 R1–R2 + 十五段反验，V15 抓到下限比较元组字典序 bug） | ✅ 已完成（M175 ADR 0223） |
+| M176 | 告警测试 `input_series` 里的指标名必须可溯源到注册指标（`check_metric_names.py` 只扫 `alerts.yml` 与面板、promtool 对不存在的序列名不报错，期望不触发的用例写错名等于喂空集、测试假绿；首跑零漂移 2 个文件 / 27 条序列 / 20 个唯一指标名 / 71 个注册指标；新增 `check_alert_test_series.py` 三段 R1–R3 + 十五段反验） | ✅ 已完成（M176 ADR 0224） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1334,6 +1335,22 @@ M8-M19 摘要：
   → exit 2）+ 基线绿 + 复位后绿（103 处调用 / 103 个「方法 + 路径」 / 91 个路径 / 104 个操作）。
   其中 V15 首轮抓到脚本自身的 bug：下限判断写成元组字典序比较
   `(calls, pairs, paths, ops) < (MIN_...)`，首分量 103 ≥ 80 即判 False，后三个下限形同虚设，已改逐项 `or`。
+- M176 告警测试 `input_series` 里的指标名必须可溯源到注册指标（ADR 0224）：`alerts_test.yml` /
+  `alerts_test_long_for.yml` 用 `input_series` 手写指标名喂 `promtool`，但 `check_metric_names.py`
+  （ADR 0141）只扫 `alerts.yml` 与面板 expr、`check_metric_labels.py`（ADR 0154）只看 label 名、
+  `check_metric_label_values.py`（ADR 0213）只看带 `label="value"` 的取值域、定时任务守卫只看
+  `@Scheduled` 计数——测试输入序列的指标名无人比对。`promtool test rules` 对不存在的指标名不报错：期望
+  「不触发」的用例写错名等于喂空集、测试假绿；多余序列残留旧名 / 拼写错也照样 SUCCESS。首跑核对
+  2 个文件 27 条序列 / 20 个唯一指标名（含内置 `up`）全部可溯源（零既有漂移，注册指标 71 个）。修法：
+  新增第 67 个脚本 `check_alert_test_series.py` 三段——R1 每条 `- series:` 的指标名（去标签）经
+  `yichen_*` 前缀归一化（复用 `check_metric_names.normalize` 剥 `_total` 等后缀）后必须命中注册点，
+  `up` 走内置白名单；R2 非 `yichen_*` 且非白名单直接判红；R3 自证下限文件 ≥ 2 且均含 `input_series:` 块、
+  序列 ≥ 20、唯一名 ≥ 15、注册指标 ≥ 50，文件缺失 / 解析不到 / 低于下限 exit 2，不可溯源 exit 1。
+  取舍：复用 ADR 0141 的注册点扫描与归一化不抄第二套；白名单只有 `up`；不校验 `values` / `eval_time` /
+  `exp_labels`（promtool 语义测试负责）。已知限制：只扫两个测试文件，单行 `- series:` 写法（靠下限兜底），
+  不校验序列与用例的映射语义。十五段反向验证（V1–V5、V8–V10 红，V6 重复内置 `up` / V7 去 `_total` 正对照绿，
+  V11 去 `input_series` 块 / V12–V14 下限 / V15 改坏 `series:` 行 → exit 2）+ 基线绿 + 复位后绿
+  （2 个文件 / 27 条序列 / 20 个唯一指标名）。
 - M172 README 的模块依赖表必须与 Maven 模块实际依赖一致（ADR 0220）：README「## 模块」表的
   「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的 `<modules>`、各模块 `pom.xml`
   的内依赖是两份独立事实，依赖变了表不跟着变构建照常通过，`ArchitectureTest` 只守代码分层不读

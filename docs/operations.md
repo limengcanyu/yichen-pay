@@ -1044,6 +1044,27 @@ python3 scripts/check_api_doc_outputs.py
 输出解析不到或低于下限退出码 2；整段文案不一致、bullet 数字不一致或两个句式命中数不是 1 退出码 1。
 首跑零既有漂移（103 处调用 / 103 个「方法 + 路径」 / 91 个路径 / 104 个操作）。
 
+### 告警测试 input_series 指标名可溯源到注册指标（ADR 0224）
+
+第 67 个脚本 `check_alert_test_series.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_alert_test_series.py
+```
+
+ADR 0141 只扫 `alerts.yml` 与面板 expr，ADR 0154 / 0213 只看带 label 等值 matcher 的序列，
+告警语义测试自己喂的 `input_series` 指标名无人比对。`promtool test rules` 对不存在的指标名不报错：
+期望「不触发」的用例里写错名等于喂空集，测试反而假绿。
+
+| 判定 | 单一来源 | 必须一致的对象 |
+|---|---|---|
+| R1 指标名可溯源 | `check_metric_names.py` 的注册点扫描与后缀归一化（ADR 0141） | 两个测试文件每条 `- series:` 的指标名；`up` 走内置白名单 |
+| R2 外部指标判红 | `yichen_*` 前缀 | 非 `yichen_*` 且不在白名单的序列名直接报错 |
+| R3 自证下限（ADR 0165） | 测试文件 / 注册指标 | 文件 ≥ 2 且均含 `input_series:` 块、序列行 ≥ 20、唯一指标名 ≥ 15、注册指标 ≥ 50 |
+
+文件缺失、解析不到 `series:` 行或低于下限退出码 2；指标名不可溯源退出码 1。首跑零既有漂移
+（2 个文件 / 27 条序列 / 20 个唯一指标名，含 `up`；注册指标 71 个）。
+
 ### 发布坐标必须一致（ADR 0149）
 
 一条发布链路把名字手抄四五遍，第七个脚本把它们钉在本仓库的 remote 上：
@@ -1609,7 +1630,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 66 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 67 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2120,8 +2141,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：66 个脚本，`docs` job 30 个 + `console` job 36 个；引入 ADR 点名 66/66；序号 26–66 连续、
-最大 66 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：67 个脚本，`docs` job 31 个 + `console` job 36 个；引入 ADR 点名 67/67；序号 26–67 连续、
+最大 67 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

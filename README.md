@@ -834,6 +834,15 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M176 告警测试 `input_series` 里的指标名必须可溯源到注册指标
+  - [x] 现状：`alerts_test.yml` / `alerts_test_long_for.yml` 的 `input_series` 手写指标名喂 promtool，
+    `check_metric_names.py` 只扫 `alerts.yml` 与面板、label 守卫只看 label，测试序列名无人比对；
+    promtool 对不存在的指标名不报错，期望「不触发」的用例写错名等于喂空集、测试假绿
+  - [x] 守卫：第 67 个脚本 `check_alert_test_series.py` 三段——R1 指标名 `yichen_*` 归一化后命中注册点
+    （`up` 白名单）、R2 外部指标判红、R3 自证下限（文件 ≥ 2 且含 `input_series:`、序列 ≥ 20、唯一名 ≥ 15、
+    注册指标 ≥ 50；解析退化 / 低于下限 exit 2，不可溯源 exit 1）；接进 CI docs job
+  - [x] 首跑零既有漂移（2 个文件 / 27 条序列 / 20 个唯一指标名 / 71 个注册指标）；十五段反向验证
+    （V1–V5、V8–V10 红，V6 / V7 正对照绿，V11–V15 exit 2）+ 基线绿 + 复位后绿
 - [x] M175 API 文档里复述的控制台路径守卫输出必须与实跑一致
   - [x] 现状：`docs/api.md` 末尾整段抄了 `check_console_api_paths.py` 的 `[OK]` 输出，下一条 bullet
     又复述「契约里有 104 个控制台操作」；前端加删调用、契约增删控制台操作后路径守卫自己会红或输出

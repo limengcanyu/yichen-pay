@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M176 告警测试 `input_series` 里的指标名必须可溯源到注册指标（ADR 0224）：`alerts_test.yml` /
+  `alerts_test_long_for.yml` 的 `input_series` 手写指标名喂 `promtool`，但 `check_metric_names.py` 只扫
+  `alerts.yml` 与面板 expr、label 守卫只看 label、`check_metric_label_values.py` 只看带 matcher 的取值域，
+  测试序列名无人比对；`promtool test rules` 对不存在的指标名不报错，期望「不触发」的用例写错名等于
+  喂空集、测试假绿。首跑核对 2 个文件 / 27 条序列 / 20 个唯一指标名（含内置 `up`）全部可溯源
+  （零既有漂移，注册指标 71 个）。第 67 个脚本 `check_alert_test_series.py` 三段——R1 指标名经
+  `yichen_*` 前缀归一化（复用 `check_metric_names.normalize`）命中注册点、`up` 白名单；R2 非 `yichen_*`
+  且非白名单判红；R3 自证下限文件 ≥ 2 且均含 `input_series:` 块、序列 ≥ 20、唯一名 ≥ 15、注册指标 ≥ 50；
+  解析退化 / 低于下限 exit 2，不可溯源 exit 1；接进 CI 的 docs job 紧随 `check_api_doc_outputs.py`。
+  十五段反向验证（V1–V5、V8–V10 红，V6 / V7 正对照绿，V11–V15 exit 2）+ 基线绿 + 复位后绿。
 - M175 API 文档里复述的控制台路径守卫输出必须与实跑一致（ADR 0223）：`docs/api.md` 末尾把
   `scripts/check_console_api_paths.py` 的 `[OK]` 输出整段抄进正文（103 处调用 / 103 个「方法 + 路径」 /
   91 个路径 / 104 个操作），下一条 bullet 又复述「契约里有 104 个控制台操作」；前端加删调用、契约增删
