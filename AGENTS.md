@@ -220,6 +220,7 @@
 | M182 | 契约请求体字段的默认值必须与后端实际兜底行为一致（5 个请求体 schema 共 7 处 `default` 对后端兜底表达式 / 同文件常量；首跑零既有漂移 7 默认值 / 5 schema / 5 文件 / 5 record / 35 请求体操作；新增 `check_request_body_defaults.py` 四段 R1–R4 + 二十段反验） | ✅ 已完成（M182 ADR 0230） |
 | M183 | 服务监听端口必须只有 `server.port` 一份来源（镜像 `EXPOSE` / compose 端口映射与 healthcheck / Prometheus target 与告警文案 / `smoke.sh` 与 `e2e.sh` 默认地址 / OpenAPI `servers` / 运维、README、SDK、安全审计文档共 13 个工件；首跑零既有漂移 1 处 / 3 项 / 3 处 / 3 处 / 13 处 / 1 处 / 3 处；新增 `check_server_port.py` 六段 R1–R6 + 四十段反验） | ✅ 已完成（M183 ADR 0231） |
 | M184 | 镜像坐标必须单一来源（PostgreSQL digest 在 compose 与 smoke 一致、Prometheus tag 在 compose / CI / 运维文档 / 告警测试注释一致、Dockerfile 与 compose 外部镜像全部固定 64 位 sha256 digest；首跑零既有漂移 2 处 / 6 处 / 5 个；新增 `check_image_coordinates.py` 四段 R1–R4 + 三十三段反验） | ✅ 已完成（M184 ADR 0232） |
+| M185 | Webhook 签名服务端与 SDK 必须用跨模块测试锁定互通（`WebhookSigner` 与 `WebhookSignatureVerifier` 各自实现签名原文，`check_sdk_protocol.py` 不比对拼接方式，两侧单测各自 `sign()` 再 `verify()`；新增 `WebhookSignatureInteropTest` 四用例并通过 `test` 作用域依赖 SDK，共享已知向量；4 段代码变异 + 基线 / 复位 6/6） | ✅ 已完成（M185 ADR 0233） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1387,6 +1388,18 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M185 Webhook 签名服务端与 SDK 必须用跨模块测试锁定互通（ADR 0233）：服务端 `WebhookSigner` 与
+  SDK `WebhookSignatureVerifier` 各自实现 `HMAC-SHA256(secret, timestamp + "." + body)`，
+  `check_sdk_protocol.py` 只守头名、`v1=` 前缀与 HMAC 算法名，不比对签名原文拼接方式；两侧现有
+  测试各自用自己的 `sign()` 生成再自己 `verify()`，把 `.` 改成 `:` 时两个模块单测与静态守卫仍全绿，
+  真实回调验签全部失败；ADR 0183 已把跨模块行为测试留到下一期。修法：给 `yichen-pay-app` 增加
+  `yichen-pay-sdk` 的 `test` 作用域依赖（运行时模块依赖表不变，SDK 仍不依赖 app 或 Spring），新增
+  `WebhookSignatureInteropTest` 四例——服务端签名拼 `v1=` 通过 SDK 验签并等于共享已知向量；两侧
+  对同一输入签名逐字相等且等于已知向量；篡改报文被拒「签名校验失败」；超时间窗被拒「签名已过期」。
+  取舍：测试放在签名生产方 app，只加测试依赖不改生产代码，已知向量与跨模块验签同时在位。首跑 4 例
+  通过（app 692 → 696）；4 段代码变异（服务端拼接、SDK 拼接、两侧同步改拼接仍被已知向量拦住、
+  SDK 前缀 `v1=`→`v2=`）+ 基线 / 复位（6/6）；初版反向脚本按裸文本替换命中 Javadoc 导致假绿，
+  改为锚定代码表达式后全红。
 - M184 镜像坐标必须单一来源（ADR 0232）：`docker-compose.yml` 与 `scripts/smoke.sh` 各写一份
   PostgreSQL 固定 digest（smoke 注释明确写「升级 PostgreSQL 时两处一起改」）；`prom/prometheus:v3.17.0`
   出现在 compose、CI 两次 `docker run`、`docs/operations.md` 两条本地命令与 `alerts_test.yml`

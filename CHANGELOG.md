@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M185 Webhook 签名服务端与 SDK 必须用跨模块测试锁定互通（ADR 0233）：服务端 `WebhookSigner` 与
+  SDK `WebhookSignatureVerifier` 各自实现 `HMAC-SHA256(secret, timestamp + "." + body)`；
+  `check_sdk_protocol.py` 只守头名、`v1=` 前缀与 HMAC 算法名，不比对签名原文拼接方式；两侧现有
+  测试各自用自己的 `sign()` 生成再自己 `verify()`，一侧把 `.` 改成 `:` 时两个模块单测与静态守卫
+  仍全绿，真实回调验签全部失败，接收方通常只记日志或丢弃，等于悄悄关掉防重放与防伪造。给
+  `yichen-pay-app` 增加 `yichen-pay-sdk` 的 `test` 作用域依赖（运行时模块依赖表不变，SDK 仍不依赖
+  app 或 Spring），新增 `WebhookSignatureInteropTest` 四用例——服务端签名拼 `v1=` 通过 SDK 验签且
+  等于共享已知向量；两侧对同一输入签名逐字相等且等于已知向量；篡改报文被拒「签名校验失败」；
+  超时间窗被拒「签名已过期」。首跑 4 例通过（app 测试 692 → 696）；4 段代码变异（服务端拼接、
+  SDK 拼接、两侧同步改拼接仍被已知向量拦住、SDK 前缀 `v1=`→`v2=`）+ 基线 / 复位（6/6）；初版反向
+  脚本按裸文本替换命中 Javadoc 导致假绿，改为锚定代码表达式后全部变红。
 - M184 镜像坐标必须单一来源（ADR 0232）：`docker-compose.yml` 与 `scripts/smoke.sh` 各写一份
   PostgreSQL 固定 digest（smoke 注释明确写「升级 PostgreSQL 时两处一起改」）；`prom/prometheus:v3.17.0`
   出现在 compose、CI 两次 `docker run`、`docs/operations.md` 两条本地命令与 `alerts_test.yml`

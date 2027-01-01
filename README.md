@@ -834,6 +834,14 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M185 Webhook 签名服务端与 SDK 必须用跨模块测试锁定互通
+  - [x] 现状：服务端 `WebhookSigner` 与 SDK `WebhookSignatureVerifier` 各自实现签名原文，
+    `check_sdk_protocol.py` 不比对拼接方式；两侧现有测试各自用自己的 `sign()` 生成再自己 `verify()`，
+    一侧把 `.` 改成 `:` 时两个模块单测与静态守卫仍全绿，真实回调验签全部失败；ADR 0183 留有该待办
+  - [x] 测试：app 增加 SDK 的 `test` 作用域依赖（运行时依赖不变），新增 `WebhookSignatureInteropTest`
+    四用例——服务端签名通过 SDK 验签、两侧签名逐字相等、篡改报文被拒、超时间窗被拒，并共享已知向量
+  - [x] 首跑 4 例通过（app 测试 692 → 696）；4 段代码变异（服务端拼接、SDK 拼接、两侧同步改拼接、
+    SDK 前缀改 `v2=`）+ 基线 / 复位（6/6）
 - [x] M184 镜像坐标必须单一来源
   - [x] 现状：compose 与 `smoke.sh` 各写一份 PostgreSQL 固定 digest；`prom/prometheus:v3.17.0`
     出现在 compose、CI 两次 promtool、运维文档两条命令与告警测试注释；Dockerfile 两个基镜像与
