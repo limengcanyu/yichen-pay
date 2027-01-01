@@ -224,6 +224,7 @@
 | M186 | 应用端口剩余手抄面必须单一来源（Vite `server.port` 5173 与 `/api` 代理 target、`load-test.js` 默认地址、README / quickstart / security-audit 的端口文案；扩展 `check_server_port.py` 加 R7，两个路径守卫的 compose 正则不再写死 8080；29 段反向验证 + 正对照） | ✅ 已完成（M186 ADR 0234） |
 | M187 | 本地辅助服务端口必须单一来源（compose postgres/prometheus/grafana 的 `127.0.0.1:宿主:容器` 1:1 映射与绑定范围、`application.yml` 默认连接串、compose/smoke `DB_URL`、Grafana 数据源、运维文档四锚点；新增 `check_local_service_ports.py` 五段 + 自证下限；34 段反向验证 + 三组同步正对照） | ✅ 已完成（M187 ADR 0235） |
 | M188 | 观测栈运行参数必须单一来源（compose `prometheus` / `grafana` profile、`prometheus.yml` 抓取与评估间隔、Grafana 匿名只读开关与 `Viewer` 角色、管理员默认口令变量与默认值；新增 `check_observability_params.py` 五段 + 自证下限；47 段反向验证 + 三组正对照） | ✅ 已完成（M188 ADR 0236） |
+| M189 | e2e 断言条数必须单一来源（`scripts/e2e.sh` 实际计数 ↔ `README.md` / `docs/operations.md` 两处现行声明；扩展 `check_smoke_wiring.py` 加 R7，首跑抓到两处文档写 30 实际 29 并修正；17 段反向验证 + 基线/复位） | ✅ 已完成（M189 ADR 0237） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1409,6 +1410,16 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M189 e2e 断言条数必须单一来源（ADR 0237）：`check_smoke_wiring.py`（ADR 0194）只把
+  `scripts/e2e.sh` 断言数当下限（`MIN_E2E_ASSERTS = 20`），`README.md`「脚本依赖 `curl` 与
+  `jq`，共 N 项检查」与 `docs/operations.md`「跑一遍 `scripts/e2e.sh`（N 项断言）」各自手抄；
+  改大改小、重复写一句或删掉整句都不会让任何构建失败。盘点现行文档还发现两处都写 30 项，而
+  `count_asserts()` 实际统计 29 处（其中一条 `expect_jq` 在 `if` 分支里带缩进，手工按行首 grep
+  会漏数）。修法：不新增脚本，扩展第 37 个 `check_smoke_wiring.py` 加 R7——复用
+  `count_asserts()` 作为唯一实际条数，README 与 operations 两处精确锚点各恰好命中 1 次且等于
+  实际断言数（数字前后空白宽容），文件缺失 / 锚点 0 次或 ≥2 次 / 数值不等 exit 1；同步把两处
+  文档从 30 改正为 29，历史里程碑与验收记录里的旧数字不追改。17 段反向验证（基线 + V1–V12 红 +
+  P1 三处同步 31 绿 + P2 空白宽容绿 + T1 下限抬到 999 红 + 复位）全通过（17/17）。
 - M187 本地辅助服务端口必须单一来源（ADR 0235）：ADR 0231 / 0234 只守应用监听端口与开发代理端口；
   PostgreSQL 5432、Prometheus 9090、Grafana 3000 仍分别手抄在 `docker-compose.yml` 三个服务的
   `127.0.0.1:宿主:容器` 映射、`application.yml` 默认 `spring.datasource.url`、compose `app` 的

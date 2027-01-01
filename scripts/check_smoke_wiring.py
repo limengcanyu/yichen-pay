@@ -2,12 +2,12 @@
 """校验「CI 真的把构建产物起起来跑一遍」这条链还在（ADR 0194）。
 
 背景：`docker` job 会构建出 `yichen-pay:ci` 并用 Trivy 扫它，但从来没有 `docker run` 过它。
-`scripts/e2e.sh` 的 30 项断言只在开发者的机器上跑过；`check_e2e_endpoints.py` 保证的是
+`scripts/e2e.sh` 的端到端断言只在开发者的机器上跑过；`check_e2e_endpoints.py` 保证的是
 「脚本里写的 URL 都在契约里」，不保证「服务能起来」。ADR 0194 补上 `scripts/smoke.sh`
 并把它接进 CI，本脚本守住这条链接不被静默拆掉——静态脚本守不住「跑起来对不对」，
 但能守住「这一步还在不在」。
 
-判定分六段：
+判定分七段：
 
   R1 位置：`ci.yml` 的 `docker` job 里必须在「构建镜像」之后出现调用 `scripts/smoke.sh` 的步骤；
      步骤早于构建（镜像还不存在）或落到别的 job 都算红。
@@ -22,6 +22,9 @@
      当成变量名，在 `set -u` 下报 unbound variable，清理函数就此中断、容器全留下。
   R6 自证计数（ADR 0165）：e2e 断言数 ≥ 20、冒烟容器名 3 个、健康检查超时可配；任一侧扫到 0
      条不许报 OK。
+  R7 文档条数（ADR 0237）：`README.md`「脚本依赖 `curl` 与 `jq`，共 N 项检查」与
+     `docs/operations.md`「跑一遍 `scripts/e2e.sh`（N 项断言）」各恰好 1 次，且 N 等于 e2e 实际
+     断言数；历史里程碑与验收记录里的旧数字不追改。
 
 只读脚本，不修改任何文件。CI 在 docs job 里运行。
 """
@@ -38,10 +41,14 @@ ROOT = Path(__file__).resolve().parents[1]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 SMOKE = ROOT / "scripts" / "smoke.sh"
 E2E = ROOT / "scripts" / "e2e.sh"
+README = ROOT / "README.md"
+OPS_DOC = ROOT / "docs" / "operations.md"
 
 SMOKE_JOB = "docker"
 BUILD_ACTION = "docker/build-push-action"
 MIN_E2E_ASSERTS = 20
+CLAIM_README = re.compile(r"脚本依赖 `curl` 与 `jq`，共\s*(\d+)\s*项检查：")
+CLAIM_OPS = re.compile(r"跑一遍 `scripts/e2e\.sh`（\s*(\d+)\s*项断言）")
 
 
 def steps_of(job: str) -> list[dict]:
@@ -145,6 +152,35 @@ def count_asserts(text: str) -> int:
     return len(re.findall(r"^\s*(?:expect_code|expect_jq)\s", text, re.MULTILINE))
 
 
+def judge_doc_claims(asserts: int) -> tuple[list[str], int]:
+    problems: list[str] = []
+    matched = 0
+    claims = (
+        ("README.md 端到端验收", README, CLAIM_README),
+        ("docs/operations.md 镜像冒烟", OPS_DOC, CLAIM_OPS),
+    )
+    for label, path, pattern in claims:
+        if not path.exists():
+            problems.append(f"R7 缺少文件 {path.relative_to(ROOT)}")
+            continue
+        values = pattern.findall(path.read_text(encoding="utf-8"))
+        if len(values) != 1:
+            problems.append(
+                f"R7 `{label}` 的断言条数句应恰好命中 1 次，实际 {len(values)} 次"
+                "——措辞改了或复制了一份"
+            )
+            continue
+        matched += 1
+        claimed = int(values[0])
+        if claimed != asserts:
+            problems.append(
+                f"R7 `{label}` 写 {claimed} 项断言，`scripts/e2e.sh` 实际 {asserts} 处"
+            )
+    if matched < 2:
+        problems.append(f"R7 文档断言条数锚点只命中 {matched} 处（期望 2 处）")
+    return problems, matched
+
+
 def main() -> int:
     problems: list[str] = []
 
@@ -174,6 +210,8 @@ def main() -> int:
     problems.extend(script_problems)
 
     asserts = count_asserts(e2e_text)
+    doc_problems, doc_claims = judge_doc_claims(asserts)
+    problems.extend(doc_problems)
     container_names = len(re.findall(r"^[A-Z_]+_NAME=", smoke_text, re.MULTILINE))
     timeout_key = "HEALTH_TIMEOUT" in smoke_text
 
@@ -198,7 +236,8 @@ def main() -> int:
         f"[OK] `{SMOKE_JOB}` job 在构建镜像之后第 {smoke_at + 1} 步调用 `scripts/smoke.sh`："
         f"{e2e_refs} 处 e2e 调用传了 BASE_URL 且不吞退出码，退出码经 `exit \"$e2e_rc\"` 透传；"
         f"无 continue-on-error，清理按 {container_names} 个精确名且有 trap EXIT，"
-        f"无全机级 docker 过滤；e2e {asserts} 处断言 ≥ {MIN_E2E_ASSERTS}"
+        f"无全机级 docker 过滤；e2e {asserts} 处断言 ≥ {MIN_E2E_ASSERTS}，"
+        f"README 与 docs/operations.md 的 {asserts} 项声明一致（{doc_claims} 处锚点）"
     )
     return 0
 

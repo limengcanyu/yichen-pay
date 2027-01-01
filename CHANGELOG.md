@@ -7,6 +7,15 @@
 
 ### 新增
 
+- M189 e2e 断言条数必须单一来源（ADR 0237）：`check_smoke_wiring.py`（ADR 0194）只把
+  `scripts/e2e.sh` 断言数当作下限（`MIN_E2E_ASSERTS = 20`），`README.md`「脚本依赖 `curl` 与
+  `jq`，共 N 项检查」与 `docs/operations.md`「跑一遍 `scripts/e2e.sh`（N 项断言）」各自手抄，
+  改大改小、重复或删句都不会让构建失败；盘点现行文档还发现两处都写 30 项，脚本实际 29 处
+  （其中一条 `expect_jq` 带缩进，手工按行首 grep 容易漏数）。不新增脚本，扩展第 37 个
+  `check_smoke_wiring.py` 加 R7——复用 `count_asserts()` 作为唯一实际条数，两处精确锚点各恰好
+  命中 1 次且等于实际断言数（空白宽容），文件缺失 / 锚点 0 或 ≥2 次 / 数值不等 exit 1；同步把
+  两处文档从 30 改正为 29，历史里程碑与验收记录里的旧数字不追改。17 段反向验证（基线 +
+  V1–V12 + P1–P2 + T1 + 复位）全通过。
 - M188 观测栈运行参数必须单一来源（ADR 0236）：ADR 0148 只校验观测栈拓扑引用能否解析，明确留下
   「不校验 `scrape_interval` 这类取值」；compose `prometheus` / `grafana` 的
   `profiles: ["observability"]`、`prometheus.yml` 的 `scrape_interval` / `evaluation_interval`、

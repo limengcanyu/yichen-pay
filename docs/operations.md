@@ -1538,7 +1538,7 @@ python3 scripts/check_release_coordinates.py
 
 `docker` job 的 `build-push-action` 构建出 `yichen-pay:ci`，Trivy 扫完漏洞之后，最后一步是
 `bash scripts/smoke.sh`：起一个 PostgreSQL 容器 + 一个应用容器，等 `/actuator/health` 返回 `UP`，
-再以 `BASE_URL` 指向该端口跑一遍 `scripts/e2e.sh`（30 项断言）。失败时先把 app 容器最后 200 行日志
+再以 `BASE_URL` 指向该端口跑一遍 `scripts/e2e.sh`（29 项断言）。失败时先把 app 容器最后 200 行日志
 打进 CI 日志，再无条件清理。
 
 **为什么需要它**：构建成功不等于能启动。Flyway 在空库跑不通、`/actuator/health` 被改名、
@@ -1559,7 +1559,8 @@ APP_IMAGE=yichen-pay:local PORT=18080 bash scripts/smoke.sh
 `scripts/check_smoke_wiring.py`（第 37 个脚本）守住这条链：冒烟步骤必须排在构建之后、必须真的调用
 e2e 且不吞它的退出码、不许 `continue-on-error`、清理不许出现全机级过滤、变量后紧跟中文必须写
 `${VAR}`（`$APP_NAME）` 会让 bash 把全角字符的前半截当成变量名，`set -u` 下报 unbound variable，
-清理函数中断、容器全留下）。
+清理函数中断、容器全留下）；R7 还核对现行文档里的断言条数——`README.md`「共 N 项检查」与本节的
+「N 项断言」各恰好 1 次且等于 `scripts/e2e.sh` 实际断言数（ADR 0237）。
 
 ## 请求路径口径（ADR 0202）
 
