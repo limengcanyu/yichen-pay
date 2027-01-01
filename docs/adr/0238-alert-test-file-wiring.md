@@ -52,9 +52,11 @@
 
 **3. 同轮修正既有漂移与接线。** `alerts_test.yml` 文件头注释的本地命令补上
 `/rules/alerts_test_long_for.yml`；`docs/operations.md` 两处「两个测试文件」改为
-「全部 `alerts_test*.yml`」；在 CI docs job 的 `check_alert_test_series.py` 之后新增调用；同步
-脚本登记簿（77 → 78，docs job 36 → 37）、运维文档脚本说明、ADR 索引、AGENTS 表与 Roadmap、
-CHANGELOG。
+「全部 `alerts_test*.yml`」；在 CI docs job 的「安装依赖」之后新增调用（脚本 `import yaml`，
+docs job 用 `setup-python` 3.12 不自带 PyYAML，排在 `pip install -r requirements-docs.txt` 之前
+会直接 ModuleNotFoundError，首轮推送的 CI docs job 因此在第 19 步失败过一次，已移到安装依赖
+之后并注明原因）；同步脚本登记簿（77 → 78，docs job 36 → 37）、运维文档脚本说明、ADR 索引、
+AGENTS 表与 Roadmap、CHANGELOG。
 
 ## 首跑实测
 
