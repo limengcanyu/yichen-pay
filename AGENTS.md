@@ -217,6 +217,7 @@
 | M179 | 用户文档里的环境变量名必须命中 `application.yml` 占位符（`README.md`、`docs/*.md` 的 `YICHEN_*` / `STRIPE_*` 与 yml `${ENV:...}` 比对，`docs/operations.md` 的故意反例 `YICHEN_API_KYE` 恰好出现 1 次；首跑零漂移 6 个文件 / 104 处 / 35 个唯一名 / 92 个占位符；新增 `check_docs_env_names.py` 三段 R1–R3 + 十四段反验） | ✅ 已完成（M179 ADR 0227） |
 | M180 | API 文档端点说明里的审计动作必须与后端实际记录一致（`docs/api.md` 端点表 `写 / 写审计` 声明集合 ↔ 控制台实际 `auditRecorder.record` 双向一致，全篇动作名溯源 `AuditAction` 枚举；首跑抓到 7 行文档端点缺动作并已补；新增 `check_api_doc_audit_actions.py` 三段 R1–R3 + 十六段反验） | ✅ 已完成（M180 ADR 0228） |
 | M181 | 契约 schema 的默认值必须满足自身声明的约束（`docs/openapi.yaml` 48 处 `default` 对同一 schema 的 `type` / `minimum` / `maximum` / `exclusive*` / `enum` / `minLength` / `maxLength` / `pattern` / `minItems` / `maxItems`；首跑零既有漂移 48 处 / 41 query / 7 body；新增 `check_contract_defaults.py` 四段 R1–R4 + 二十一段反验） | ✅ 已完成（M181 ADR 0229） |
+| M182 | 契约请求体字段的默认值必须与后端实际兜底行为一致（5 个请求体 schema 共 7 处 `default` 对后端兜底表达式 / 同文件常量；首跑零既有漂移 7 默认值 / 5 schema / 5 文件 / 5 record / 35 请求体操作；新增 `check_request_body_defaults.py` 四段 R1–R4 + 二十段反验） | ✅ 已完成（M182 ADR 0230） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1384,6 +1385,19 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M182 契约请求体字段的默认值必须与后端实际兜底行为一致（ADR 0230）：`docs/openapi.yaml` 的
+  5 个请求体 schema 共 7 处字段级 `default`（`enabled: true`、`periodUnit: DAY` / `trialDays: 14`
+  各两处、批量出单 `limit: 500`、价目迁移 `limit: 200`）承诺省略字段时后端按此处理，真正生效的是
+  控制器 / 服务里的兜底表达式与同文件 `static final` 常量；两边可各自漂移，M178 只比 query 参数，
+  M181 只看 `default` 是否满足自身约束。修法：新增第 73 个脚本 `check_request_body_defaults.py`——
+  R1 契约 `requestBody` 引用 schema 的默认值与登记表双向一致；R2 后端证据文件 + 正则恰好命中 1 次，
+  兜底值支持标量字面量与同文件常量（不支持 / 常量解析不到 exit 2）；R3 契约 default 与解析值类型
+  严格相等，且同名 DTO record 恰好 1 个并含该字段；R4 自证下限（请求体操作 ≥ 30 / 唯一 schema ≥ 25 /
+  默认值 schema ≥ 5 / 默认值 ≥ 7 / 证据 ≥ 7 / 文件 ≥ 4 / record ≥ 5；解析退化 / 缺文件 / 低于下限
+  exit 2，不一致 exit 1）。取舍：显式登记 `(schema, field)` → 文件 + 正则，表达式 0 次或 2 次命中都判
+  红，常量限定同文件解析。首跑零既有漂移（7 个默认值 / 5 个 schema / 7 条兜底一致 / 5 个后端文件 /
+  5 个 record / 35 个请求体操作）；20 段反向变异（V1–V18 exit 1、V19–V20 exit 2）+ 正对照绿 +
+  7 段下限抬高 + 基线 / 复位绿（30/30）。
 - M181 契约 schema 的默认值必须满足自身声明的约束（ADR 0229）：`docs/openapi.yaml` 里 48 处
   `default:`（41 处 query 参数 + 7 处请求体字段）紧挨着同一 schema 的 `type` / `minimum` /
   `maximum` / `enum`，但此前无人比对；默认值落在非法区间、不在枚举里或类型不符时，按文档省略字段的

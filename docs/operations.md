@@ -1095,6 +1095,31 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 契约请求体字段的默认值必须与后端实际兜底行为一致（ADR 0230）
+
+第 73 个脚本 `check_request_body_defaults.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_request_body_defaults.py
+```
+
+`docs/openapi.yaml` 的 5 个请求体 schema 共 7 处字段级 `default:`（webhook `enabled`、套餐
+`periodUnit` / `trialDays` 各两处、批量出单 `limit: 500`、价目迁移 `limit: 200`）承诺的是
+「调用方省略字段时后端按这个值处理」；真正决定结果的是后端控制器 / 服务里的兜底表达式与类内
+`static final` 常量。两边可以各自漂移，此前没有守卫比对（M178 只比 query 参数，M181 只看 `default`
+是否满足自身约束）。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 双向登记 | 契约 `requestBody` 引用的 schema | 每个带 `default` 的 `(schema, field)` 在登记表有证据；登记表每项在契约仍存在 |
+| R2 兜底表达式唯一 | 后端文件 + 正则 | 表达式恰好命中 1 次；兜底值可为标量字面量或同文件 `static final` 常量 |
+| R3 值相等 + DTO 字段 | 兜底解析值 / 同名 `record` | 契约 `default` 与后端兜底按类型严格相等；同名 record 恰好 1 个且含该字段 |
+| R4 自证下限（ADR 0165） | 契约 / 代码 | 请求体操作 ≥ 30、唯一 schema ≥ 25、带默认值 schema ≥ 5、默认值字段 ≥ 7、已解析证据 ≥ 7、证据文件 ≥ 4、DTO record ≥ 5 |
+
+解析退化 / 缺文件 / 不支持的字面量形状 / 低于下限退出码 2，表达式 0 次或 2 次命中、默认值不一致、
+登记与契约不双向退出码 1。首跑零既有漂移（7 个默认值 / 5 个 schema / 7 条兜底一致 / 5 个后端文件 /
+5 个 DTO record / 35 个请求体操作）。
+
 ### 契约 schema 的默认值必须满足自身约束（ADR 0229）
 
 第 72 个脚本 `check_contract_defaults.py`，CI 的 console job 里运行：
@@ -1755,7 +1780,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 72 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 73 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2266,8 +2291,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：72 个脚本，`docs` job 33 个 + `console` job 39 个；引入 ADR 点名 72/72；序号 26–72 连续、
-最大 72 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：73 个脚本，`docs` job 33 个 + `console` job 40 个；引入 ADR 点名 73/73；序号 26–73 连续、
+最大 73 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

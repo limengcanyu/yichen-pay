@@ -834,6 +834,15 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M182 契约请求体字段的默认值必须与后端实际兜底行为一致
+  - [x] 现状：`docs/openapi.yaml` 的 5 个请求体 schema 共 7 处 `default`（`enabled: true`、
+    `periodUnit: DAY` / `trialDays: 14` 各两处、批量出单 `limit: 500`、价目迁移 `limit: 200`）；
+    真正生效的是后端兜底表达式与同文件 `static final` 常量，两边可各自漂移；M178 只比 query 参数，
+    M181 只看 `default` 自身约束
+  - [x] 守卫：第 73 个脚本 `check_request_body_defaults.py`——R1 契约与登记表双向、R2 兜底表达式
+    恰好命中 1 次、R3 默认值严格相等 + DTO record 字段存在、R4 自证下限；接进 CI console job
+  - [x] 首跑零既有漂移（7 个默认值 / 5 个 schema / 7 条兜底一致 / 5 个后端文件 / 5 个 record /
+    35 个请求体操作）；20 段反向变异 + 正对照 + 7 段下限抬高 + 基线 / 复位（30/30）
 - [x] M181 契约 schema 的默认值必须满足自身声明的约束
   - [x] 现状：`docs/openapi.yaml` 48 处 `default`（41 query + 7 body）与同一 schema 的
     `type` / `minimum` / `maximum` / `enum` 是紧挨着的两份声明，默认值落在非法区间、不在枚举里

@@ -196,7 +196,7 @@ jobs:
       # 文档里的环境变量名是部署时照抄的：Spring 对拼错的名字不报错、静默回落默认值（ADR 0227）
       - name: 校验用户文档里的环境变量名命中 application.yml 占位符
         run: python3 scripts/check_docs_env_names.py
-      # 72 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # 73 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站
@@ -273,6 +273,11 @@ jobs:
       - name: 校验契约 schema 的默认值满足自身约束
         working-directory: .
         run: python3 scripts/check_contract_defaults.py
+
+      # 请求体字段 default 承诺省略字段时的结果，真正生效的是后端兜底表达式与同文件常量（ADR 0230）
+      - name: 校验请求体字段默认值与后端兜底行为一致
+        working-directory: .
+        run: python3 scripts/check_request_body_defaults.py
 
       # 路径模板 `{xxx}` 在 M94/M99 的比对里被抹成 `{}`：名字漂移不会红，但 `@PathVariable`
       # 显式名与模板不符线上就是 500；命名本身还要有语义（`{id}` 是把语义交给读者去猜，ADR 0161）

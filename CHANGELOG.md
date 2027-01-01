@@ -7,6 +7,19 @@
 
 ### 新增
 
+- M182 契约请求体字段的默认值必须与后端实际兜底行为一致（ADR 0230）：`docs/openapi.yaml` 的
+  5 个请求体 schema 共 7 处字段级 `default`（`UpdateWebhookConfigRequest.enabled: true`、套餐
+  `periodUnit: DAY` / `trialDays: 14` 在开放 API 与控制台各两处、批量出单 `limit: 500`、价目迁移
+  `limit: 200`）承诺省略字段时后端按此处理，真正生效的是控制器 / 服务里的兜底表达式与同文件
+  `static final` 常量；两边可各自漂移，M178 只比 query 参数与 `@RequestParam(defaultValue)`，
+  M181 只看 `default` 是否满足自身约束。第 73 个脚本 `check_request_body_defaults.py`——R1 契约
+  `requestBody` 引用的 schema 默认值与登记表双向一致；R2 后端证据文件 + 正则恰好命中 1 次，兜底值
+  支持标量字面量与同文件常量（解析不到或不支持形状 exit 2）；R3 契约 default 与解析值类型严格相等，
+  且同名 DTO record 恰好 1 个并含该字段；R4 自证下限（请求体操作 ≥ 30 / 唯一 schema ≥ 25 / 默认值
+  schema ≥ 5 / 默认值 ≥ 7 / 证据 ≥ 7 / 文件 ≥ 4 / record ≥ 5）；接进 CI 的 console job 紧随
+  `check_contract_defaults.py`。首跑零既有漂移（7 个默认值 / 5 个 schema / 7 条兜底一致 / 5 个后端
+  文件 / 5 个 record / 35 个请求体操作）；20 段反向变异（V1–V18 exit 1、V19–V20 exit 2）+ 正对照绿 +
+  7 段下限抬高 + 基线 / 复位绿（30/30）。
 - M181 契约 schema 的默认值必须满足自身声明的约束（ADR 0229）：`docs/openapi.yaml` 里 48 处
   `default:`（41 处 query 参数 + 7 处请求体字段）与同一 schema 的 `type` / `minimum` / `maximum` /
   `enum` 等约束是紧挨着的两份声明；默认值落在非法区间、不在枚举里或类型不符时，按文档省略字段的
