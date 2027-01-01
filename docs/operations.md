@@ -15,8 +15,9 @@ docker compose --profile observability up -d --build
 | Prometheus | http://127.0.0.1:9090 | 目标、规则、`/alerts` 告警状态 |
 | Grafana | http://127.0.0.1:3000 | 总览面板，匿名只读 |
 
-默认 `docker compose up -d` 不带 `--profile observability`，只起数据库与应用。三个端口都只绑
-`127.0.0.1`，不对局域网暴露。
+默认 `docker compose up -d` 不带 `--profile observability`，只起数据库与应用；PostgreSQL、
+Prometheus、Grafana 三个辅助服务端口只绑 `127.0.0.1`，不对局域网暴露，应用服务仍按 Compose
+对外发布以支持演示与压测（见[安全审计](security-audit.md)）。
 
 Grafana 管理员密码取 `GRAFANA_ADMIN_PASSWORD`，未设置时为 `admin`，仅限本地。面板与数据源由
 `deploy/observability/grafana/provisioning/` 自动装载，容器重建后仍在。
@@ -1095,6 +1096,32 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 本地辅助服务端口必须单一来源（ADR 0235）
+
+第 76 个脚本 `check_local_service_ports.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_local_service_ports.py
+```
+
+ADR 0231 / ADR 0234 只守应用监听端口与开发代理端口，本地 PostgreSQL、Prometheus、Grafana 三个
+辅助服务的端口仍各自手抄在 `docker-compose.yml` 映射、`application.yml` 默认连接串、compose
+`app` 的 `DB_URL`、`scripts/smoke.sh` 的 `DB_URL`、Grafana 数据源与 `docs/operations.md` 的入口
+文案里。脚本只读仓库文件，把三个辅助服务的宿主 / 容器端口、绑定范围与全部消费者对齐。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 compose 端口映射 | `docker-compose.yml` | `postgres` / `prometheus` / `grafana` 各恰好 1 条 `127.0.0.1:宿主:容器`，宿主与容器端口相等（1:1）且在 1..65535，绑定地址必须是 `127.0.0.1` |
+| R2 PostgreSQL 连接 | compose `postgres` 宿主 / 容器端口 | `application.yml` 默认 `spring.datasource.url` 等宿主端口；compose `app` 的 `DB_URL`（主机必须是 `postgres`）与 `smoke.sh` `DB_URL` 等容器端口 |
+| R3 Grafana 数据源 | compose `prometheus` 容器端口 | Grafana 数据源 `url` 主机必须是 `prometheus`，端口等于容器端口 |
+| R4 运维文档锚点 | 各服务宿主 / 容器端口 | `docs/operations.md` 的 `spring.datasource.url` 配置行、本地启动表 Prometheus / Grafana 入口、排障 Prometheus 数据源地址各恰好命中 1 次 |
+| R5 自证下限（ADR 0165） | 各工件 | 服务 ≥ 3、端口事实（宿主 + 容器）≥ 6、绑定 `127.0.0.1` 的服务 ≥ 3、消费者端口 ≥ 8 |
+
+解析退化 / 缺文件 / YAML 解析失败 / 端口不是整数或越界 / 低于下限退出码 2；端口不一致、
+绑定范围不对、宿主与容器不是 1:1 或锚点命中 0 / ≥ 2 次退出码 1。首跑零既有漂移（`postgres`
+`127.0.0.1:5432→5432`、`prometheus` `127.0.0.1:9090→9090`、`grafana` `127.0.0.1:3000→3000`；
+3 个服务均绑定 `127.0.0.1`，8 处消费者一致）。
+
 ### 镜像坐标必须单一来源（ADR 0232）
 
 第 75 个脚本 `check_image_coordinates.py`，CI 的 console job 里运行：
@@ -1836,7 +1863,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 75 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 76 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2347,8 +2374,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：75 个脚本，`docs` job 34 个 + `console` job 41 个；引入 ADR 点名 75/75；序号 26–75 连续、
-最大 75 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：76 个脚本，`docs` job 35 个 + `console` job 41 个；引入 ADR 点名 76/76；序号 26–76 连续、
+最大 76 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

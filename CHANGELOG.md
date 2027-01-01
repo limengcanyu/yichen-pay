@@ -7,6 +7,22 @@
 
 ### 新增
 
+- M187 本地辅助服务端口必须单一来源（ADR 0235）：ADR 0231 / 0234 只守应用监听端口与开发代理
+  端口，PostgreSQL 5432、Prometheus 9090、Grafana 3000 仍分别手抄在 `docker-compose.yml` 三个
+  服务的 `127.0.0.1:宿主:容器` 映射、`application.yml` 默认 `spring.datasource.url`、compose
+  `app` 的 `DB_URL`、`scripts/smoke.sh` 的 `DB_URL`、Grafana provisioning 数据源 `url` 与
+  `docs/operations.md` 的配置行 / 本地启动表 / 排障句里；改任一处漏改其余不会让构建失败，
+  去掉 `127.0.0.1:` 还会让数据库与观测栈对局域网暴露而无人拦截。新增第 76 个脚本
+  `check_local_service_ports.py` 五段——R1 compose 三服务各恰好 1 条 `127.0.0.1:宿主:容器` 且
+  宿主 == 容器（1:1）、端口 1..65535、绑定地址必须 `127.0.0.1`；R2 `application.yml` 默认连接串
+  等 PostgreSQL 宿主端口，compose `app` `DB_URL`（主机必须是 `postgres`）与 `smoke.sh` `DB_URL`
+  等容器端口；R3 Grafana 数据源主机必须是 `prometheus` 且端口等于 Prometheus 容器端口；R4 运维
+  文档四个精确锚点各恰好命中 1 次；R5 自证下限（服务 ≥ 3 / 端口事实 ≥ 6 / 绑定服务 ≥ 3 /
+  消费者 ≥ 8；解析退化、缺文件、非整数、低于下限 exit 2，不一致或锚点次数不对 exit 1）。
+  首跑零既有漂移（postgres 5432 / prometheus 9090 / grafana 3000 均 `127.0.0.1` 1:1；3 个绑定 /
+  8 处消费者）；34 段反向验证（V1–V25 不一致或解析退化、P1–P3 三组端口同步正对照绿、T1–T4 下限
+  抬高 exit 2）+ 基线 / 复位绿（34/34）；同步修正 `docs/operations.md` 开头把应用端口算进「三个
+  端口都只绑 127.0.0.1」的文案。
 - M186 应用端口剩余手抄面必须单一来源（ADR 0234）：ADR 0231 明确把控制台开发端口 5173 留在判据外；
   继续盘点发现 `yichen-pay-console/vite.config.ts` 的 `server.port: 5173` 与代理 `/api` 的
   `target: 'http://localhost:8080'`、`scripts/load-test.js` 默认 `BASE_URL`、`README.md` 的

@@ -222,6 +222,7 @@
 | M184 | 镜像坐标必须单一来源（PostgreSQL digest 在 compose 与 smoke 一致、Prometheus tag 在 compose / CI / 运维文档 / 告警测试注释一致、Dockerfile 与 compose 外部镜像全部固定 64 位 sha256 digest；首跑零既有漂移 2 处 / 6 处 / 5 个；新增 `check_image_coordinates.py` 四段 R1–R4 + 三十三段反验） | ✅ 已完成（M184 ADR 0232） |
 | M185 | Webhook 签名服务端与 SDK 必须用跨模块测试锁定互通（`WebhookSigner` 与 `WebhookSignatureVerifier` 各自实现签名原文，`check_sdk_protocol.py` 不比对拼接方式，两侧单测各自 `sign()` 再 `verify()`；新增 `WebhookSignatureInteropTest` 四用例并通过 `test` 作用域依赖 SDK，共享已知向量；4 段代码变异 + 基线 / 复位 6/6） | ✅ 已完成（M185 ADR 0233） |
 | M186 | 应用端口剩余手抄面必须单一来源（Vite `server.port` 5173 与 `/api` 代理 target、`load-test.js` 默认地址、README / quickstart / security-audit 的端口文案；扩展 `check_server_port.py` 加 R7，两个路径守卫的 compose 正则不再写死 8080；29 段反向验证 + 正对照） | ✅ 已完成（M186 ADR 0234） |
+| M187 | 本地辅助服务端口必须单一来源（compose postgres/prometheus/grafana 的 `127.0.0.1:宿主:容器` 1:1 映射与绑定范围、`application.yml` 默认连接串、compose/smoke `DB_URL`、Grafana 数据源、运维文档四锚点；新增 `check_local_service_ports.py` 五段 + 自证下限；34 段反向验证 + 三组同步正对照） | ✅ 已完成（M187 ADR 0235） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1389,6 +1390,20 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M187 本地辅助服务端口必须单一来源（ADR 0235）：ADR 0231 / 0234 只守应用监听端口与开发代理端口；
+  PostgreSQL 5432、Prometheus 9090、Grafana 3000 仍分别手抄在 `docker-compose.yml` 三个服务的
+  `127.0.0.1:宿主:容器` 映射、`application.yml` 默认 `spring.datasource.url`、compose `app` 的
+  `DB_URL`、`scripts/smoke.sh` 的 `DB_URL`、Grafana 数据源 `url` 与 `docs/operations.md` 的配置行 /
+  本地启动表 / 排障句里；改任一处漏改其余不会让构建失败，去掉 `127.0.0.1:` 还会对局域网暴露而
+  无人拦截。修法：新增第 76 个脚本 `check_local_service_ports.py` 五段——R1 compose 三服务各恰好
+  1 条 `127.0.0.1:宿主:容器` 且宿主 == 容器（1:1）、端口 1..65535、绑定地址必须 `127.0.0.1`；
+  R2 `application.yml` 默认连接串等 PostgreSQL 宿主端口，compose `app` `DB_URL`（主机必须是
+  `postgres`）与 `smoke.sh` `DB_URL` 等容器端口；R3 Grafana 数据源主机必须是 `prometheus` 且端口
+  等于 Prometheus 容器端口；R4 运维文档四个精确锚点各恰好命中 1 次；R5 自证下限（服务 ≥ 3 /
+  端口事实 ≥ 6 / 绑定服务 ≥ 3 / 消费者 ≥ 8；解析退化、缺文件、非整数、低于下限 exit 2，不一致或
+  锚点次数不对 exit 1）。首跑零既有漂移（postgres 5432 / prometheus 9090 / grafana 3000 均
+  `127.0.0.1` 1:1，3 个绑定、8 处消费者）；34 段反向验证（V1–V25 红或解析退化、P1–P3 三组端口
+  同步正对照绿、T1–T4 下限抬高 exit 2）+ 基线 / 复位绿（34/34）。
 - M186 应用端口剩余手抄面必须单一来源（ADR 0234）：ADR 0231 明确把控制台开发端口 5173 留在判据外；
   继续盘点发现 `yichen-pay-console/vite.config.ts` 的 `server.port: 5173` 与代理 `/api` 的
   `target: 'http://localhost:8080'`、`scripts/load-test.js` 默认 `BASE_URL`、`README.md` 的

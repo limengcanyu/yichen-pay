@@ -834,6 +834,15 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M187 本地辅助服务端口必须单一来源（ADR 0235）
+  - [x] 现状：PostgreSQL 5432 / Prometheus 9090 / Grafana 3000 分别手抄在 compose 三服务映射与
+    `127.0.0.1` 绑定、`application.yml` 默认连接串、compose / smoke `DB_URL`、Grafana 数据源与
+    `docs/operations.md` 的配置行 / 本地启动表 / 排障句里；改任一处漏改其余不会让构建失败
+  - [x] 守卫：第 76 个脚本 `check_local_service_ports.py` 五段——compose 三服务 `127.0.0.1` 1:1
+    映射与绑定范围、PostgreSQL 三处连接串、Grafana 数据源、运维文档四个精确锚点、自证下限
+  - [x] 首跑零既有漂移（postgres 5432 / prometheus 9090 / grafana 3000；3 个绑定 / 8 处消费者）；
+    34 段反向验证（V1–V25 不一致或解析退化、P1–P3 三组端口同步正对照绿、T1–T4 下限抬高 exit 2）+
+    基线 / 复位（34/34）；同步修正 `docs/operations.md` 开头把应用端口算进「只绑 127.0.0.1」的文案
 - [x] M186 应用端口剩余手抄面必须单一来源
   - [x] 现状：ADR 0231 把控制台开发端口 5173 留在判据外；`vite.config.ts` 的 `server.port` 与
     `/api` 代理 target、`load-test.js` 默认 `BASE_URL`、README / quickstart / security-audit 的
