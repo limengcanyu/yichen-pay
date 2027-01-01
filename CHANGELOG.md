@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M197 README 使用说明里的配置默认值必须与 application.yml 一致（ADR 0245）：README 的
+  「## 开发」到「## 发布」之间手抄着数值 `export` 样例（限流 120 / 10000 / 0、请求体 1048576、
+  退款 60 / 60000）、`ENV`（默认 N）断言（审计保留 180、告警等待 900 / DEAD 阈值 50）、正文与
+  注释里的请求体 1 MiB 及默认关闭 / 默认 `fake` 渠道措辞；ADR 0227 只守 ENV 名字命中 yml
+  占位符，ADR 0201 只守 `docs/operations.md` 配置参考表，ADR 0222 / 0225 只守 `docs/api.md`，
+  改 yml 默认值后 README 仍教人照抄旧值而构建全绿。修法：扩展第 55 个脚本
+  `check_readme_examples.py` 加 R6——数值 `export ENV=N`、`ENV`（默认 N）、「默认 … N MiB」
+  按字节换算、布尔措辞与三处默认渠道措辞捕获值分别等于 application.yml 默认值（复用
+  `check_config_defaults.py` 的 yml 解析），锚点各恰好 1 次，自证下限数值 export ≥ 6 /
+  ENV 默认断言 ≥ 3 / MiB ≥ 2 / 措辞默认 ≥ 5；只扫使用章节不扫 Roadmap 历史段，不新增脚本
+  （总数仍 79）；首跑零既有漂移（16 处默认值），21 段反向验证全通过
 - M196 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（ADR 0244）：ADR 0220 的
   `check_module_dependencies.py` 只校验 README 的「## 模块」表，M172 修正 README 后
   `docs/index.md` 同一张表仍写 `yichen-pay-app` 依赖 `core`（实际直接依赖 core、ledger、

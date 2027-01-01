@@ -834,6 +834,14 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M197 README 使用说明里的配置默认值必须与 application.yml 一致（ADR 0245）
+  - [x] 现状：README「## 开发」到「## 发布」之间手抄着数值 `export` 样例、ENV 默认断言、请求体
+    1 MiB 文案与默认开关 / 默认 `fake` 渠道措辞；ADR 0227 只守 ENV 名字、ADR 0201 只守
+    operations 配置参考表、ADR 0222 / 0225 只守 `docs/api.md`，改 yml 默认值后 README 仍教人
+    照抄旧值而构建全绿
+  - [x] 修法：扩展 `check_readme_examples.py` 加 R6，四类默认值声明逐项对 application.yml 默认值，
+    锚点各恰好 1 次并补四类自证下限；只扫使用章节不扫 Roadmap 历史段，不新增脚本；21 段反向
+    验证全通过
 - [x] M196 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（ADR 0244）
   - [x] 现状：M172 只修了 README 的 `yichen-pay-app` 依赖，`docs/index.md` 同一张「## 模块」表
     仍写「依赖 core」（实际直接依赖 core、ledger、adapter-stripe）；两张表的「职责」列也各自

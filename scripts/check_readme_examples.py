@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验 README 的演示示例与 docs/quickstart.md 同源、且示例命中契约（ADR 0212）。
+"""校验 README 的演示示例与 docs/quickstart.md 同源、示例命中契约且默认值一致（ADR 0212 / ADR 0245）。
 
 M163 把 `docs/quickstart.md` 的示例钉到契约与 yml 上（ADR 0211），但当时明确把 README 留在判据外。
 README 才是 GitHub 上的第一页，它上面有三个事实至今无人核对：
@@ -13,7 +13,7 @@ README 才是 GitHub 上的第一页，它上面有三个事实至今无人核�
     环境变量名写错是**静默**的：Spring 对未知环境变量不报错、不告警，读配置时取默认值——
     「照 README 设了却没用」只有对照 yml 才能发现。
 
-判定分五段：
+判定分六段：
 
   R1 同源：README 的演示流程代码块与 quickstart 的演示请求代码块必须逐行相同（去行尾空白与首尾空行）。
      提取方式：fenced ```bash 块里含「# 1. 创建支付」的那一块；两侧各必须恰好 1 块。
@@ -25,9 +25,13 @@ README 才是 GitHub 上的第一页，它上面有三个事实至今无人核�
   R4 端口：README 里带路径的 `localhost:PORT`（`localhost:8080/api/...`）端口等于 application.yml 的
      `server.port`。
   R5 ENV：README 里出现的 `YICHEN_*` / `STRIPE_*` 名字必须是 application.yml 里的 `${ENV:...}`。
+  R6 默认值（ADR 0245）：「## 开发」到「## 发布」之间的使用说明里，手抄的默认值必须等于
+     application.yml 的默认值——数值 export 样例（`export ENV=120`）、`ENV`（默认 N 单位）断言、
+     请求体默认 N MiB、以及「默认关闭 / 默认 fake」这类措辞锚点；不纳入 Roadmap 里的历史叙述。
+     这些值是部署与排障时照抄的第二事实：yml 改了默认值，README 的样例与文案仍停在旧数不会报错。
 
-另加自证下限（ADR 0165）：演示块行数、curl 数、/api 请求数、ENV 名数、带路径端口数任一项低于下限
-直接退出码 2（不是 0），解析口径失灵时不许「0 条全合规」。
+另加自证下限（ADR 0165）：演示块行数、curl 数、/api 请求数、ENV 名数、带路径端口数、R6 各类默认值
+断言数任一项低于下限直接退出码 2（不是 0），解析口径失灵时不许「0 条全合规」。
 
 复用：契约解析与 curl 折行、URL 形态等取自 `check_quickstart_contract`（ADR 0211）——同一把尺子。
 只读脚本，不修改任何文件。第 55 个脚本 `check_readme_examples.py`，CI 在 docs job 里运行（与
@@ -42,6 +46,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_config_defaults as cd  # noqa: E402  ADR 0201：yml 叶子键 / 默认值解析的单一来源
 import check_quickstart_contract as qs  # noqa: E402  ADR 0211：契约解析 / curl 折行的单一来源
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,10 +59,32 @@ MIN_CURLS = 5
 MIN_API_REQUESTS = 4
 MIN_ENVS = 15
 MIN_HOST_PORTS = 3
+MIN_NUMERIC_EXPORTS = 6
+MIN_ENV_DEFAULT_CLAIMS = 3
+MIN_MIB_CLAIMS = 2
+MIN_PHRASE_DEFAULTS = 5
+
+DEV_HEADING = "## 开发"
+RELEASE_HEADING = "## 发布"
 
 FENCE = re.compile(r"```bash\n(.*?)```", re.S)
 DEMO_MARK = "# 1. 创建支付"
 ENV_NAME = re.compile(r"\b((?:YICHEN|STRIPE)_[A-Z0-9_]+)\b")
+NUMERIC_EXPORT = re.compile(
+    r"^\s*export\s+((?:YICHEN|STRIPE)_[A-Z0-9_]+)=(-?\d+)\b", re.M
+)
+ENV_DEFAULT_CLAIM = re.compile(r"`((?:YICHEN|STRIPE)_[A-Z0-9_]+)`[^\n]*?默认\s*(\d+)")
+MIB_CLAIM = re.compile(r"默认[^。\n]*?(\d+(?:\.\d+)?)\s*MiB")
+BOOL_DEFAULTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"限流默认(开启|关闭)"), "yichen.rate-limit.enabled"),
+    (re.compile(r"演示接口 /api/dev/\.\.\. 默认(开启|关闭)"), "yichen.dev-endpoints-enabled"),
+)
+BOOL_BY_WORD = {"开启": "true", "关闭": "false"}
+GATEWAY_DEFAULT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"默认使用 `([^`]+)` 渠道"), "yichen.gateway"),
+    (re.compile(r"默认走 (\S+)"), "yichen.gateway"),
+    (re.compile(r"默认 ([a-z0-9-]+) 渠道"), "yichen.gateway"),
+)
 
 
 def demo_block(text: str) -> list[str]:
@@ -66,6 +93,15 @@ def demo_block(text: str) -> list[str]:
     if len(blocks) != 1:
         return []
     return [line.rstrip() for line in blocks[0].strip("\n").splitlines()]
+
+
+def usage_section(text: str) -> str:
+    """README 的使用说明区间：从「## 开发」到「## 发布」；Roadmap 是历史记录不纳入。"""
+    start_match = re.search(rf"^{re.escape(DEV_HEADING)}\s*$", text, re.M)
+    end_match = re.search(rf"^{re.escape(RELEASE_HEADING)}", text, re.M)
+    if start_match is None or end_match is None or end_match.start() <= start_match.start():
+        return ""
+    return text[start_match.start() : end_match.start()]
 
 
 def resolve(method: str, path: str, ops: dict[tuple[str, str], dict[str, object]]):
@@ -196,6 +232,92 @@ def main() -> int:
         if name not in env_default:
             problems.append(f"R5 README 提到 {name}，application.yml 里没有 ${{{name}:...}} 这个占位符")
 
+    # ---- R6 README 使用章节里的默认值 ----
+    usage = usage_section(readme)
+    if not usage:
+        problems.append(f"R6 README 里找不到「{DEV_HEADING}」到「{RELEASE_HEADING}」的使用章节区间")
+    yml_text = YML.read_text(encoding="utf-8")
+    leaves, _ = cd.yml_leaves()
+    leaf_defaults = {key: cd.effective_default(raw) for key, raw in leaves.items()}
+    env_defaults: dict[str, set[str]] = {}
+    for name, default in cd.placeholders(yml_text):
+        if name.startswith(("YICHEN_", "STRIPE_")):
+            env_defaults.setdefault(name, set()).add(default)
+
+    def single_env_default(name: str) -> str | None:
+        values = env_defaults.get(name)
+        if not values:
+            problems.append(f"R6 README 的默认值断言引用了 {name}，application.yml 里没有这个占位符")
+            return None
+        if len(values) != 1:
+            problems.append(f"R6 {name} 在 application.yml 里有多个默认值 {sorted(values)}，无法单一比较")
+            return None
+        return next(iter(values))
+
+    numeric_exports = NUMERIC_EXPORT.findall(usage)
+    for name, written in numeric_exports:
+        expected = single_env_default(name)
+        if expected is not None and expected != written:
+            problems.append(
+                f"R6 README 配置样例 `export {name}={written}` 与 application.yml 默认值 {expected} 不一致"
+            )
+
+    env_default_claims = ENV_DEFAULT_CLAIM.findall(usage)
+    for name, written in env_default_claims:
+        expected = single_env_default(name)
+        if expected is not None and expected != written:
+            problems.append(
+                f"R6 README 写 {name} 默认 {written}，与 application.yml 默认值 {expected} 不一致"
+            )
+
+    mib_claims = MIB_CLAIM.findall(usage)
+    max_body_raw = leaf_defaults.get("yichen.security.max-request-body-bytes")
+    if max_body_raw is None or not max_body_raw.isdigit():
+        problems.append(
+            "R6 application.yml 缺少整数字面量 yichen.security.max-request-body-bytes，"
+            "无法核对请求体默认 MiB"
+        )
+    else:
+        max_body = int(max_body_raw)
+        for written in mib_claims:
+            if abs(float(written) * 1024 * 1024 - max_body) > 1e-6:
+                problems.append(
+                    f"R6 README 写请求体默认 {written} MiB，application.yml 默认值是 "
+                    f"{max_body} 字节（{max_body / (1024 * 1024):g} MiB）"
+                )
+
+    phrase_hits = 0
+    for pattern, key in BOOL_DEFAULTS:
+        matches = pattern.findall(usage)
+        if len(matches) != 1:
+            problems.append(
+                f"R6 README 使用章节里布尔默认值锚点 /{pattern.pattern}/ 应恰好命中 1 处，实测 {len(matches)} 处"
+            )
+            continue
+        phrase_hits += 1
+        written = matches[0] if isinstance(matches[0], str) else matches[0][0]
+        expected = BOOL_BY_WORD[written]
+        actual = leaf_defaults.get(key)
+        if actual != expected:
+            problems.append(
+                f"R6 README 写「默认{written}」（{key} 应为 {expected}），"
+                f"但 application.yml 的 {key} 默认值是 {actual!r}"
+            )
+    for pattern, key in GATEWAY_DEFAULT_PATTERNS:
+        matches = pattern.findall(usage)
+        if len(matches) != 1:
+            problems.append(
+                f"R6 README 使用章节里默认渠道锚点 /{pattern.pattern}/ 应恰好命中 1 处，实测 {len(matches)} 处"
+            )
+            continue
+        phrase_hits += 1
+        written = matches[0] if isinstance(matches[0], str) else matches[0][0]
+        actual = leaf_defaults.get(key)
+        if actual != written:
+            problems.append(
+                f"R6 README 写默认渠道是 {written!r}，但 application.yml 的 {key} 默认值是 {actual!r}"
+            )
+
     # ---- 自证下限 ----
     below: list[str] = []
     if len(readme_block) < MIN_DEMO_LINES:
@@ -208,6 +330,18 @@ def main() -> int:
         below.append(f"README 的 ENV 名只解析到 {len(env_names)} 个（下限 {MIN_ENVS}）")
     if len(host_ports) < MIN_HOST_PORTS:
         below.append(f"README 带路径的 localhost:PORT 只解析到 {len(host_ports)} 个（下限 {MIN_HOST_PORTS}）")
+    if len(numeric_exports) < MIN_NUMERIC_EXPORTS:
+        below.append(f"R6 README 数值 export 只解析到 {len(numeric_exports)} 处（下限 {MIN_NUMERIC_EXPORTS}）")
+    if len(env_default_claims) < MIN_ENV_DEFAULT_CLAIMS:
+        below.append(
+            f"R6 README ENV 默认值断言只解析到 {len(env_default_claims)} 处（下限 {MIN_ENV_DEFAULT_CLAIMS}）"
+        )
+    if len(mib_claims) < MIN_MIB_CLAIMS:
+        below.append(f"R6 README 请求体默认 MiB 断言只解析到 {len(mib_claims)} 处（下限 {MIN_MIB_CLAIMS}）")
+    if phrase_hits < MIN_PHRASE_DEFAULTS:
+        below.append(
+            f"R6 README 措辞默认断言只命中 {phrase_hits} 条（下限 {MIN_PHRASE_DEFAULTS}）"
+        )
 
     if below and not problems:
         print("[FAIL] 解析下限失守——先确认解析器，不要当成业务缺口：")
@@ -229,6 +363,11 @@ def main() -> int:
     print(f"  演示块 {len(readme_block)} 行与 quickstart 逐行相同；curl {len(curls)} 条、/api 请求 {api_requests} 个命中契约")
     print(f"  内联 body {bodies} 处；带路径的 localhost:PORT {len(host_ports)} 个 = server.port = {port}")
     print(f"  ENV 名 {len(env_names)} 个全部在 application.yml 有占位符")
+    print(
+        "  R6 默认值一致：数值 export "
+        f"{len(numeric_exports)} 处 / ENV 默认断言 {len(env_default_claims)} 处 / "
+        f"请求体 MiB {len(mib_claims)} 处 / 措辞默认 {phrase_hits} 条"
+    )
     return 0
 
 

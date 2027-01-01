@@ -1379,6 +1379,33 @@ README、quickstart 与 compose 的一处，其余用户文档里的 ENV 名没�
 缺失文件 / 低于下限退出码 2；名称不在 yml 占位符里、反例次数不对退出码 1。首跑零既有漂移
 （6 个文件 / 104 处 / 35 个唯一名，含 1 个反例豁免 / 92 个 yml 占位符）。
 
+### README 使用说明里的默认值对得上 yml（ADR 0245）
+
+第 55 个脚本 `check_readme_examples.py`，CI 的 docs job 里运行，R6 校验 README 使用章节里的
+默认值：
+
+```bash
+python3 scripts/check_readme_examples.py
+```
+
+README「## 开发」到「## 发布」之间是部署与排障时照抄的操作说明，手写着数值 `export` 样例、
+`ENV`（默认 N）断言、请求体 1 MiB 文案与默认开关 / 默认 `fake` 渠道措辞；ADR 0227 只守 ENV
+名字、ADR 0201 只守本文件配置参考表、ADR 0222 / 0225 只守 `docs/api.md`。改 yml 默认值后
+README 仍教人照抄旧值，而任何构建都不会失败。
+
+| 判定 | 单一来源 | 必须一致的对象 |
+|---|---|---|
+| R6a 数值 export | `application.yml` 的 `${ENV:默认}` | 使用区间内 `export YICHEN_*/STRIPE_*=数字` 的数值必须等于该 ENV 默认值（当前 6 处） |
+| R6b ENV 默认断言 | 同上 | 反引号 ENV 后「默认 N」的 N 必须等于该 ENV 默认值（当前 3 处） |
+| R6c 请求体 MiB | `yichen.security.max-request-body-bytes` 的 yml 默认值 | 使用区间内每个「默认 … N MiB」按字节换算后相等（当前 2 处） |
+| R6d 措辞默认 | `yichen.rate-limit.enabled` / `yichen.dev-endpoints-enabled` / `yichen.gateway` | 「限流默认开启/关闭」「演示接口 /api/dev/... 默认开启/关闭」映射布尔、三处默认渠道措辞捕获值均相等；锚点各恰好 1 次（当前 5 条） |
+| R6e 自证下限（ADR 0165） | README / yml | 数值 export ≥ 6、ENV 默认断言 ≥ 3、MiB ≥ 2、措辞默认 ≥ 5；低于下限 exit 2，不一致 exit 1 |
+
+只扫描「## 开发」到「## 发布」之间的使用说明；Roadmap 与里程碑是历史叙述，不纳入。
+`application.yml` 的叶子键与占位符有效默认值复用 `check_config_defaults.py` 的解析。
+首跑零既有漂移（6 + 3 + 2 + 5 = 16 处默认值）；21 段反向验证（基线 + V1–V16 变异 + V17–V20
+正对照 + 复位）全通过。
+
 ### 契约 query 参数默认值与后端注解一致（ADR 0226）
 
 第 69 个脚本 `check_query_param_defaults.py`，CI 的 console job 里运行：

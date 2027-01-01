@@ -232,6 +232,7 @@
 | M194 | 安全审计报告的镜像 tag 复述必须跟部署坐标同步（扩展 `check_image_coordinates.py` 加 R5：从 Dockerfile `FROM` 与 compose `postgres.image` 派生 tag 集合，校验 `docs/security-audit.md` 的 `maven` / `eclipse-temurin` / `postgres` tag 各恰好 1 次且无旧 tag 残留，`MIN_DOC_IMAGE_TAGS = 3` 并入自证下限；首跑零漂移；15 段反向验证 + 基线/复位） | ✅ 已完成（M194 ADR 0242） |
 | M195 | SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（扩展 `check_release_coordinates.py` 第 9 项：`docs/sdk.md` 的 `<dependency>` 块恰好 1 处，groupId / artifactId / version 分别为根 pom groupId、sdk 模块 artifactId、根 pom version，`MIN_SDK_DOC_FIELDS = 3`；首跑零漂移；14 段反向验证 + 基线/复位） | ✅ 已完成（M195 ADR 0243） |
 | M196 | 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（扩展 `check_module_dependencies.py` 同时校验 README 与 `docs/index.md` 两张「## 模块」表：模块集合双向、依赖列与各模块 pom 内依赖双向、职责列两表逐字一致，自证下限含两表行数/职责配对；首跑抓到 docs/index.md 的 app 漏 ledger 与 adapter-stripe 并修正；20 段反向验证 + 基线/复位） | ✅ 已完成（M196 ADR 0244） |
+| M197 | README 使用说明里的配置默认值必须与 application.yml 一致（扩展 `check_readme_examples.py` 加 R6：「## 开发」到「## 发布」内数值 export 样例、ENV 默认断言、请求体 MiB 文案、默认开关与默认渠道措辞均对 yml 默认值，四类自证下限；首跑零漂移；21 段反向验证 + 基线/复位） | ✅ 已完成（M197 ADR 0245） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1417,6 +1418,17 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M197 README 使用说明里的配置默认值必须与 application.yml 一致（ADR 0245）：README 的
+  「## 开发」到「## 发布」之间手抄着数值 `export` 样例（限流 120 / 10000 / 0、请求体 1048576、
+  退款 60 / 60000）、`ENV`（默认 N）断言（审计保留 180、告警等待 900 / DEAD 阈值 50）、正文与
+  注释里的请求体 1 MiB 以及默认关闭 / 默认 `fake` 渠道措辞；ADR 0227 只守 ENV 名字、ADR 0201
+  只守 operations 配置参考表、ADR 0222 / 0225 只守 `docs/api.md`，改 yml 默认值后 README 仍
+  教人照抄旧值而构建全绿。修法：扩展第 55 个脚本 `check_readme_examples.py` 加 R6——使用区间
+  内数值 `export ENV=N`、`ENV`（默认 N）、「默认 … N MiB」按字节换算、布尔措辞与三处默认渠道
+  措辞捕获值分别对 application.yml 默认值（复用 `check_config_defaults.py` 的 yml 解析），每个
+  锚点恰好 1 次；自证下限数值 export ≥ 6 / ENV 默认断言 ≥ 3 / MiB ≥ 2 / 措辞默认 ≥ 5；只扫使用
+  章节不扫 Roadmap 历史段，不新增脚本（总数仍 79）。首跑零既有漂移（16 处默认值）；21 段反向
+  验证（基线 + V1–V16 变异 + V17–V20 正对照 + 复位）全通过。
 - M196 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（ADR 0244）：ADR 0220 的
   `check_module_dependencies.py` 只校验 README「## 模块」表，M172 修正 README 的
   `yichen-pay-app` 漏依赖后，`docs/index.md` 同一张表仍写「依赖 core」（实际直接依赖 core、
