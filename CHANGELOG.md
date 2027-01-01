@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M201 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（ADR 0249）：`docs/security-audit.md` 的
+  M-6 写着会话 Cookie 显式 `HttpOnly`、`SameSite=Lax`，CSRF Cookie 复用同一组 `SameSite` /
+  `Secure` 配置且保持 `HttpOnly=false`；ADR 0247 的 R7 只守 `Secure` 默认关闭与超时 30 分钟，
+  `server.servlet.session.*` 也不是 `yichen.*` 键，R2 看不到 `@Value` 默认值漂移。修法：复用第 44 个
+  脚本 `check_config_defaults.py` 加 R8——审计锚点与 yml 的 `http-only` / `same-site`、
+  `ConsoleSecurityConfig` 两处 `@Value` 默认值、`withHttpOnlyFalse()` 与
+  `csrfTokenRepository(cookieSameSite, cookieSecure)` / CookieCustomizer 装配互证；SameSite 支持
+  `Lax` / `Strict` / `None` 不写死；自证下限 ≥ 6 处，锚点缺失 / 重复 / 文件缺失 exit 2、值不一致
+  exit 1；R8 摘要并入原 `[OK]` 行并同步 operations 引用段；不新增脚本（总数仍 79）。首跑零既有
+  漂移（6 处）；19 段反向验证（基线 + V1–V10 变异 + D1–D5 重复锚点 + P1–P2 正对照 + 复位）全通过
 - M200 README 运行时承诺必须与适配器和脚本一致（ADR 0248）：`check_readme_examples.py` R6
   只守来自 `application.yml` 的配置默认值，README 还手抄三组非 yml 常量——Stripe 通知「超过
   5 分钟拒绝」↔ `StripePaymentGateway` 的 `Duration.ofSeconds(300)`、`HEALTH_TIMEOUT` 默认

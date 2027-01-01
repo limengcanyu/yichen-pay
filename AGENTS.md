@@ -236,6 +236,7 @@
 | M198 | SDK 默认参数必须与 Javadoc 和文档一致（扩展 `check_sdk_protocol.py` 加 R4：Builder 请求超时 / 最大重试 / 退避基数与 Javadoc、`docs/sdk.md`、README 四处一致，Duration 统一毫秒比较，锚点各恰好 1 次 + 两类自证下限；首跑零漂移；19 段反向验证 + 基线/复位） | ✅ 已完成（M198 ADR 0246） |
 | M199 | 安全审计报告里的默认值必须与 application.yml 一致（扩展 `check_config_defaults.py` 加 R7：审计 11 处安全默认值逐项对 yml——调试端点 false / 请求体两处 1 MiB / Outbox 每小时清理与 SENT 7 天、DEAD 30 天、PENDING 30 天 / 会话 Secure false 与超时 30 分钟 / 登录失败 10 次 5 分钟；锚点各恰好 1 次 + 11 处自证下限；首跑零漂移；23 段反向验证 + 基线/复位） | ✅ 已完成（M199 ADR 0247） |
 | M200 | README 运行时承诺必须与适配器和脚本一致（扩展 `check_readme_examples.py` 加 R7：Stripe 容忍窗口 5 分钟 ↔ `Duration.ofSeconds(300)` / smoke `HEALTH_TIMEOUT` 默认 120 秒 ↔ `smoke.sh` / 压测失败率 1% 与 p95 800 ms ↔ `load-test.js` 阈值；按秒 / 百分比 / 容差比较，3 锚点 4 取值 + 自证下限；首跑零漂移；20 段反向验证 + 基线/复位） | ✅ 已完成（M200 ADR 0248） |
+| M201 | 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（扩展 `check_config_defaults.py` 加 R8：审计 HttpOnly / SameSite / CSRF 复用配置 ↔ yml `http-only` / `same-site`、`@Value` 默认值、`withHttpOnlyFalse()` 与 CookieCustomizer 装配；SameSite 支持 Lax / Strict / None；6 处自证下限；首跑零漂移；19 段反向验证 + 基线/复位） | ✅ 已完成（M201 ADR 0249） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1421,6 +1422,16 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M201 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（ADR 0249）：`docs/security-audit.md` 的
+  M-6 写着会话 Cookie 显式 `HttpOnly`、`SameSite=Lax`，CSRF Cookie 复用同一组 `SameSite` /
+  `Secure` 配置且保持 `HttpOnly=false`；ADR 0247 的 R7 只守 `Secure` 默认关闭与超时 30 分钟，
+  `server.servlet.session.*` 也不是 `yichen.*` 键，R2 看不到 `@Value` 默认值漂移。修法：复用第 44 个
+  脚本 `check_config_defaults.py` 加 R8——审计锚点与 yml 的 `http-only` / `same-site`、
+  `ConsoleSecurityConfig` 两处 `@Value` 默认值、`withHttpOnlyFalse()` 与
+  `csrfTokenRepository(cookieSameSite, cookieSecure)` / CookieCustomizer 装配互证；SameSite 支持
+  `Lax` / `Strict` / `None` 不写死；自证下限 ≥ 6 处，锚点缺失 / 重复 / 文件缺失 exit 2、值不一致
+  exit 1；R8 摘要并入原 `[OK]` 行并同步 operations 引用段；不新增脚本（总数仍 79）。首跑零既有
+  漂移（6 处）；19 段反向验证（基线 + V1–V10 变异 + D1–D5 重复锚点 + P1–P2 正对照 + 复位）全通过。
 - M200 README 运行时承诺必须与适配器和脚本一致（ADR 0248）：`scripts/check_readme_examples.py` 的
   R6 只守来自 `application.yml` 的配置默认值，README 还手抄三组非 yml 常量——Stripe「超过 5 分钟
   拒绝」、冒烟 `HEALTH_TIMEOUT` 默认 120 秒、压测「失败率低于 1%、p95 低于 800 ms」；改

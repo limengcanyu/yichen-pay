@@ -11,7 +11,7 @@
 层级一写错（`billing.charge-retry-delays-days`）Spring 就静默忽略未知键——「改了配置没生效」没有任何
 可见信号。
 
-判定分七段：
+判定分八段：
 
   R1 定义：Java 里每个 `${yichen.*}` 键必须在 `application*.yml` 有叶子键。
   R2 默认值一致：yml 的值若是 `${ENV:v}`（含嵌套），取最内层 `v` 与注解默认值比较；纯字面量直接比。
@@ -23,6 +23,9 @@
   R7 安全审计默认值：`docs/security-audit.md` 里复述的安全默认值必须等于 application.yml 的默认值
      （调试端点默认关闭、请求体默认 1 MiB、Outbox 默认每小时清理且 SENT 7 天 / DEAD 30 天 /
      PENDING 30 天、会话 Secure 默认关闭且超时 30 分钟、登录失败默认 10 次 / 5 分钟；ADR 0247）。
+  R8 会话 Cookie 加固：`docs/security-audit.md` 的会话 / CSRF Cookie 声明必须与 application.yml、
+     `ConsoleSecurityConfig` 的 `@Value` 默认值与 CSRF Cookie 装配一致（http-only、SameSite=Lax、
+     CSRF HttpOnly=false 且复用同一组 SameSite / Secure 配置；ADR 0249）。
 
 只读脚本，不修改任何文件。CI 在 console job 里运行。
 """
@@ -38,6 +41,10 @@ RESOURCES = ROOT / "yichen-pay-app/src/main/resources"
 JAVA_ROOTS = [ROOT / "yichen-pay-app/src/main", ROOT / "yichen-pay-core/src/main"]
 DOC = ROOT / "docs/operations.md"
 SECURITY_AUDIT = ROOT / "docs/security-audit.md"
+CONSOLE_SECURITY = (
+    ROOT
+    / "yichen-pay-app/src/main/java/io/github/rock/yichen/pay/app/console/ConsoleSecurityConfig.java"
+)
 
 DOC_ROW = re.compile(r"^\|\s*`(yichen\.[A-Za-z0-9._-]+)`\s*\|\s*`([^`]*)`\s*\|")
 EMPTY_MARK = "（空）"
@@ -47,6 +54,7 @@ MIN_YML_KEYS = 85
 MIN_JAVA_KEYS = 60
 MIN_DOC_ROWS = 85
 MIN_SECURITY_DEFAULT_FACTS = 11
+MIN_SESSION_COOKIE_FACTS = 6
 
 DURATION = re.compile(r"^(\d+)([smh])$")
 
@@ -321,6 +329,144 @@ def check_security_audit_defaults(
     return facts
 
 
+def only_source_match(
+    source: str, pattern: str, label: str, location: str, parse_problems: list[str]
+) -> re.Match[str] | None:
+    hits = list(re.finditer(pattern, source))
+    if len(hits) != 1:
+        parse_problems.append(f"R8 {location} 中 {label} 锚点应恰好命中 1 处，实测 {len(hits)} 处")
+        return None
+    return hits[0]
+
+
+def check_session_cookie_hardening(
+    yml_defaults: dict[str, str], problems: list[str], parse_problems: list[str]
+) -> int:
+    """R8：安全审计的会话 / CSRF Cookie 声明必须与 yml 与 ConsoleSecurityConfig 一致（ADR 0249）。"""
+    try:
+        audit_text = SECURITY_AUDIT.read_text(encoding="utf-8")
+    except OSError as exc:
+        parse_problems.append(f"R8 读不到 docs/security-audit.md：{exc}")
+        return 0
+    try:
+        code = CONSOLE_SECURITY.read_text(encoding="utf-8")
+    except OSError as exc:
+        parse_problems.append(f"R8 读不到 ConsoleSecurityConfig.java：{exc}")
+        return 0
+
+    facts = 0
+
+    # 1) 会话 Cookie 显式 HttpOnly：yml 必须为 true，审计报告必须声明 HttpOnly
+    hit = only_source_match(
+        audit_text,
+        r"会话 Cookie 显式 `HttpOnly`、`SameSite=(Lax|Strict|None)`",
+        "会话 Cookie 显式 HttpOnly / SameSite",
+        "docs/security-audit.md",
+        parse_problems,
+    )
+    if hit:
+        facts += 1
+        actual = yml_defaults.get("server.servlet.session.cookie.http-only")
+        if actual != "true":
+            problems.append(
+                "R8 安全审计写会话 Cookie 显式 HttpOnly，application.yml "
+                f"server.servlet.session.cookie.http-only 是 {actual!r}"
+            )
+        # 2) 会话 Cookie SameSite：yml 默认值必须等于审计报告声明的取值
+        facts += 1
+        doc_same_site = hit.group(1)
+        actual = yml_defaults.get("server.servlet.session.cookie.same-site")
+        if actual != doc_same_site:
+            problems.append(
+                f"R8 安全审计写会话 Cookie SameSite={doc_same_site}，application.yml "
+                f"server.servlet.session.cookie.same-site 默认值是 {actual!r}"
+            )
+
+    # 3) @Value 的 SameSite 默认值与 yml 默认值一致（该键不是 yichen.*，R2 看不到）
+    hit = only_source_match(
+        code,
+        r'@Value\("\$\{server\.servlet\.session\.cookie\.same-site:([^}]*)\}"\)\s+'
+        r"String\s+cookieSameSite",
+        "@Value SameSite 默认值",
+        "ConsoleSecurityConfig.java",
+        parse_problems,
+    )
+    if hit:
+        facts += 1
+        actual = yml_defaults.get("server.servlet.session.cookie.same-site")
+        if hit.group(1) != actual:
+            problems.append(
+                f"R8 ConsoleSecurityConfig @Value same-site 默认 {hit.group(1)!r}，"
+                f"application.yml 默认 {actual!r}"
+            )
+
+    # 4) @Value 的 Secure 默认值与 yml 默认值一致
+    hit = only_source_match(
+        code,
+        r'@Value\("\$\{server\.servlet\.session\.cookie\.secure:([^}]*)\}"\)\s+'
+        r"boolean\s+cookieSecure",
+        "@Value Secure 默认值",
+        "ConsoleSecurityConfig.java",
+        parse_problems,
+    )
+    if hit:
+        facts += 1
+        actual = yml_defaults.get("server.servlet.session.cookie.secure")
+        if hit.group(1) != actual:
+            problems.append(
+                f"R8 ConsoleSecurityConfig @Value secure 默认 {hit.group(1)!r}，"
+                f"application.yml 默认 {actual!r}"
+            )
+
+    # 5) CSRF Cookie 保持 HttpOnly=false：代码 withHttpOnlyFalse() 与审计报告声明一致
+    doc_hit = only_source_match(
+        audit_text,
+        r"CSRF Cookie 使用同一组 `SameSite` / `Secure` 配置，保持 `HttpOnly=(true|false)`",
+        "CSRF Cookie HttpOnly 声明",
+        "docs/security-audit.md",
+        parse_problems,
+    )
+    code_hit = only_source_match(
+        code,
+        r"CookieCsrfTokenRepository\.withHttpOnlyFalse\(\)",
+        "CSRF Cookie withHttpOnlyFalse",
+        "ConsoleSecurityConfig.java",
+        parse_problems,
+    )
+    if doc_hit and code_hit:
+        facts += 1
+        doc_value = doc_hit.group(1)
+        if doc_value != "false":
+            problems.append(
+                f"R8 安全审计写 CSRF Cookie HttpOnly={doc_value}，ConsoleSecurityConfig 用 "
+                "withHttpOnlyFalse() 保持 HttpOnly=false"
+            )
+
+    # 6) CSRF Cookie 复用同一组 SameSite / Secure 参数：两处装配锚点都必须恰好 1 处
+    call_hit = only_source_match(
+        code,
+        r"csrfTokenRepository\(cookieSameSite, cookieSecure\)",
+        "CSRF 仓库传入同一组 SameSite / Secure",
+        "ConsoleSecurityConfig.java",
+        parse_problems,
+    )
+    customizer_hit = only_source_match(
+        code,
+        r'cookie\.sameSite\(cookieSameSite\)\.secure\(cookieSecure\)\.path\("/"\)',
+        "CSRF CookieCustomizer 使用同一组 SameSite / Secure",
+        "ConsoleSecurityConfig.java",
+        parse_problems,
+    )
+    if doc_hit and call_hit and customizer_hit:
+        facts += 1
+
+    if facts < MIN_SESSION_COOKIE_FACTS:
+        parse_problems.append(
+            f"R8 会话 Cookie 加固只核对到 {facts} 处（下限 {MIN_SESSION_COOKIE_FACTS}）：锚点缺失或解析退化"
+        )
+    return facts
+
+
 def main() -> int:
     leaves, leaf_count = yml_leaves()
     yml_defaults = {k: effective_default(v) for k, v in leaves.items()}
@@ -385,11 +531,15 @@ def main() -> int:
         problems.append(f"R6 配置参考表只解析到 {len(rows)} 行（下限 {MIN_DOC_ROWS}）")
 
     audit_facts = check_security_audit_defaults(yml_defaults, problems, parse_problems)
+    cookie_facts = check_session_cookie_hardening(yml_defaults, problems, parse_problems)
 
     if parse_problems:
         for p in parse_problems:
             print(f"[FAIL] {p}")
-        print(f"[FAIL] 安全审计默认值守卫无法完成（解析到 {audit_facts} 处，ADR 0247）")
+        print(
+            f"[FAIL] 安全审计默认值 / 会话 Cookie 加固守卫无法完成（解析到 {audit_facts} / {cookie_facts} 处，"
+            "ADR 0247 / ADR 0249）"
+        )
         return 2
 
     if problems:
@@ -404,8 +554,8 @@ def main() -> int:
     print(
         f"[OK] 配置键三方一致：yml {len(yml_yichen)} 个 yichen 键（共 {leaf_count} 个叶子）"
         f"都有代码读、注解默认值与 yml 默认值逐键相同；注解 {len(keys)} 个键全部在 yml 有定义；"
-        f"配置参考表 {len(rows)} 行与 yml 双向咬合；安全审计报告 {audit_facts} 处默认值与 yml 一致，"
-        f"见 ADR 0247（ADR 0201）"
+        f"配置参考表 {len(rows)} 行与 yml 双向咬合；安全审计报告 {audit_facts} 处默认值与 yml 一致、"
+        f"会话 Cookie 加固 {cookie_facts} 处一致，见 ADR 0247 / ADR 0249（ADR 0201）"
     )
     return 0
 

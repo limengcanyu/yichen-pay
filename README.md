@@ -834,6 +834,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M201 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（ADR 0249）
+  - [x] 现状：`docs/security-audit.md` 写着会话 Cookie 显式 `HttpOnly`、`SameSite=Lax`、CSRF Cookie
+    复用同一组 `SameSite` / `Secure` 配置且保持 `HttpOnly=false`；R7 只守 Secure 默认关闭与超时
+    30 分钟，`server.servlet.session.*` 不是 `yichen.*` 键，R2 看不到 `@Value` 默认值漂移
+  - [x] 修法：扩展 `check_config_defaults.py` 加 R8，审计锚点与 yml、`ConsoleSecurityConfig` 的
+    `@Value` 默认值、`withHttpOnlyFalse()` 与 CookieCustomizer 装配互证；SameSite 支持
+    `Lax` / `Strict` / `None` 不写死；19 段反向验证全通过
 - [x] M200 README 运行时承诺必须与适配器和脚本一致（ADR 0248）
   - [x] 现状：README 手抄 Stripe 通知容忍窗口 5 分钟、冒烟健康检查上限 120 秒、压测失败率
     1% / p95 800 ms；它们分别来自 `StripePaymentGateway` 的 `Duration.ofSeconds(300)`、

@@ -757,7 +757,7 @@ config` 里那个变量在不在。已知不覆盖：`env_file`、Kubernetes man
 python3 scripts/check_config_defaults.py
 ```
 
-七条判定：
+八条判定：
 
 | 段 | 判据 | 静默失效的形状 |
 |---|---|---|
@@ -768,11 +768,12 @@ python3 scripts/check_config_defaults.py
 | R5 | 表里不得有 yml 已删掉的键 | 配置项删了，文档还在教人配它 |
 | R6 | yml 的 yichen 键 ≥ 85、注解键 ≥ 60、表行 ≥ 85 | 解析器退化后空真全绿（ADR 0165） |
 | R7 | 安全审计报告 11 处安全默认值 == yml 默认值 | 审计报告写旧默认值，安全评审按旧口径放行（ADR 0247） |
+| R8 | 会话 / CSRF Cookie 加固声明 == yml 与 `ConsoleSecurityConfig` | 审计报告写 `HttpOnly` / `SameSite=Lax` / CSRF 复用配置，但 yml 或装配代码已改，审计口径静默过期（ADR 0249） |
 
 ```
 [OK] 配置键三方一致：yml 87 个 yichen 键（共 102 个叶子）都有代码读、注解默认值与 yml 默认值逐键相同；
-     注解 63 个键全部在 yml 有定义；配置参考表 87 行与 yml 双向咬合；安全审计报告 11 处默认值与 yml 一致，
-     见 ADR 0247（ADR 0201）
+     注解 63 个键全部在 yml 有定义；配置参考表 87 行与 yml 双向咬合；安全审计报告 11 处默认值与 yml 一致、
+     会话 Cookie 加固 6 处一致，见 ADR 0247 / ADR 0249（ADR 0201）
 ```
 
 为什么不把带默认值的占位符直接禁掉：ADR 0144 论证过，缺键时启动会因为没有默认值而崩，写默认值是
@@ -1454,9 +1455,38 @@ python3 scripts/check_config_defaults.py
 | R7f 自证下限（ADR 0165） | 审计 / yml | 共核对 ≥ 11 处默认值；锚点 0 处或多处、文件缺失或低于下限 exit 2，值不一致 exit 1 |
 
 只覆盖现行审计报告里的安全默认值承诺，不追改「app 模块 46 个测试」这类历史验证数字；
-会话的 `SameSite=Lax` / `HttpOnly` 文案不在本轮。审计报告只写「默认空配置」而无数字的
+会话的 `SameSite=Lax` / `HttpOnly` / CSRF 装配文案由 ADR 0249 的 R8 接管。审计报告只写「默认空配置」而无数字的
 Actuator 密钥行为也不做布尔映射。首跑零既有漂移（11 处）；23 段反向验证（基线 + V1–V20 变异 +
 P1–P2 等价正对照 + 复位）全通过。
+
+### 会话 Cookie 加固声明对得上 yml 与 CSRF 装配（ADR 0249）
+
+脚本 `check_config_defaults.py`，CI 的 console job 里运行，R8 校验安全审计报告的 Cookie 加固声明：
+
+```bash
+python3 scripts/check_config_defaults.py
+```
+
+`docs/security-audit.md` 的 M-6 写着会话 Cookie 显式 `HttpOnly`、`SameSite=Lax`，CSRF Cookie
+复用同一组 `SameSite` / `Secure` 配置且保持 `HttpOnly=false`。这些事实分别落在
+`application.yml` 与 `ConsoleSecurityConfig`（`@Value` 默认值、`withHttpOnlyFalse()`、
+`csrfTokenRepository(cookieSameSite, cookieSecure)` 与 CookieCustomizer）两处；R7 只守
+`Secure` 默认关闭与超时 30 分钟，`SameSite` / `HttpOnly` 与 CSRF 装配无人比对，改其中之一
+审计报告与实现就会静默不一致。
+
+| 判定 | 单一来源 | 必须一致的对象 |
+|---|---|---|
+| R8a 会话 Cookie HttpOnly | `server.servlet.session.cookie.http-only` | yml 必须为 `true`，且审计报告声明「会话 Cookie 显式 `HttpOnly`」 |
+| R8b 会话 Cookie SameSite | `server.servlet.session.cookie.same-site` 的 yml 默认值 | 审计「`SameSite=Lax`」（支持 `Lax` / `Strict` / `None`）等于 yml 有效默认值 |
+| R8c `@Value` SameSite 默认 | `ConsoleSecurityConfig` 的 `@Value("${...same-site:...}")` | 注解默认值等于 yml 有效默认值（该键不是 `yichen.*`，R2 看不到） |
+| R8d `@Value` Secure 默认 | `ConsoleSecurityConfig` 的 `@Value("${...secure:...}")` | 注解默认值等于 yml 有效默认值 |
+| R8e CSRF HttpOnly=false | `CookieCsrfTokenRepository.withHttpOnlyFalse()` | 代码恰好 1 处且审计报告写 CSRF `HttpOnly=false` |
+| R8f CSRF 复用同一组配置 | `csrfTokenRepository(cookieSameSite, cookieSecure)` 与 `cookie.sameSite(cookieSameSite).secure(cookieSecure).path("/")` | 两处装配各恰好 1 次，且审计报告声明 CSRF 使用同一组 `SameSite` / `Secure` |
+| R8g 自证下限（ADR 0165） | 审计 / yml / 代码 | 共核对 ≥ 6 处（R8a–R8f）；锚点缺失 / 重复 / 文件缺失 / 低于下限 exit 2，值不一致 exit 1 |
+
+`SameSite` 取值不写死：审计、yml 默认值、`@Value` 默认值三处同时改成 `Strict` 或 `None` 仍通过。
+首跑零既有漂移（6 处）；19 段反向验证（基线 + V1–V10 变异 + D1–D5 重复锚点 + P1–P2 等价正对照 +
+V11 复位）全通过。
 
 ### README 运行时承诺对得上适配器和脚本（ADR 0248）
 
