@@ -231,6 +231,7 @@
 | M193 | 仓库与文档站元数据坐标必须与 remote 一致（扩展 `check_release_coordinates.py` 第 6–8 项：`mkdocs.yml` 四字段 + 根 `pom.xml` 项目级 `<url>` + Issue 模板安全/文档站链接从 origin 与 `docs.yml` 唯一分支派生，`MIN_METADATA_FACTS = 7`；首跑 7 处 stale 坐标全修；15 段反向验证 + 基线/复位） | ✅ 已完成（M193 ADR 0241） |
 | M194 | 安全审计报告的镜像 tag 复述必须跟部署坐标同步（扩展 `check_image_coordinates.py` 加 R5：从 Dockerfile `FROM` 与 compose `postgres.image` 派生 tag 集合，校验 `docs/security-audit.md` 的 `maven` / `eclipse-temurin` / `postgres` tag 各恰好 1 次且无旧 tag 残留，`MIN_DOC_IMAGE_TAGS = 3` 并入自证下限；首跑零漂移；15 段反向验证 + 基线/复位） | ✅ 已完成（M194 ADR 0242） |
 | M195 | SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（扩展 `check_release_coordinates.py` 第 9 项：`docs/sdk.md` 的 `<dependency>` 块恰好 1 处，groupId / artifactId / version 分别为根 pom groupId、sdk 模块 artifactId、根 pom version，`MIN_SDK_DOC_FIELDS = 3`；首跑零漂移；14 段反向验证 + 基线/复位） | ✅ 已完成（M195 ADR 0243） |
+| M196 | 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（扩展 `check_module_dependencies.py` 同时校验 README 与 `docs/index.md` 两张「## 模块」表：模块集合双向、依赖列与各模块 pom 内依赖双向、职责列两表逐字一致，自证下限含两表行数/职责配对；首跑抓到 docs/index.md 的 app 漏 ledger 与 adapter-stripe 并修正；20 段反向验证 + 基线/复位） | ✅ 已完成（M196 ADR 0244） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1416,6 +1417,15 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M196 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（ADR 0244）：ADR 0220 的
+  `check_module_dependencies.py` 只校验 README「## 模块」表，M172 修正 README 的
+  `yichen-pay-app` 漏依赖后，`docs/index.md` 同一张表仍写「依赖 core」（实际直接依赖 core、
+  ledger、adapter-stripe）；两张表的「职责」列也各自手抄，改一边 CI 全绿而文档站首页把人带向
+  错误依赖图。修法：扩展第 63 个脚本同时读取 README 与 `docs/index.md` 的「## 模块」表——R1
+  两表分别与根 `<modules>` 双向一致，R2/R3 两表依赖列分别与各模块 pom 非 test 内依赖双向一致，
+  R4 两表同模块职责非空且逐字一致，R5 自证下限（模块 ≥ 5 / 两表各 ≥ 5 行 / 内依赖边 ≥ 4 /
+  职责配对 ≥ 5）；同步修正 `docs/index.md` 的 app 依赖；不新增脚本（总数仍 79）。首跑抓到 2 处
+  沿袭漂移，修正后零漂移；20 段反向验证（基线 + V1–V16 变异 + V17–V18 正对照 + 复位）全通过。
 - M195 SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（ADR 0243）：`docs/sdk.md` 的安装
   示例手抄 `<groupId>io.github.rock</groupId>` / `<artifactId>yichen-pay-sdk</artifactId>` /
   `<version>0.1.0-SNAPSHOT</version>`，根 `pom.xml` 版本升到 `0.2.0-SNAPSHOT` 后 CI 全绿但照抄

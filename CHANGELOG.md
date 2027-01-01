@@ -7,6 +7,13 @@
 
 ### 新增
 
+- M196 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（ADR 0244）：ADR 0220 的
+  `check_module_dependencies.py` 只校验 README 的「## 模块」表，M172 修正 README 后
+  `docs/index.md` 同一张表仍写 `yichen-pay-app` 依赖 `core`（实际直接依赖 core、ledger、
+  adapter-stripe），两张表的「职责」列也各自手抄。修法：扩展第 63 个脚本同时读取 README 与
+  `docs/index.md` 两张表，模块集合与依赖列分别对根 pom / 各模块 pom 双向一致，职责列两表非空
+  且逐字一致，自证下限含两表行数与职责配对；同步修正 `docs/index.md` 的 app 依赖；不新增脚本
+  （总数仍 79）；首跑抓到 2 处沿袭漂移，20 段反向验证全通过
 - M195 SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（ADR 0243）：`docs/sdk.md` 的安装
   示例手抄 `io.github.rock:yichen-pay-sdk:0.1.0-SNAPSHOT`，根 `pom.xml` 改版本后 CI 全绿但照抄
   示例会解析不到本地安装的 SDK，groupId / artifactId 写错也无人核对；README 只有安装命令无依赖

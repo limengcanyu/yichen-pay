@@ -950,7 +950,7 @@ Maven、JDK / JRE 主版本、Node 主版本。它们与仓库真实配置是两
 `CHANGELOG.md` 是历史记录，README 的 Roadmap 章节也跳过，均不纳入。修法：`README.md`、
 `docs/quickstart.md`、`docs/code-style.md` 的旧版本号 3.9.9 改成 3.10.3。
 
-### README 的模块依赖表对得上 Maven 依赖（ADR 0220）
+### README 与文档站首页的模块表对得上 Maven 依赖（ADR 0220 / ADR 0244）
 
 第 63 个脚本 `check_module_dependencies.py`，CI 的 docs job 里运行：
 
@@ -958,20 +958,22 @@ Maven、JDK / JRE 主版本、Node 主版本。它们与仓库真实配置是两
 python3 scripts/check_module_dependencies.py
 ```
 
-README「## 模块」表的「依赖」列是新人理解模块依赖关系的第一张图，与根 `pom.xml` 的
-`<modules>`、各模块 `pom.xml` 的内依赖是两份独立事实。首跑实测：`yichen-pay-app` 的
+README 与 `docs/index.md` 各自的「## 模块」表列着模块的职责与依赖，与根 `pom.xml` 的
+`<modules>`、各模块 `pom.xml` 的内依赖是独立事实。M172 首跑实测：`yichen-pay-app` 的
 `pom.xml` 直接依赖 core、ledger、adapter-stripe，README 只写了 core，漏了 ledger 与
-adapter-stripe。
+adapter-stripe；M196 扩展时发现文档站首页的同一张表仍沿用旧的 `core`（上次只修了 README）。
 
 | 判定 | 来源 | 必须一致的对象 |
 |---|---|---|
-| R1 模块集合 | 根 `pom.xml` `<modules>` | README 表第一列（双向、每个模块恰好一行） |
-| R2 依赖声明 | 各模块 `pom.xml` 非 test 的 `io.github.rock` 直接依赖 | 表「依赖」列 token（全名或去 `yichen-pay-` 前缀简称） |
-| R3 反向覆盖 | 模块 `pom.xml` 每条内依赖 | 必须出现在 README 该行「依赖」列 |
+| R1 模块集合 | 根 `pom.xml` `<modules>` | README 与 `docs/index.md` 两张表第一列分别双向一致、每个模块恰好一行 |
+| R2 依赖声明 | 各模块 `pom.xml` 非 test 的 `io.github.rock` 直接依赖 | 两张表「依赖」列 token（全名或去 `yichen-pay-` 前缀简称） |
+| R3 反向覆盖 | 模块 `pom.xml` 每条内依赖 | 必须分别出现在两张表各自该行「依赖」列 |
+| R4 职责一致（ADR 0244） | README / `docs/index.md`「职责」列 | 同一模块两份职责不能为空且必须逐字一致 |
+| R5 自证下限（ADR 0165） | 各工件 | 模块 ≥ 5、两张表各 ≥ 5 行、内依赖边 ≥ 4、职责配对 ≥ 5 |
 
-自证下限（ADR 0165）：模块 ≥ 5、表行 ≥ 5、内依赖边 ≥ 4；根 pom 或表解析为空、模块 `pom.xml`
-缺失、内依赖指向 reactor 之外都退出码 2，业务不一致退出码 1。修法：README `yichen-pay-app`
-行的依赖改成 `core、ledger、adapter-stripe`。
+缺文件、根 pom 或任一表解析为空、模块 `pom.xml` 缺失、内依赖指向 reactor 之外、低于下限都退出码
+2，业务不一致退出码 1。修法：README 与 `docs/index.md` 的 `yichen-pay-app` 行依赖都改成
+`core、ledger、adapter-stripe`。
 
 ### 告警注解数字对得上规则与配置（ADR 0221）
 

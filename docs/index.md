@@ -17,7 +17,7 @@
 |---|---|---|
 | `yichen-pay-core` | 领域模型、状态机、端口定义，无框架依赖 | 无 |
 | `yichen-pay-ledger` | 复式记账模型 | core |
-| `yichen-pay-app` | 应用服务（用例编排） | core |
+| `yichen-pay-app` | 应用服务（用例编排） | core、ledger、adapter-stripe |
 | `yichen-pay-adapter-stripe` | Stripe 渠道适配器 | core |
 | `yichen-pay-sdk` | Java 客户端与 Webhook 验签工具 | 无 |
 

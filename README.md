@@ -834,6 +834,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M196 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（ADR 0244）
+  - [x] 现状：M172 只修了 README 的 `yichen-pay-app` 依赖，`docs/index.md` 同一张「## 模块」表
+    仍写「依赖 core」（实际直接依赖 core、ledger、adapter-stripe）；两张表的「职责」列也各自
+    手抄，改一边 CI 全绿而文档站首页把读者带向错误依赖图
+  - [x] 修法：扩展 `check_module_dependencies.py` 同时校验 README 与 `docs/index.md` 两张表，
+    依赖列分别与模块 pom 双向一致、职责列两表逐字一致，补两表行数与职责配对自证下限；修正
+    `docs/index.md` 的 app 依赖；20 段反向验证全通过
 - [x] M195 SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（ADR 0243）
   - [x] 现状：`docs/sdk.md` 的安装示例手抄 `io.github.rock:yichen-pay-sdk:0.1.0-SNAPSHOT`，根
     `pom.xml` 改版本后 CI 全绿但照抄示例会解析不到本地安装的 SDK，groupId / artifactId 写错也
