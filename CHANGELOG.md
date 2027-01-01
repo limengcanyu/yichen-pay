@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M199 安全审计报告里的默认值必须与 application.yml 一致（ADR 0247）：`docs/security-audit.md`
+  复述着调试端点默认 `false`、请求体默认 1 MiB（两处）、Outbox 默认每小时清理一次且 SENT 7 天 /
+  DEAD 30 天 / PENDING 30 天、会话 Secure 默认关闭且超时 30 分钟、登录失败默认 10 次 / 5 分钟；
+  ADR 0201 只守注解 ↔ yml 与 `docs/operations.md` 配置参考表，ADR 0245 只守 README 使用章节，
+  ADR 0242 只守安全审计镜像 tag，改 yml 默认值后审计报告仍写旧值而 CI 全绿。修法：扩展第 44 个
+  脚本 `check_config_defaults.py` 加 R7——审计 11 处安全默认值逐项对 yml（请求体 MiB 按字节、
+  会话超时按秒、登录窗口分钟 ↔ 秒、清理间隔每小时 ↔ 3600000ms），单值锚点各恰好 1 次、MiB
+  声明至少 2 处、自证下限共 ≥ 11 处；锚点缺失 / 多次 / 文件缺失 / 低于下限 exit 2，值不一致
+  exit 1；R7 摘要并入原 `[OK]` 行并同步 operations 引用段，不追改历史验证数字，不新增脚本
+  （总数仍 79）；首跑零既有漂移（11 处），23 段反向验证全通过
 - M198 SDK 默认参数必须与 Javadoc 和文档一致（ADR 0246）：`YichenPayClient.Builder` 三个字段
   初始化（请求超时 10 秒 / 最大重试 2 次 / 退避基数 200 毫秒）只定义一次，但 Javadoc、
   `docs/sdk.md`（`maxRetries` 默认 2、退避 `200ms × 次数`）与 README（默认重试 2 次）各自

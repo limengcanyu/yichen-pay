@@ -834,6 +834,14 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M199 安全审计报告里的默认值必须与 application.yml 一致（ADR 0247）
+  - [x] 现状：`docs/security-audit.md` 手抄调试端点默认关闭、请求体 1 MiB（两处）、Outbox 每小时
+    清理与 SENT 7 天 / DEAD 30 天 / PENDING 30 天、会话 Secure 默认关闭且超时 30 分钟、登录失败
+    10 次 / 5 分钟；ADR 0201 只守配置参考表、ADR 0245 只守 README 使用章节，改 yml 默认值后
+    审计报告仍写旧值而构建全绿
+  - [x] 修法：扩展 `check_config_defaults.py` 加 R7，审计 11 处安全默认值逐项对 yml（MiB 按字节、
+    会话超时按秒、登录窗口按秒、清理间隔按小时毫秒），锚点各恰好 1 次并补 11 处自证下限；
+    23 段反向验证全通过
 - [x] M198 SDK 默认参数必须与 Javadoc 和文档一致（ADR 0246）
   - [x] 现状：`YichenPayClient.Builder` 的请求超时 / 最大重试 / 退避基数在字段初始化定义一次，
     Javadoc、`docs/sdk.md`、README 各自手抄；改默认值不会让编译或测试失败，现有 SDK 协议守卫

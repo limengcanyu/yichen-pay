@@ -757,7 +757,7 @@ config` 里那个变量在不在。已知不覆盖：`env_file`、Kubernetes man
 python3 scripts/check_config_defaults.py
 ```
 
-六条判定：
+七条判定：
 
 | 段 | 判据 | 静默失效的形状 |
 |---|---|---|
@@ -767,10 +767,12 @@ python3 scripts/check_config_defaults.py
 | R4 | 表里写的默认值 == yml 的默认值 | 文档教人配一个过时值 |
 | R5 | 表里不得有 yml 已删掉的键 | 配置项删了，文档还在教人配它 |
 | R6 | yml 的 yichen 键 ≥ 85、注解键 ≥ 60、表行 ≥ 85 | 解析器退化后空真全绿（ADR 0165） |
+| R7 | 安全审计报告 11 处安全默认值 == yml 默认值 | 审计报告写旧默认值，安全评审按旧口径放行（ADR 0247） |
 
 ```
 [OK] 配置键三方一致：yml 87 个 yichen 键（共 102 个叶子）都有代码读、注解默认值与 yml 默认值逐键相同；
-     注解 63 个键全部在 yml 有定义；配置参考表 87 行与 yml 双向咬合（ADR 0201）
+     注解 63 个键全部在 yml 有定义；配置参考表 87 行与 yml 双向咬合；安全审计报告 11 处默认值与 yml 一致，
+     见 ADR 0247（ADR 0201）
 ```
 
 为什么不把带默认值的占位符直接禁掉：ADR 0144 论证过，缺键时启动会因为没有默认值而崩，写默认值是
@@ -1429,6 +1431,32 @@ python3 scripts/check_sdk_protocol.py
 `requestTimeout` 只有 Javadoc 声明不强行补文档；Webhook 示例 `Duration.ofMinutes(5)` 是调用方
 参数不纳入。首跑零既有漂移（9 处）；19 段反向验证（基线 + V1–V14 变异 + P1–P4 正对照 + 复位）
 全通过。
+
+### 安全审计报告里的默认值对得上 yml（ADR 0247）
+
+脚本 `check_config_defaults.py`，CI 的 console job 里运行，R7 校验安全审计报告复述的安全默认值：
+
+```bash
+python3 scripts/check_config_defaults.py
+```
+
+`docs/security-audit.md` 在结论、已修复项与待办风险表里手抄着多组安全默认值（调试端点默认关闭、
+请求体 1 MiB、Outbox 保留策略、会话 Secure / 超时、登录失败限制）；它们与 `application.yml`
+默认值是两份独立事实，改配置后审计报告仍写旧值，安全评审会按过时口径判断风险。
+
+| 判定 | 单一来源 | 必须一致的对象 |
+|---|---|---|
+| R7a 调试端点 | `yichen.dev-endpoints-enabled` | 审计「默认 `false`」等于 yml 默认值 |
+| R7b 请求体上限 | `yichen.security.max-request-body-bytes` | 审计两处「默认 N MiB」按字节换算后相等（支持 `1` / `1.0`） |
+| R7c Outbox 保留 | `yichen.webhook.cleanup-interval-ms` 与三个 `*-retention-days` | 审计「默认每小时清理一次」等于 3600000ms；SENT 7 天 / DEAD 30 天 / PENDING 30 天逐项相等 |
+| R7d 会话安全 | `server.servlet.session.timeout`、`server.servlet.session.cookie.secure` | 审计「超时默认 N 分钟」按秒比较（`30m` ↔ `1800s` 等价）、Secure 默认开启/关闭映射布尔相等 |
+| R7e 登录失败限制 | `yichen.console-login-limit.max-failures`、`window-seconds` | 审计「默认 N 次 / M 分钟」逐项相等（窗口按秒换算） |
+| R7f 自证下限（ADR 0165） | 审计 / yml | 共核对 ≥ 11 处默认值；锚点 0 处或多处、文件缺失或低于下限 exit 2，值不一致 exit 1 |
+
+只覆盖现行审计报告里的安全默认值承诺，不追改「app 模块 46 个测试」这类历史验证数字；
+会话的 `SameSite=Lax` / `HttpOnly` 文案不在本轮。审计报告只写「默认空配置」而无数字的
+Actuator 密钥行为也不做布尔映射。首跑零既有漂移（11 处）；23 段反向验证（基线 + V1–V20 变异 +
+P1–P2 等价正对照 + 复位）全通过。
 
 ### 契约 query 参数默认值与后端注解一致（ADR 0226）
 

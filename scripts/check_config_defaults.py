@@ -11,7 +11,7 @@
 层级一写错（`billing.charge-retry-delays-days`）Spring 就静默忽略未知键——「改了配置没生效」没有任何
 可见信号。
 
-判定分六段：
+判定分七段：
 
   R1 定义：Java 里每个 `${yichen.*}` 键必须在 `application*.yml` 有叶子键。
   R2 默认值一致：yml 的值若是 `${ENV:v}`（含嵌套），取最内层 `v` 与注解默认值比较；纯字面量直接比。
@@ -20,8 +20,11 @@
   R4 文档取值：表里写的默认值必须等于 yml 的默认值。
   R5 表无死键：表里不得出现 yml 已不存在的键（删了配置项，文档还在教人配它）。
   R6 自证计数：yml 的 yichen 键 ≥ 85、注解键 ≥ 60、文档表行 ≥ 85（ADR 0165）。
+  R7 安全审计默认值：`docs/security-audit.md` 里复述的安全默认值必须等于 application.yml 的默认值
+     （调试端点默认关闭、请求体默认 1 MiB、Outbox 默认每小时清理且 SENT 7 天 / DEAD 30 天 /
+     PENDING 30 天、会话 Secure 默认关闭且超时 30 分钟、登录失败默认 10 次 / 5 分钟；ADR 0247）。
 
-只读脚本，不修改任何文件。CI 在 test job 里运行。
+只读脚本，不修改任何文件。CI 在 console job 里运行。
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RESOURCES = ROOT / "yichen-pay-app/src/main/resources"
 JAVA_ROOTS = [ROOT / "yichen-pay-app/src/main", ROOT / "yichen-pay-core/src/main"]
 DOC = ROOT / "docs/operations.md"
+SECURITY_AUDIT = ROOT / "docs/security-audit.md"
 
 DOC_ROW = re.compile(r"^\|\s*`(yichen\.[A-Za-z0-9._-]+)`\s*\|\s*`([^`]*)`\s*\|")
 EMPTY_MARK = "（空）"
@@ -42,6 +46,9 @@ REF_MARK = "（引用"
 MIN_YML_KEYS = 85
 MIN_JAVA_KEYS = 60
 MIN_DOC_ROWS = 85
+MIN_SECURITY_DEFAULT_FACTS = 11
+
+DURATION = re.compile(r"^(\d+)([smh])$")
 
 
 def yml_leaves() -> tuple[dict[str, str], int]:
@@ -145,6 +152,175 @@ def doc_rows() -> dict[str, str]:
     return rows
 
 
+def only_audit_match(
+    audit_text: str, pattern: str, label: str, parse_problems: list[str]
+) -> re.Match[str] | None:
+    hits = list(re.finditer(pattern, audit_text))
+    if len(hits) != 1:
+        parse_problems.append(
+            f"R7 docs/security-audit.md 中 {label} 锚点应恰好命中 1 处，实测 {len(hits)} 处"
+        )
+        return None
+    return hits[0]
+
+
+def duration_seconds(raw: str | None) -> int | None:
+    if raw is None:
+        return None
+    hit = DURATION.match(raw.strip())
+    if not hit:
+        return None
+    return int(hit.group(1)) * {"s": 1, "m": 60, "h": 3600}[hit.group(2)]
+
+
+def check_security_audit_defaults(
+    yml_defaults: dict[str, str], problems: list[str], parse_problems: list[str]
+) -> int:
+    """R7：docs/security-audit.md 复述的安全默认值必须等于 application.yml（ADR 0247）。"""
+    try:
+        audit_text = SECURITY_AUDIT.read_text(encoding="utf-8")
+    except OSError as exc:
+        parse_problems.append(f"R7 读不到 docs/security-audit.md：{exc}")
+        return 0
+
+    facts = 0
+
+    # 1) 调试支付端点默认关闭
+    hit = only_audit_match(
+        audit_text,
+        r"`yichen\.dev-endpoints-enabled`（默认\s*`(true|false)`）",
+        "调试端点默认值",
+        parse_problems,
+    )
+    if hit:
+        facts += 1
+        doc_value = hit.group(1)
+        actual = yml_defaults.get("yichen.dev-endpoints-enabled")
+        if actual != doc_value:
+            problems.append(
+                f"R7 安全审计写 yichen.dev-endpoints-enabled 默认 {doc_value!r}，"
+                f"application.yml 是 {actual!r}"
+            )
+
+    # 2) 请求体默认 1 MiB（结论与 M-2 两处）
+    mib_hits = list(re.finditer(r"默认\s*(\d+(?:\.\d+)?)\s*MiB", audit_text))
+    if len(mib_hits) < 2:
+        parse_problems.append(
+            f"R7 安全审计请求体默认 MiB 声明应至少 2 处，实测 {len(mib_hits)} 处"
+        )
+    else:
+        raw_bytes = yml_defaults.get("yichen.security.max-request-body-bytes")
+        try:
+            body_bytes = int(raw_bytes) if raw_bytes is not None else None
+        except ValueError:
+            body_bytes = None
+        for mib_hit in mib_hits:
+            facts += 1
+            doc_mib = float(mib_hit.group(1))
+            expected = doc_mib * 1024 * 1024
+            if body_bytes is None or body_bytes != expected:
+                problems.append(
+                    f"R7 安全审计写请求体默认 {mib_hit.group(1)} MiB，"
+                    f"application.yml max-request-body-bytes 是 {raw_bytes!r}"
+                )
+
+    # 3) Outbox 保留策略：默认每小时清理一次；SENT / DEAD / PENDING 保留天数
+    hit = only_audit_match(
+        audit_text,
+        r"默认每小时清理一次超过保留天数的事件：SENT\s*(\d+)\s*天、"
+        r"DEAD\s*(\d+)\s*天、PENDING\s*(\d+)\s*天",
+        "Outbox 保留策略",
+        parse_problems,
+    )
+    if hit:
+        facts += 4
+        cleanup_raw = yml_defaults.get("yichen.webhook.cleanup-interval-ms")
+        try:
+            cleanup_ms = int(cleanup_raw) if cleanup_raw is not None else None
+        except ValueError:
+            cleanup_ms = None
+        if cleanup_ms != 3_600_000:
+            problems.append(
+                f"R7 安全审计写 Outbox 默认每小时清理一次，application.yml cleanup-interval-ms "
+                f"是 {cleanup_raw!r}（期望 3600000）"
+            )
+        for label, doc_value, key in (
+            ("SENT", hit.group(1), "yichen.webhook.sent-retention-days"),
+            ("DEAD", hit.group(2), "yichen.webhook.dead-retention-days"),
+            ("PENDING", hit.group(3), "yichen.webhook.pending-retention-days"),
+        ):
+            actual = yml_defaults.get(key)
+            if actual != doc_value:
+                problems.append(
+                    f"R7 安全审计写 {label} 保留 {doc_value} 天，application.yml {key} 是 {actual!r}"
+                )
+
+    # 4) 控制台会话：Secure 默认关闭；超时默认 30 分钟
+    hit = only_audit_match(
+        audit_text,
+        r"`YICHEN_SESSION_COOKIE_SECURE`，默认(开启|关闭)",
+        "会话 Cookie Secure 默认值",
+        parse_problems,
+    )
+    if hit:
+        facts += 1
+        doc_value = "true" if hit.group(1) == "开启" else "false"
+        actual = yml_defaults.get("server.servlet.session.cookie.secure")
+        if actual != doc_value:
+            problems.append(
+                f"R7 安全审计写会话 Cookie Secure 默认{hit.group(1)}，"
+                f"application.yml server.servlet.session.cookie.secure 是 {actual!r}"
+            )
+    hit = only_audit_match(
+        audit_text,
+        r"超时默认\s*(\d+)\s*分钟",
+        "会话超时默认值",
+        parse_problems,
+    )
+    if hit:
+        facts += 1
+        doc_minutes = int(hit.group(1))
+        raw_timeout = yml_defaults.get("server.servlet.session.timeout")
+        seconds = duration_seconds(raw_timeout)
+        if seconds is None or seconds != doc_minutes * 60:
+            problems.append(
+                f"R7 安全审计写会话超时默认 {doc_minutes} 分钟，"
+                f"application.yml server.servlet.session.timeout 是 {raw_timeout!r}"
+            )
+
+    # 5) 控制台登录失败限制：默认 10 次 / 5 分钟
+    hit = only_audit_match(
+        audit_text,
+        r"默认\s*(\d+)\s*次\s*/\s*(\d+)\s*分钟，超限 429",
+        "登录失败限制默认值",
+        parse_problems,
+    )
+    if hit:
+        facts += 2
+        max_failures_raw = yml_defaults.get("yichen.console-login-limit.max-failures")
+        window_raw = yml_defaults.get("yichen.console-login-limit.window-seconds")
+        if max_failures_raw != hit.group(1):
+            problems.append(
+                f"R7 安全审计写登录失败默认 {hit.group(1)} 次，application.yml "
+                f"console-login-limit.max-failures 是 {max_failures_raw!r}"
+            )
+        try:
+            window_seconds = int(window_raw) if window_raw is not None else None
+        except ValueError:
+            window_seconds = None
+        if window_seconds is None or window_seconds != int(hit.group(2)) * 60:
+            problems.append(
+                f"R7 安全审计写登录失败窗口默认 {hit.group(2)} 分钟，application.yml "
+                f"console-login-limit.window-seconds 是 {window_raw!r}"
+            )
+
+    if facts < MIN_SECURITY_DEFAULT_FACTS:
+        parse_problems.append(
+            f"R7 安全审计只核对到 {facts} 处默认值（下限 {MIN_SECURITY_DEFAULT_FACTS}）：锚点缺失或解析退化"
+        )
+    return facts
+
+
 def main() -> int:
     leaves, leaf_count = yml_leaves()
     yml_defaults = {k: effective_default(v) for k, v in leaves.items()}
@@ -153,6 +329,7 @@ def main() -> int:
     rows = doc_rows()
 
     problems: list[str] = []
+    parse_problems: list[str] = []
 
     # R1 定义
     for key in sorted(keys):
@@ -207,6 +384,14 @@ def main() -> int:
     if len(rows) < MIN_DOC_ROWS:
         problems.append(f"R6 配置参考表只解析到 {len(rows)} 行（下限 {MIN_DOC_ROWS}）")
 
+    audit_facts = check_security_audit_defaults(yml_defaults, problems, parse_problems)
+
+    if parse_problems:
+        for p in parse_problems:
+            print(f"[FAIL] {p}")
+        print(f"[FAIL] 安全审计默认值守卫无法完成（解析到 {audit_facts} 处，ADR 0247）")
+        return 2
+
     if problems:
         for p in problems:
             print(f"[FAIL] {p}")
@@ -219,7 +404,8 @@ def main() -> int:
     print(
         f"[OK] 配置键三方一致：yml {len(yml_yichen)} 个 yichen 键（共 {leaf_count} 个叶子）"
         f"都有代码读、注解默认值与 yml 默认值逐键相同；注解 {len(keys)} 个键全部在 yml 有定义；"
-        f"配置参考表 {len(rows)} 行与 yml 双向咬合（ADR 0201）"
+        f"配置参考表 {len(rows)} 行与 yml 双向咬合；安全审计报告 {audit_facts} 处默认值与 yml 一致，"
+        f"见 ADR 0247（ADR 0201）"
     )
     return 0
 

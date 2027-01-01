@@ -234,6 +234,7 @@
 | M196 | 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（扩展 `check_module_dependencies.py` 同时校验 README 与 `docs/index.md` 两张「## 模块」表：模块集合双向、依赖列与各模块 pom 内依赖双向、职责列两表逐字一致，自证下限含两表行数/职责配对；首跑抓到 docs/index.md 的 app 漏 ledger 与 adapter-stripe 并修正；20 段反向验证 + 基线/复位） | ✅ 已完成（M196 ADR 0244） |
 | M197 | README 使用说明里的配置默认值必须与 application.yml 一致（扩展 `check_readme_examples.py` 加 R6：「## 开发」到「## 发布」内数值 export 样例、ENV 默认断言、请求体 MiB 文案、默认开关与默认渠道措辞均对 yml 默认值，四类自证下限；首跑零漂移；21 段反向验证 + 基线/复位） | ✅ 已完成（M197 ADR 0245） |
 | M198 | SDK 默认参数必须与 Javadoc 和文档一致（扩展 `check_sdk_protocol.py` 加 R4：Builder 请求超时 / 最大重试 / 退避基数与 Javadoc、`docs/sdk.md`、README 四处一致，Duration 统一毫秒比较，锚点各恰好 1 次 + 两类自证下限；首跑零漂移；19 段反向验证 + 基线/复位） | ✅ 已完成（M198 ADR 0246） |
+| M199 | 安全审计报告里的默认值必须与 application.yml 一致（扩展 `check_config_defaults.py` 加 R7：审计 11 处安全默认值逐项对 yml——调试端点 false / 请求体两处 1 MiB / Outbox 每小时清理与 SENT 7 天、DEAD 30 天、PENDING 30 天 / 会话 Secure false 与超时 30 分钟 / 登录失败 10 次 5 分钟；锚点各恰好 1 次 + 11 处自证下限；首跑零漂移；23 段反向验证 + 基线/复位） | ✅ 已完成（M199 ADR 0247） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1419,6 +1420,16 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M199 安全审计报告里的默认值必须与 application.yml 一致（ADR 0247）：`docs/security-audit.md`
+  的结论、已修复项与待办风险表复述着调试端点默认 `false`、请求体默认 1 MiB（两处）、Outbox 默认
+  每小时清理一次且 SENT 7 天 / DEAD 30 天 / PENDING 30 天、会话 Secure 默认关闭且超时 30 分钟、
+  登录失败默认 10 次 / 5 分钟；ADR 0201 只守注解 ↔ yml 与配置参考表，ADR 0245 只守 README
+  使用章节，ADR 0242 只守安全审计镜像 tag。修法：扩展第 44 个脚本 `check_config_defaults.py`
+  加 R7——审计锚点与 yml 叶子默认值逐项一致（MiB 按字节、会话超时按秒 `30m` ↔ `1800s`、登录窗口
+  分钟 ↔ 秒、清理间隔每小时 ↔ 3600000ms）；单值锚点各恰好 1 次、MiB 声明至少 2 处、自证下限共
+  ≥ 11 处；锚点缺失 / 多次 / 文件缺失 / 低于下限 exit 2，值不一致 exit 1；R7 摘要并入原 `[OK]`
+  行并同步 operations 引用段；不追改历史验证数字，不新增脚本（总数仍 79）。首跑零既有漂移
+  （11 处）；23 段反向验证（基线 + V1–V20 变异 + P1–P2 正对照 + 复位）全通过。
 - M198 SDK 默认参数必须与 Javadoc 和文档一致（ADR 0246）：`YichenPayClient.Builder` 三个字段
   初始化（请求超时 10 秒 / 最大重试 2 次 / 退避基数 200 毫秒）只定义一次，但 Javadoc、
   `docs/sdk.md`（`maxRetries` 默认 2、退避 `200ms × 次数`）与 README（默认重试 2 次）各自手抄；
