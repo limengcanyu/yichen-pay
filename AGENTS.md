@@ -229,6 +229,7 @@
 | M191 | 告警规则文件清单必须单一来源（`alerts*.yml` 排除 `alerts_test*` 目录 glob ↔ `prometheus.yml` `rule_files`、CI `check rules`、`docs/operations.md` 本地命令、测试文件 `rule_files`；新增 `check_alert_rule_files.py` 六段，首跑零漂移；33 段反向验证 + 基线/复位） | ✅ 已完成（M191 ADR 0239） |
 | M192 | 静态守卫必须读取全部告警规则文件（共享模块 `observability_rule_files.py` + 11 个守卫改按全部 `alerts*.yml` 读取 + `check_alert_rule_files.py` 加 R7 禁止单文件硬编码；首跑 12 守卫全 `[OK]`；31 段反向验证 + 基线/复位） | ✅ 已完成（M192 ADR 0240） |
 | M193 | 仓库与文档站元数据坐标必须与 remote 一致（扩展 `check_release_coordinates.py` 第 6–8 项：`mkdocs.yml` 四字段 + 根 `pom.xml` 项目级 `<url>` + Issue 模板安全/文档站链接从 origin 与 `docs.yml` 唯一分支派生，`MIN_METADATA_FACTS = 7`；首跑 7 处 stale 坐标全修；15 段反向验证 + 基线/复位） | ✅ 已完成（M193 ADR 0241） |
+| M194 | 安全审计报告的镜像 tag 复述必须跟部署坐标同步（扩展 `check_image_coordinates.py` 加 R5：从 Dockerfile `FROM` 与 compose `postgres.image` 派生 tag 集合，校验 `docs/security-audit.md` 的 `maven` / `eclipse-temurin` / `postgres` tag 各恰好 1 次且无旧 tag 残留，`MIN_DOC_IMAGE_TAGS = 3` 并入自证下限；首跑零漂移；15 段反向验证 + 基线/复位） | ✅ 已完成（M194 ADR 0242） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1414,6 +1415,16 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M194 安全审计报告的镜像 tag 复述必须跟部署坐标同步（ADR 0242）：ADR 0232 的
+  `check_image_coordinates.py` 已把 PostgreSQL digest、Prometheus tag 与部署镜像固定 digest 收敛，
+  但已知限制里留下 `docs/security-audit.md` L-3 复述的 `maven:3.9-eclipse-temurin-21` /
+  `eclipse-temurin:21-jre` / `postgres:16-alpine` 未纳入守卫；升级任一基础镜像后守卫仍绿而
+  安全审计报告仍写旧 tag，或残留旧 tag / 重复 tag 无人核对。修法：同一脚本增加 R5——从
+  `Dockerfile` 每个 `FROM` 与 compose `postgres.image` 派生当前 tag 集合，扫描
+  `docs/security-audit.md` 中 `maven:` / `eclipse-temurin:` / `postgres:` 镜像 tag（负向
+  lookbehind，纯数字后缀按 host:port 跳过），当前每个 tag 恰好出现 1 次且不得残留旧 tag；
+  新增 `MIN_DOC_IMAGE_TAGS = 3` 并入 R4 自证下限；不新增脚本（总数仍 79）。首跑零既有漂移
+  （3 处 tag 一致）；15 段反向验证（基线 + V1–V13 变异 / 正对照 + 复位）全通过。
 - M193 仓库与文档站元数据坐标必须与 remote 一致（ADR 0241）：ADR 0149 的
   `check_release_coordinates.py` 只扫根目录与 `docs/**/*.md`，`mkdocs.yml` 的 `site_url` /
   `repo_url` / `repo_name` / `edit_uri`、根 `pom.xml` 项目级 `<url>` 与 Issue 模板

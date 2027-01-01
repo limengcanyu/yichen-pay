@@ -7,6 +7,14 @@
 
 ### 新增
 
+- M194 安全审计报告的镜像 tag 复述必须跟部署坐标同步（ADR 0242）：ADR 0232 的
+  `check_image_coordinates.py` 只守镜像坐标的部署 / 文档引用，留下 `docs/security-audit.md` L-3
+  复述的 `maven:3.9-eclipse-temurin-21` / `eclipse-temurin:21-jre` / `postgres:16-alpine` 未纳入
+  守卫；升级任一基础镜像后构建仍绿但安全审计报告仍写旧 tag，旧 tag 残留 / 重复也无人核对。
+  修法：同一脚本加 R5——从 Dockerfile `FROM` 与 compose `postgres.image` 派生当前 tag 集合，
+  校验 `docs/security-audit.md` 中三个仓库前缀的镜像 tag 各恰好 1 次且无旧 tag 残留（纯数字
+  后缀按 host:port 跳过），`MIN_DOC_IMAGE_TAGS = 3` 并入 R4 自证下限；不新增脚本（总数仍 79）；
+  首跑零既有漂移，15 段反向验证全通过
 - M193 仓库与文档站元数据坐标必须与 remote 一致（ADR 0241）：ADR 0149 的
   `check_release_coordinates.py` 只扫文档，`mkdocs.yml` 的 `site_url` / `repo_url` / `repo_name` /
   `edit_uri`、根 `pom.xml` 项目级 `<url>` 与 `.github/ISSUE_TEMPLATE/config.yml` 安全报告 /

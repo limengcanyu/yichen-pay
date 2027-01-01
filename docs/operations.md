@@ -1222,7 +1222,7 @@ ADR 0231 / ADR 0234 只守应用监听端口与开发代理端口，本地 Postg
 `127.0.0.1:5432→5432`、`prometheus` `127.0.0.1:9090→9090`、`grafana` `127.0.0.1:3000→3000`；
 3 个服务均绑定 `127.0.0.1`，8 处消费者一致）。
 
-### 镜像坐标必须单一来源（ADR 0232）
+### 镜像坐标必须单一来源（ADR 0232 / ADR 0242）
 
 第 75 个脚本 `check_image_coordinates.py`，CI 的 console job 里运行：
 
@@ -1241,11 +1241,13 @@ digest。只改一边不会让构建失败，却会让冒烟跑的数据库、CI
 | R1 PostgreSQL digest | `docker-compose.yml` / `scripts/smoke.sh` | `postgres.image` 与 `PG_IMAGE` 默认值逐字相等，且以 `postgres:` 开头并固定 64 位 sha256 digest |
 | R2 Prometheus tag | compose / CI / `operations.md` / `alerts_test.yml` | compose 的 `prom/prometheus:<tag>` 等于 CI（恰好 2 处）、运维文档（恰好 2 处）、告警测试注释（恰好 1 处）全部 tag |
 | R3 部署镜像固定 digest | `Dockerfile` / compose 外部服务 | 每个 `FROM`（≥ 2 个）与所有非 `build` 服务（当前 postgres / prometheus / grafana）均满足 `<repo>:<tag>@sha256:<64 位>` |
-| R4 自证下限（ADR 0165） | 各工件 | PostgreSQL 锚点 ≥ 2、Prometheus 引用 ≥ 6、compose 固定镜像 ≥ 3、Dockerfile 基镜像 ≥ 2、固定 digest 镜像合计 ≥ 5 |
+| R4 自证下限（ADR 0165） | 各工件 | PostgreSQL 锚点 ≥ 2、Prometheus 引用 ≥ 6、compose 固定镜像 ≥ 3、Dockerfile 基镜像 ≥ 2、固定 digest 镜像合计 ≥ 5、安全审计镜像 tag 复述 ≥ 3 |
+| R5 安全审计 tag 复述（ADR 0242） | `Dockerfile` / compose / `docs/security-audit.md` | 报告里 `maven:` / `eclipse-temurin:` / `postgres:` 镜像 tag 必须逐字等于部署坐标中的每个 tag 且各恰好 1 次，不得残留旧 tag；纯数字后缀按 host:port 跳过 |
 
 解析退化 / 缺文件 / YAML 解析失败 / 结构不支持 / 低于下限退出码 2，镜像不一致、未固定 digest、
 锚点命中 0 次或次数不对退出码 1。首跑零既有漂移（PostgreSQL 2 处同 digest；Prometheus `v3.17.0`
-6 处一致；Dockerfile 2 个基镜像 + compose 3 个外部镜像共 5 个均固定合法 digest）。
+6 处一致；Dockerfile 2 个基镜像 + compose 3 个外部镜像共 5 个均固定合法 digest）；M194 新增 R5
+后首跑零漂移（安全审计报告 3 处镜像 tag 与部署坐标一致），15 段反向验证全通过。
 
 ### 服务监听端口必须只有 `server.port` 一份来源（ADR 0231 / ADR 0234）
 
