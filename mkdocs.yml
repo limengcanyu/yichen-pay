@@ -1,9 +1,9 @@
 site_name: 易宸 Yichen Pay
 site_description: 开源支付编排与账务内核，让「钱对得上」成为默认行为
-site_url: https://rock.github.io/yichen-pay/
-repo_url: https://github.com/rock/yichen-pay
-repo_name: rock/yichen-pay
-edit_uri: edit/master/docs/
+site_url: https://limengcanyu.github.io/yichen-pay/
+repo_url: https://github.com/limengcanyu/yichen-pay
+repo_name: limengcanyu/yichen-pay
+edit_uri: edit/main/docs/
 copyright: Apache-2.0 · 技术中间件，不涉及资金存管
 
 theme:

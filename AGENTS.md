@@ -228,6 +228,7 @@
 | M190 | 告警语义测试文件清单必须单一来源（`alerts_test*.yml` 目录 glob ↔ CI `docs` job、`docs/operations.md` 本地命令、`alerts_test.yml` 文件头注释、4 个既有守卫硬编码数组；新增 `check_alert_test_wiring.py` 五段，首跑抓到文件头漏 long_for 注释；24 段反向验证 + 基线/复位） | ✅ 已完成（M190 ADR 0238） |
 | M191 | 告警规则文件清单必须单一来源（`alerts*.yml` 排除 `alerts_test*` 目录 glob ↔ `prometheus.yml` `rule_files`、CI `check rules`、`docs/operations.md` 本地命令、测试文件 `rule_files`；新增 `check_alert_rule_files.py` 六段，首跑零漂移；33 段反向验证 + 基线/复位） | ✅ 已完成（M191 ADR 0239） |
 | M192 | 静态守卫必须读取全部告警规则文件（共享模块 `observability_rule_files.py` + 11 个守卫改按全部 `alerts*.yml` 读取 + `check_alert_rule_files.py` 加 R7 禁止单文件硬编码；首跑 12 守卫全 `[OK]`；31 段反向验证 + 基线/复位） | ✅ 已完成（M192 ADR 0240） |
+| M193 | 仓库与文档站元数据坐标必须与 remote 一致（扩展 `check_release_coordinates.py` 第 6–8 项：`mkdocs.yml` 四字段 + 根 `pom.xml` 项目级 `<url>` + Issue 模板安全/文档站链接从 origin 与 `docs.yml` 唯一分支派生，`MIN_METADATA_FACTS = 7`；首跑 7 处 stale 坐标全修；15 段反向验证 + 基线/复位） | ✅ 已完成（M193 ADR 0241） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1413,6 +1414,19 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M193 仓库与文档站元数据坐标必须与 remote 一致（ADR 0241）：ADR 0149 的
+  `check_release_coordinates.py` 只扫根目录与 `docs/**/*.md`，`mkdocs.yml` 的 `site_url` /
+  `repo_url` / `repo_name` / `edit_uri`、根 `pom.xml` 项目级 `<url>` 与 Issue 模板
+  `.github/ISSUE_TEMPLATE/config.yml` 的安全报告 / 文档站链接仍写着 `rock/yichen-pay` 与
+  `master`（实际 origin 为 `limengcanyu/yichen-pay`、`docs.yml` 发布分支为 `main`），
+  `mkdocs build --strict` 与 CI 全绿但用户点击会 404 / 安全披露入口走错。修法：复用
+  `check_release_coordinates.py` 新增第 6–8 项——`mkdocs.yml` 四字段由 origin slug 与 `docs.yml`
+  唯一 `on.push.branches` 派生校验，根 `pom.xml` 项目级两空格 `<url>` 等于仓库 GitHub 地址
+  （`<licenses>` 内 URL 不参与），Issue 模板安全报告链接与文档站链接各恰好 1 处并等于派生值，
+  缺失字段 / 重复键 / `branches` 多条报错，元数据字段数下限 `MIN_METADATA_FACTS = 7`；顺手把
+  GHCR 循环变量改名避免遮蔽 `owner/repo`；修正 7 处 stale 坐标，不新增脚本（总数仍 79）。
+  首跑对修正前文件 exit 1 列出 7 处不一致，修正后 exit 0；15 段反向验证（基线 + V1–V13 +
+  复位）全通过。
 - M192 静态守卫必须读取全部告警规则文件（ADR 0240）：ADR 0239 只收敛了规则文件接线，11 个内容型
   守卫仍各自硬编码 `ALERTS = ROOT / "deploy/observability/alerts.yml"`；新增第二个规则文件后新文件里
   的告警名 / 注解阈值 / 指标名 / label 取值 / 抓取选择器 / `app:端口` 全部漏扫且 CI 全绿。修法：抽非

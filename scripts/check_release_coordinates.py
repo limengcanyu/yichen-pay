@@ -12,12 +12,18 @@
 - Release 资产名：`yichen-pay-sdk-<版本>.jar` 由 sdk 模块的 `artifactId` + 版本派生，`release.yml`
   里两处（`shasum` 与 `files:`）各手写一遍。
 
-校验四件事（静态、不需要打包）：
+校验八件事（静态、不需要打包）：
 
 1. `Dockerfile` 的 `ARG APP_VERSION=` 默认值 == 根 `pom.xml` 的 `<version>`
 2. `release.yml` 里有 `APP_VERSION=` 构建参数（否则发布镜像会去找 SNAPSHOT 版的 jar）
 3. sdk 模块派生的 jar 名与 `release.yml` 两处路径一致
 4. 文档里每个真实（非占位）的 `ghcr.io/<owner>/<repo>` 都等于本仓库的 `owner/repo`
+5. 文档里指向本仓库 `github.com/*/yichen-pay` 链接的 owner 必须等于 origin 的 owner
+6. `mkdocs.yml` 的 `site_url` / `repo_url` / `repo_name` / `edit_uri` 必须指向本仓库，
+   `edit_uri` 的分支必须等于 `docs.yml` 唯一推送分支（默认分支）
+7. 根 `pom.xml` 项目级 `<url>` 必须等于本仓库的 GitHub 地址
+8. `.github/ISSUE_TEMPLATE/config.yml` 的安全报告链接与文档站链接必须指向本仓库与
+   `<owner>.github.io/<repo>/`
 
 退出码：0 全部一致；1 有不一致或解析不到（含空集守卫）。
 """
@@ -34,6 +40,9 @@ DOCKERFILE = ROOT / "Dockerfile"
 ROOT_POM = ROOT / "pom.xml"
 SDK_POM = ROOT / "yichen-pay-sdk/pom.xml"
 RELEASE = ROOT / ".github/workflows/release.yml"
+DOCS_WORKFLOW = ROOT / ".github/workflows/docs.yml"
+MKDOCS = ROOT / "mkdocs.yml"
+ISSUE_CONFIG = ROOT / ".github/ISSUE_TEMPLATE/config.yml"
 
 REMOTE = re.compile(r"github\.com[:/]([^/]+)/(.+?)(?:\.git)?$")
 GHCR = re.compile(r"ghcr\.io/([A-Za-z0-9_.\-<>*{}$]+)/([A-Za-z0-9_.\-<>*{}$]+)")
@@ -42,10 +51,14 @@ GITHUB_REPO = re.compile(r"github\.com/([A-Za-z0-9_.\-<>*{}$]+)/yichen-pay\b")
 # 文档里指向本仓库的链接下限（真实值 2：贡献指引与安全报告入口）。
 # 同段代码里镜像坐标那侧已有「一处都没扫到」的检查，这一侧漏了——0 处时「owner 均为 X」是空真（ADR 0165）。
 MIN_REPO_LINKS = 1
+MIN_METADATA_FACTS = 7
 ARG_VERSION = re.compile(r"^ARG APP_VERSION=(\S+)\s*$", re.MULTILINE)
 POM_VERSION = re.compile(r"<version>([^<]+)</version>")
 POM_ARTIFACT = re.compile(r"<artifactId>([^<]+)</artifactId>")
 POM_FINAL_NAME = re.compile(r"<finalName>([^<]+)</finalName>")
+PROJECT_URL = re.compile(r"^  <url>([^<]+)</url>\s*$", re.MULTILINE)
+DOCS_BRANCHES = re.compile(r"^\s+branches:\s*\[([^\]]+)\]\s*$", re.MULTILINE)
+ISSUE_URL = re.compile(r"^\s+url:\s*(\S+)\s*$", re.MULTILINE)
 
 
 def origin_slug() -> str:
@@ -93,11 +106,98 @@ def doc_files() -> list[Path]:
     return [path for path in files if "site/" not in path.as_posix()]
 
 
+def docs_branch() -> str:
+    """文档站唯一推送分支来自 docs.yml 的 on.push.branches（edit_uri 必须指向同一分支）。"""
+    text = DOCS_WORKFLOW.read_text(encoding="utf-8")
+    blocks = DOCS_BRANCHES.findall(text)
+    if len(blocks) != 1:
+        sys.exit(
+            f"[FAIL] docs.yml 里 `branches: [...]` 应恰好 1 处（实际 {len(blocks)} 处），"
+            "否则无法确定文档站发布分支"
+        )
+    branches = [item.strip().strip("'\"") for item in blocks[0].split(",") if item.strip()]
+    if len(branches) != 1:
+        sys.exit(f"[FAIL] docs.yml 推送分支应恰好 1 个（实际 {branches}），edit_uri 分支无法唯一确定")
+    return branches[0]
+
+
+def mkdocs_field(text: str, key: str, problems: list[str]) -> str | None:
+    matches = re.findall(rf"^{re.escape(key)}:\s*(.+?)\s*$", text, re.MULTILINE)
+    if len(matches) != 1:
+        problems.append(f"mkdocs.yml 的 `{key}` 应恰好 1 处，实际命中 {len(matches)} 处")
+        return None
+    return matches[0].strip().strip("'\"")
+
+
+def check_metadata(slug: str, owner: str, repo: str, problems: list[str]) -> int:
+    """校验站点 / pom / Issue 模板里手抄的仓库坐标，返回成功抽到的字段数。"""
+    checked = 0
+    repo_url = f"https://github.com/{slug}"
+    pages_url = f"https://{owner}.github.io/{repo}/"
+    branch = docs_branch()
+
+    mkdocs = MKDOCS.read_text(encoding="utf-8") if MKDOCS.exists() else ""
+    if not mkdocs:
+        problems.append("缺少 mkdocs.yml，无法校验文档站坐标")
+    else:
+        expected = {
+            "site_url": pages_url,
+            "repo_url": repo_url,
+            "repo_name": slug,
+            "edit_uri": f"edit/{branch}/docs/",
+        }
+        for key, want in expected.items():
+            got = mkdocs_field(mkdocs, key, problems)
+            if got is None:
+                continue
+            checked += 1
+            if got != want:
+                problems.append(f"mkdocs.yml 的 `{key}` 写成 `{got}`，应为 `{want}`")
+
+    pom = ROOT_POM.read_text(encoding="utf-8")
+    pom_urls = PROJECT_URL.findall(pom)
+    if len(pom_urls) != 1:
+        problems.append(f"根 pom.xml 项目级 `<url>` 应恰好 1 处，实际 {len(pom_urls)} 处")
+    else:
+        checked += 1
+        if pom_urls[0].strip() != repo_url:
+            problems.append(f"根 pom.xml 的 `<url>` 写成 `{pom_urls[0].strip()}`，应为 `{repo_url}`")
+
+    issue = ISSUE_CONFIG.read_text(encoding="utf-8") if ISSUE_CONFIG.exists() else ""
+    if not issue:
+        problems.append("缺少 .github/ISSUE_TEMPLATE/config.yml，无法校验问题反馈入口")
+    else:
+        urls = ISSUE_URL.findall(issue)
+        security = [u for u in urls if u.endswith("/security/advisories/new")]
+        pages = [u for u in urls if ".github.io/" in u]
+        if len(security) != 1:
+            problems.append(f"Issue 模板安全报告链接应恰好 1 处，实际 {len(security)} 处：{security}")
+        else:
+            checked += 1
+            want = f"{repo_url}/security/advisories/new"
+            if security[0] != want:
+                problems.append(f"Issue 模板安全报告链接写成 `{security[0]}`，应为 `{want}`")
+        if len(pages) != 1:
+            problems.append(f"Issue 模板文档站链接应恰好 1 处，实际 {len(pages)} 处：{pages}")
+        else:
+            checked += 1
+            if pages[0] != pages_url:
+                problems.append(f"Issue 模板文档站链接写成 `{pages[0]}`，应为 `{pages_url}`")
+
+    if checked < MIN_METADATA_FACTS:
+        problems.append(
+            f"站点 / 仓库元数据只抽到 {checked} 个字段（下限 {MIN_METADATA_FACTS}），"
+            "解析可能退化或字段被删"
+        )
+    return checked
+
+
 def main() -> int:
     problems: list[str] = []
     lines: list[str] = []
 
     slug = origin_slug()
+    owner, repo = slug.split("/")
     expected = f"ghcr.io/{slug}"
 
     # 1. Dockerfile 的默认 APP_VERSION == 根 pom version
@@ -135,8 +235,8 @@ def main() -> int:
     # 4. 文档里的镜像坐标 == 本仓库
     mentions: list[str] = []
     for path in doc_files():
-        for owner, repo in GHCR.findall(path.read_text(encoding="utf-8")):
-            label = f"ghcr.io/{owner}/{repo}"
+        for gh_owner, gh_repo in GHCR.findall(path.read_text(encoding="utf-8")):
+            label = f"ghcr.io/{gh_owner}/{gh_repo}"
             if any(char in label for char in "<>*{$"):
                 continue  # 占位符写法（`ghcr.io/<owner>/yichen-pay`）不参与比对
             mentions.append(f"{path.relative_to(ROOT)}: {label}")
@@ -147,8 +247,6 @@ def main() -> int:
     lines.append(f"镜像坐标：文档里 {len(mentions)} 处真实地址，期望 {expected}")
 
     # 5. 文档里指向本仓库的 github.com 链接，owner 必须对（安全报告入口、贡献指引等）
-    owner = slug.split("/")[0]
-    repo = slug.split("/")[1]
     repo_links = 0
     for path in doc_files():
         for name in GITHUB_REPO.findall(path.read_text(encoding="utf-8")):
@@ -163,6 +261,13 @@ def main() -> int:
             "要么贡献指引/安全报告入口被删了，要么链接写法变了；0 处时「owner 均正确」是空真"
         )
     lines.append(f"仓库链接：文档里 {repo_links} 处指向 `github.com/*/{repo}`，owner 均为 `{owner}`")
+
+    # 6-8. 仓库 / 站点元数据：mkdocs.yml、根 pom.xml、Issue 模板（原先是 rock/... 手抄面）
+    metadata_checked = check_metadata(slug, owner, repo, problems)
+    lines.append(
+        f"站点与仓库元数据：mkdocs.yml / pom.xml / Issue 模板共 {metadata_checked} 个字段，"
+        f"均指向 `{slug}` 与 `{owner}.github.io/{repo}/`（edit_uri 分支与 docs.yml 一致）"
+    )
 
     if problems:
         print(f"[FAIL] 发布坐标有 {len(problems)} 处不一致：")

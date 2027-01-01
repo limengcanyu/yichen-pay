@@ -1420,6 +1420,27 @@ python3 scripts/check_release_coordinates.py
 
 排障：发布后发现镜像拉不到 / Release 资产 404，先跑这个脚本，再核对 GitHub 上仓库的实际全名。
 
+M193（ADR 0241）在同一脚本新增第 6–8 项，校验 `mkdocs.yml` 四个字段、根 `pom.xml` 项目级 `<url>`
+与 Issue 模板两条链接（元数据坐标见下节）。
+
+### 仓库与文档站元数据坐标必须与 remote 一致（ADR 0241）
+
+ADR 0149 只扫文档，站点 / 构建 / Issue 模板元数据仍在手抄早期上游坐标：首跑抓到 7 处 stale——
+`mkdocs.yml` 的 `site_url` / `repo_url` / `repo_name` / `edit_uri`、根 `pom.xml` 的 `<url>`、
+`.github/ISSUE_TEMPLATE/config.yml` 的安全报告链接与文档站链接（`rock/yichen-pay`、`rock.github.io`、
+`edit/master`；实际为 `limengcanyu/yichen-pay`、`limengcanyu.github.io`、`main`），已全部修正。
+
+| 判定 | 单一来源 | 必须一致的对象 |
+|---|---|---|
+| 第 6 项文档站配置 | origin 的 `owner/repo` + `docs.yml` 唯一推送分支 | `mkdocs.yml` 的 `site_url` = `https://<owner>.github.io/<repo>/`、`repo_url` = `https://github.com/<owner>/<repo>`、`repo_name` = `<owner>/<repo>`、`edit_uri` = `edit/<branch>/docs/`；四个键各恰好 1 处 |
+| 第 7 项根 POM 项目主页 | origin 的 `owner/repo` | 根 `pom.xml` 行首两空格的 `<url>` 恰好 1 处且等于 `https://github.com/<owner>/<repo>`（`<licenses>` 内 URL 不参与） |
+| 第 8 项 Issue 模板入口 | origin 的 `owner/repo` | `.github/ISSUE_TEMPLATE/config.yml` 的 `/security/advisories/new` 链接恰好 1 处且指向本仓库，`.github.io/` 链接恰好 1 处且等于 Pages 地址 |
+| 自证下限 | 元数据字段数 | 抽到的字段 ≥ 7（4 + 1 + 2）；`docs.yml` 的 `branches` 缺失 / 多条退出码 1 |
+
+期望值来自 git remote 与 `docs.yml`，不写死 owner，也不依赖 CI 未必保留的 `refs/remotes/origin/HEAD`；
+脚本仍 79 个（既有 `check_release_coordinates.py` 扩展，不新增）。排障：点文档站编辑 / 仓库按钮
+404 或安全报告入口跳到别的仓库时，先跑 `python3 scripts/check_release_coordinates.py`。
+
 ## 配置参考（ADR 0201）
 
 ### 服务与会话

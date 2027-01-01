@@ -7,6 +7,15 @@
 
 ### 新增
 
+- M193 仓库与文档站元数据坐标必须与 remote 一致（ADR 0241）：ADR 0149 的
+  `check_release_coordinates.py` 只扫文档，`mkdocs.yml` 的 `site_url` / `repo_url` / `repo_name` /
+  `edit_uri`、根 `pom.xml` 项目级 `<url>` 与 `.github/ISSUE_TEMPLATE/config.yml` 安全报告 /
+  文档站链接仍写着 `rock/yichen-pay` 与 `master`（实际 remote `limengcanyu/yichen-pay`、docs 发布
+  分支 `main`），`mkdocs --strict` 与 CI 全绿但仓库按钮 / 编辑链接 / 安全披露入口均 404 或走错。
+  修法：同一脚本新增第 6–8 项，从 origin slug 与 `docs.yml` 唯一推送分支派生期望值，校验
+  `mkdocs.yml` 四字段、根 `pom.xml` 项目级 `<url>` 与 Issue 模板两条链接，`MIN_METADATA_FACTS = 7`
+  自证下限；修正 7 处 stale 坐标，不新增脚本（总数仍 79）；首跑对修正前文件 exit 1 列出 7 处不一致，
+  修正后 exit 0，15 段反向验证全通过
 - M192 静态守卫必须读取全部告警规则文件（ADR 0240）：ADR 0239 只收敛规则文件接线，11 个内容型
   守卫仍各自硬编码 `ALERTS = ROOT / "deploy/observability/alerts.yml"`；新增第二个规则文件后新文件
   里的告警名 / 注解阈值 / 指标名 / label 取值 / 抓取选择器 / `app:端口` 全部漏扫且 CI 全绿。修法：

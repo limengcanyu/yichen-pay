@@ -834,6 +834,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M193 仓库与文档站元数据坐标必须与 remote 一致（ADR 0241）
+  - [x] 现状：ADR 0149 的 `check_release_coordinates.py` 只扫文档，`mkdocs.yml` 的 `site_url` /
+    `repo_url` / `repo_name` / `edit_uri`、根 `pom.xml` 项目级 `<url>`、Issue 模板安全报告与文档站
+    链接仍写 `rock/yichen-pay` 与 `master`（实际 `limengcanyu/yichen-pay` / `main`），CI 全绿但
+    仓库按钮、编辑链接与安全披露入口均指向错地址
+  - [x] 修法：复用 `check_release_coordinates.py` 扩展第 6–8 项，期望值从 origin slug 与
+    `docs.yml` 唯一推送分支派生，元数据下限 7；修正 7 处 stale 坐标；15 段反向验证全通过
 - [x] M192 静态守卫必须读取全部告警规则文件（ADR 0240）
   - [x] 现状：ADR 0239 只收敛规则文件接线，11 个内容型守卫仍硬编码
     `ALERTS = ROOT / "deploy/observability/alerts.yml"`；新增第二个规则文件后，新文件里的告警名 /
