@@ -834,6 +834,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M195 SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（ADR 0243）
+  - [x] 现状：`docs/sdk.md` 的安装示例手抄 `io.github.rock:yichen-pay-sdk:0.1.0-SNAPSHOT`，根
+    `pom.xml` 改版本后 CI 全绿但照抄示例会解析不到本地安装的 SDK，groupId / artifactId 写错也
+    无人核对；README 只有安装命令无依赖片段，OpenAPI `info.version` 属契约版本元数据不纳入
+  - [x] 修法：复用 `check_release_coordinates.py` 新增第 9 项，校验 `docs/sdk.md` 的
+    `<dependency>` 块恰好 1 处，`<groupId>` / `<artifactId>` / `<version>` 各恰好 1 处且分别等于
+    根 pom groupId、sdk 模块 artifactId、根 pom version，自证下限 3；14 段反向验证全通过
 - [x] M194 安全审计报告的镜像 tag 复述必须跟部署坐标同步（ADR 0242）
   - [x] 现状：`docs/security-audit.md` L-3 复述的 `maven` / `eclipse-temurin` / `postgres`
     镜像 tag 不在 ADR 0232 守卫内；升级任一基础镜像后守卫仍绿但审计报告仍写旧 tag，旧 tag 残留

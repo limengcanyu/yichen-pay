@@ -12,7 +12,7 @@
 - Release 资产名：`yichen-pay-sdk-<版本>.jar` 由 sdk 模块的 `artifactId` + 版本派生，`release.yml`
   里两处（`shasum` 与 `files:`）各手写一遍。
 
-校验八件事（静态、不需要打包）：
+校验九件事（静态、不需要打包）：
 
 1. `Dockerfile` 的 `ARG APP_VERSION=` 默认值 == 根 `pom.xml` 的 `<version>`
 2. `release.yml` 里有 `APP_VERSION=` 构建参数（否则发布镜像会去找 SNAPSHOT 版的 jar）
@@ -24,6 +24,8 @@
 7. 根 `pom.xml` 项目级 `<url>` 必须等于本仓库的 GitHub 地址
 8. `.github/ISSUE_TEMPLATE/config.yml` 的安全报告链接与文档站链接必须指向本仓库与
    `<owner>.github.io/<repo>/`
+9. `docs/sdk.md` 的 Maven 依赖示例里 `<groupId>` / `<artifactId>` / `<version>` 必须等于根
+   `pom.xml` 的 groupId、sdk 模块的 artifactId 与根项目 version（照抄示例装不到旧版本）
 
 退出码：0 全部一致；1 有不一致或解析不到（含空集守卫）。
 """
@@ -43,6 +45,7 @@ RELEASE = ROOT / ".github/workflows/release.yml"
 DOCS_WORKFLOW = ROOT / ".github/workflows/docs.yml"
 MKDOCS = ROOT / "mkdocs.yml"
 ISSUE_CONFIG = ROOT / ".github/ISSUE_TEMPLATE/config.yml"
+SDK_DOC = ROOT / "docs/sdk.md"
 
 REMOTE = re.compile(r"github\.com[:/]([^/]+)/(.+?)(?:\.git)?$")
 GHCR = re.compile(r"ghcr\.io/([A-Za-z0-9_.\-<>*{}$]+)/([A-Za-z0-9_.\-<>*{}$]+)")
@@ -52,13 +55,16 @@ GITHUB_REPO = re.compile(r"github\.com/([A-Za-z0-9_.\-<>*{}$]+)/yichen-pay\b")
 # 同段代码里镜像坐标那侧已有「一处都没扫到」的检查，这一侧漏了——0 处时「owner 均为 X」是空真（ADR 0165）。
 MIN_REPO_LINKS = 1
 MIN_METADATA_FACTS = 7
+MIN_SDK_DOC_FIELDS = 3
 ARG_VERSION = re.compile(r"^ARG APP_VERSION=(\S+)\s*$", re.MULTILINE)
 POM_VERSION = re.compile(r"<version>([^<]+)</version>")
+POM_GROUP_ID = re.compile(r"^  <groupId>([^<]+)</groupId>\s*$", re.MULTILINE)
 POM_ARTIFACT = re.compile(r"<artifactId>([^<]+)</artifactId>")
 POM_FINAL_NAME = re.compile(r"<finalName>([^<]+)</finalName>")
 PROJECT_URL = re.compile(r"^  <url>([^<]+)</url>\s*$", re.MULTILINE)
 DOCS_BRANCHES = re.compile(r"^\s+branches:\s*\[([^\]]+)\]\s*$", re.MULTILINE)
 ISSUE_URL = re.compile(r"^\s+url:\s*(\S+)\s*$", re.MULTILINE)
+DEPENDENCY_BLOCK = re.compile(r"<dependency>(.*?)</dependency>", re.DOTALL)
 
 
 def origin_slug() -> str:
@@ -87,17 +93,30 @@ def root_version() -> str:
     return match.group(1).strip()
 
 
-def sdk_jar_name() -> str:
+def root_group_id() -> str:
+    text = ROOT_POM.read_text(encoding="utf-8")
+    match = POM_GROUP_ID.search(text)
+    if not match:
+        sys.exit("[FAIL] 根 pom.xml 里找不到项目级 <groupId>")
+    return match.group(1).strip()
+
+
+def sdk_artifact_id() -> str:
     text = SDK_POM.read_text(encoding="utf-8")
-    final_name = POM_FINAL_NAME.search(text)
-    if final_name:
-        return final_name.group(1).strip() + ".jar"
     # `<parent>` 块里也有 artifactId（父 POM 名），模块自己的要从 `</parent>` 之后找
     body = text.split("</parent>", 1)[-1]
     artifact = POM_ARTIFACT.search(body)
     if not artifact:
         sys.exit("[FAIL] yichen-pay-sdk/pom.xml 的 `</parent>` 之后找不到 <artifactId>")
-    return f"{artifact.group(1).strip()}-<版本>.jar"
+    return artifact.group(1).strip()
+
+
+def sdk_jar_name() -> str:
+    text = SDK_POM.read_text(encoding="utf-8")
+    final_name = POM_FINAL_NAME.search(text)
+    if final_name:
+        return final_name.group(1).strip() + ".jar"
+    return f"{sdk_artifact_id()}-<版本>.jar"
 
 
 def doc_files() -> list[Path]:
@@ -192,6 +211,46 @@ def check_metadata(slug: str, owner: str, repo: str, problems: list[str]) -> int
     return checked
 
 
+def check_sdk_dependency_snippet(problems: list[str]) -> int:
+    """校验 docs/sdk.md 的 Maven 依赖示例坐标，返回成功抽到的字段数。"""
+    if not SDK_DOC.exists():
+        problems.append("缺少 docs/sdk.md，无法校验 SDK 依赖示例")
+        return 0
+    text = SDK_DOC.read_text(encoding="utf-8")
+    blocks = DEPENDENCY_BLOCK.findall(text)
+    if len(blocks) != 1:
+        problems.append(
+            f"docs/sdk.md 的 `<dependency>` 示例应恰好 1 处，实际 {len(blocks)} 处"
+        )
+        return 0
+    block = blocks[0]
+    expected = {
+        "groupId": root_group_id(),
+        "artifactId": sdk_artifact_id(),
+        "version": root_version(),
+    }
+    checked = 0
+    for tag, want in expected.items():
+        matches = re.findall(rf"<{tag}>([^<]+)</{tag}>", block)
+        if len(matches) != 1:
+            problems.append(
+                f"docs/sdk.md 的 SDK 依赖示例 `<{tag}>` 应恰好 1 处，实际 {len(matches)} 处"
+            )
+            continue
+        checked += 1
+        got = matches[0].strip()
+        if got != want:
+            problems.append(
+                f"docs/sdk.md 的 SDK 依赖示例 `<{tag}>` 写成 `{got}`，应为 `{want}`"
+            )
+    if checked < MIN_SDK_DOC_FIELDS:
+        problems.append(
+            f"docs/sdk.md 的 SDK 依赖示例只抽到 {checked} 个字段（下限 {MIN_SDK_DOC_FIELDS}），"
+            "解析可能退化或字段被删"
+        )
+    return checked
+
+
 def main() -> int:
     problems: list[str] = []
     lines: list[str] = []
@@ -267,6 +326,13 @@ def main() -> int:
     lines.append(
         f"站点与仓库元数据：mkdocs.yml / pom.xml / Issue 模板共 {metadata_checked} 个字段，"
         f"均指向 `{slug}` 与 `{owner}.github.io/{repo}/`（edit_uri 分支与 docs.yml 一致）"
+    )
+
+    # 9. docs/sdk.md 的 Maven 依赖示例 == 根 pom / sdk 模块当前坐标
+    sdk_doc_fields = check_sdk_dependency_snippet(problems)
+    lines.append(
+        f"SDK 依赖示例：docs/sdk.md 的 groupId / artifactId / version 共 {sdk_doc_fields} 个字段，"
+        "与根 pom 和 sdk 模块一致"
     )
 
     if problems:

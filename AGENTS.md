@@ -230,6 +230,7 @@
 | M192 | 静态守卫必须读取全部告警规则文件（共享模块 `observability_rule_files.py` + 11 个守卫改按全部 `alerts*.yml` 读取 + `check_alert_rule_files.py` 加 R7 禁止单文件硬编码；首跑 12 守卫全 `[OK]`；31 段反向验证 + 基线/复位） | ✅ 已完成（M192 ADR 0240） |
 | M193 | 仓库与文档站元数据坐标必须与 remote 一致（扩展 `check_release_coordinates.py` 第 6–8 项：`mkdocs.yml` 四字段 + 根 `pom.xml` 项目级 `<url>` + Issue 模板安全/文档站链接从 origin 与 `docs.yml` 唯一分支派生，`MIN_METADATA_FACTS = 7`；首跑 7 处 stale 坐标全修；15 段反向验证 + 基线/复位） | ✅ 已完成（M193 ADR 0241） |
 | M194 | 安全审计报告的镜像 tag 复述必须跟部署坐标同步（扩展 `check_image_coordinates.py` 加 R5：从 Dockerfile `FROM` 与 compose `postgres.image` 派生 tag 集合，校验 `docs/security-audit.md` 的 `maven` / `eclipse-temurin` / `postgres` tag 各恰好 1 次且无旧 tag 残留，`MIN_DOC_IMAGE_TAGS = 3` 并入自证下限；首跑零漂移；15 段反向验证 + 基线/复位） | ✅ 已完成（M194 ADR 0242） |
+| M195 | SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（扩展 `check_release_coordinates.py` 第 9 项：`docs/sdk.md` 的 `<dependency>` 块恰好 1 处，groupId / artifactId / version 分别为根 pom groupId、sdk 模块 artifactId、根 pom version，`MIN_SDK_DOC_FIELDS = 3`；首跑零漂移；14 段反向验证 + 基线/复位） | ✅ 已完成（M195 ADR 0243） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1415,6 +1416,16 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M195 SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（ADR 0243）：`docs/sdk.md` 的安装
+  示例手抄 `<groupId>io.github.rock</groupId>` / `<artifactId>yichen-pay-sdk</artifactId>` /
+  `<version>0.1.0-SNAPSHOT</version>`，根 `pom.xml` 版本升到 `0.2.0-SNAPSHOT` 后 CI 全绿但照抄
+  示例会解析不到本地安装的 SDK，groupId / artifactId 写错同样静默失败；README 只有安装命令无依赖
+  片段，`docs/openapi.yaml` 的 `info.version` 属契约版本元数据、发布流程不改它，不纳入本期。修法：
+  复用 `check_release_coordinates.py` 新增第 9 项——要求 `docs/sdk.md` 的 `<dependency>` 块恰好 1 处，
+  块内 `<groupId>` / `<artifactId>` / `<version>` 各恰好 1 处，分别等于根 `pom.xml` 项目级 groupId、
+  sdk 模块 artifactId 与根 pom version（新增 `root_group_id()` / `sdk_artifact_id()`，后者被
+  `sdk_jar_name()` 复用）；新增 `MIN_SDK_DOC_FIELDS = 3` 自证下限；不新增脚本（总数仍 79）。首跑
+  零既有漂移（3 个字段一致）；14 段反向验证（基线 + V1–V12 变异 / 正对照 + 复位）全通过。
 - M194 安全审计报告的镜像 tag 复述必须跟部署坐标同步（ADR 0242）：ADR 0232 的
   `check_image_coordinates.py` 已把 PostgreSQL digest、Prometheus tag 与部署镜像固定 digest 收敛，
   但已知限制里留下 `docs/security-audit.md` L-3 复述的 `maven:3.9-eclipse-temurin-21` /

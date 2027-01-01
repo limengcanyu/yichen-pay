@@ -1415,6 +1415,7 @@ python3 scripts/check_release_coordinates.py
 | Release 资产名 | sdk 模块派生的 jar 名与 `shasum`、`files:` **两处**都一致 |
 | 文档里的 `ghcr.io/…` | 等于 `ghcr.io/<origin 的 owner/repo>` |
 | 文档里的 `github.com/…/yichen-pay` | owner 等于 origin 的 owner |
+| `docs/sdk.md` 的 Maven 依赖示例 | `<groupId>` / `<artifactId>` / `<version>` 分别等于根 `pom.xml` 项目级 groupId、sdk 模块 artifactId 与根 pom version |
 
 期望值来自 `git remote get-url origin`，与 `release.yml` 的 `GITHUB_REPOSITORY` 同源——这样仓库再改名时
 「脚本跟着仓库走」，而不是脚本和文档一起错。首跑抓到两处真实缺陷：README 的镜像地址与 SECURITY.md 的
@@ -1424,6 +1425,12 @@ python3 scripts/check_release_coordinates.py
 
 M193（ADR 0241）在同一脚本新增第 6–8 项，校验 `mkdocs.yml` 四个字段、根 `pom.xml` 项目级 `<url>`
 与 Issue 模板两条链接（元数据坐标见下节）。
+
+M195（ADR 0243）在同一脚本新增第 9 项，校验 `docs/sdk.md` 的 `<dependency>` 示例块恰好 1 处，
+块内 `<groupId>` / `<artifactId>` / `<version>` 各恰好 1 处且分别等于根 `pom.xml` 项目级 groupId、
+`yichen-pay-sdk/pom.xml` 的模块 artifactId 与根 `pom.xml` 的 `<version>`；`MIN_SDK_DOC_FIELDS = 3`
+为自证下限。`docs/openapi.yaml` 的 `info.version` 属契约版本元数据、发布流程不改它，不在本项
+范围。
 
 ### 仓库与文档站元数据坐标必须与 remote 一致（ADR 0241）
 
