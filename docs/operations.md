@@ -1095,6 +1095,30 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 契约 schema 的默认值必须满足自身约束（ADR 0229）
+
+第 72 个脚本 `check_contract_defaults.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_contract_defaults.py
+```
+
+`docs/openapi.yaml` 里 48 处 `default:` 紧挨着同一个 schema 的 `type` / `minimum` / `maximum` /
+`enum` 等约束，但此前没有守卫比对：默认值落在非法区间、不在枚举里或类型不符时，按文档省略字段的
+调用方拿到的结果与契约承诺不符。M178 只比对 query 默认值与后端 `@RequestParam(defaultValue)`，
+并在已知限制里明确不看区间。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 类型合法 | 同一 schema 的 `type` | `default` 必须符合 integer / number / boolean / string / array / object（整数不接受 bool） |
+| R2 区间合法 | 同一 schema 的 `minimum` / `maximum` / `exclusive*` | 数值默认值落在闭区间内（exclusive 边界值也判红），`minimum > maximum` 的倒置区间也报错 |
+| R3 枚举与长度合法 | 同一 schema 的 `enum` / `minLength` / `maxLength` / `pattern` / `minItems` / `maxItems` | 默认值是枚举成员（按类型严格比较），字符串长度 / 正则、数组长度满足约束 |
+| R4 自证下限（ADR 0165） | 契约 | default ≥ 40、带 type ≥ 40、带约束 ≥ 35、带区间 ≥ 30、带枚举 ≥ 2、query ≥ 30、components.schemas ≥ 5 |
+
+文件缺失 / YAML 解析失败 / 不支持的 type 或约束形状 / 低于下限退出码 2，违反约束退出码 1。
+首跑零既有漂移（48 处 default / 48 带 type / 47 带约束 / 45 带数值区间 / 2 带枚举 / 41 query /
+7 components.schemas）。类型不符且同一 schema 带区间时只按 R1 报红，不升级为解析退化。
+
 ### API 文档端点说明里的审计动作与后端实际记录一致（ADR 0228）
 
 第 71 个脚本 `check_api_doc_audit_actions.py`，CI 的 console job 里运行：
@@ -1731,7 +1755,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 71 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 72 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2242,8 +2266,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：71 个脚本，`docs` job 33 个 + `console` job 38 个；引入 ADR 点名 71/71；序号 26–71 连续、
-最大 71 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：72 个脚本，`docs` job 33 个 + `console` job 39 个；引入 ADR 点名 72/72；序号 26–72 连续、
+最大 72 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

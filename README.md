@@ -834,6 +834,14 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M181 契约 schema 的默认值必须满足自身声明的约束
+  - [x] 现状：`docs/openapi.yaml` 48 处 `default`（41 query + 7 body）与同一 schema 的
+    `type` / `minimum` / `maximum` / `enum` 是紧挨着的两份声明，默认值落在非法区间、不在枚举里
+    或类型不符时按文档省略字段会拿到与承诺不符的结果；M178 只比 query 默认值与后端注解
+  - [x] 守卫：第 72 个脚本 `check_contract_defaults.py`——R1 类型、R2 区间（含 exclusive 与倒置）、
+    R3 枚举与长度 / 正则、R4 自证下限；接进 CI console job
+  - [x] 首跑零既有漂移（48 处 default / 41 query / 7 body / 47 带约束）；二十一段反向验证
+    （V1–V11 红、V12 正对照绿、V13–V21 exit 2）+ 基线绿 + 复位后绿
 - [x] M180 API 文档端点说明里的审计动作必须与后端实际记录一致
   - [x] 现状：`docs/api.md` 端点表「说明」列手写着「写审计 `PAYMENT_CLOSE`」「写 `PLAN_REPRICE`」
     这类动作承诺，与控制器 `auditRecorder.record(..., AuditAction.X, ...)` 是两份独立事实；

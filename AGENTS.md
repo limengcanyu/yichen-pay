@@ -216,6 +216,7 @@
 | M178 | 契约 query 参数默认值必须与后端 `@RequestParam(defaultValue)` 一致（`schema.default` 与注解双向比对 + 参数存在性；首跑零漂移 119 个参数 / 43 个操作 / 41 处默认值；新增 `check_query_param_defaults.py` 四段 R1–R4 + 十六段反验） | ✅ 已完成（M178 ADR 0226） |
 | M179 | 用户文档里的环境变量名必须命中 `application.yml` 占位符（`README.md`、`docs/*.md` 的 `YICHEN_*` / `STRIPE_*` 与 yml `${ENV:...}` 比对，`docs/operations.md` 的故意反例 `YICHEN_API_KYE` 恰好出现 1 次；首跑零漂移 6 个文件 / 104 处 / 35 个唯一名 / 92 个占位符；新增 `check_docs_env_names.py` 三段 R1–R3 + 十四段反验） | ✅ 已完成（M179 ADR 0227） |
 | M180 | API 文档端点说明里的审计动作必须与后端实际记录一致（`docs/api.md` 端点表 `写 / 写审计` 声明集合 ↔ 控制台实际 `auditRecorder.record` 双向一致，全篇动作名溯源 `AuditAction` 枚举；首跑抓到 7 行文档端点缺动作并已补；新增 `check_api_doc_audit_actions.py` 三段 R1–R3 + 十六段反验） | ✅ 已完成（M180 ADR 0228） |
+| M181 | 契约 schema 的默认值必须满足自身声明的约束（`docs/openapi.yaml` 48 处 `default` 对同一 schema 的 `type` / `minimum` / `maximum` / `exclusive*` / `enum` / `minLength` / `maxLength` / `pattern` / `minItems` / `maxItems`；首跑零既有漂移 48 处 / 41 query / 7 body；新增 `check_contract_defaults.py` 四段 R1–R4 + 二十一段反验） | ✅ 已完成（M181 ADR 0229） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1383,6 +1384,20 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M181 契约 schema 的默认值必须满足自身声明的约束（ADR 0229）：`docs/openapi.yaml` 里 48 处
+  `default:`（41 处 query 参数 + 7 处请求体字段）紧挨着同一 schema 的 `type` / `minimum` /
+  `maximum` / `enum`，但此前无人比对；默认值落在非法区间、不在枚举里或类型不符时，按文档省略字段的
+  调用方拿到的结果与契约承诺不符。M178 只比 query 默认值与后端 `@RequestParam(defaultValue)` 并在
+  已知限制点名不看区间，M141 / M144 只看约束是否被显式拒绝。修法：新增第 72 个脚本
+  `check_contract_defaults.py`——R1 默认值符合同一 schema 的 `type`（整数不接受 bool）；R2 数值
+  默认值落在 `minimum` / `maximum` 闭区间内（`exclusive*` 边界值判红，倒置区间也判红）；R3 枚举成员
+  （类型严格比较）、字符串 `minLength` / `maxLength` / `pattern`、数组 `minItems` / `maxItems` 满足；
+  R4 自证下限（default ≥ 40 / 带 type ≥ 40 / 带约束 ≥ 35 / 带区间 ≥ 30 / 带枚举 ≥ 2 / query ≥ 30 /
+  components.schemas ≥ 5）；解析退化 / 缺文件 / 低于下限 exit 2，违反约束 exit 1。取舍：递归整份契约
+  以纳入 `components.schemas`；类型不符且带数值区间时只按 R1 报红不升级解析退化。已知限制：不解析
+  `$ref` 复合约束、不校验请求体字段与后端实际兜底行为、不校验 `format`。首跑零既有漂移（48 处
+  default / 48 带 type / 47 带约束 / 45 带数值区间 / 2 带枚举 / 41 query / 7 components.schemas）；
+  二十一段反向验证（V1–V11 红、V12 正对照绿、V13–V21 exit 2）+ 基线绿 + 复位后绿。
 - M180 API 文档端点说明里的审计动作必须与后端实际记录一致（ADR 0228）：`docs/api.md` 端点表
   「说明」列手写着「写审计 `PAYMENT_CLOSE`」「写 `PLAN_REPRICE`」这类动作承诺，与控制器
   `auditRecorder.record(..., AuditAction.X, ...)` 是两份独立事实；动作名换成另一个合法动作时 M114 的

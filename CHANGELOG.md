@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M181 契约 schema 的默认值必须满足自身声明的约束（ADR 0229）：`docs/openapi.yaml` 里 48 处
+  `default:`（41 处 query 参数 + 7 处请求体字段）与同一 schema 的 `type` / `minimum` / `maximum` /
+  `enum` 等约束是紧挨着的两份声明；默认值落在非法区间、不在枚举里或类型不符时，按文档省略字段的
+  调用方拿到的结果与契约承诺不符，此前没有守卫比对。首跑核对 48 处 default 全部合法（48 带 type /
+  47 带约束 / 45 带数值区间 / 2 带枚举 / 41 query / 7 components.schemas，零既有漂移）。第 72 个
+  脚本 `check_contract_defaults.py`——R1 默认值符合同一 schema 的 `type`（整数不接受 bool）；
+  R2 数值默认值落在 `minimum` / `maximum` 闭区间内（`exclusive*` 边界值判红，倒置区间也判红）；
+  R3 枚举成员（按类型严格比较）、字符串 `minLength` / `maxLength` / `pattern`、数组 `minItems` /
+  `maxItems` 满足；R4 自证下限（default ≥ 40 / 带 type ≥ 40 / 带约束 ≥ 35 / 带区间 ≥ 30 / 带枚举 ≥ 2 /
+  query ≥ 30 / components.schemas ≥ 5）；文件缺失 / 解析退化 / 低于下限 exit 2，违反约束 exit 1；
+  接进 CI 的 console job 紧随 `check_query_param_defaults.py`。二十一段反向验证（V1–V11 红、
+  V12 正对照绿、V13–V21 exit 2）+ 基线绿 + 复位后绿。
 - M180 API 文档端点说明里的审计动作必须与后端实际记录一致（ADR 0228）：`docs/api.md` 端点表
   「说明」列手写着「写审计 `PAYMENT_CLOSE`」「写 `PLAN_REPRICE`」这类动作承诺，与控制器
   `auditRecorder.record(..., AuditAction.X, ...)` 是两份独立事实；动作换成另一个合法常量时 M114 的
