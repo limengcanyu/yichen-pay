@@ -834,6 +834,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M198 SDK 默认参数必须与 Javadoc 和文档一致（ADR 0246）
+  - [x] 现状：`YichenPayClient.Builder` 的请求超时 / 最大重试 / 退避基数在字段初始化定义一次，
+    Javadoc、`docs/sdk.md`、README 各自手抄；改默认值不会让编译或测试失败，现有 SDK 协议守卫
+    只守端点与协议字面量
+  - [x] 修法：扩展 `check_sdk_protocol.py` 加 R4，Builder 字段初始化与 Javadoc、docs/sdk.md、
+    README 四处逐项一致，Duration 统一毫秒比较，锚点各恰好 1 次并补字段 / 文档自证下限；
+    19 段反向验证全通过
 - [x] M197 README 使用说明里的配置默认值必须与 application.yml 一致（ADR 0245）
   - [x] 现状：README「## 开发」到「## 发布」之间手抄着数值 `export` 样例、ENV 默认断言、请求体
     1 MiB 文案与默认开关 / 默认 `fake` 渠道措辞；ADR 0227 只守 ENV 名字、ADR 0201 只守

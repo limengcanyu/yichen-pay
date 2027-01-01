@@ -233,6 +233,7 @@
 | M195 | SDK 文档的 Maven 依赖示例坐标必须与项目当前版本一致（扩展 `check_release_coordinates.py` 第 9 项：`docs/sdk.md` 的 `<dependency>` 块恰好 1 处，groupId / artifactId / version 分别为根 pom groupId、sdk 模块 artifactId、根 pom version，`MIN_SDK_DOC_FIELDS = 3`；首跑零漂移；14 段反向验证 + 基线/复位） | ✅ 已完成（M195 ADR 0243） |
 | M196 | 文档站首页的模块表必须与 README 同源并与 Maven 依赖一致（扩展 `check_module_dependencies.py` 同时校验 README 与 `docs/index.md` 两张「## 模块」表：模块集合双向、依赖列与各模块 pom 内依赖双向、职责列两表逐字一致，自证下限含两表行数/职责配对；首跑抓到 docs/index.md 的 app 漏 ledger 与 adapter-stripe 并修正；20 段反向验证 + 基线/复位） | ✅ 已完成（M196 ADR 0244） |
 | M197 | README 使用说明里的配置默认值必须与 application.yml 一致（扩展 `check_readme_examples.py` 加 R6：「## 开发」到「## 发布」内数值 export 样例、ENV 默认断言、请求体 MiB 文案、默认开关与默认渠道措辞均对 yml 默认值，四类自证下限；首跑零漂移；21 段反向验证 + 基线/复位） | ✅ 已完成（M197 ADR 0245） |
+| M198 | SDK 默认参数必须与 Javadoc 和文档一致（扩展 `check_sdk_protocol.py` 加 R4：Builder 请求超时 / 最大重试 / 退避基数与 Javadoc、`docs/sdk.md`、README 四处一致，Duration 统一毫秒比较，锚点各恰好 1 次 + 两类自证下限；首跑零漂移；19 段反向验证 + 基线/复位） | ✅ 已完成（M198 ADR 0246） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1418,6 +1419,16 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M198 SDK 默认参数必须与 Javadoc 和文档一致（ADR 0246）：`YichenPayClient.Builder` 三个字段
+  初始化（请求超时 10 秒 / 最大重试 2 次 / 退避基数 200 毫秒）只定义一次，但 Javadoc、
+  `docs/sdk.md`（`maxRetries` 默认 2、退避 `200ms × 次数`）与 README（默认重试 2 次）各自手抄；
+  改字段初始化不会让编译或测试失败（测试显式传入 maxRetries / retryBackoff），ADR 0183 的
+  `check_sdk_protocol.py` 只守端点与协议字面量。修法：同一脚本加 R4——Builder 三个字段初始化
+  与同字段 Javadoc 各恰好 1 处（Duration 统一换算毫秒，`ofSeconds(10)` 等价 `ofMillis(10000)`），
+  `docs/sdk.md` 两句声明与 README 一句声明各恰好 1 处并等于对应字段；自证下限 Builder 默认字段
+  ≥ 3 / 文档默认声明 ≥ 3；锚点缺失、多次或字段解析不到 exit 2，值不一致 exit 1；`requestTimeout`
+  只有 Javadoc 声明不强行补文档，Webhook 示例 5 分钟是调用方参数不纳入；不新增脚本（总数仍 79）。
+  首跑零既有漂移（9 处）；19 段反向验证（基线 + V1–V14 变异 + P1–P4 正对照 + 复位）全通过。
 - M197 README 使用说明里的配置默认值必须与 application.yml 一致（ADR 0245）：README 的
   「## 开发」到「## 发布」之间手抄着数值 `export` 样例（限流 120 / 10000 / 0、请求体 1048576、
   退款 60 / 60000）、`ENV`（默认 N）断言（审计保留 180、告警等待 900 / DEAD 阈值 50）、正文与

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验 SDK 与后端之间的协议常量两侧一致（ADR 0183）。
+"""校验 SDK 与后端之间的协议常量两侧一致，且 SDK 默认参数与文档一致（ADR 0183 / ADR 0246）。
 
 `yichen-pay-sdk` 是接入方唯一会碰的代码，它把与后端的协议手抄了一遍：三个端点、
 API Key 头名、Webhook 签名前缀、HMAC 算法。两侧都是字符串字面量，没有任何东西在比对。
@@ -15,7 +15,11 @@ API Key 头名、Webhook 签名前缀、HMAC 算法。两侧都是字符串字�
      标识符与方法调用渲染成 `{}`），按「方法 + 归一化路径」命中契约；
   R2 三条字面量对必须相等：API Key 头名、Webhook 签名前缀、HMAC 算法集合；
   R3 每一对的两侧都必须抽到——抽不到不是「一致」，是「解析口径失效」，直接报；
- 结构守卫：execute 调用数 ≥ 3，端点集合 ≥ 3（防空真，ADR 0165）。
+  R4 SDK 默认参数（ADR 0246）：`YichenPayClient.Builder` 三个字段初始化值（请求超时 10 秒 /
+     最大重试 2 次 / 退避基数 200 毫秒）必须分别等于同一字段的 Javadoc、`docs/sdk.md` 的
+     重试与退避声明、README 的默认重试次数；四处都是手抄，改一处其余静默过期；
+ 结构守卫：execute 调用数 ≥ 3，端点集合 ≥ 3，SDK 默认字段 ≥ 3，文档默认声明 ≥ 3
+ （防空真，ADR 0165）。
 
 只读脚本，不修改任何文件。CI 在 console job 里运行。
 """
@@ -30,6 +34,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "docs/openapi.yaml"
+SDK_DOC = ROOT / "docs/sdk.md"
+README = ROOT / "README.md"
 
 SDK_CLIENT = ROOT / "yichen-pay-sdk/src/main/java/io/github/rock/yichen/pay/sdk/YichenPayClient.java"
 SDK_VERIFIER = (
@@ -44,9 +50,51 @@ METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH")
 MIN_CALLS = 3
 MIN_ENDPOINTS = 3
 MIN_SPEC_OPS = 120
+MIN_CLIENT_DEFAULTS = 3
+MIN_DOC_DEFAULT_CLAIMS = 3
 
 EXECUTE = re.compile(r"\bexecute\s*\(")
 TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z0-9_]*\s*\([^()]*\)|[A-Za-z_][A-Za-z0-9_]*|\+')
+
+# 每条：（字段名, Builder 字段初始化正则, Javadoc 默认值正则, Javadoc 单位换算到毫秒/次/毫秒）
+CLIENT_FIELDS = (
+    (
+        "requestTimeout",
+        re.compile(r"private\s+Duration\s+requestTimeout\s*=\s*Duration\.of(Seconds|Millis)\((\d+)\)\s*;"),
+        re.compile(r"单次请求超时，默认\s*(\d+)\s*秒"),
+        1000,
+        "秒",
+    ),
+    (
+        "maxRetries",
+        re.compile(r"private\s+int\s+maxRetries\s*=\s*(\d+)\s*;"),
+        re.compile(r"最大重试次数，默认\s*(\d+)\s*次"),
+        1,
+        "次",
+    ),
+    (
+        "retryBackoff",
+        re.compile(r"private\s+Duration\s+retryBackoff\s*=\s*Duration\.of(Seconds|Millis)\((\d+)\)\s*;"),
+        re.compile(r"重试退避基数，默认\s*(\d+)\s*毫秒"),
+        1,
+        "毫秒",
+    ),
+)
+SDK_DOC_RETRY = re.compile(r"按\s*`maxRetries`（默认\s*(\d+)）")
+SDK_DOC_BACKOFF = re.compile(r"退避为\s*`(\d+)\s*ms\s*×\s*次数`")
+README_RETRY = re.compile(r"网络异常与 5xx 默认重试\s*(\d+)\s*次")
+
+
+def only_match(pattern: re.Pattern[str], text: str, label: str, parse_problems: list[str]):
+    matches = list(pattern.finditer(text))
+    if len(matches) != 1:
+        parse_problems.append(f"{label} 应恰好命中 1 处，实测 {len(matches)} 处，解析口径失效（ADR 0246）")
+        return None
+    return matches[0]
+
+
+def duration_ms(unit: str, amount: str) -> int:
+    return int(amount) * (1000 if unit == "Seconds" else 1)
 
 
 def norm(path: str) -> str:
@@ -195,8 +243,82 @@ def main() -> int:
                 f"{name}两侧不一致：SDK {sorted(sdk_values)} ≠ 后端 {sorted(app_values)}（ADR 0183）"
             )
 
+    parse_problems: list[str] = []
+    client_text = SDK_CLIENT.read_text(encoding="utf-8")
+    sdk_doc_text = SDK_DOC.read_text(encoding="utf-8") if SDK_DOC.is_file() else ""
+    readme_text = README.read_text(encoding="utf-8") if README.is_file() else ""
+    if not sdk_doc_text:
+        parse_problems.append("docs/sdk.md 缺失或为空，无法核对 SDK 默认参数（ADR 0246）")
+    if not readme_text:
+        parse_problems.append("README.md 缺失或为空，无法核对 SDK 默认参数（ADR 0246）")
+
+    defaults: dict[str, int] = {}
+    for field_name, field_pattern, javadoc_pattern, doc_scale, doc_unit in CLIENT_FIELDS:
+        field_match = only_match(
+            field_pattern, client_text, f"YichenPayClient.Builder.{field_name} 字段初始化", parse_problems
+        )
+        javadoc_match = only_match(
+            javadoc_pattern, client_text, f"YichenPayClient.Builder.{field_name} Javadoc 默认值", parse_problems
+        )
+        if field_match is None or javadoc_match is None:
+            continue
+        if field_match.lastindex == 2:
+            code_value = duration_ms(field_match.group(1), field_match.group(2))
+        else:
+            code_value = int(field_match.group(1))
+        defaults[field_name] = code_value
+        doc_value = int(javadoc_match.group(1)) * doc_scale
+        if doc_value != code_value:
+            problems.append(
+                f"YichenPayClient.Builder.{field_name} 字段初始化是 {code_value}（毫秒/次基数），"
+                f"但 Javadoc 写默认 {javadoc_match.group(1)} {doc_unit}，换算后 {doc_value}（ADR 0246）"
+            )
+
+    doc_claims_checked = 0
+    doc_retry_match = only_match(SDK_DOC_RETRY, sdk_doc_text, "docs/sdk.md 的 maxRetries 默认值", parse_problems)
+    if doc_retry_match is not None:
+        doc_claims_checked += 1
+        if "maxRetries" in defaults and int(doc_retry_match.group(1)) != defaults["maxRetries"]:
+            problems.append(
+                f"docs/sdk.md 写 maxRetries 默认 {doc_retry_match.group(1)}，"
+                f"与 Builder 字段初始化 {defaults['maxRetries']} 不一致（ADR 0246）"
+            )
+    doc_backoff_match = only_match(
+        SDK_DOC_BACKOFF, sdk_doc_text, "docs/sdk.md 的 retryBackoff 默认值", parse_problems
+    )
+    if doc_backoff_match is not None:
+        doc_claims_checked += 1
+        if "retryBackoff" in defaults and int(doc_backoff_match.group(1)) != defaults["retryBackoff"]:
+            problems.append(
+                f"docs/sdk.md 写 retryBackoff 退避 {doc_backoff_match.group(1)}ms，"
+                f"与 Builder 字段初始化 {defaults['retryBackoff']}ms 不一致（ADR 0246）"
+            )
+    readme_retry_match = only_match(README_RETRY, readme_text, "README.md 的 SDK 默认重试次数", parse_problems)
+    if readme_retry_match is not None:
+        doc_claims_checked += 1
+        if "maxRetries" in defaults and int(readme_retry_match.group(1)) != defaults["maxRetries"]:
+            problems.append(
+                f"README.md 写 SDK 默认重试 {readme_retry_match.group(1)} 次，"
+                f"与 Builder maxRetries 字段初始化 {defaults['maxRetries']} 不一致（ADR 0246）"
+            )
+
+    if len(defaults) < MIN_CLIENT_DEFAULTS:
+        parse_problems.append(
+            f"SDK Builder 默认字段只解析出 {len(defaults)} 个（下限 {MIN_CLIENT_DEFAULTS}），解析口径失效"
+        )
+    if doc_claims_checked < MIN_DOC_DEFAULT_CLAIMS:
+        parse_problems.append(
+            f"文档里的 SDK 默认参数声明只解析出 {doc_claims_checked} 处（下限 {MIN_DOC_DEFAULT_CLAIMS}）"
+        )
+
+    if parse_problems:
+        print(f"[FAIL] SDK 默认参数解析口径失效：{len(parse_problems)} 处（ADR 0246）")
+        for parse_problem in parse_problems[:10]:
+            print(f"  - {parse_problem}")
+        return 2
+
     if problems:
-        print(f"[FAIL] SDK 与后端的协议常量不一致：{len(problems)} 处（ADR 0183）")
+        print(f"[FAIL] SDK 与后端的协议常量或默认参数不一致：{len(problems)} 处（ADR 0183 / ADR 0246）")
         for problem in problems[:10]:
             print(f"  - {problem}")
         return 1
@@ -205,6 +327,12 @@ def main() -> int:
         f"[OK] SDK 与后端协议常量两侧一致：{len(calls)} 处 execute 调用、{len(endpoints)} 个端点全部命中契约"
         f"（契约 {len(ops)} 个操作）；{len(PAIRS)} 组字面量对逐组相等"
         "（API Key 头名 / Webhook 签名前缀 / HMAC 算法），两侧均真实抽到"
+    )
+    print(
+        "  SDK 默认参数一致：requestTimeout "
+        f"{defaults['requestTimeout']}ms / maxRetries {defaults['maxRetries']} 次 / "
+        f"retryBackoff {defaults['retryBackoff']}ms"
+        "（Builder 字段初始化、Javadoc、docs/sdk.md、README.md 四处均一致）"
     )
     return 0
 

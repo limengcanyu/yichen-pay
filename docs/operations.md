@@ -1406,6 +1406,30 @@ README 仍教人照抄旧值，而任何构建都不会失败。
 首跑零既有漂移（6 + 3 + 2 + 5 = 16 处默认值）；21 段反向验证（基线 + V1–V16 变异 + V17–V20
 正对照 + 复位）全通过。
 
+### SDK 默认参数对得上 Javadoc 与文档（ADR 0246）
+
+脚本 `check_sdk_protocol.py`，CI 的 console job 里运行，R4 校验 SDK 默认参数：
+
+```bash
+python3 scripts/check_sdk_protocol.py
+```
+
+`YichenPayClient.Builder` 的请求超时 10 秒 / 最大重试 2 次 / 退避基数 200 毫秒只在字段初始化
+定义一次，但 Javadoc、`docs/sdk.md`（`maxRetries` 默认 2、退避 `200ms × 次数`）与 README
+（默认重试 2 次）各自手抄；改字段初始化不会让编译或测试失败，ADR 0183 的同一脚本只守端点与
+协议字面量。
+
+| 判定 | 单一来源 | 必须一致的对象 |
+|---|---|---|
+| R4a Builder 字段 ↔ Javadoc | `YichenPayClient.Builder` 三个字段初始化 | Javadoc「默认 10 秒 / 2 次 / 200 毫秒」；Duration 统一换算毫秒，各恰好 1 处 |
+| R4b docs/sdk.md | `maxRetries` / `retryBackoff` 字段初始化 | 「按 `maxRetries`（默认 N）」「退避为 `N ms × 次数`」各恰好 1 处且数值相等 |
+| R4c README | `maxRetries` 字段初始化 | 「网络异常与 5xx 默认重试 N 次」恰好 1 处且相等 |
+| R4d 自证下限（ADR 0165） | 代码 / 文档 | Builder 默认字段 ≥ 3、文档默认声明 ≥ 3；锚点 0 处或多处、字段解析不到 exit 2，值不一致 exit 1 |
+
+`requestTimeout` 只有 Javadoc 声明不强行补文档；Webhook 示例 `Duration.ofMinutes(5)` 是调用方
+参数不纳入。首跑零既有漂移（9 处）；19 段反向验证（基线 + V1–V14 变异 + P1–P4 正对照 + 复位）
+全通过。
+
 ### 契约 query 参数默认值与后端注解一致（ADR 0226）
 
 第 69 个脚本 `check_query_param_defaults.py`，CI 的 console job 里运行：

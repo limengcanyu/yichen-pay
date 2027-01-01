@@ -7,6 +7,15 @@
 
 ### 新增
 
+- M198 SDK 默认参数必须与 Javadoc 和文档一致（ADR 0246）：`YichenPayClient.Builder` 三个字段
+  初始化（请求超时 10 秒 / 最大重试 2 次 / 退避基数 200 毫秒）只定义一次，但 Javadoc、
+  `docs/sdk.md`（`maxRetries` 默认 2、退避 `200ms × 次数`）与 README（默认重试 2 次）各自
+  手抄；改字段初始化不会让编译或测试失败（测试显式传入 maxRetries / retryBackoff），ADR 0183
+  的 `check_sdk_protocol.py` 只守端点与协议字面量。修法：同一脚本加 R4——Builder 字段初始化
+  与同字段 Javadoc 各恰好 1 处（Duration 统一换算毫秒，`ofSeconds(10)` 等价 `ofMillis(10000)`），
+  `docs/sdk.md` 两句声明与 README 一句声明各恰好 1 处并等于对应字段；自证下限 Builder 默认字段
+  ≥ 3 / 文档默认声明 ≥ 3；锚点缺失、多次或字段解析不到 exit 2，值不一致 exit 1；不新增脚本
+  （总数仍 79）；首跑零既有漂移（9 处），19 段反向验证全通过
 - M197 README 使用说明里的配置默认值必须与 application.yml 一致（ADR 0245）：README 的
   「## 开发」到「## 发布」之间手抄着数值 `export` 样例（限流 120 / 10000 / 0、请求体 1048576、
   退款 60 / 60000）、`ENV`（默认 N）断言（审计保留 180、告警等待 900 / DEAD 阈值 50）、正文与
