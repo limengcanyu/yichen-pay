@@ -1458,6 +1458,31 @@ python3 scripts/check_config_defaults.py
 Actuator 密钥行为也不做布尔映射。首跑零既有漂移（11 处）；23 段反向验证（基线 + V1–V20 变异 +
 P1–P2 等价正对照 + 复位）全通过。
 
+### README 运行时承诺对得上适配器和脚本（ADR 0248）
+
+第 55 个脚本 `check_readme_examples.py`，CI 的 docs job 里运行，R7 校验 README 手抄的非 yml 常量：
+
+```bash
+python3 scripts/check_readme_examples.py
+```
+
+README 除了 yml 配置默认值，还复述着三组适配器 / 脚本里的运行时常量：Stripe 通知容忍窗口
+（5 分钟）、冒烟健康检查上限（`HEALTH_TIMEOUT` 120 秒）与压测阈值（失败率 1% / p95 800 ms）。
+它们不经过 `application.yml`，R6 与 `check_config_defaults.py` 都看不到；改代码常量后 README
+仍写旧值，所有构建都不会失败。
+
+| 判定 | 单一来源 | 必须一致的对象 |
+|---|---|---|
+| R7a Stripe 容忍窗口 | `StripePaymentGateway` 的 `new StripeSignatureVerifier(webhookSecret, Duration.ofSeconds(300))` | README「`Stripe-Signature` 验签，超过 N 分钟的通知会被拒绝」恰好 1 处；按秒比较，`300 秒` ↔ `5 分钟` / `ofMinutes(5)` 等价 |
+| R7b 冒烟健康检查 | `scripts/smoke.sh` 的 `HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"` | README「`HEALTH_TIMEOUT` 默认 N 秒」恰好 1 处且秒数相等 |
+| R7c 压测阈值 | `scripts/load-test.js` 的 `http_req_failed: ['rate<0.01']` 与 `http_req_duration: ['p(95)<800']` | README「失败率低于 N%、p95 低于 M ms」恰好 1 处；`N / 100` 等于小数阈值，p95 毫秒数相等 |
+| R7d 自证下限（ADR 0165） | README / 适配器 / 脚本 | README 3 个锚点、4 个取值；锚点 0 处或多处、来源文件缺失或解析不到、低于下限 exit 2，值不一致 exit 1 |
+
+`HEALTH_TIMEOUT` 的说明在 README 的 M146 Roadmap 条目里，但句式是现在时描述当前脚本默认值，
+且是 README 唯一写出该默认值的位置；不把 M146 其它历史验收数字纳入。`docs/api.md` 与
+`docs/openapi.yaml` 没写具体容忍分钟数，不强行补文案。首跑零既有漂移（3 个锚点 / 4 个取值）；
+20 段反向验证（基线 + V1–V16 变异 + P1–P3 等价正对照 + 复位）全通过。
+
 ### 契约 query 参数默认值与后端注解一致（ADR 0226）
 
 第 69 个脚本 `check_query_param_defaults.py`，CI 的 console job 里运行：

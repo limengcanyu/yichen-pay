@@ -7,6 +7,17 @@
 
 ### 新增
 
+- M200 README 运行时承诺必须与适配器和脚本一致（ADR 0248）：`check_readme_examples.py` R6
+  只守来自 `application.yml` 的配置默认值，README 还手抄三组非 yml 常量——Stripe 通知「超过
+  5 分钟拒绝」↔ `StripePaymentGateway` 的 `Duration.ofSeconds(300)`、`HEALTH_TIMEOUT` 默认
+  120 秒 ↔ `scripts/smoke.sh`、压测「失败率低于 1%、p95 低于 800 ms」↔ `scripts/load-test.js`
+  的 `rate<0.01` 与 `p(95)<800`；改代码常量后 README 仍写旧值而所有构建全绿，ADR 0246 已知限制
+  点名 Stripe 窗口未纳入。修法：复用第 55 个脚本 `check_readme_examples.py` 加 R7——三个 README
+  锚点与对应适配器 / 脚本来源各恰好 1 处，按秒 / 百分比小数 / 容差比较（`ofSeconds(300)` ↔
+  `ofMinutes(5)`、`1%` ↔ `1.0%`、`800 ms` ↔ `800ms`、`rate<0.01` ↔ `rate<0.010`）；自证下限
+  3 个锚点 / 4 个取值；锚点缺失 / 多次 / 来源文件缺失或解析不到 / 低于下限 exit 2，值不一致
+  exit 1；不覆盖无数字的文档承诺，不新增脚本（总数仍 79）；首跑零既有漂移（3 锚点 / 4 取值），
+  20 段反向验证全通过
 - M199 安全审计报告里的默认值必须与 application.yml 一致（ADR 0247）：`docs/security-audit.md`
   复述着调试端点默认 `false`、请求体默认 1 MiB（两处）、Outbox 默认每小时清理一次且 SENT 7 天 /
   DEAD 30 天 / PENDING 30 天、会话 Secure 默认关闭且超时 30 分钟、登录失败默认 10 次 / 5 分钟；

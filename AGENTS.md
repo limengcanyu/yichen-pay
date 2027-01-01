@@ -235,6 +235,7 @@
 | M197 | README 使用说明里的配置默认值必须与 application.yml 一致（扩展 `check_readme_examples.py` 加 R6：「## 开发」到「## 发布」内数值 export 样例、ENV 默认断言、请求体 MiB 文案、默认开关与默认渠道措辞均对 yml 默认值，四类自证下限；首跑零漂移；21 段反向验证 + 基线/复位） | ✅ 已完成（M197 ADR 0245） |
 | M198 | SDK 默认参数必须与 Javadoc 和文档一致（扩展 `check_sdk_protocol.py` 加 R4：Builder 请求超时 / 最大重试 / 退避基数与 Javadoc、`docs/sdk.md`、README 四处一致，Duration 统一毫秒比较，锚点各恰好 1 次 + 两类自证下限；首跑零漂移；19 段反向验证 + 基线/复位） | ✅ 已完成（M198 ADR 0246） |
 | M199 | 安全审计报告里的默认值必须与 application.yml 一致（扩展 `check_config_defaults.py` 加 R7：审计 11 处安全默认值逐项对 yml——调试端点 false / 请求体两处 1 MiB / Outbox 每小时清理与 SENT 7 天、DEAD 30 天、PENDING 30 天 / 会话 Secure false 与超时 30 分钟 / 登录失败 10 次 5 分钟；锚点各恰好 1 次 + 11 处自证下限；首跑零漂移；23 段反向验证 + 基线/复位） | ✅ 已完成（M199 ADR 0247） |
+| M200 | README 运行时承诺必须与适配器和脚本一致（扩展 `check_readme_examples.py` 加 R7：Stripe 容忍窗口 5 分钟 ↔ `Duration.ofSeconds(300)` / smoke `HEALTH_TIMEOUT` 默认 120 秒 ↔ `smoke.sh` / 压测失败率 1% 与 p95 800 ms ↔ `load-test.js` 阈值；按秒 / 百分比 / 容差比较，3 锚点 4 取值 + 自证下限；首跑零漂移；20 段反向验证 + 基线/复位） | ✅ 已完成（M200 ADR 0248） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1420,6 +1421,16 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M200 README 运行时承诺必须与适配器和脚本一致（ADR 0248）：`scripts/check_readme_examples.py` 的
+  R6 只守来自 `application.yml` 的配置默认值，README 还手抄三组非 yml 常量——Stripe「超过 5 分钟
+  拒绝」、冒烟 `HEALTH_TIMEOUT` 默认 120 秒、压测「失败率低于 1%、p95 低于 800 ms」；改
+  `StripePaymentGateway` 的 `Duration.ofSeconds(300)` 或 `smoke.sh` / `load-test.js` 常量后
+  README 仍写旧值而构建全绿。修法：复用第 55 个脚本 `check_readme_examples.py` 加 R7——三个
+  README 锚点与对应代码 / 脚本来源各恰好 1 处，按秒 / 百分比小数 / 容差比较（`ofSeconds(300)` ↔
+  `ofMinutes(5)`、`1%` ↔ `1.0%`、`800 ms` ↔ `800ms`、`rate<0.01` ↔ `rate<0.010`）；自证下限
+  3 个锚点 / 4 个取值；锚点缺失 / 多次 / 来源文件缺失或解析不到 / 低于下限 exit 2，值不一致
+  exit 1；不覆盖无数字的文档承诺，不新增脚本（总数仍 79）。首跑零既有漂移（3 锚点 / 4 取值）；
+  20 段反向验证（基线 + V1–V16 变异 + P1–P3 正对照 + 复位）全通过。
 - M199 安全审计报告里的默认值必须与 application.yml 一致（ADR 0247）：`docs/security-audit.md`
   的结论、已修复项与待办风险表复述着调试端点默认 `false`、请求体默认 1 MiB（两处）、Outbox 默认
   每小时清理一次且 SENT 7 天 / DEAD 30 天 / PENDING 30 天、会话 Secure 默认关闭且超时 30 分钟、

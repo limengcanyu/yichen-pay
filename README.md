@@ -834,6 +834,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M200 README 运行时承诺必须与适配器和脚本一致（ADR 0248）
+  - [x] 现状：README 手抄 Stripe 通知容忍窗口 5 分钟、冒烟健康检查上限 120 秒、压测失败率
+    1% / p95 800 ms；它们分别来自 `StripePaymentGateway` 的 `Duration.ofSeconds(300)`、
+    `scripts/smoke.sh` 与 `scripts/load-test.js`，不经过 application.yml，改代码后 README 仍写
+    旧值而 R6 / 配置守卫都看不到
+  - [x] 修法：扩展 `check_readme_examples.py` 加 R7，三个 README 锚点与对应代码 / 脚本来源各恰好
+    1 次，按秒 / 百分比 / 容差比较并补 3 锚点 4 取值自证下限；20 段反向验证全通过
 - [x] M199 安全审计报告里的默认值必须与 application.yml 一致（ADR 0247）
   - [x] 现状：`docs/security-audit.md` 手抄调试端点默认关闭、请求体 1 MiB（两处）、Outbox 每小时
     清理与 SENT 7 天 / DEAD 30 天 / PENDING 30 天、会话 Secure 默认关闭且超时 30 分钟、登录失败

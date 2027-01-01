@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验 README 的演示示例与 docs/quickstart.md 同源、示例命中契约且默认值一致（ADR 0212 / ADR 0245）。
+"""校验 README 的演示示例与 docs/quickstart.md 同源、示例命中契约且默认值一致（ADR 0212 / ADR 0245 / ADR 0248）。
 
 M163 把 `docs/quickstart.md` 的示例钉到契约与 yml 上（ADR 0211），但当时明确把 README 留在判据外。
 README 才是 GitHub 上的第一页，它上面有三个事实至今无人核对：
@@ -13,7 +13,7 @@ README 才是 GitHub 上的第一页，它上面有三个事实至今无人核�
     环境变量名写错是**静默**的：Spring 对未知环境变量不报错、不告警，读配置时取默认值——
     「照 README 设了却没用」只有对照 yml 才能发现。
 
-判定分六段：
+判定分七段：
 
   R1 同源：README 的演示流程代码块与 quickstart 的演示请求代码块必须逐行相同（去行尾空白与首尾空行）。
      提取方式：fenced ```bash 块里含「# 1. 创建支付」的那一块；两侧各必须恰好 1 块。
@@ -29,9 +29,15 @@ README 才是 GitHub 上的第一页，它上面有三个事实至今无人核�
      application.yml 的默认值——数值 export 样例（`export ENV=120`）、`ENV`（默认 N 单位）断言、
      请求体默认 N MiB、以及「默认关闭 / 默认 fake」这类措辞锚点；不纳入 Roadmap 里的历史叙述。
      这些值是部署与排障时照抄的第二事实：yml 改了默认值，README 的样例与文案仍停在旧数不会报错。
+  R7 运行时承诺（ADR 0248）：README 里手抄的脚本 / 适配器运行时默认值必须等于对应代码或脚本里的
+     实际配置——Stripe 通知容忍窗口（5 分钟 ↔ `Duration.ofSeconds(300)`）、`smoke.sh` 健康检查
+     上限（`HEALTH_TIMEOUT` 120 秒 ↔ 脚本默认值）、`load-test.js` 压测阈值（失败率 1% / p95
+     800 ms ↔ `rate<0.01` / `p(95)<800`）；这是非 application.yml 的运行时常量，改代码后
+     README 仍写旧值不会让任何构建失败。
 
 另加自证下限（ADR 0165）：演示块行数、curl 数、/api 请求数、ENV 名数、带路径端口数、R6 各类默认值
-断言数任一项低于下限直接退出码 2（不是 0），解析口径失灵时不许「0 条全合规」。
+断言数、R7 运行时承诺锚点数 / 取值数任一项低于下限直接退出码 2（不是 0），解析口径失灵时不许
+「0 条全合规」。
 
 复用：契约解析与 curl 折行、URL 形态等取自 `check_quickstart_contract`（ADR 0211）——同一把尺子。
 只读脚本，不修改任何文件。第 55 个脚本 `check_readme_examples.py`，CI 在 docs job 里运行（与
@@ -53,6 +59,13 @@ ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
 QUICKSTART = ROOT / "docs/quickstart.md"
 YML = qs.YML
+STRIPE_GATEWAY = (
+    ROOT
+    / "yichen-pay-adapter-stripe/src/main/java/io/github/rock/yichen/pay/adapter/stripe/"
+    / "StripePaymentGateway.java"
+)
+SMOKE = ROOT / "scripts/smoke.sh"
+LOAD_TEST = ROOT / "scripts/load-test.js"
 
 MIN_DEMO_LINES = 10
 MIN_CURLS = 5
@@ -63,6 +76,8 @@ MIN_NUMERIC_EXPORTS = 6
 MIN_ENV_DEFAULT_CLAIMS = 3
 MIN_MIB_CLAIMS = 2
 MIN_PHRASE_DEFAULTS = 5
+MIN_RUNTIME_ANCHORS = 3
+MIN_RUNTIME_VALUES = 4
 
 DEV_HEADING = "## 开发"
 RELEASE_HEADING = "## 发布"
@@ -85,6 +100,126 @@ GATEWAY_DEFAULT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"默认走 (\S+)"), "yichen.gateway"),
     (re.compile(r"默认 ([a-z0-9-]+) 渠道"), "yichen.gateway"),
 )
+STRIPE_WINDOW_CLAIM = re.compile(r"`Stripe-Signature`\s*验签，超过\s*(\d+)\s*分钟的通知会被拒绝")
+STRIPE_WINDOW_CODE = re.compile(
+    r"new\s+StripeSignatureVerifier\(\s*webhookSecret\s*,\s*"
+    r"Duration\.of(Seconds|Minutes)\((\d+)\)\s*\)"
+)
+HEALTH_TIMEOUT_CLAIM = re.compile(r"`HEALTH_TIMEOUT`\s*默认\s*(\d+)\s*秒")
+HEALTH_TIMEOUT_CODE = re.compile(r'^\s*HEALTH_TIMEOUT="\$\{HEALTH_TIMEOUT:-(\d+)\}"', re.M)
+LOAD_TEST_CLAIM = re.compile(
+    r"阈值要求失败率低于\s*(\d+(?:\.\d+)?)%[、，,]\s*p95\s*低于\s*(\d+)\s*ms"
+)
+LOAD_TEST_RATE_CODE = re.compile(r"http_req_failed:\s*\[['\"]rate<\s*(\d+(?:\.\d+)?)\s*['\"]\]")
+LOAD_TEST_P95_CODE = re.compile(r"http_req_duration:\s*\[['\"]p\(95\)<\s*(\d+)\s*['\"]\]")
+
+
+def runtime_single(
+    pattern: re.Pattern[str], text: str, label: str, parse_problems: list[str]
+) -> re.Match[str] | None:
+    hits = list(pattern.finditer(text))
+    if len(hits) != 1:
+        parse_problems.append(f"R7 README 中 {label} 锚点应恰好命中 1 处，实测 {len(hits)} 处")
+        return None
+    return hits[0]
+
+
+def runtime_source_single(
+    pattern: re.Pattern[str], text: str, label: str, parse_problems: list[str]
+) -> re.Match[str] | None:
+    hits = list(pattern.finditer(text))
+    if len(hits) != 1:
+        parse_problems.append(f"R7 运行时来源 {label} 应恰好命中 1 处，实测 {len(hits)} 处")
+        return None
+    return hits[0]
+
+
+def check_runtime_claims(
+    readme: str, problems: list[str], parse_problems: list[str]
+) -> tuple[int, int]:
+    """R7：README 运行时承诺 ↔ 适配器 / 脚本里的真实常量（ADR 0248）。"""
+    anchors = 0
+    values = 0
+
+    try:
+        stripe_code = STRIPE_GATEWAY.read_text(encoding="utf-8")
+        smoke_code = SMOKE.read_text(encoding="utf-8")
+        load_code = LOAD_TEST.read_text(encoding="utf-8")
+    except OSError as exc:
+        parse_problems.append(f"R7 读不到运行时来源文件：{exc}")
+        return 0, 0
+
+    # 1) Stripe 通知容忍窗口：README 分钟 ↔ adapter Duration
+    hit = runtime_single(STRIPE_WINDOW_CLAIM, readme, "Stripe 通知容忍窗口", parse_problems)
+    if hit:
+        anchors += 1
+        code_hit = runtime_source_single(
+            STRIPE_WINDOW_CODE, stripe_code, "StripeSignatureVerifier 容忍窗口", parse_problems
+        )
+        if code_hit:
+            values += 1
+            unit = code_hit.group(1)
+            amount = int(code_hit.group(2))
+            code_seconds = amount if unit == "Seconds" else amount * 60
+            doc_minutes = int(hit.group(1))
+            if doc_minutes * 60 != code_seconds:
+                problems.append(
+                    f"R7 README 写 Stripe 通知超过 {doc_minutes} 分钟会拒绝，"
+                    f"StripePaymentGateway 容忍窗口是 {code_seconds} 秒"
+                )
+
+    # 2) smoke.sh 健康检查上限：README 秒 ↔ 脚本默认值
+    hit = runtime_single(HEALTH_TIMEOUT_CLAIM, readme, "HEALTH_TIMEOUT 默认值", parse_problems)
+    if hit:
+        anchors += 1
+        code_hit = runtime_source_single(
+            HEALTH_TIMEOUT_CODE, smoke_code, "smoke.sh HEALTH_TIMEOUT 默认值", parse_problems
+        )
+        if code_hit:
+            values += 1
+            doc_seconds = int(hit.group(1))
+            code_seconds = int(code_hit.group(1))
+            if doc_seconds != code_seconds:
+                problems.append(
+                    f"R7 README 写 HEALTH_TIMEOUT 默认 {doc_seconds} 秒，"
+                    f"scripts/smoke.sh 默认值是 {code_seconds} 秒"
+                )
+
+    # 3) load-test.js 阈值：README 失败率 / p95 ↔ k6 thresholds
+    hit = runtime_single(LOAD_TEST_CLAIM, readme, "压测阈值", parse_problems)
+    if hit:
+        anchors += 1
+        rate_hit = runtime_source_single(
+            LOAD_TEST_RATE_CODE, load_code, "load-test.js http_req_failed 阈值", parse_problems
+        )
+        p95_hit = runtime_source_single(
+            LOAD_TEST_P95_CODE, load_code, "load-test.js http_req_duration 阈值", parse_problems
+        )
+        doc_percent = float(hit.group(1))
+        doc_p95 = int(hit.group(2))
+        if rate_hit:
+            values += 1
+            code_rate = float(rate_hit.group(1))
+            if abs(doc_percent / 100 - code_rate) > 1e-9:
+                problems.append(
+                    f"R7 README 写压测失败率低于 {hit.group(1)}%，"
+                    f"scripts/load-test.js 阈值是 rate<{rate_hit.group(1)}"
+                )
+        if p95_hit:
+            values += 1
+            code_p95 = int(p95_hit.group(1))
+            if doc_p95 != code_p95:
+                problems.append(
+                    f"R7 README 写压测 p95 低于 {doc_p95} ms，"
+                    f"scripts/load-test.js 阈值是 p(95)<{code_p95}"
+                )
+
+    if anchors < MIN_RUNTIME_ANCHORS or values < MIN_RUNTIME_VALUES:
+        parse_problems.append(
+            f"R7 README 运行时承诺只核对到 {anchors} 个锚点 / {values} 个取值"
+            f"（下限 {MIN_RUNTIME_ANCHORS} / {MIN_RUNTIME_VALUES}）"
+        )
+    return anchors, values
 
 
 def demo_block(text: str) -> list[str]:
@@ -143,6 +278,7 @@ def main() -> int:
     quickstart = QUICKSTART.read_text(encoding="utf-8")
     ops, _ = qs.contract()
     problems: list[str] = []
+    parse_problems: list[str] = []
 
     # ---- R1 演示块同源 ----
     readme_block = demo_block(readme)
@@ -318,6 +454,15 @@ def main() -> int:
                 f"R6 README 写默认渠道是 {written!r}，但 application.yml 的 {key} 默认值是 {actual!r}"
             )
 
+    # ---- R7 运行时承诺（非 yml 常量，ADR 0248） ----
+    runtime_anchors, runtime_values = check_runtime_claims(readme, problems, parse_problems)
+
+    if parse_problems:
+        print("[FAIL] R7 解析口径失效——先确认锚点与来源文件，不要当成业务缺口：")
+        for item in parse_problems:
+            print(f"  - {item}")
+        return 2
+
     # ---- 自证下限 ----
     below: list[str] = []
     if len(readme_block) < MIN_DEMO_LINES:
@@ -367,6 +512,10 @@ def main() -> int:
         "  R6 默认值一致：数值 export "
         f"{len(numeric_exports)} 处 / ENV 默认断言 {len(env_default_claims)} 处 / "
         f"请求体 MiB {len(mib_claims)} 处 / 措辞默认 {phrase_hits} 条"
+    )
+    print(
+        f"  R7 运行时承诺一致：{runtime_anchors} 个锚点 / {runtime_values} 个取值"
+        "（Stripe 容忍窗口 / HEALTH_TIMEOUT / 压测速率与 p95）"
     )
     return 0
 
