@@ -212,7 +212,10 @@ jobs:
       # 文档里的环境变量名是部署时照抄的：Spring 对拼错的名字不报错、静默回落默认值（ADR 0227）
       - name: 校验用户文档里的环境变量名命中 application.yml 占位符
         run: python3 scripts/check_docs_env_names.py
-      # 77 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # 现行文档用反引号点名测试类作为验证证据，测试改名 / 删除后文档仍指着不存在的类（ADR 0250）
+      - name: 校验现行文档引用的验证测试类真实存在
+        run: python3 scripts/check_doc_test_refs.py
+      # 80 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站

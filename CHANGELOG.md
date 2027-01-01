@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M202 现行文档点名的验证测试类必须真实存在（ADR 0250）：`docs/security-audit.md`、`docs/operations.md`、
+  `docs/api.md`、`docs/code-style.md` 与 `CONTRIBUTING.md` 用反引号点名测试类作为「已验证」证据
+  （12 篇现行文档 16 处 / 11 个唯一测试类）；测试改名 / 拆分 / 删除后文档仍指着不存在的类，构建
+  与静态守卫全绿。历史叙述里已有陈旧名（`AGENTS.md` / ADR 0038 / 0116 / 0203），说明漂移真实存在，
+  但历史快照不追改。修法：新增第 80 个脚本 `check_doc_test_refs.py`（CI docs job，总数 79→80、
+  docs 38→39）——R1 反引号里的 `XxxTest` / `XxxIT` 必须在模块 `*/src/test/java/**/*.java` 有同名
+  文件；R2 测试类 ≥ 100；R3 文档 ≥ 6 / 引用 ≥ 8 / 唯一 ≥ 8，低于下限或读文件失败 exit 2、引用
+  缺失 exit 1；只扫 README（剔除 `## Roadmap`）/ CONTRIBUTING / SECURITY / `docs/*.md`，不扫
+  ADR / AGENTS / CHANGELOG；全大写常量不误判，重复引用不算错；首跑零既有漂移（12 篇 / 16 处 /
+  11 个唯一 / 170 个测试类），14 段反向验证全通过
 - M201 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（ADR 0249）：`docs/security-audit.md` 的
   M-6 写着会话 Cookie 显式 `HttpOnly`、`SameSite=Lax`，CSRF Cookie 复用同一组 `SameSite` /
   `Secure` 配置且保持 `HttpOnly=false`；ADR 0247 的 R7 只守 `Secure` 默认关闭与超时 30 分钟，

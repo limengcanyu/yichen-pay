@@ -834,6 +834,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M202 现行文档点名的验证测试类必须真实存在（ADR 0250）
+  - [x] 现状：`docs/security-audit.md` / `docs/operations.md` / `docs/api.md` / `docs/code-style.md` /
+    `CONTRIBUTING.md` 用反引号点名测试类作为「已验证」证据（12 篇现行文档 16 处 / 11 个唯一）；
+    测试改名 / 删除后文档仍指着不存在的类，构建与静态守卫全绿
+  - [x] 修法：新增第 80 个脚本 `check_doc_test_refs.py` 进 docs job，反引号 `XxxTest` / `XxxIT`
+    必须在 `src/test/java` 有同名 `.java`；测试类 ≥ 100、文档 ≥ 6 / 引用 ≥ 8 / 唯一 ≥ 8 自证下限；
+    只扫现行文档，不含 README Roadmap 与 ADR 历史；14 段反向验证全通过
 - [x] M201 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（ADR 0249）
   - [x] 现状：`docs/security-audit.md` 写着会话 Cookie 显式 `HttpOnly`、`SameSite=Lax`、CSRF Cookie
     复用同一组 `SameSite` / `Secure` 配置且保持 `HttpOnly=false`；R7 只守 Secure 默认关闭与超时

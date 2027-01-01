@@ -237,6 +237,7 @@
 | M199 | 安全审计报告里的默认值必须与 application.yml 一致（扩展 `check_config_defaults.py` 加 R7：审计 11 处安全默认值逐项对 yml——调试端点 false / 请求体两处 1 MiB / Outbox 每小时清理与 SENT 7 天、DEAD 30 天、PENDING 30 天 / 会话 Secure false 与超时 30 分钟 / 登录失败 10 次 5 分钟；锚点各恰好 1 次 + 11 处自证下限；首跑零漂移；23 段反向验证 + 基线/复位） | ✅ 已完成（M199 ADR 0247） |
 | M200 | README 运行时承诺必须与适配器和脚本一致（扩展 `check_readme_examples.py` 加 R7：Stripe 容忍窗口 5 分钟 ↔ `Duration.ofSeconds(300)` / smoke `HEALTH_TIMEOUT` 默认 120 秒 ↔ `smoke.sh` / 压测失败率 1% 与 p95 800 ms ↔ `load-test.js` 阈值；按秒 / 百分比 / 容差比较，3 锚点 4 取值 + 自证下限；首跑零漂移；20 段反向验证 + 基线/复位） | ✅ 已完成（M200 ADR 0248） |
 | M201 | 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（扩展 `check_config_defaults.py` 加 R8：审计 HttpOnly / SameSite / CSRF 复用配置 ↔ yml `http-only` / `same-site`、`@Value` 默认值、`withHttpOnlyFalse()` 与 CookieCustomizer 装配；SameSite 支持 Lax / Strict / None；6 处自证下限；首跑零漂移；19 段反向验证 + 基线/复位） | ✅ 已完成（M201 ADR 0249） |
+| M202 | 现行文档点名的验证测试类必须真实存在（新增第 80 个脚本 `check_doc_test_refs.py` 进 docs job：R1 反引号 `XxxTest`/`XxxIT` 必须在 `src/test/java` 有同名文件；R2 测试类 ≥ 100、R3 文档 ≥ 6 / 引用 ≥ 8 / 唯一 ≥ 8 自证下限；只扫现行文档不含 README Roadmap 与 ADR 历史；首跑零漂移；14 段反向验证 + 基线/复位） | ✅ 已完成（M202 ADR 0250） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1422,6 +1423,17 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M202 现行文档点名的验证测试类必须真实存在（ADR 0250）：`docs/security-audit.md`、`docs/operations.md`、
+  `docs/api.md`、`docs/code-style.md` 与 `CONTRIBUTING.md` 用反引号点名测试类作为「已验证」证据
+  （12 篇现行文档 16 处 / 11 个唯一测试类）；测试改名 / 拆分 / 删除后文档仍指着不存在的类，构建
+  全绿。历史叙述里已有 4 个陈旧名（`AGENTS.md` / ADR 0038 / 0116 / 0203），说明漂移真实存在但历史
+  快照不追改。修法：新增第 80 个脚本 `check_doc_test_refs.py`（CI docs job，总数 79→80、docs
+  38→39）——R1 现行文档反引号里的 `XxxTest` / `XxxIT` 必须在模块 `*/src/test/java/**/*.java`
+  有同名文件；R2 扫到测试类 ≥ 100；R3 文档 ≥ 6 / 引用 ≥ 8 / 唯一 ≥ 8，低于下限或读文件失败 exit 2、
+  引用缺失 exit 1；只扫 README（剔除 `## Roadmap`）/ CONTRIBUTING / SECURITY / `docs/*.md`，
+  不扫 ADR / AGENTS / CHANGELOG；`CREDIT` / `DEBIT` / `LIMIT` 等全大写常量不误判，重复引用不算错，
+  不新增白名单。首跑零既有漂移（12 篇 / 16 处 / 11 个唯一 / 170 个测试类）；14 段反向验证（基线 +
+  V1–V4 缺失 + D1 重复 + P1–P5 忽略 + T1–T2 解析退化 + 复位）全通过。
 - M201 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（ADR 0249）：`docs/security-audit.md` 的
   M-6 写着会话 Cookie 显式 `HttpOnly`、`SameSite=Lax`，CSRF Cookie 复用同一组 `SameSite` /
   `Secure` 配置且保持 `HttpOnly=false`；ADR 0247 的 R7 只守 `Secure` 默认关闭与超时 30 分钟，

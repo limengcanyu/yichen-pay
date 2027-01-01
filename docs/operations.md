@@ -1459,6 +1459,33 @@ python3 scripts/check_config_defaults.py
 Actuator 密钥行为也不做布尔映射。首跑零既有漂移（11 处）；23 段反向验证（基线 + V1–V20 变异 +
 P1–P2 等价正对照 + 复位）全通过。
 
+### 现行文档点名的验证测试类必须真实存在（ADR 0250）
+
+第 80 个脚本 `check_doc_test_refs.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_doc_test_refs.py
+```
+
+`docs/security-audit.md`、`docs/operations.md`、`docs/api.md`、`docs/code-style.md` 与
+`CONTRIBUTING.md` 用反引号点名具体测试类作为「已经验证」的证据（如
+`ConsoleSessionSecurityIntegrationTest`、`OpenApiContractTest`）。测试类改名 / 拆分 / 删除后，
+文档仍指着不存在的类，构建与静态守卫全绿，读者按名字找不到覆盖点。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 引用存在 | 现行文档反引号里的 Java 测试类名（首字母大写，以 Test 结尾或以小写字母加 IT 结尾）必须在模块 `*/src/test/java/**/*.java` 有同名文件 | 测试改名或删除，文档仍把它当验证证据 |
+| R2 扫描自证 | `src/test/java` 扫到测试类 ≥ 100（当前 170） | 测试根路径写错时扫到 0 个类，误报成「引用都正常」 |
+| R3 自证下限（ADR 0165） | 扫描文档 ≥ 6 篇（当前 12）、引用 ≥ 8 处（当前 14）、唯一测试类 ≥ 8 个（当前 11） | 文档路径或正则退化后空真全绿；任一低于下限或读文件失败 exit 2，引用缺失 exit 1 |
+
+范围只含现行文档：`README.md`（剔除 `## Roadmap` 到下一个 `## ` 之间的历史路线图）、
+`CONTRIBUTING.md`、`SECURITY.md` 与 `docs/*.md`；`docs/adr/**`、`AGENTS.md`、`CHANGELOG.md`
+是历史叙述不纳入，不逼着回改旧测试名。只认反引号包裹且首字母大写的类名，`CREDIT` / `DEBIT` /
+`LIMIT` 这类全大写常量与正文纯文本不命中；同一测试类在多篇文档重复点名不算错。只判同名 `.java`
+是否存在，不校验方法数量与执行情况。首跑零既有漂移（12 篇 / 16 处 / 11 个唯一测试类，全部命中
+170 个测试类）；14 段反向验证（基线 + V1–V4 缺失 + D1 重复 + P1–P5 忽略 + T1–T2 解析退化 + 复位）
+全通过。
+
 ### 会话 Cookie 加固声明对得上 yml 与 CSRF 装配（ADR 0249）
 
 脚本 `check_config_defaults.py`，CI 的 console job 里运行，R8 校验安全审计报告的 Cookie 加固声明：
@@ -2130,7 +2157,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 79 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 80 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2641,8 +2668,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：79 个脚本，`docs` job 38 个 + `console` job 41 个；引入 ADR 点名 79/79；序号 26–79 连续、
-最大 79 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：80 个脚本，`docs` job 39 个 + `console` job 41 个；引入 ADR 点名 80/80；序号 26–80 连续、
+最大 80 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
