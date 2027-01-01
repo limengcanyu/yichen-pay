@@ -1096,6 +1096,22 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 静态守卫必须读取全部告警规则文件（ADR 0240）
+
+ADR 0239 只收敛了「规则文件接线」，但 11 个内容型守卫仍各自硬编码
+`ALERTS = ROOT / "deploy/observability/alerts.yml"`：新增第二个规则文件（如 `alerts_extra.yml`）
+后，新文件里的告警名 / 注解阈值 / 指标名 / label 取值 / 抓取选择器 / `app:端口` 都不在守卫视野内。
+本项把清单发现抽成共享模块 `scripts/observability_rule_files.py`（不是 `check_*.py`，脚本总数仍
+79）：
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| 共享发现入口 | `scripts/observability_rule_files.py` | `rule_files()` 按文件名返回 `alerts*.yml`（排除 `alerts_test*`），空集打印 `[FAIL]` 退出码 2；`all_text()` 按换行拼接全部规则文件 |
+| 11 个内容型守卫 | `check_alert_coverage.py` / `check_alert_annotation_facts.py` / `check_alert_doc_facts.py` / `check_dashboard_facts.py` / `check_metric_label_values.py` / `check_metric_labels.py` / `check_metric_names.py` / `check_observability_wiring.py` / `check_ops_doc_counts.py` / `check_scheduled_failures.py` / `check_server_port.py` | 全部经 `obs_rules.rule_files()` / `all_text()` 读取，逐文件报错位置带真实文件名；`check_server_port.py` 的 `app:端口` 改为全部规则文件合计恰好 1 处、全部 `alerts_test*.yml` 合计恰好 1 处 |
+| R7 禁止回退硬编码（扩展自第 79 个脚本 `check_alert_rule_files.py`） | `scripts/check_*.py` | 赋值语句不得再出现单规则文件路径常量（`ALERTS_OLD = ROOT / ".../alerts.yml"`），出现即 exit 1；`MIN_GUARD_SCRIPTS = 50` 自证扫描到足够多校验脚本，低于下限 exit 2 |
+
+首跑 12 个受影响守卫全部 `[OK]`，零既有漂移；31 段反向验证（12 基线 + V1–V16 变异与正对照）全通过。
+
 ### 告警规则文件清单必须单一来源（ADR 0239）
 
 第 79 个脚本 `check_alert_rule_files.py`，CI 的 docs job 里运行：
@@ -1118,9 +1134,11 @@ CI 的 `promtool check rules`、`docs/operations.md` 本地命令与每个 `aler
 | R4 运维文档本地命令 | `docs/operations.md` 的 `--entrypoint promtool … check rules` 行 | 恰好 1 条，文件参数顺序与 CI 命令逐项相等 |
 | R5 语义测试引用规则 | 每个 `alerts_test*.yml` 的顶层 `rule_files` 列表 | 裸文件名，集合与规则清单相等，无重复、不漏、不多 |
 | R6 自证下限（ADR 0165） | 各工件 | 规则文件 ≥ 1、测试文件 ≥ 2、三处命令各 1 条且至少 1 个文件参数 |
+| R7 禁止单文件硬编码（ADR 0240） | `scripts/check_*.py` 赋值语句 | 不得出现单规则文件路径常量，必须走 `observability_rule_files.rule_files()`；校验脚本数 ≥ 50 |
 
-缺失文件 / YAML 解析失败 / 规则文件不足或缺少 `groups` / 结构退化退出码 2；命令缺失或重复、
-参数漏 / 多 / 重复、文档与 CI 顺序不一致、测试文件漏引规则退出码 1。首跑零既有漂移（1 个规则文件
+缺失文件 / YAML 解析失败 / 规则文件不足或缺少 `groups` / 结构退化 / 校验脚本少于下限退出码 2；
+命令缺失或重复、参数漏 / 多 / 重复、文档与 CI 顺序不一致、测试文件漏引规则、守卫硬编码单规则文件
+退出码 1。首跑零既有漂移（1 个规则文件
 `alerts.yml`：`prometheus.yml`、CI、`docs/operations.md` 与 2 个测试文件的 `rule_files` 一致）。
 
 ### 告警语义测试文件清单必须单一来源（ADR 0238）

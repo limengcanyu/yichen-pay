@@ -834,6 +834,14 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M192 静态守卫必须读取全部告警规则文件（ADR 0240）
+  - [x] 现状：ADR 0239 只收敛规则文件接线，11 个内容型守卫仍硬编码
+    `ALERTS = ROOT / "deploy/observability/alerts.yml"`；新增第二个规则文件后，新文件里的告警名 /
+    注解阈值 / 指标名 / label 取值 / 抓取选择器 / `app:端口` 全部逃过守卫且 CI 全绿
+  - [x] 修法：抽共享模块 `scripts/observability_rule_files.py`（不是 `check_*.py`，脚本总数仍 79），
+    11 个守卫全部改按 `alerts*.yml`（排除 `alerts_test*`）读取；`check_alert_rule_files.py` 加 R7
+    扫描 `scripts/check_*.py` 赋值语句禁止单规则文件路径常量
+  - [x] 31 段反向验证（12 基线 + V1–V16 变异与正对照）全通过（31/31）
 - [x] M191 告警规则文件清单必须单一来源（ADR 0239）
   - [x] 现状：规则文件清单被 `prometheus.yml` 的 `rule_files`、CI `check rules`、
     `docs/operations.md` 本地命令与每个 `alerts_test*.yml` 的 `rule_files` 四处各自手抄；新增

@@ -40,10 +40,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
+sys.path.insert(0, str(ROOT / "scripts"))
 import check_schedule_zone as schedule_zone  # noqa: E402  去注释与括号配平的单一来源（ADR 0200）
 
 APP_JAVA = ROOT / "yichen-pay-app/src/main/java"
-ALERTS = ROOT / "deploy/observability/alerts.yml"
 ALERTS_TEST = ROOT / "deploy/observability/alerts_test.yml"
 
 METRIC = "yichen.scheduled.failures"
@@ -149,13 +150,13 @@ def check_registration() -> None:
 
 def check_alert_wiring() -> None:
     """R4：告警规则与语义测试都必须接上这个指标。"""
-    alerts = ALERTS.read_text(encoding="utf-8")
+    alerts = obs_rules.all_text()
     exprs = re.findall(r"^\s+expr:\s*(.+)$", alerts, re.MULTILINE)
     refs = [e.strip() for e in exprs if PROM_NAME in e]
     if not refs:
-        fail(f"R4 alerts.yml 没有任何 expr 引用 {PROM_NAME}：指标有了，但没人被叫醒")
+        fail(f"R4 告警规则文件没有任何 expr 引用 {PROM_NAME}：指标有了，但没人被叫醒")
     if ALERT_NAME not in alerts:
-        fail(f"R4 alerts.yml 里没有 `{ALERT_NAME}` 这条规则名")
+        fail(f"R4 告警规则文件里没有 `{ALERT_NAME}` 这条规则名")
 
     test = ALERTS_TEST.read_text(encoding="utf-8")
     if not re.search(r"alertname:\s*\"?" + re.escape(ALERT_NAME) + r"\"?\s*$", test, re.MULTILINE):

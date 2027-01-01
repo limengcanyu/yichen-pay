@@ -23,8 +23,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
+
 OBS_DIR = ROOT / "deploy/observability"
-ALERTS = OBS_DIR / "alerts.yml"
 # 单一来源：新增 alerts_test*.yml 自动纳入名字级覆盖校验（ADR 0238）
 TEST_FILES = sorted(OBS_DIR.glob("alerts_test*.yml"))
 OPERATIONS = ROOT / "docs/operations.md"
@@ -46,11 +48,11 @@ def read(path: Path) -> str:
 
 
 def defined_alerts() -> set[str]:
-    return set(ALERT_DEF.findall(read(ALERTS)))
+    return set(ALERT_DEF.findall(obs_rules.all_text()))
 
 
 def defined_records() -> set[str]:
-    return set(RECORD_DEF.findall(read(ALERTS)))
+    return set(RECORD_DEF.findall(obs_rules.all_text()))
 
 
 def tested_alerts() -> dict[str, str]:
@@ -105,27 +107,27 @@ def main() -> int:
     problems: list[str] = []
 
     if not alerts:
-        problems.append(f"{ALERTS.relative_to(ROOT)} 里没有解析到任何 alert（正则或文件结构变了？）")
+        problems.append("告警规则文件里没有解析到任何 alert（正则或文件结构变了？）")
     if not records:
-        problems.append(f"{ALERTS.relative_to(ROOT)} 里没有解析到任何 record")
+        problems.append("告警规则文件里没有解析到任何 record")
 
     for name in sorted(alerts - set(tests)):
-        problems.append(f"缺语义测试：{name} 在 alerts.yml 有，测试文件里没有 alertname 断言")
+        problems.append(f"缺语义测试：{name} 在告警规则文件里有，测试文件里没有 alertname 断言")
     for name in sorted(set(tests) - alerts):
-        problems.append(f"测试多余：{name} 出现在 {tests[name]}，alerts.yml 里没有这条告警")
+        problems.append(f"测试多余：{name} 出现在 {tests[name]}，告警规则文件里没有这条告警")
 
     for name in sorted(alerts - doc_alerts):
         problems.append(f"缺文档：{name} 没有出现在 docs/operations.md 的告警处置表")
     for name in sorted(doc_alerts - alerts):
-        problems.append(f"文档多余：{name} 在告警处置表里，alerts.yml 里没有这条告警")
+        problems.append(f"文档多余：{name} 在告警处置表里，告警规则文件里没有这条告警")
 
     for name in sorted(records - doc_records):
         problems.append(f"缺文档：记录规则 {name} 没有出现在 docs/operations.md 的记录规则表")
     for name in sorted(doc_records - records):
-        problems.append(f"文档多余：记录规则 {name} 在文档表里，alerts.yml 里没有这条规则")
+        problems.append(f"文档多余：记录规则 {name} 在文档表里，告警规则文件里没有这条规则")
 
     for series in sorted(panel - records):
-        problems.append(f"面板引用不存在：Grafana 查询用到 {series}，它不是 alerts.yml 里的记录规则")
+        problems.append(f"面板引用不存在：Grafana 查询用到 {series}，它不是告警规则文件里的记录规则")
 
     return report(problems, alerts, records)
 

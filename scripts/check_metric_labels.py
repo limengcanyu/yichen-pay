@@ -27,8 +27,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
 SOURCE_DIRS = [ROOT / "yichen-pay-app/src/main", ROOT / "yichen-pay-core/src/main"]
-ALERTS = ROOT / "deploy/observability/alerts.yml"
 DASHBOARD = ROOT / "deploy/observability/grafana/dashboards/yichen-pay-overview.json"
 
 METER_BUILDER = re.compile(
@@ -163,11 +164,12 @@ def registered_tags() -> dict[str, set[str]]:
 def expressions() -> list[tuple[str, str]]:
     """返回 (位置, 表达式) 列表：alerts.yml 逐行，面板逐 expr。"""
     found: list[tuple[str, str]] = []
-    for number, line in enumerate(ALERTS.read_text(encoding="utf-8").splitlines(), start=1):
-        body = line.strip()
-        if not body or body.startswith("#"):
-            continue
-        found.append((f"alerts.yml:{number}", body))
+    for path in obs_rules.rule_files():
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            body = line.strip()
+            if not body or body.startswith("#"):
+                continue
+            found.append((f"{path.name}:{number}", body))
     stack: list[object] = [json.loads(DASHBOARD.read_text(encoding="utf-8"))]
     while stack:
         node = stack.pop()
@@ -253,7 +255,7 @@ def main() -> int:
         return 1
 
     print(
-        f"[OK] {len(tagged)} 个带 tag 的指标：alerts.yml 与面板的 {selectors} 个带标签 selector、"
+        f"[OK] {len(tagged)} 个带 tag 的指标：规则文件与面板的 {selectors} 个带标签 selector、"
         f"{aggregations} 个聚合子句共 {checked_labels} 个 label 引用全部可溯源"
         f"（抓取标签 {'/'.join(sorted(SCRAPE_LABELS))} 走白名单）"
     )

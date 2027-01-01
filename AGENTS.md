@@ -227,6 +227,7 @@
 | M189 | e2e 断言条数必须单一来源（`scripts/e2e.sh` 实际计数 ↔ `README.md` / `docs/operations.md` 两处现行声明；扩展 `check_smoke_wiring.py` 加 R7，首跑抓到两处文档写 30 实际 29 并修正；17 段反向验证 + 基线/复位） | ✅ 已完成（M189 ADR 0237） |
 | M190 | 告警语义测试文件清单必须单一来源（`alerts_test*.yml` 目录 glob ↔ CI `docs` job、`docs/operations.md` 本地命令、`alerts_test.yml` 文件头注释、4 个既有守卫硬编码数组；新增 `check_alert_test_wiring.py` 五段，首跑抓到文件头漏 long_for 注释；24 段反向验证 + 基线/复位） | ✅ 已完成（M190 ADR 0238） |
 | M191 | 告警规则文件清单必须单一来源（`alerts*.yml` 排除 `alerts_test*` 目录 glob ↔ `prometheus.yml` `rule_files`、CI `check rules`、`docs/operations.md` 本地命令、测试文件 `rule_files`；新增 `check_alert_rule_files.py` 六段，首跑零漂移；33 段反向验证 + 基线/复位） | ✅ 已完成（M191 ADR 0239） |
+| M192 | 静态守卫必须读取全部告警规则文件（共享模块 `observability_rule_files.py` + 11 个守卫改按全部 `alerts*.yml` 读取 + `check_alert_rule_files.py` 加 R7 禁止单文件硬编码；首跑 12 守卫全 `[OK]`；31 段反向验证 + 基线/复位） | ✅ 已完成（M192 ADR 0240） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1412,6 +1413,19 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M192 静态守卫必须读取全部告警规则文件（ADR 0240）：ADR 0239 只收敛了规则文件接线，11 个内容型
+  守卫仍各自硬编码 `ALERTS = ROOT / "deploy/observability/alerts.yml"`；新增第二个规则文件后新文件里
+  的告警名 / 注解阈值 / 指标名 / label 取值 / 抓取选择器 / `app:端口` 全部漏扫且 CI 全绿。修法：抽非
+  `check_*.py` 共享模块 `scripts/observability_rule_files.py`（`rule_files()` / `all_text()`，空集
+  exit 2），11 个守卫
+  （`check_alert_coverage.py` / `check_alert_annotation_facts.py` / `check_alert_doc_facts.py` /
+  `check_dashboard_facts.py` / `check_metric_label_values.py` / `check_metric_labels.py` /
+  `check_metric_names.py` / `check_observability_wiring.py` / `check_ops_doc_counts.py` /
+  `check_scheduled_failures.py` / `check_server_port.py`）全部改按共享清单读取，`check_server_port.py`
+  的 `app:端口` 改为跨全部规则文件合计恰好 1 处、测试文件改为 `alerts_test*.yml` glob；第 79 个脚本
+  `check_alert_rule_files.py` 加 R7 扫描 `scripts/check_*.py` 赋值语句禁止单规则文件路径常量
+  （`MIN_GUARD_SCRIPTS = 50` 自证下限）；脚本总数仍 79。首跑 12 守卫全 `[OK]` 零既有漂移；31 段反向
+  验证（12 基线 + V1–V16 变异与正对照）全通过。
 - M191 告警规则文件清单必须单一来源（ADR 0239）：`deploy/observability/alerts*.yml`
   （排除 `alerts_test*.yml`）是 Prometheus 实际加载的规则文件，但清单在 `prometheus.yml` 的
   `rule_files`、CI `docs` job 的 `promtool … check rules`、`docs/operations.md` 本地命令与每个

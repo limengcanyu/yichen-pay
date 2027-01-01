@@ -32,10 +32,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
 COMPOSE = ROOT / "docker-compose.yml"
 OBS = ROOT / "deploy/observability"
 PROM_YML = OBS / "prometheus.yml"
-ALERTS = OBS / "alerts.yml"
 PROVISIONING = OBS / "grafana/provisioning"
 DASHBOARDS = OBS / "grafana/dashboards"
 
@@ -245,7 +246,7 @@ def main() -> int:
         return 1
     instances = [item.strip().strip('"').strip("'") for block in TARGET.findall(PROM_YML.read_text(encoding="utf-8")) for item in block.split(",")]
     selectors: list[tuple[str, str]] = []
-    for path in [ALERTS] + sorted(DASHBOARDS.glob("*.json")):
+    for path in obs_rules.rule_files() + sorted(DASHBOARDS.glob("*.json")):
         selectors.extend(SELECTOR.findall(path.read_text(encoding="utf-8")))
     for label, value in selectors:
         if label == "job" and value not in job_names:

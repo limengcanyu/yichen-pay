@@ -26,7 +26,8 @@ compose 写 `8080:8080` 会把流量送到没人监听的容器端口，healthch
      app 服务端口映射恰好 1 条，宿主端口与容器端口都等于 `port`；app healthcheck 的
      `http://localhost:端口/...` 恰好 1 处且端口等于 `port`。
   R3 观测栈：`prometheus.yml` 的静态 target 里恰好 1 个 `app:端口` 且等于 `port`；
-     `alerts.yml` / `alerts_test.yml` 各自恰好 1 处 `app:端口` 且等于 `port`。
+     全部告警规则文件（`alerts*.yml` 排除 `alerts_test*`）合计恰好 1 处 `app:端口`、
+     全部告警测试文件（`alerts_test*.yml`）合计恰好 1 处 `app:端口`，且都等于 `port`。
   R4 运行脚本：`smoke.sh` 的 `PORT="${PORT:-端口}"` 默认值与 `-p "...:${PORT}:端口"` 的容器端口、
      `e2e.sh` 的 `BASE_URL="${BASE_URL:-http://localhost:端口}"` 各自恰好 1 处且等于 `port`。
   R5 契约与文档：`openapi.yaml` 的 `servers` 里至少 1 条 localhost / 127.0.0.1 地址且端口等于
@@ -57,12 +58,15 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
 APP_YML = ROOT / "yichen-pay-app/src/main/resources/application.yml"
 DOCKERFILE = ROOT / "Dockerfile"
 COMPOSE = ROOT / "docker-compose.yml"
 PROM_YML = ROOT / "deploy/observability/prometheus.yml"
-ALERTS = ROOT / "deploy/observability/alerts.yml"
-ALERTS_TEST = ROOT / "deploy/observability/alerts_test.yml"
+OBS_DIR = ROOT / "deploy/observability"
+ALERT_RULE_FILES = obs_rules.rule_files()
+ALERT_TEST_FILES = sorted(OBS_DIR.glob("alerts_test*.yml"))
 SMOKE = ROOT / "scripts/smoke.sh"
 E2E = ROOT / "scripts/e2e.sh"
 OPENAPI = ROOT / "docs/openapi.yaml"
@@ -255,8 +259,8 @@ def main() -> int:
         texts = {
             path: read_text(path)
             for path in [
-                ALERTS,
-                ALERTS_TEST,
+                *ALERT_RULE_FILES,
+                *ALERT_TEST_FILES,
                 SMOKE,
                 E2E,
                 OPS_DOC,
@@ -361,13 +365,20 @@ def main() -> int:
                 raise ValueError(f"prometheus.yml 的 app target 形状不支持：{app_targets[0]!r}")
             obs_app_tokens += 1
             check_port("prometheus.yml target", match.group(1), port)
-        for path in [ALERTS, ALERTS_TEST]:
-            found = re.findall(r"\bapp:(\d+)\b", texts[path])
+        for label, files in (
+            ("告警规则文件", ALERT_RULE_FILES),
+            ("告警测试文件", ALERT_TEST_FILES),
+        ):
+            found = [
+                (path.name, match)
+                for path in files
+                for match in re.findall(r"\bapp:(\d+)\b", texts[path])
+            ]
             if len(found) != 1:
-                problems.append(f"{path.name} 应恰好有 1 处 app:端口，实际是 {found}")
+                problems.append(f"{label} 合计应恰好有 1 处 app:端口，实际是 {found}")
             else:
-                obs_app_tokens += len(found)
-                check_port(f"{path.name} 告警文案", found[0], port)
+                obs_app_tokens += 1
+                check_port(f"{found[0][0]} 告警文案", found[0][1], port)
 
         # R4：smoke / e2e 默认值
         smoke_text = texts[SMOKE]

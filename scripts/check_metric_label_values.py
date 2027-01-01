@@ -50,10 +50,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
 MODULE_SOURCES = sorted(ROOT.glob("yichen-pay-*/src/main"))
 OBS_DIR = ROOT / "deploy/observability"
 PROMETHEUS = OBS_DIR / "prometheus.yml"
-ALERTS = OBS_DIR / "alerts.yml"
 # 单一来源：新增 alerts_test*.yml 自动纳入 label 取值溯源（ADR 0238）
 ALERT_TESTS = sorted(OBS_DIR.glob("alerts_test*.yml"))
 DASHBOARD = OBS_DIR / "grafana/dashboards/yichen-pay-overview.json"
@@ -186,7 +187,7 @@ def build_domains() -> tuple[
 def observability_exprs() -> list[tuple[str, str]]:
     """返回 (位置, 文本) 列表：alerts.yml / 两个告警测试逐行，面板逐 expr。"""
     found: list[tuple[str, str]] = []
-    for path in [ALERTS, *ALERT_TESTS]:
+    for path in [*obs_rules.rule_files(), *ALERT_TESTS]:
         for number, line in enumerate(read(path).splitlines(), start=1):
             body = line.strip()
             if not body or body.startswith("#"):

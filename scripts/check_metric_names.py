@@ -23,8 +23,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
 SOURCE_DIRS = [ROOT / "yichen-pay-app/src/main", ROOT / "yichen-pay-core/src/main"]
-ALERTS = ROOT / "deploy/observability/alerts.yml"
 DASHBOARD = ROOT / "deploy/observability/grafana/dashboards/yichen-pay-overview.json"
 
 # 引用侧也要有下限：注册侧为空会红（见 main），但「两侧引用都扫到 0 条」会让 problems 恒空——
@@ -62,13 +63,14 @@ def registered_metrics() -> dict[str, str]:
     return found
 
 
-def yaml_metrics() -> dict[str, int]:
-    hits: dict[str, int] = {}
-    for number, line in enumerate(ALERTS.read_text(encoding="utf-8").splitlines(), start=1):
-        if line.lstrip().startswith("#"):
-            continue
-        for name in METRIC_REF.findall(line):
-            hits.setdefault(name, number)
+def yaml_metrics() -> dict[str, str]:
+    hits: dict[str, str] = {}
+    for path in obs_rules.rule_files():
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if line.lstrip().startswith("#"):
+                continue
+            for name in METRIC_REF.findall(line):
+                hits.setdefault(name, f"{path.name}:{number}")
     return hits
 
 
@@ -100,7 +102,7 @@ def main() -> int:
     # 引用侧下限：空真守卫，见文件头 MIN_ALERT_REFS 的说明（ADR 0165）
     if len(alerts) < MIN_ALERT_REFS:
         sys.exit(
-            f"[FAIL] alerts.yml 里只扫到 {len(alerts)} 个 `yichen_*` 引用（下限 {MIN_ALERT_REFS}）——"
+            f"[FAIL] 告警规则文件里只扫到 {len(alerts)} 个 `yichen_*` 引用（下限 {MIN_ALERT_REFS}）——"
             "要么告警被删空，要么 expr 换了写法导致正则没咬住；先确认是哪种，再谈可溯源"
         )
     if len(dashboard) < MIN_DASHBOARD_REFS:
@@ -113,7 +115,7 @@ def main() -> int:
     for name, line in sorted(alerts.items(), key=lambda item: item[1]):
         if normalize(name) not in registered:
             problems.append(
-                f"alerts.yml:{line} 引用的 {name} 找不到注册点"
+                f"{line} 引用的 {name} 找不到注册点"
                 f"（归一化为 {normalize(name)}，源码里没有这个指标）"
             )
     for name in sorted(dashboard):
@@ -129,7 +131,7 @@ def main() -> int:
 
     print(
         f"[OK] {len(registered)} 个注册指标："
-        f"alerts.yml 的 {len(alerts)} 个、面板的 {len(dashboard)} 个引用全部可溯源"
+        f"规则文件的 {len(alerts)} 个、面板的 {len(dashboard)} 个引用全部可溯源"
     )
     return 0
 

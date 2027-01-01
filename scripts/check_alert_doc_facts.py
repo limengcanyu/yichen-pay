@@ -41,9 +41,10 @@ from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
 
 OPS_DOC = ROOT / "docs/operations.md"
-ALERTS = ROOT / "deploy/observability/alerts.yml"
 
 MIN_ALERTS = 14
 MIN_DOC_ROWS = 14
@@ -108,7 +109,7 @@ def parse_rules() -> tuple[dict[str, str], dict[str, dict[str, object]], list[st
         current_expr = None
         current_for = None
 
-    for line in read(ALERTS).splitlines():
+    for line in obs_rules.all_text().splitlines():
         if line.lstrip().startswith("#"):
             continue
         record = RECORD_DEF.match(line)

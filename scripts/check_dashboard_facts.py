@@ -48,9 +48,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_metric_labels as metric_labels  # noqa: E402  tag 解析的单一来源（ADR 0154）
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
 
 DASHBOARD = ROOT / "deploy/observability/grafana/dashboards/yichen-pay-overview.json"
-ALERTS = ROOT / "deploy/observability/alerts.yml"
 OPS_DOC = ROOT / "docs/operations.md"
 README = ROOT / "README.md"
 APP_JAVA = ROOT / "yichen-pay-app/src/main/java"
@@ -116,7 +116,7 @@ def parse_rules() -> tuple[dict[str, str], list[tuple[str, str]], list[str]]:
         current_kind = current_name = ""
         current_expr = None
 
-    for line in ALERTS.read_text(encoding="utf-8").splitlines():
+    for line in obs_rules.all_text().splitlines():
         if line.lstrip().startswith("#"):
             continue
         record = RECORD_DEF.match(line)
@@ -416,7 +416,7 @@ def main() -> int:
     # R4 面板名引用
     titles = set(title_counts)
     ref_count = 0
-    for path in (OPS_DOC, ALERTS, README):
+    for path in (OPS_DOC, *obs_rules.rule_files(), README):
         if not path.exists():
             continue
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -442,7 +442,7 @@ def main() -> int:
         for item in problems:
             print(f"  - {item}")
         print("\n面板 JSON：deploy/observability/grafana/dashboards/yichen-pay-overview.json")
-        print("告警规则：deploy/observability/alerts.yml；文档：docs/operations.md")
+        print("告警规则：deploy/observability/alerts*.yml；文档：docs/operations.md")
         return 1
 
     floors = [

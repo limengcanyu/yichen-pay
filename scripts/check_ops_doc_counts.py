@@ -49,9 +49,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_scheduled_registry as sched  # noqa: E402  三态推导与 task 字面量的单一来源（ADR 0210）
 import check_timing_config as timing  # noqa: E402  注解键与 yml 叶子解析的单一来源（ADR 0163）
+import observability_rule_files as obs_rules  # noqa: E402  规则文件清单的唯一来源（ADR 0240）
 
 OPS_DOC = ROOT / "docs/operations.md"
-ALERTS = ROOT / "deploy/observability/alerts.yml"
 ALERTS_TEST = ROOT / "deploy/observability/alerts_test.yml"
 # 单一来源：新增 alerts_test*.yml 自动纳入并集覆盖（ADR 0238）
 ALERT_TEST_FILES = sorted((ROOT / "deploy/observability").glob("alerts_test*.yml"))
@@ -198,7 +198,10 @@ def alert_assertions(path: Path) -> dict[str, list[str]]:
 
 
 def defined_alerts() -> list[str]:
-    return ALERT_DEF.findall(read(ALERTS))
+    names: list[str] = []
+    for path in obs_rules.rule_files():
+        names.extend(ALERT_DEF.findall(read(path)))
+    return names
 
 
 def single(pattern: re.Pattern[str], text: str, label: str, problems: list[str]) -> re.Match[str] | None:
@@ -234,7 +237,7 @@ def main() -> int:
 
     floors = [
         (annotations, MIN_SCHEDULED, "`@Scheduled` 方法"),
-        (len(alerts), MIN_ALERTS, "alerts.yml 告警"),
+        (len(alerts), MIN_ALERTS, "告警规则文件告警"),
         (len(short_names), MIN_SHORT_RULES, "alerts_test.yml 覆盖的告警"),
         (len(short_names), MIN_HEADER_ALERTS, "带断言的告警"),
     ]
@@ -334,7 +337,7 @@ def main() -> int:
             )
         if union != set(alerts) or len(alerts) != len(set(alerts)):
             problems.append(
-                "R6 全部 `alerts_test*.yml` 的 alertname 并集 != alerts.yml 的告警集："
+                "R6 全部 `alerts_test*.yml` 的 alertname 并集 != 告警规则文件的告警集："
                 f"缺口 {sorted(set(alerts) - union)}，多出 {sorted(union - set(alerts))}"
             )
 
@@ -343,7 +346,7 @@ def main() -> int:
     if m_alerts and int(m_alerts.group(1)) != len(short_names):
         problems.append(
             f"R7 `alerts_test.yml` 头写「覆盖 {m_alerts.group(1)} 条告警」，"
-            f"文件里实际断言 {len(short_names)} 条（alerts.yml 共 {len(alerts)} 条）"
+            f"文件里实际断言 {len(short_names)} 条（告警规则文件共 {len(alerts)} 条）"
         )
     m_assert = single(CLAIM_HEADER_ASSERTIONS, test_header, "R7 测试头「每条至少 M 个断言」", problems)
     if m_assert:
@@ -374,7 +377,7 @@ def main() -> int:
         f"（跑 {states.get('跑', 0)} · 不装配 {states.get('不装配', 0)} · 早退 {states.get('早退', 0)}）；"
         f"cron 注解 {cron} 个 + fixedDelay {fixed} 个；定时配置键 {len(table_keys)} 个；"
         f"`alerts_test.yml` 覆盖 {len(short_names)} 条（每条 ≥ {m_assert.group(1) if m_assert else '?'} 个断言，"
-        f"不触发与触发齐全），alerts.yml 共 {len(alerts)} 条、全部测试文件并集覆盖"
+        f"不触发与触发齐全），告警规则文件共 {len(alerts)} 条、全部测试文件并集覆盖"
     )
     return 0
 

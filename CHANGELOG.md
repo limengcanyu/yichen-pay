@@ -7,6 +7,13 @@
 
 ### 新增
 
+- M192 静态守卫必须读取全部告警规则文件（ADR 0240）：ADR 0239 只收敛规则文件接线，11 个内容型
+  守卫仍各自硬编码 `ALERTS = ROOT / "deploy/observability/alerts.yml"`；新增第二个规则文件后新文件
+  里的告警名 / 注解阈值 / 指标名 / label 取值 / 抓取选择器 / `app:端口` 全部漏扫且 CI 全绿。修法：
+  抽共享模块 `scripts/observability_rule_files.py`（`rule_files()` / `all_text()`，空集 exit 2），
+  11 个守卫全部改按全部 `alerts*.yml` 读取，`check_server_port.py` 的 `app:端口` 改为跨文件合计、
+  测试文件改 glob；第 79 个脚本 `check_alert_rule_files.py` 加 R7 禁止单规则文件硬编码；脚本总数仍
+  79，首跑 12 守卫全 `[OK]` 零既有漂移，31 段反向验证全通过
 - M191 告警规则文件清单必须单一来源（ADR 0239）：`deploy/observability/alerts*.yml`（排除
   `alerts_test*.yml`）是 Prometheus 实际加载的规则文件，但清单被 `prometheus.yml` 的
   `rule_files`、CI `docs` job 的 `promtool … check rules`、`docs/operations.md` 本地命令与每个
