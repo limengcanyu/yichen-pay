@@ -18,7 +18,7 @@ compose 写 `8080:8080` 会把流量送到没人监听的容器端口，healthch
 文档把调用方引到旧端口。`.mvnw verify` 对这些部署工件一无所知。ADR 0211 / 0212 只守 quickstart
 与 README 里「带路径的 localhost:PORT」，Dockerfile、compose、观测栈、脚本和其余文档没有守卫。
 
-判定分六段：
+判定分七段：
 
   R1 配置单源：`application.yml` 的 `server.port` 必须是 1..65535 的整数字面量，或
      `${ENV:默认端口}` 且默认端口是整数；取这个值作为唯一期望 `port`。
@@ -35,8 +35,13 @@ compose 写 `8080:8080` 会把流量送到没人监听的容器端口，healthch
      每处 `localhost:端口` 都等于 `port`。
   R6 自证下限（ADR 0165）：Dockerfile EXPOSE ≥ 1、compose 端口事实 ≥ 3、观测 `app` 端口 ≥ 3、
      脚本端口事实 ≥ 3、运维 / README / SDK 文档端口捕获 ≥ 13、OpenAPI localhost 地址 ≥ 1、
-     安全审计文档端口 ≥ 3；文件缺失 / YAML 解析失败 / 端口不是整数 / 低于下限退出码 2，
-     任一处端口不一致或锚点命中 0 / ≥ 2 次退出码 1。
+     安全审计文档端口 ≥ 3、开发端口事实 ≥ 3、应用端口消费者 ≥ 9；文件缺失 / YAML 解析失败 /
+     端口不是整数 / 低于下限退出码 2，任一处端口不一致或锚点命中 0 / ≥ 2 次退出码 1。
+  R7 开发代理与压测默认地址（ADR 0234）：`yichen-pay-console/vite.config.ts` 的
+     `server.port` 是控制台开发端口的唯一来源，代理 `/api` 的 `target` 端口必须等于 `server.port`；
+     `scripts/load-test.js` 的默认 `BASE_URL`、`README.md` 的 `npm run dev` 注释与 k6 Docker 示例、
+     `docs/quickstart.md` 的开发地址 / 代理端口 / 默认监听端口、README「直接对外暴露」与安全审计
+     两处裸端口文案，必须分别等于开发端口或应用端口。
 
 只读脚本，不修改任何文件。第 74 个脚本 `check_server_port.py`，CI 在 docs job 里运行
 （紧随 `check_readme_examples.py` 之后，位于安装文档依赖之后）。
@@ -65,6 +70,9 @@ OPS_DOC = ROOT / "docs/operations.md"
 README = ROOT / "README.md"
 SDK_DOC = ROOT / "docs/sdk.md"
 SECURITY_DOC = ROOT / "docs/security-audit.md"
+VITE_CONFIG = ROOT / "yichen-pay-console/vite.config.ts"
+LOAD_TEST = ROOT / "scripts/load-test.js"
+QUICKSTART = ROOT / "docs/quickstart.md"
 
 # 文档里的端口锚点：(说明, 文件, 正则)；每个正则恰好命中 1 次，所有捕获组都必须是期望端口
 DOC_ANCHORS = [
@@ -132,6 +140,57 @@ MIN_SCRIPT_PORTS = 3
 MIN_DOC_PORTS = 13
 MIN_OPENAPI_SERVER_URLS = 1
 MIN_SECURITY_PORTS = 3
+MIN_DEV_PORTS = 3
+MIN_CONSUMER_PORTS = 9
+
+# 开发 / 代理 / 压测的额外文档锚点：(说明, 文件, 正则)，捕获组都是应用端口
+APP_DOC_ANCHORS = [
+    (
+        "README.md k6 Docker BASE_URL 示例",
+        README,
+        r"-e BASE_URL=http://host\.docker\.internal:(\d+)",
+    ),
+    (
+        "docs/quickstart.md 服务默认监听端口",
+        QUICKSTART,
+        r"服务默认监听 `(\d+)`，健康检查：",
+    ),
+    (
+        "README.md 演示 Compose 对外暴露声明",
+        README,
+        r">\s*(\d+) 直接对外暴露",
+    ),
+    (
+        "docs/security-audit.md H-1 裸端口文案",
+        SECURITY_DOC,
+        r"任何能访问 (\d+) 的调用方",
+    ),
+    (
+        "docs/security-audit.md M-3 裸端口文案",
+        SECURITY_DOC,
+        r"`app` 的 (\d+) 仍对外发布",
+    ),
+]
+
+# 同时含开发端口与应用端口的锚点：(说明, 文件, 正则)，group(1)=开发端口，group(2)=应用端口
+MIXED_PORT_ANCHORS = [
+    (
+        "README.md npm run dev 注释",
+        README,
+        r"npm run dev\s+# http://localhost:(\d+)，/api 代理到 (\d+)",
+    ),
+    (
+        "docs/quickstart.md 前端开发地址与代理",
+        QUICKSTART,
+        r"访问 `http://localhost:(\d+)`，`/api` 会代理到 (\d+)",
+    ),
+]
+
+VITE_DEV_PORT = re.compile(r"server:\s*\{[^}]*?\bport:\s*(\d+)", re.S)
+VITE_PROXY_TARGET = re.compile(
+    r"['\"]/api['\"]\s*:\s*\{[^}]*?target:\s*['\"]http://localhost:(\d+)['\"]", re.S
+)
+LOAD_TEST_DEFAULT = re.compile(r"const BASE = __ENV\.BASE_URL \|\| 'http://localhost:(\d+)';")
 
 
 def read_text(path: Path) -> str:
@@ -191,10 +250,28 @@ def main() -> int:
         compose = load_yaml(COMPOSE)
         prom = load_yaml(PROM_YML)
         openapi = load_yaml(OPENAPI)
+        vite_text = read_text(VITE_CONFIG)
+        load_test_text = read_text(LOAD_TEST)
         texts = {
             path: read_text(path)
-            for path in [ALERTS, ALERTS_TEST, SMOKE, E2E, OPS_DOC, README, SDK_DOC, SECURITY_DOC]
+            for path in [
+                ALERTS,
+                ALERTS_TEST,
+                SMOKE,
+                E2E,
+                OPS_DOC,
+                README,
+                SDK_DOC,
+                SECURITY_DOC,
+                QUICKSTART,
+            ]
         }
+        dev_port_hits = VITE_DEV_PORT.findall(vite_text)
+        if len(dev_port_hits) != 1:
+            raise ValueError(f"vite.config.ts 的 server.port 应恰好 1 处，实际是 {dev_port_hits}")
+        dev_port = int(dev_port_hits[0])
+        if not 1 <= dev_port <= 65535:
+            raise ValueError(f"vite.config.ts 的 server.port 不在 1..65535：{dev_port}")
     except Exception as exc:  # noqa: BLE001 - 解析退化统一退出码 2
         print(f"[FAIL] 服务端口解析退化：{exc}")
         return 2
@@ -204,15 +281,17 @@ def main() -> int:
     compose_ports = 0
     obs_app_tokens = 0
     script_ports = 0
+    dev_ports = 1
+    consumer_ports = 0
     openapi_ports: list[str] = []
 
-    def check_port(label: str, raw: str, expected: int) -> None:
+    def check_port(label: str, raw: str, expected: int, source: str = "server.port") -> None:
         try:
             actual = int(raw)
         except ValueError as exc:
             raise ValueError(f"{label} 的端口不是整数：{raw!r}") from exc
         if actual != expected:
-            problems.append(f"{label} 写 {actual}，server.port 是 {expected}")
+            problems.append(f"{label} 写 {actual}，{source} 是 {expected}")
 
     try:
         expose_tokens: list[str] = []
@@ -346,6 +425,45 @@ def main() -> int:
         security_ports += 1
         check_port("docs/security-audit.md localhost:端口", raw, port)
 
+    # R7：Vite 开发端口、代理目标、k6 默认地址与相关文档（ADR 0234）
+    proxy_ports = VITE_PROXY_TARGET.findall(vite_text)
+    if len(proxy_ports) != 1:
+        problems.append(f"vite.config.ts 的 /api 代理 target 应恰好 1 处，实际是 {proxy_ports}")
+    else:
+        consumer_ports += 1
+        check_port(
+            "yichen-pay-console/vite.config.ts /api 代理 target",
+            proxy_ports[0],
+            port,
+        )
+
+    load_ports = LOAD_TEST_DEFAULT.findall(load_test_text)
+    if len(load_ports) != 1:
+        problems.append(f"scripts/load-test.js 的默认 BASE_URL 应恰好 1 处，实际是 {load_ports}")
+    else:
+        consumer_ports += 1
+        check_port("scripts/load-test.js 默认 BASE_URL", load_ports[0], port)
+
+    for label, path, pattern in MIXED_PORT_ANCHORS:
+        matches = list(re.finditer(pattern, texts[path]))
+        if len(matches) != 1:
+            problems.append(f"{label} 应恰好命中 1 次，实际命中 {len(matches)} 次")
+            continue
+        dev_raw, app_raw = matches[0].groups()
+        dev_ports += 1
+        check_port(f"{label} 开发端口", dev_raw, dev_port, "vite server.port")
+        consumer_ports += 1
+        check_port(f"{label} 代理端口", app_raw, port)
+
+    for label, path, pattern in APP_DOC_ANCHORS:
+        matches = list(re.finditer(pattern, texts[path]))
+        if len(matches) != 1:
+            problems.append(f"{label} 应恰好命中 1 次，实际命中 {len(matches)} 次")
+            continue
+        for raw in matches[0].groups():
+            consumer_ports += 1
+            check_port(label, raw, port)
+
     if problems:
         print(f"[FAIL] 服务端口与 server.port={port} 有 {len(problems)} 处不一致：")
         for problem in problems:
@@ -360,6 +478,8 @@ def main() -> int:
         or doc_ports < MIN_DOC_PORTS
         or len(openapi_ports) < MIN_OPENAPI_SERVER_URLS
         or security_ports < MIN_SECURITY_PORTS
+        or dev_ports < MIN_DEV_PORTS
+        or consumer_ports < MIN_CONSUMER_PORTS
     )
     if degraded:
         print(
@@ -370,7 +490,9 @@ def main() -> int:
             f"脚本端口 {script_ports} 处（下限 {MIN_SCRIPT_PORTS}）、"
             f"文档端口捕获 {doc_ports} 处（下限 {MIN_DOC_PORTS}）、"
             f"OpenAPI localhost 地址 {len(openapi_ports)} 处（下限 {MIN_OPENAPI_SERVER_URLS}）、"
-            f"安全审计 localhost 端口 {security_ports} 处（下限 {MIN_SECURITY_PORTS}）"
+            f"安全审计 localhost 端口 {security_ports} 处（下限 {MIN_SECURITY_PORTS}）、"
+            f"开发端口 {dev_ports} 处（下限 {MIN_DEV_PORTS}）、"
+            f"应用端口消费者 {consumer_ports} 处（下限 {MIN_CONSUMER_PORTS}）"
         )
         return 2
 
@@ -379,7 +501,8 @@ def main() -> int:
         f"Dockerfile EXPOSE {docker_ports} 处 / compose {compose_ports} 项 / "
         f"观测栈 app 端口 {obs_app_tokens} 处 / 脚本默认端口 {script_ports} 处 / "
         f"文档端口 {doc_ports} 处 / OpenAPI servers {len(openapi_ports)} 处 / "
-        f"安全审计 {security_ports} 处均一致"
+        f"安全审计 {security_ports} 处 / 开发端口 {dev_port}（{dev_ports} 处）/ "
+        f"应用端口消费者 {consumer_ports} 处均一致"
     )
     return 0
 

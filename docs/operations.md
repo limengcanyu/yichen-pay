@@ -1120,7 +1120,7 @@ digest。只改一边不会让构建失败，却会让冒烟跑的数据库、CI
 锚点命中 0 次或次数不对退出码 1。首跑零既有漂移（PostgreSQL 2 处同 digest；Prometheus `v3.17.0`
 6 处一致；Dockerfile 2 个基镜像 + compose 3 个外部镜像共 5 个均固定合法 digest）。
 
-### 服务监听端口必须只有 `server.port` 一份来源（ADR 0231）
+### 服务监听端口必须只有 `server.port` 一份来源（ADR 0231 / ADR 0234）
 
 第 74 个脚本 `check_server_port.py`，CI 的 docs job 里运行：
 
@@ -1130,8 +1130,10 @@ python3 scripts/check_server_port.py
 
 `application.yml` 的 `server.port` 是应用监听端口的唯一事实，但镜像 `EXPOSE`、compose 端口映射与
 healthcheck、Prometheus 抓取 target、告警文案 `app:8080`、`smoke.sh` / `e2e.sh` 默认地址、OpenAPI
-`servers` 与运维 / README / SDK / 安全审计文档里还各有一份手抄；改端口时任何一处漏改都不会让构建
-失败。脚本只读仓库文件，把全部部署工件与文档锚点都对齐到 `server.port`。
+`servers`、运维 / README / SDK / 安全审计文档，以及控制台 Vite 开发端口与代理目标、`load-test.js`
+默认地址、README / quickstart / 安全审计里的端口文案都各有一份手抄；改端口时任何一处漏改都不会让
+构建失败。脚本只读仓库文件，把全部部署工件、开发代理与文档锚点都对齐到 `server.port` /
+`vite.config.ts` 的 `server.port`。
 
 | 判定 | 来源 | 必须一致的对象 |
 |---|---|---|
@@ -1140,11 +1142,14 @@ healthcheck、Prometheus 抓取 target、告警文案 `app:8080`、`smoke.sh` / 
 | R3 观测栈 | `prometheus.yml` / `alerts.yml` / `alerts_test.yml` | app 静态 target 恰好 1 个 `app:端口`；两个告警文件各恰好 1 处 `app:端口` |
 | R4 运行脚本 | `smoke.sh` / `e2e.sh` | `PORT` 默认值、`-p ...:${PORT}:端口` 容器端口、`BASE_URL` 默认地址各恰好 1 处 |
 | R5 契约与文档 | `openapi.yaml` / `operations.md` / `README.md` / `sdk.md` / `security-audit.md` | `servers` 的 localhost 地址、11 个文档精确锚点（共 13 个端口数字）、安全审计全部 `localhost:端口` 都相等 |
-| R6 自证下限（ADR 0165） | 各工件 | EXPOSE ≥ 1、compose 端口事实 ≥ 3、观测 app 端口 ≥ 3、脚本端口 ≥ 3、文档端口捕获 ≥ 13、OpenAPI localhost 地址 ≥ 1、安全审计端口 ≥ 3 |
+| R6 自证下限（ADR 0165） | 各工件 | EXPOSE ≥ 1、compose 端口事实 ≥ 3、观测 app 端口 ≥ 3、脚本端口 ≥ 3、文档端口捕获 ≥ 13、OpenAPI localhost 地址 ≥ 1、安全审计端口 ≥ 3、开发端口 ≥ 3、应用端口消费者 ≥ 9 |
+| R7 开发代理与压测（ADR 0234） | `vite.config.ts` / `load-test.js` / `README.md` / `quickstart.md` / `security-audit.md` | Vite `server.port` 是开发端口单源；`/api` 代理 target 等于 `server.port`；`load-test.js` 默认地址与 7 个文档精确锚点分别等于开发端口或 `server.port` |
 
 解析退化 / 缺文件 / 端口不是整数 / 低于下限退出码 2，任一处不一致或锚点命中 0 次或 ≥ 2 次退出码 1。
-首跑零既有漂移（server.port=8080；Dockerfile 1 处 / compose 3 项 / 观测 3 处 / 脚本 3 处 / 文档
-13 处 / OpenAPI 1 处 / 安全审计 3 处均一致）。
+首跑零既有漂移（server.port=8080、vite server.port=5173；Dockerfile 1 处 / compose 3 项 / 观测 3 处 /
+脚本 3 处 / 文档 13 处 / OpenAPI 1 处 / 安全审计 3 处 / 开发端口 3 处 / 应用端口消费者 9 处均一致）。
+同时 `check_actuator_path.py` 与 `check_context_path.py` 的 compose 健康检查正则改为捕获任意端口
+（只取路径组），不再把 8080 写死在守卫里。
 
 ### 契约请求体字段的默认值必须与后端实际兜底行为一致（ADR 0230）
 

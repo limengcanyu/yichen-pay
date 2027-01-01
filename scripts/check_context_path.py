@@ -48,7 +48,7 @@ MIN_CALLS = 4
 
 YML_CONTEXT = re.compile(r"^(\s*)context-path:\s*(\S+)\s*$", re.MULTILINE)
 YML_BASE_PATH = re.compile(r"^(\s*)base-path:\s*(\S+)\s*$", re.MULTILINE)
-COMPOSE_PATH = re.compile(r"localhost:8080(/[^\s\"]+)")
+COMPOSE_PATH = re.compile(r"localhost:(\d+)(/[^\s\"]+)")
 PROMETHEUS_PATH = re.compile(r"metrics_path:\s*(\S+)")
 SMOKE_PATH = re.compile(r"\$BASE_URL(/[^\s\"']+)")
 E2E_PATH = re.compile(r"request\s+GET\s+(/\S+)")
@@ -188,7 +188,7 @@ def main() -> int:
                 "挂前缀或改 base-path 时这四处必须一起改")
 
     compose_hit = COMPOSE_PATH.search(strip_hash_comments(COMPOSE.read_text(encoding="utf-8")))
-    check("docker-compose.yml", compose_hit.group(1) if compose_hit else None, expected_health, "健康检查")
+    check("docker-compose.yml", compose_hit.group(2) if compose_hit else None, expected_health, "健康检查")
 
     prom_hit = PROMETHEUS_PATH.search(PROMETHEUS.read_text(encoding="utf-8"))
     check("deploy/observability/prometheus.yml", prom_hit.group(1) if prom_hit else None, expected_metrics, "抓取")

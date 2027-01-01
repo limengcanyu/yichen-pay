@@ -7,6 +7,21 @@
 
 ### 新增
 
+- M186 应用端口剩余手抄面必须单一来源（ADR 0234）：ADR 0231 明确把控制台开发端口 5173 留在判据外；
+  继续盘点发现 `yichen-pay-console/vite.config.ts` 的 `server.port: 5173` 与代理 `/api` 的
+  `target: 'http://localhost:8080'`、`scripts/load-test.js` 默认 `BASE_URL`、`README.md` 的
+  `npm run dev` 注释 / k6 Docker `host.docker.internal:8080` /「8080 直接对外暴露」、
+  `docs/quickstart.md` 的开发地址 / 代理端口 / 服务默认监听端口、`docs/security-audit.md` 两处裸
+  8080 文案仍各自手抄；`check_actuator_path.py` 与 `check_context_path.py` 的 `COMPOSE_PATH` 正则
+  写死 `localhost:8080`，改应用端口后两个路径守卫解析不到 compose healthcheck 而假红。不新增脚本，
+  扩展第 74 个脚本 `check_server_port.py` 加 R7——Vite `server.port` 作为开发端口单源（1..65535，
+  取不到 / 重复 / 越界 / 缺文件 exit 2），代理 target 与 load-test 默认地址等于 `server.port`，
+  README / quickstart / security-audit 共 7 个精确锚点分别等于开发端口或应用端口，自证下限开发端口
+  ≥ 3 / 应用端口消费者 ≥ 9；同时两个路径守卫的 `COMPOSE_PATH` 改为捕获任意端口并只取路径组
+  （group 2）。首跑零既有漂移（server.port=8080、vite=5173；开发端口 3 处 / 应用端口消费者 9 处）；
+  29 段反向验证（V1–V12 端口变异 exit 1、V13–V14 / V18 exit 2、V15–V17 exit 1、V19 路径守卫端口
+  参数化、P1 开发端口同步绿、P2 16 工件应用端口同步绿、T1–T2 下限抬高 exit 2）+ 基线 / 复位绿
+  （29/29）。
 - M185 Webhook 签名服务端与 SDK 必须用跨模块测试锁定互通（ADR 0233）：服务端 `WebhookSigner` 与
   SDK `WebhookSignatureVerifier` 各自实现 `HMAC-SHA256(secret, timestamp + "." + body)`；
   `check_sdk_protocol.py` 只守头名、`v1=` 前缀与 HMAC 算法名，不比对签名原文拼接方式；两侧现有

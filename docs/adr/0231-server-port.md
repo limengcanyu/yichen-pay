@@ -118,5 +118,6 @@ SDK 1）/ OpenAPI `servers` `1` 处 / 安全审计 `3` 处全部等于 8080。
   需要同步扩充 `DOC_ANCHORS` 登记表；
 - 不校验端口是否被宿主机占用、不执行 `docker compose config` 或健康检查；改动端口后仍需在真实
   环境跑一遍 `scripts/smoke.sh` 与 `scripts/e2e.sh`；
+- 控制台开发代理端口（5173）与 `load-test.js` 默认地址等剩余手抄面由后续 M186 / ADR 0234 补齐。
 - 仅覆盖 `api` / 应用端口，不覆盖 PostgreSQL 端口（5432）、控制台开发代理端口（5173）或其他
   辅助服务的端口约定。

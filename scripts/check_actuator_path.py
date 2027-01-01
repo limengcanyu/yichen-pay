@@ -56,7 +56,7 @@ YML_BASE_PATH = re.compile(r"^(\s*)base-path:\s*(\S+)\s*$", re.MULTILINE)
 VALUE_DEFAULT = re.compile(
     r'@Value\(\s*"\$\{management\.endpoints\.web\.base-path:([^}]*)\}"\s*\)')
 YML_EXPOSURE = re.compile(r"include:\s*(.+)$", re.MULTILINE)
-COMPOSE_PATH = re.compile(r"localhost:8080(/[^\s\"]+)")
+COMPOSE_PATH = re.compile(r"localhost:(\d+)(/[^\s\"]+)")
 PROMETHEUS_PATH = re.compile(r"metrics_path:\s*(\S+)")
 SMOKE_PATH = re.compile(r"\$BASE_URL(/[^\s\"']+)")
 E2E_PATH = re.compile(r"request\s+GET\s+(/\S+)")
@@ -189,7 +189,7 @@ def main() -> int:
 
     compose_text = strip_shell_comments(COMPOSE.read_text(encoding="utf-8"))
     compose_hit = COMPOSE_PATH.search(compose_text)
-    check("docker-compose.yml", compose_hit.group(1) if compose_hit else None, expected_health, "健康检查")
+    check("docker-compose.yml", compose_hit.group(2) if compose_hit else None, expected_health, "健康检查")
 
     prom_text = PROMETHEUS.read_text(encoding="utf-8")
     prom_hit = PROMETHEUS_PATH.search(prom_text)

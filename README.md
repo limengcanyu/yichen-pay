@@ -834,6 +834,15 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M186 应用端口剩余手抄面必须单一来源
+  - [x] 现状：ADR 0231 把控制台开发端口 5173 留在判据外；`vite.config.ts` 的 `server.port` 与
+    `/api` 代理 target、`load-test.js` 默认 `BASE_URL`、README / quickstart / security-audit 的
+    端口文案仍各自手抄；`check_actuator_path.py` / `check_context_path.py` 的 compose 正则写死 8080
+  - [x] 守卫：扩展第 74 个脚本 `check_server_port.py` 加 R7——Vite `server.port` 单源、代理 target 与
+    load-test 默认地址等于 `server.port`、7 个文档锚点与自证下限；两个路径守卫的 compose 正则改为
+    捕获任意端口且只取路径组
+  - [x] 首跑零既有漂移（server.port=8080、vite=5173；开发端口 3 处 / 应用端口消费者 9 处）；
+    29 段反向验证 + P1 / P2 正对照 + 基线 / 复位（29/29）
 - [x] M185 Webhook 签名服务端与 SDK 必须用跨模块测试锁定互通
   - [x] 现状：服务端 `WebhookSigner` 与 SDK `WebhookSignatureVerifier` 各自实现签名原文，
     `check_sdk_protocol.py` 不比对拼接方式；两侧现有测试各自用自己的 `sign()` 生成再自己 `verify()`，
