@@ -226,6 +226,7 @@
 | M188 | 观测栈运行参数必须单一来源（compose `prometheus` / `grafana` profile、`prometheus.yml` 抓取与评估间隔、Grafana 匿名只读开关与 `Viewer` 角色、管理员默认口令变量与默认值；新增 `check_observability_params.py` 五段 + 自证下限；47 段反向验证 + 三组正对照） | ✅ 已完成（M188 ADR 0236） |
 | M189 | e2e 断言条数必须单一来源（`scripts/e2e.sh` 实际计数 ↔ `README.md` / `docs/operations.md` 两处现行声明；扩展 `check_smoke_wiring.py` 加 R7，首跑抓到两处文档写 30 实际 29 并修正；17 段反向验证 + 基线/复位） | ✅ 已完成（M189 ADR 0237） |
 | M190 | 告警语义测试文件清单必须单一来源（`alerts_test*.yml` 目录 glob ↔ CI `docs` job、`docs/operations.md` 本地命令、`alerts_test.yml` 文件头注释、4 个既有守卫硬编码数组；新增 `check_alert_test_wiring.py` 五段，首跑抓到文件头漏 long_for 注释；24 段反向验证 + 基线/复位） | ✅ 已完成（M190 ADR 0238） |
+| M191 | 告警规则文件清单必须单一来源（`alerts*.yml` 排除 `alerts_test*` 目录 glob ↔ `prometheus.yml` `rule_files`、CI `check rules`、`docs/operations.md` 本地命令、测试文件 `rule_files`；新增 `check_alert_rule_files.py` 六段，首跑零漂移；33 段反向验证 + 基线/复位） | ✅ 已完成（M191 ADR 0239） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1411,6 +1412,20 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M191 告警规则文件清单必须单一来源（ADR 0239）：`deploy/observability/alerts*.yml`
+  （排除 `alerts_test*.yml`）是 Prometheus 实际加载的规则文件，但清单在 `prometheus.yml` 的
+  `rule_files`、CI `docs` job 的 `promtool … check rules`、`docs/operations.md` 本地命令与每个
+  `alerts_test*.yml` 的 `rule_files:` 四处各自手抄；新增第二个规则文件只放进目录时任何现有检查都
+  不失败，Prometheus 正常启动但新规则永远不评估（ADR 0148 只查引用存在，ADR 0238 明确把规则
+  文件清单留在判据外）。修法：规则文件清单单一来源改为目录 glob；新增第 79 个脚本
+  `check_alert_rule_files.py` 六段——R1 glob ≥ 1 且每个可解析、非空、顶层 `groups:` 非空、无
+  顶层 `tests:`；R2 `prometheus.yml` 的 `rule_files` 必须是 `/etc/prometheus/<name>.yml` 集合
+  与清单相等；R3 CI `docs` job 的 `promtool … check rules` 行恰好 1 条、`/rules/<name>` 集合相等；
+  R4 `docs/operations.md` 本地命令行恰好 1 条且参数序列与 CI 逐项相等；R5 每个测试文件的顶层
+  `rule_files` 为裸文件名、集合与清单相等；R6 自证下限（缺文件 / 解析失败 / 结构退化 / 不足
+  下限 exit 2，不一致 exit 1）；同步 CI 接线、运维文档章节与脚本登记簿（78 → 79、`docs` 37 →
+  38）。首跑零既有漂移（1 个规则文件 `alerts.yml`）；33 段反向验证（基线 + V1–V27 红或解析退化
+  exit 2 + P1–P3 正对照绿 + T1 下限抬高 exit 2 + 复位）全通过（33/33）。
 - M190 告警语义测试文件清单必须单一来源（ADR 0238）：`deploy/observability/alerts_test*.yml`
   是 `promtool test rules` 的输入，但 CI `docs` job 命令、`docs/operations.md` 本地复跑命令、
   `alerts_test.yml` 文件头运行示例各自手抄两个文件名，四个静态守卫

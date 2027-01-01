@@ -187,6 +187,9 @@ jobs:
       # 告警测试文件新增后没进 promtool 命令 / 文档本地命令 / 文件头注释就静默不跑（ADR 0238）
       - name: 校验告警语义测试文件清单与 CI、文档、文件头一致
         run: python3 scripts/check_alert_test_wiring.py
+      # 规则文件清单在 prometheus.yml / CI check rules / 文档本地命令 / 测试文件 rule_files 四处手抄（ADR 0239）
+      - name: 校验告警规则文件清单与 prometheus、CI、文档、测试文件一致
+        run: python3 scripts/check_alert_rule_files.py
       # 本脚本 import yaml：docs job 用 setup-python 装 3.12，那个解释器不自带 PyYAML，必须排在「安装依赖」之后
       # （console job 用的是 runner 系统 python，自带 yaml，所以那边几个同依赖脚本一直没踩到）
       - name: 校验 docs/api.md 端点表格与契约双向一致

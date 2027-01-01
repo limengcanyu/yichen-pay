@@ -7,6 +7,13 @@
 
 ### 新增
 
+- M191 告警规则文件清单必须单一来源（ADR 0239）：`deploy/observability/alerts*.yml`（排除
+  `alerts_test*.yml`）是 Prometheus 实际加载的规则文件，但清单被 `prometheus.yml` 的
+  `rule_files`、CI `docs` job 的 `promtool … check rules`、`docs/operations.md` 本地命令与每个
+  `alerts_test*.yml` 的 `rule_files:` 四处各自手抄；新增第二个规则文件只放进目录时任何现有检查
+  都不失败。修法：新增第 79 个脚本 `check_alert_rule_files.py` 六段（R1 单源发现 / R2 Prometheus
+  加载清单 / R3 CI 命令 / R4 运维文档本地命令 / R5 测试文件 `rule_files` / R6 自证下限），CI
+  `docs` job 接线；首跑零既有漂移，33 段反向验证全通过
 - M190 告警语义测试文件清单必须单一来源（ADR 0238）：`deploy/observability/alerts_test*.yml`
   是 `promtool test rules` 的输入，但 CI `docs` job 命令、`docs/operations.md` 本地复跑命令、
   `alerts_test.yml` 文件头运行示例各自手抄两个文件名，4 个静态守卫

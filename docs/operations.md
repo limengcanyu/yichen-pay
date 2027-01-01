@@ -1096,6 +1096,33 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 告警规则文件清单必须单一来源（ADR 0239）
+
+第 79 个脚本 `check_alert_rule_files.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_alert_rule_files.py
+```
+
+`deploy/observability/alerts*.yml`（排除 `alerts_test*.yml`）是 Prometheus 告警 / 记录规则文件
+清单。新增第二个规则文件只把文件放进目录时，`prometheus.yml` 的 `rule_files`（生产加载清单）、
+CI 的 `promtool check rules`、`docs/operations.md` 本地命令与每个 `alerts_test*.yml` 的
+`rule_files:` 四处任何一处漏改都不会让现有检查失败——Prometheus 正常启动但新规则永远不评估。
+脚本把目录 glob 作为唯一清单，逐处核对：
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 单源发现 | `deploy/observability/alerts*.yml`（排除 `alerts_test*.yml`） | 至少 1 个，可解析、非空、顶层 `groups:` 非空、无顶层 `tests:` |
+| R2 Prometheus 加载清单 | `prometheus.yml` 的 `rule_files` | `/etc/prometheus/<name>.yml` 形式，集合与清单相等，无重复 |
+| R3 CI 语法校验命令 | `.github/workflows/ci.yml` 的 `docs` job | `promtool … check rules` 恰好 1 条，`/rules/<name>` 参数无重复、不漏、不多 |
+| R4 运维文档本地命令 | `docs/operations.md` 的 `--entrypoint promtool … check rules` 行 | 恰好 1 条，文件参数顺序与 CI 命令逐项相等 |
+| R5 语义测试引用规则 | 每个 `alerts_test*.yml` 的顶层 `rule_files` 列表 | 裸文件名，集合与规则清单相等，无重复、不漏、不多 |
+| R6 自证下限（ADR 0165） | 各工件 | 规则文件 ≥ 1、测试文件 ≥ 2、三处命令各 1 条且至少 1 个文件参数 |
+
+缺失文件 / YAML 解析失败 / 规则文件不足或缺少 `groups` / 结构退化退出码 2；命令缺失或重复、
+参数漏 / 多 / 重复、文档与 CI 顺序不一致、测试文件漏引规则退出码 1。首跑零既有漂移（1 个规则文件
+`alerts.yml`：`prometheus.yml`、CI、`docs/operations.md` 与 2 个测试文件的 `rule_files` 一致）。
+
 ### 告警语义测试文件清单必须单一来源（ADR 0238）
 
 第 78 个脚本 `check_alert_test_wiring.py`，CI 的 docs job 里运行：
@@ -1919,7 +1946,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 78 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 79 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2430,8 +2457,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：78 个脚本，`docs` job 37 个 + `console` job 41 个；引入 ADR 点名 78/78；序号 26–78 连续、
-最大 78 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：79 个脚本，`docs` job 38 个 + `console` job 41 个；引入 ADR 点名 79/79；序号 26–79 连续、
+最大 79 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

@@ -834,6 +834,14 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M191 告警规则文件清单必须单一来源（ADR 0239）
+  - [x] 现状：规则文件清单被 `prometheus.yml` 的 `rule_files`、CI `check rules`、
+    `docs/operations.md` 本地命令与每个 `alerts_test*.yml` 的 `rule_files` 四处各自手抄；新增
+    第二个规则文件只放进目录时任何现有检查都不失败，Prometheus 正常启动但新规则永远不评估
+  - [x] 守卫：新增第 79 个脚本 `check_alert_rule_files.py` 六段，以 `alerts*.yml`（排除
+    `alerts_test*`）目录 glob 为唯一清单，核对 prometheus、CI、文档与测试文件的规则文件引用
+  - [x] 33 段反向验证（基线 + V1–V27 红或解析退化 + P1–P3 正对照绿 + T1 下限抬高红 + 复位）
+    全通过（33/33）
 - [x] M190 告警语义测试文件清单必须单一来源（ADR 0238）
   - [x] 现状：`alerts_test*.yml` 的清单被 CI `docs` job、`docs/operations.md`、`alerts_test.yml`
     文件头与 4 个静态守卫各自手抄；新增第三个测试文件只放进目录时不会被执行也不会被扫到，
