@@ -7,7 +7,7 @@
 #
 # 运行（镜像与本地 compose、CI 同版本）：
 #   docker run --rm -v "$PWD/deploy/observability:/rules:ro" \
-#     --entrypoint promtool prom/prometheus:v3.17.0 test rules /rules/alerts_test.yml
+#     --entrypoint promtool prom/prometheus:v3.17.0 test rules /rules/alerts_test.yml /rules/alerts_test_long_for.yml
 #
 # 代价：exp_annotations 与文案逐字相等，改 summary/description 必须同步改这里（有意为之，见 ADR 0139）。
 rule_files:

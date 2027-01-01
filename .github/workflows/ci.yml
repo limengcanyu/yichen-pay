@@ -133,6 +133,9 @@ jobs:
       # 告警语义测试 input_series 里的指标名 promtool 不校验：期望不触发的用例写错名等于喂空集、测试假绿（ADR 0224）
       - name: 校验告警测试 input_series 指标名可溯源到注册指标
         run: python3 scripts/check_alert_test_series.py
+      # 告警测试文件新增后没进 promtool 命令 / 文档本地命令 / 文件头注释就静默不跑（ADR 0238）
+      - name: 校验告警语义测试文件清单与 CI、文档、文件头一致
+        run: python3 scripts/check_alert_test_wiring.py
       # API 文档其余限额 / 配置默认值与 yml 嵌套默认值、Java 常量、控制器注解是两份独立事实（ADR 0225）
       - name: 校验 API 文档其余限额与默认值和配置、代码常量一致
         run: python3 scripts/check_api_doc_remaining_limits.py

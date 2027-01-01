@@ -26,7 +26,7 @@
      `application.yml` 里有定义，且 `@Scheduled` 注解引用的键（ADR 0163 的 `scheduled_keys()`）
      全部在表里——「全部列在这里」是双向的；
   R6 「`alerts_test.yml`（N 条短 for 规则）」：N == 该文件里出现过的不同 `alertname` 数；且
-     `alerts_test.yml` 与 `alerts_test_long_for.yml` 的 alertname 并集 == `alerts.yml` 的告警条数；
+     全部 `alerts_test*.yml` 的 alertname 并集 == `alerts.yml` 的告警条数；
   R7 `alerts_test.yml` 文件头「覆盖 N 条告警」「每条至少 M 个断言」：N == 该文件覆盖的不同
      alertname 数；每条告警的断言数 ≥ M，且每条同时有「不触发」（`exp_alerts: []`）与「触发」
      （非空 `exp_alerts`）两类断言；
@@ -53,7 +53,8 @@ import check_timing_config as timing  # noqa: E402  注解键与 yml 叶子解�
 OPS_DOC = ROOT / "docs/operations.md"
 ALERTS = ROOT / "deploy/observability/alerts.yml"
 ALERTS_TEST = ROOT / "deploy/observability/alerts_test.yml"
-ALERTS_TEST_LONG = ROOT / "deploy/observability/alerts_test_long_for.yml"
+# 单一来源：新增 alerts_test*.yml 自动纳入并集覆盖（ADR 0238）
+ALERT_TEST_FILES = sorted((ROOT / "deploy/observability").glob("alerts_test*.yml"))
 APP_JAVA = ROOT / "yichen-pay-app/src/main/java"
 
 MIN_SCHEDULED = 12
@@ -226,9 +227,10 @@ def main() -> int:
 
     alerts = defined_alerts()
     short = alert_assertions(ALERTS_TEST)
-    long = alert_assertions(ALERTS_TEST_LONG)
     short_names = set(short)
-    union = short_names | set(long)
+    union: set[str] = set()
+    for path in ALERT_TEST_FILES:
+        union |= set(alert_assertions(path))
 
     floors = [
         (annotations, MIN_SCHEDULED, "`@Scheduled` 方法"),
@@ -332,7 +334,7 @@ def main() -> int:
             )
         if union != set(alerts) or len(alerts) != len(set(alerts)):
             problems.append(
-                "R6 两个测试文件的 alertname 并集 != alerts.yml 的告警集："
+                "R6 全部 `alerts_test*.yml` 的 alertname 并集 != alerts.yml 的告警集："
                 f"缺口 {sorted(set(alerts) - union)}，多出 {sorted(union - set(alerts))}"
             )
 
@@ -372,7 +374,7 @@ def main() -> int:
         f"（跑 {states.get('跑', 0)} · 不装配 {states.get('不装配', 0)} · 早退 {states.get('早退', 0)}）；"
         f"cron 注解 {cron} 个 + fixedDelay {fixed} 个；定时配置键 {len(table_keys)} 个；"
         f"`alerts_test.yml` 覆盖 {len(short_names)} 条（每条 ≥ {m_assert.group(1) if m_assert else '?'} 个断言，"
-        f"不触发与触发齐全），alerts.yml 共 {len(alerts)} 条、两测试文件并集覆盖"
+        f"不触发与触发齐全），alerts.yml 共 {len(alerts)} 条、全部测试文件并集覆盖"
     )
     return 0
 

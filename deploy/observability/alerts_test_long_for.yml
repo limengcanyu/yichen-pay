@@ -2,7 +2,7 @@
 #
 # promtool 的 test case 级 `interval` 不改变采样间隔（实测：写 `interval: 1h` 后样本仍按文件级
 # evaluation_interval 采样，2h 时已经过期），所以只能把这类规则挪到文件级 evaluation_interval 为
-# 1h 的另一个文件里。CI 两个文件都跑。
+# 1h 的另一个文件里。CI 会跑全部 `alerts_test*.yml`。
 rule_files:
   - alerts.yml
 

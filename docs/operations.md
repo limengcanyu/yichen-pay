@@ -855,7 +855,7 @@ python3 scripts/check_ops_doc_counts.py
 | R3 | 默认在跑 / 总数 / 被 `@ConditionalOnProperty` 关掉 / 首句 `return` 早退 四个数 | 代码形态 + yml 默认值推导的三态（复用 ADR 0210 的 `expected_state`） |
 | R4 | cron 型注解个数与 `fixedDelayString` 任务个数 | `@Scheduled` 注解块的属性形态，两者之和等于方法数 |
 | R5 | 定时配置键清单的条目数（「全部列在这里」句） | 紧随其后的清单表行数；行键不重复、都在 `application.yml` 有定义、`@Scheduled` 引用的键全在表里 |
-| R6 | `alerts_test.yml` 后的「短 for 规则」条数 | 该文件里出现过的不同 `alertname` 数；两个测试文件的 alertname 并集 == `alerts.yml` 的告警条数 |
+| R6 | `alerts_test.yml` 后的「短 for 规则」条数 | 该文件里出现过的不同 `alertname` 数；全部 `alerts_test*.yml` 的 alertname 并集 == `alerts.yml` 的告警条数 |
 | R7 | 文件头的覆盖告警数与「每条至少几个断言」 | 文件里断言的告警数；每条告警断言数不少于头部承诺，且「不触发」（`exp_alerts: []`）与「触发」两类断言齐全 |
 
 最后一段是自证下限（ADR 0165）：`@Scheduled` 方法 ≥ 12、告警 ≥ 10、短 for 规则 ≥ 10、
@@ -1059,7 +1059,7 @@ ADR 0141 只扫 `alerts.yml` 与面板 expr，ADR 0154 / 0213 只看带 label �
 
 | 判定 | 单一来源 | 必须一致的对象 |
 |---|---|---|
-| R1 指标名可溯源 | `check_metric_names.py` 的注册点扫描与后缀归一化（ADR 0141） | 两个测试文件每条 `- series:` 的指标名；`up` 走内置白名单 |
+| R1 指标名可溯源 | `check_metric_names.py` 的注册点扫描与后缀归一化（ADR 0141） | 全部 `alerts_test*.yml` 每条 `- series:` 的指标名；`up` 走内置白名单 |
 | R2 外部指标判红 | `yichen_*` 前缀 | 非 `yichen_*` 且不在白名单的序列名直接报错 |
 | R3 自证下限（ADR 0165） | 测试文件 / 注册指标 | 文件 ≥ 2 且均含 `input_series:` 块、序列行 ≥ 20、唯一指标名 ≥ 15、注册指标 ≥ 50 |
 
@@ -1095,6 +1095,34 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 命中 1 次）、数字断言 ≥ 11；yml 键 / Java 常量 / 控制器方法解析不到或命中多处退出码 2，数字不一致、
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
+
+### 告警语义测试文件清单必须单一来源（ADR 0238）
+
+第 78 个脚本 `check_alert_test_wiring.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_alert_test_wiring.py
+```
+
+`deploy/observability/alerts_test*.yml` 是 `promtool test rules` 的输入清单。新增测试文件只放进
+目录时，CI 的 `promtool test rules`、`docs/operations.md` 本地复跑命令、`alerts_test.yml` 文件头
+运行示例三处都不会带上它；现有四个静态守卫也曾各自硬编码两个文件名，新文件里的告警名 /
+`input_series` / label 取值不会被扫到。脚本把目录 glob 作为唯一清单，反向核对三处命令：
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 单源发现 | `deploy/observability/alerts_test*.yml` 按文件名排序 | 至少 2 个文件，非空且含顶层 `rule_files:` 与 `tests:` |
+| R2 CI 命令 | `.github/workflows/ci.yml` 的 `docs` job | `promtool … test rules` 恰好 1 条，`/rules/<name>` 参数无重复、不漏、不多 |
+| R3 运维文档本地命令 | `docs/operations.md` 的 `--entrypoint promtool … test rules` 行 | 恰好 1 条，文件参数顺序与 CI 命令行逐项相等 |
+| R4 文件头注释 | `alerts_test.yml` 的 `# … --entrypoint promtool … test rules` 行 | 恰好 1 条，文件参数顺序与 CI 命令行逐项相等 |
+| R5 自证下限（ADR 0165） | 各工件 | 测试文件 ≥ 2、三处命令各 1 条、每条至少 2 个文件参数 |
+
+缺失文件 / 测试文件不足 2 个 / 文件缺少 `rule_files:` 或 `tests:` / CI YAML 解析失败退出码 2；
+命令缺失或重复、参数漏 / 多 / 重复、三处顺序不一致退出码 1。首跑抓到 1 处既有漂移：
+`alerts_test.yml` 文件头注释的本地命令只列了短 for 文件、漏掉 `alerts_test_long_for.yml`
+（照文件头复跑会跳过 26 小时长 for 规则），已同步补全；四个既有守卫（`check_alert_coverage.py`、
+`check_alert_test_series.py`、`check_metric_label_values.py`、`check_ops_doc_counts.py`）也改为从
+目录 glob 取测试文件清单，不再硬编码文件名。
 
 ### 观测栈运行参数必须单一来源（ADR 0236）
 
@@ -1891,7 +1919,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 77 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 78 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2402,8 +2430,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：77 个脚本，`docs` job 36 个 + `console` job 41 个；引入 ADR 点名 77/77；序号 26–77 连续、
-最大 77 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：78 个脚本，`docs` job 37 个 + `console` job 41 个；引入 ADR 点名 78/78；序号 26–78 连续、
+最大 78 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

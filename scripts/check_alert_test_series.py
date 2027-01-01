@@ -12,7 +12,7 @@ ADR 0141 的 `check_metric_names.py` 只扫 `alerts.yml` 与 Grafana 面板 expr
 
 判定：
 
-  R1 指标名可溯源：两个告警测试文件里每条 `- series: <name>...` 的 `<name>`（去掉 `{...}` 标签部分），
+  R1 指标名可溯源：全部 `alerts_test*.yml` 里每条 `- series: <name>...` 的 `<name>`（去掉 `{...}` 标签部分），
      `up` 是 Prometheus 内置指标走白名单，其余必须能以 `yichen_*` 前缀归一化（剥离 `_total` 等类型
      后缀，与 ADR 0141 同口径）到源码里的一个 `Counter/Gauge/Timer/DistributionSummary.builder` 注册点；
   R2 非 `yichen_*` 且非白名单的外部指标直接判红（防止测试喂了与代码无关的序列）；
@@ -34,7 +34,8 @@ sys.path.insert(0, str(SCRIPTS))
 import check_metric_names as metric_names  # noqa: E402  ADR 0141 的注册点与归一化单一来源
 
 OBS_DIR = ROOT / "deploy/observability"
-TEST_FILES = [OBS_DIR / "alerts_test.yml", OBS_DIR / "alerts_test_long_for.yml"]
+# 单一来源：新增 alerts_test*.yml 自动纳入指标名溯源（ADR 0238）
+TEST_FILES = sorted(OBS_DIR.glob("alerts_test*.yml"))
 
 BUILTIN_SERIES = {"up"}
 MIN_FILES = 2

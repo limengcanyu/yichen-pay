@@ -7,6 +7,16 @@
 
 ### 新增
 
+- M190 告警语义测试文件清单必须单一来源（ADR 0238）：`deploy/observability/alerts_test*.yml`
+  是 `promtool test rules` 的输入，但 CI `docs` job 命令、`docs/operations.md` 本地复跑命令、
+  `alerts_test.yml` 文件头运行示例各自手抄两个文件名，4 个静态守卫
+  （`check_alert_coverage.py` / `check_alert_test_series.py` / `check_metric_label_values.py` /
+  `check_ops_doc_counts.py`）各自硬编码文件数组；新增第三个测试文件只放进目录时任何现有检查都
+  不会失败。修法：4 个既有守卫改为 `alerts_test*.yml` 目录 glob；新增第 78 个脚本
+  `check_alert_test_wiring.py` 五段（R1 单源发现 / R2 CI 命令 / R3 运维文档本地命令 / R4 文件头
+  注释 / R5 自证下限），CI `docs` job 接线；首跑抓到 `alerts_test.yml` 文件头注释漏掉
+  `/rules/alerts_test_long_for.yml` 并修正，`alerts_test_long_for.yml` 注释不再写死「两个文件」；
+  24 段反向验证全通过
 - M189 e2e 断言条数必须单一来源（ADR 0237）：`check_smoke_wiring.py`（ADR 0194）只把
   `scripts/e2e.sh` 断言数当作下限（`MIN_E2E_ASSERTS = 20`），`README.md`「脚本依赖 `curl` 与
   `jq`，共 N 项检查」与 `docs/operations.md`「跑一遍 `scripts/e2e.sh`（N 项断言）」各自手抄，

@@ -23,7 +23,7 @@ ADR 0154 守住了 label **名**（`{state="DEAD"}` 里 `state` 没注册直接�
 | (yichen_scheduled_failures, task) | `jobMetrics.failed("…")` 的实参 |
 | 任意指标的 job | `deploy/observability/prometheus.yml` 的 `job_name` |
 
-扫四处观测配置：`alerts.yml`、`alerts_test.yml`、`alerts_test_long_for.yml`、Grafana 面板 expr；
+扫三处观测配置：`alerts.yml`、`alerts_test*.yml`、Grafana 面板 expr；
 再扫 `docs/operations.md` 指标字典里的 `metric{label="v"}` 与 `label="v1|v2"` 穷举写法（`|` 拆成多个值）。
 标为「穷举」的四组域（支付/退款 `result`、Outbox/Ticket `status`）是双向的：代码域里的每个值都必须
 在指标字典里出现至少一次；其余域只查文档说出来的值不越界。
@@ -54,7 +54,8 @@ MODULE_SOURCES = sorted(ROOT.glob("yichen-pay-*/src/main"))
 OBS_DIR = ROOT / "deploy/observability"
 PROMETHEUS = OBS_DIR / "prometheus.yml"
 ALERTS = OBS_DIR / "alerts.yml"
-ALERT_TESTS = [OBS_DIR / "alerts_test.yml", OBS_DIR / "alerts_test_long_for.yml"]
+# 单一来源：新增 alerts_test*.yml 自动纳入 label 取值溯源（ADR 0238）
+ALERT_TESTS = sorted(OBS_DIR.glob("alerts_test*.yml"))
 DASHBOARD = OBS_DIR / "grafana/dashboards/yichen-pay-overview.json"
 OPS_DOC = ROOT / "docs/operations.md"
 PAY_METRICS = ROOT / "yichen-pay-app/src/main/java/io/github/rock/yichen/pay/app/metrics/PayMetrics.java"

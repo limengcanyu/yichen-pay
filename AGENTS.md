@@ -225,6 +225,7 @@
 | M187 | 本地辅助服务端口必须单一来源（compose postgres/prometheus/grafana 的 `127.0.0.1:宿主:容器` 1:1 映射与绑定范围、`application.yml` 默认连接串、compose/smoke `DB_URL`、Grafana 数据源、运维文档四锚点；新增 `check_local_service_ports.py` 五段 + 自证下限；34 段反向验证 + 三组同步正对照） | ✅ 已完成（M187 ADR 0235） |
 | M188 | 观测栈运行参数必须单一来源（compose `prometheus` / `grafana` profile、`prometheus.yml` 抓取与评估间隔、Grafana 匿名只读开关与 `Viewer` 角色、管理员默认口令变量与默认值；新增 `check_observability_params.py` 五段 + 自证下限；47 段反向验证 + 三组正对照） | ✅ 已完成（M188 ADR 0236） |
 | M189 | e2e 断言条数必须单一来源（`scripts/e2e.sh` 实际计数 ↔ `README.md` / `docs/operations.md` 两处现行声明；扩展 `check_smoke_wiring.py` 加 R7，首跑抓到两处文档写 30 实际 29 并修正；17 段反向验证 + 基线/复位） | ✅ 已完成（M189 ADR 0237） |
+| M190 | 告警语义测试文件清单必须单一来源（`alerts_test*.yml` 目录 glob ↔ CI `docs` job、`docs/operations.md` 本地命令、`alerts_test.yml` 文件头注释、4 个既有守卫硬编码数组；新增 `check_alert_test_wiring.py` 五段，首跑抓到文件头漏 long_for 注释；24 段反向验证 + 基线/复位） | ✅ 已完成（M190 ADR 0238） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1410,6 +1411,21 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M190 告警语义测试文件清单必须单一来源（ADR 0238）：`deploy/observability/alerts_test*.yml`
+  是 `promtool test rules` 的输入，但 CI `docs` job 命令、`docs/operations.md` 本地复跑命令、
+  `alerts_test.yml` 文件头运行示例各自手抄两个文件名，四个静态守卫
+  （`check_alert_coverage.py` / `check_alert_test_series.py` / `check_metric_label_values.py` /
+  `check_ops_doc_counts.py`）各自硬编码文件数组；新增第三个测试文件只放进目录时任何现有检查都
+  不失败，它一个断言也不会被执行。首跑抓到既有漂移：`alerts_test.yml` 文件头本地命令只列了
+  `/rules/alerts_test.yml`，漏掉 `/rules/alerts_test_long_for.yml`。修法：文件清单单一来源改为
+  `deploy/observability/alerts_test*.yml` 目录 glob，四个既有守卫全部改为 glob 取清单；新增
+  第 78 个脚本 `check_alert_test_wiring.py` 五段——R1 glob ≥ 2 且每个非空并含顶层
+  `rule_files:` / `tests:`；R2 CI `docs` job 的 `promtool … test rules` 行恰好 1 条、参数无重复
+  无漏无多（集合相等）；R3 `docs/operations.md` 本地命令行恰好 1 条且参数序列与 CI 逐项相等；
+  R4 `alerts_test.yml` 文件头注释命令行恰好 1 条且参数序列与 CI 逐项相等；R5 自证下限（缺文件 /
+  结构退化 / 不足下限 exit 2，不一致 exit 1）；同步补全长 for 注释、`alerts_test_long_for.yml`
+  注释改为不写死文件数、CI 接线、运维文档与脚本登记簿（77 → 78）。24 段反向验证（基线 + V1–V19
+  红 / 缺文件或结构退化 exit 2 + P1–P2 正对照绿 + T1 下限抬高 exit 2 + 复位）全通过（24/24）。
 - M189 e2e 断言条数必须单一来源（ADR 0237）：`check_smoke_wiring.py`（ADR 0194）只把
   `scripts/e2e.sh` 断言数当下限（`MIN_E2E_ASSERTS = 20`），`README.md`「脚本依赖 `curl` 与
   `jq`，共 N 项检查」与 `docs/operations.md`「跑一遍 `scripts/e2e.sh`（N 项断言）」各自手抄；

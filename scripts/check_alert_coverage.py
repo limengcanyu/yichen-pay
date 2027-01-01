@@ -4,8 +4,7 @@
 只做**名字级覆盖**校验，不校验语义（语义归 `promtool test rules`）。四份文件由人工同步，
 任何一处漏改都只能靠人眼发现，因此把「名字对齐」变成构建期硬约束：
 
-1. `alerts.yml` 的每条 `alert` 必须在 `alerts_test.yml` / `alerts_test_long_for.yml` 里有
-   `alertname` 断言；
+1. `alerts.yml` 的每条 `alert` 必须在 `alerts_test*.yml` 里有 `alertname` 断言；
 2. 每条 `alert` 必须在 `docs/operations.md` 的告警处置表里有一行；
 3. 每条 `record` 必须在 `docs/operations.md` 的记录规则表里有一行；
 4. Grafana 面板引用的 `yichen:` 序列必须都是 `alerts.yml` 里的记录规则；
@@ -24,11 +23,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ALERTS = ROOT / "deploy/observability/alerts.yml"
-TEST_FILES = [
-    ROOT / "deploy/observability/alerts_test.yml",
-    ROOT / "deploy/observability/alerts_test_long_for.yml",
-]
+OBS_DIR = ROOT / "deploy/observability"
+ALERTS = OBS_DIR / "alerts.yml"
+# 单一来源：新增 alerts_test*.yml 自动纳入名字级覆盖校验（ADR 0238）
+TEST_FILES = sorted(OBS_DIR.glob("alerts_test*.yml"))
 OPERATIONS = ROOT / "docs/operations.md"
 DASHBOARD = ROOT / "deploy/observability/grafana/dashboards/yichen-pay-overview.json"
 
