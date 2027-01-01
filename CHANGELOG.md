@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M203 控制台视图 record 与契约 schema 全量配对（ADR 0251）：ADR 0185 只登记退款一组，
+  `ConsoleViews.java` 117 个 record 里 116 个没有守卫；`OpenApiContractTest` 只反射路径与方法，
+  前端类型守卫只看 TS ↔ 契约，后端 record 改名 / 改类型时全绿而契约与响应脱节。首跑挖出 26 处
+  真实缺口：契约 `Subscription` 漏后端实际返回的 5 个字段（periodUnit / periodLength /
+  periodAnchorDay / pendingPlanCode / pendingAmountMinor，账期快照与待生效变更），前端
+  `Subscription` 同补；5 个月报 schema（CoverageRow / CoverageView / DriftTotals / DriftField /
+  DriftScanView）缺 `required` 致 21 个基本类型字段被写成可选，DriftView 一并补 required。
+  修法：扩展既有 `check_console_view_shapes.py`（不新增脚本、总数仍 80，仍在 console job）——
+  117 个 record 全部配对（同名自动 + 24 组 `ALIASES`），R2 字段名双向（契约可选字段允许列表
+  投影缺席）、R3 标量类型族映射（含 LocalDate、整数族）、R4 基本类型必须在 required、R5 自证
+  下限（record ≥ 110 / 字段 ≥ 650 / 标量 ≥ 500，退化 exit 2）。修完基线零漂移（117 组 /
+  723 字段 / 662 标量）；反向验证基线 + 复位 + 17 组变异 / 正对照全通过。
 - M202 现行文档点名的验证测试类必须真实存在（ADR 0250）：`docs/security-audit.md`、`docs/operations.md`、
   `docs/api.md`、`docs/code-style.md` 与 `CONTRIBUTING.md` 用反引号点名测试类作为「已验证」证据
   （12 篇现行文档 16 处 / 11 个唯一测试类）；测试改名 / 拆分 / 删除后文档仍指着不存在的类，构建

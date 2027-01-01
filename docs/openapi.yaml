@@ -6272,6 +6272,29 @@ components:
           format: date-time
           nullable: true
           description: 暂停起点；为空表示未暂停（ADR 0057）
+        periodUnit:
+          type: string
+          x-enum-source: enum:PeriodUnit
+          enum: [DAY, MONTH]
+          nullable: true
+          description: 账期单位快照，存量为空（ADR 0049）
+        periodLength:
+          type: integer
+          nullable: true
+          description: 周期数量快照，存量为空
+        periodAnchorDay:
+          type: integer
+          nullable: true
+          description: 自然月锚定日，非自然月为空
+        pendingPlanCode:
+          type: string
+          nullable: true
+          description: 待生效套餐编码，为空表示没有待生效变更（ADR 0051）
+        pendingAmountMinor:
+          type: integer
+          format: int64
+          nullable: true
+          description: 待生效每期金额，分
         createdAt:
           type: string
           format: date-time
@@ -7192,6 +7215,7 @@ components:
     SettlementMonthStatementDriftTotals:
       type: object
       description: 漂移自检的一侧数字（快照侧或当期侧），字段与单据同名（ADR 0105）。
+      required: [settledCount, settledMinor, reversedCount, reversedMinor, netMinor, eventCount]
       properties:
         settledCount: {type: integer}
         settledMinor: {type: integer, format: int64}
@@ -7202,6 +7226,7 @@ components:
     SettlementMonthStatementDriftScanView:
       type: object
       description: 整月漂移体检结果；`rows` 只含不一致的，元素复用单份自检的结构（ADR 0107）。
+      required: [month, currency, scanned, matched, drifted, gone, truncated, rows]
       properties:
         month:
           type: string
@@ -7230,6 +7255,7 @@ components:
     SettlementMonthStatementDriftField:
       type: object
       description: 一项不一致：字段名、快照值与当期值。
+      required: [field, stored, current]
       properties:
         field:
           type: string
@@ -7240,6 +7266,7 @@ components:
     SettlementMonthStatementDriftView:
       type: object
       description: 单据与当期口径的漂移；GONE 时 current 为 null。
+      required: [statementId, merchantId, month, currency, status, stored, current, fields]
       properties:
         statementId: {type: string}
         merchantId: {type: string}
@@ -7328,6 +7355,7 @@ components:
     SettlementMonthStatementCoverageRow:
       type: object
       description: 覆盖表的一行：一个商户在这个月该不该有单、实际几份（商户名不进视图，归属只认 merchantId）。
+      required: [merchantId, expected, statementCount, latestStatementId, latestNetMinor, latestGeneratedAt, status]
       properties:
         merchantId: {type: string, example: MRC-1A2B3C4D}
         expected: {type: boolean, description: 该月该币种是否有净额大于 0 的批次}
@@ -7341,6 +7369,7 @@ components:
     SettlementMonthStatementCoverageView:
       type: object
       description: 出单覆盖概览：五个计数 + 行（异常优先），truncated 表示还有没列出来的商户。
+      required: [month, currency, expected, covered, missing, multiVersion, extra, truncated, rows]
       properties:
         month: {type: string, example: '2026-12'}
         currency: {type: string, example: CNY}

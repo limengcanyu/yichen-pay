@@ -834,6 +834,13 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M203 控制台视图 record 与契约 schema 全量配对（ADR 0251）
+  - [x] 现状：`check_console_view_shapes.py` 只登记退款一组，`ConsoleViews.java` 117 个 record 里
+    116 个没人看；`OpenApiContractTest` 只看路径与方法、前端守卫只看 TS ↔ 契约，后端改名全绿
+  - [x] 修法：117 个 record 全量配对（同名自动 + 24 组 `ALIASES`），字段名双向 / 标量类型族 /
+    基本类型 required / 自证下限；首跑挖出 `Subscription` 漏 5 个后端字段与 6 个月报 schema 漏
+    `required`（21 个基本类型字段被写成可选），契约与前端 `types.ts` 已同步补齐；基线零漂移，
+    反向验证基线 + 复位 + 17 组全通过
 - [x] M202 现行文档点名的验证测试类必须真实存在（ADR 0250）
   - [x] 现状：`docs/security-audit.md` / `docs/operations.md` / `docs/api.md` / `docs/code-style.md` /
     `CONTRIBUTING.md` 用反引号点名测试类作为「已验证」证据（12 篇现行文档 16 处 / 11 个唯一）；

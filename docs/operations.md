@@ -1459,6 +1459,34 @@ python3 scripts/check_config_defaults.py
 Actuator 密钥行为也不做布尔映射。首跑零既有漂移（11 处）；23 段反向验证（基线 + V1–V20 变异 +
 P1–P2 等价正对照 + 复位）全通过。
 
+### 控制台视图 record 与契约 schema 全量配对（ADR 0251）
+
+第 30 个脚本 `check_console_view_shapes.py`（扩展口径，脚本总数不变），CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_console_view_shapes.py
+```
+
+`ConsoleViews.java` 里 117 个 record 都是控制台响应的真实来源，但 ADR 0185 时期只比了
+`RefundRow → Refund` 一组；其余 116 个改名 / 改类型时 `OpenApiContractTest`（只反射路径与方法）
+和前端类型守卫（只看 TS ↔ 契约）都不看后端 record，构建全绿而契约与响应脱节。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 登记完备 | 117 个 record 全部配对：同名自动配，名字不同走 `ALIASES`（24 组）；新增未配对 record 立刻红 | 后端新增一个响应视图，契约里没这份结构却没人发现 |
+| R2 字段名双向 | record 不得多出 schema 没有的字段；schema 的 required 字段不得缺席；契约可选字段允许列表投影缺席 | 后端改名 / 契约漏抄，调用方按契约拿不到值 |
+| R3 标量类型映射 | string / date-time / date / integer（int32、int64、无 format）/ boolean / 字符串枚举 `$ref` 逐字段对 Java 类型族 | record 类型与契约不一致，反序列化静默变 0 / 空 |
+| R4 基本类型必填 | `long` / `int` / `boolean` 字段必须在 required；`Long` / `Integer` / `Boolean` 可空可不进 | 契约把必返字段写成可选、或漏写 required |
+| R5 自证下限（ADR 0165） | record ≥ 110（117）、字段 ≥ 650（723）、标量字段 ≥ 500（662），低于下限 exit 2 | 解析器没咬住时「0 个视图全合规」 |
+
+首跑挖出 26 处契约缺口并已收口：`Subscription` 漏 5 个后端真实返回字段（periodUnit /
+periodLength / periodAnchorDay / pendingPlanCode / pendingAmountMinor，前端 `Subscription`
+同步补齐）；5 个月报 schema 漏 `required` 导致 21 个基本类型字段被写成可选（DriftView 一并补
+required）。修完基线零漂移，输出「117 组 / 723 个字段（662 个标量逐字段比类型）」；基线 + 复位 +
+17 组变异 / 正对照反向验证全部符合预期（缺字段 / 缺 required / 类型错配 / 未配对 record /
+别名断链 / 契约属性清空 / 下限退化 / 可选字段缺席放行）。复合形状只判存在不比类型，别名逐条
+写理由，不按字段集自动猜配对。
+
 ### 现行文档点名的验证测试类必须真实存在（ADR 0250）
 
 第 80 个脚本 `check_doc_test_refs.py`，CI 的 docs job 里运行：

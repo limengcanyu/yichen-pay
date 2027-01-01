@@ -543,6 +543,13 @@ export interface Subscription {
   cancelAtPeriodEnd: boolean
   /** 暂停起点；为空表示未暂停（ADR 0057）。 */
   pausedAt?: string | null
+  /** 账期规则快照，存量订阅为空（ADR 0049；契约 Subscription 自 M203 起声明）。 */
+  periodUnit?: string | null
+  periodLength?: number | null
+  periodAnchorDay?: number | null
+  /** 待生效套餐编码；为空表示没有待生效变更（ADR 0051）。 */
+  pendingPlanCode?: string | null
+  pendingAmountMinor?: number | null
   createdAt: string
   updatedAt: string
 }

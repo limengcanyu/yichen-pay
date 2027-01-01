@@ -238,6 +238,7 @@
 | M200 | README 运行时承诺必须与适配器和脚本一致（扩展 `check_readme_examples.py` 加 R7：Stripe 容忍窗口 5 分钟 ↔ `Duration.ofSeconds(300)` / smoke `HEALTH_TIMEOUT` 默认 120 秒 ↔ `smoke.sh` / 压测失败率 1% 与 p95 800 ms ↔ `load-test.js` 阈值；按秒 / 百分比 / 容差比较，3 锚点 4 取值 + 自证下限；首跑零漂移；20 段反向验证 + 基线/复位） | ✅ 已完成（M200 ADR 0248） |
 | M201 | 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（扩展 `check_config_defaults.py` 加 R8：审计 HttpOnly / SameSite / CSRF 复用配置 ↔ yml `http-only` / `same-site`、`@Value` 默认值、`withHttpOnlyFalse()` 与 CookieCustomizer 装配；SameSite 支持 Lax / Strict / None；6 处自证下限；首跑零漂移；19 段反向验证 + 基线/复位） | ✅ 已完成（M201 ADR 0249） |
 | M202 | 现行文档点名的验证测试类必须真实存在（新增第 80 个脚本 `check_doc_test_refs.py` 进 docs job：R1 反引号 `XxxTest`/`XxxIT` 必须在 `src/test/java` 有同名文件；R2 测试类 ≥ 100、R3 文档 ≥ 6 / 引用 ≥ 8 / 唯一 ≥ 8 自证下限；只扫现行文档不含 README Roadmap 与 ADR 历史；首跑零漂移；14 段反向验证 + 基线/复位） | ✅ 已完成（M202 ADR 0250） |
+| M203 | 控制台视图 record 与契约 schema 全量配对（扩展 `check_console_view_shapes.py`：117 个 record 全部配对，同名自动 + 24 组 `ALIASES`；R2 字段名双向 / R3 标量类型族 / R4 基本类型必填 / R5 自证下限；首跑挖出 `Subscription` 漏 5 字段与 6 个月报 schema 漏 `required`，已修契约与前端类型；基线零漂移；基线 + 复位 + 17 组反向验证） | ✅ 已完成（M203 ADR 0251） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1423,6 +1424,20 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M203 控制台视图 record 与契约 schema 全量配对（ADR 0251）：ADR 0185 只登记退款一组
+  `RefundRow → Refund`，`ConsoleViews.java` 117 个 record 里 116 个没有任何守卫；`OpenApiContractTest`
+  只反射路径与方法、前端类型守卫只看 TS ↔ 契约，后端 record 改名 / 改类型时全绿。首跑 26 处缺口：
+  契约 `Subscription` 漏 5 个后端实际返回字段（periodUnit / periodLength / periodAnchorDay /
+  pendingPlanCode / pendingAmountMinor，账期快照与待生效变更；前端 `Subscription` 同补）；
+  5 个月报 schema（CoverageRow / CoverageView / DriftTotals / DriftField / DriftScanView）缺
+  `required` 数组导致 21 个基本类型字段被写成可选，DriftView 也漏 required（一并补）。修法：
+  扩展既有 `check_console_view_shapes.py`（不新增脚本、总数仍 80，仍在 console job）——R1 117 个
+  record 全部配对（同名自动 + 24 组 `ALIASES` 可反证，新增未配对 record 即红）；R2 字段名双向，
+  required 不得缺席、契约可选字段允许列表投影缺席（`PlanRow` 是 `PlanDetail` 严格子集）；
+  R3 标量类型族映射（含 date → LocalDate、整数族 int/long、未写 format 两种宽度）；
+  R4 `long`/`int`/`boolean` 必须在 required、包装类型可空；R5 下限 record ≥ 110 / 字段 ≥ 650 /
+  标量 ≥ 500，退化 exit 2。修完基线零漂移（117 组 / 723 字段 / 662 标量）；基线 + 复位 +
+  17 组变异 / 正对照反向验证全通过；交付前契约 / 类型 / console 四项检查全绿。
 - M202 现行文档点名的验证测试类必须真实存在（ADR 0250）：`docs/security-audit.md`、`docs/operations.md`、
   `docs/api.md`、`docs/code-style.md` 与 `CONTRIBUTING.md` 用反引号点名测试类作为「已验证」证据
   （12 篇现行文档 16 处 / 11 个唯一测试类）；测试改名 / 拆分 / 删除后文档仍指着不存在的类，构建
