@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   listMock,
@@ -207,6 +207,9 @@ const monthStatement = {
 
 describe('SettlementListView', () => {
   beforeEach(() => {
+    // 月报默认取当月，用例里的月报夹具固定写 2026-12：冻结 Date 避免跨月运行后断言漂移
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 15, 12, 0, 0))
     listMock.mockReset().mockResolvedValue([draft, negative])
     detailMock.mockReset()
     generateMock.mockReset()
@@ -225,6 +228,10 @@ describe('SettlementListView', () => {
     monthStatementCsvMock.mockReset()
     monthStatementBundleMock.mockReset()
     monthStatementCoverageMock.mockReset()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('首屏拉取批次并展示期间、净额、凭证数与状态', async () => {

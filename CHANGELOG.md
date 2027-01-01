@@ -18,7 +18,10 @@
   `maxItems` 满足；R4 自证下限（default ≥ 40 / 带 type ≥ 40 / 带约束 ≥ 35 / 带区间 ≥ 30 / 带枚举 ≥ 2 /
   query ≥ 30 / components.schemas ≥ 5）；文件缺失 / 解析退化 / 低于下限 exit 2，违反约束 exit 1；
   接进 CI 的 console job 紧随 `check_query_param_defaults.py`。二十一段反向验证（V1–V11 红、
-  V12 正对照绿、V13–V21 exit 2）+ 基线绿 + 复位后绿。
+  V12 正对照绿、V13–V21 exit 2）+ 基线绿 + 复位后绿。顺带修复跨月时间炸弹：
+  `SettlementListView.spec.ts` 的月报夹具固定 `2026-12` 而组件默认取当月，2027-01-01 的 CI
+  console job 因此失败；已在 `beforeEach` 用 `vi.useFakeTimers({ toFake: ['Date'] })` 冻结
+  `Date` 到 `2026-12-15 12:00`、`afterEach` 还原，前端四项检查复跑通过。
 - M180 API 文档端点说明里的审计动作必须与后端实际记录一致（ADR 0228）：`docs/api.md` 端点表
   「说明」列手写着「写审计 `PAYMENT_CLOSE`」「写 `PLAN_REPRICE`」这类动作承诺，与控制器
   `auditRecorder.record(..., AuditAction.X, ...)` 是两份独立事实；动作换成另一个合法常量时 M114 的

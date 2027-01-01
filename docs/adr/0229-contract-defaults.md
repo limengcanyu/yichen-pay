@@ -104,6 +104,14 @@ M141 / M144 的区间守卫只看约束有没有被后端显式拒绝，同样�
 - 不校验 `format`（如 `date-time`）与默认值是否匹配，也不校验生成客户端的类型映射；
 - 不扫描 SDK、前端或文档里复述的默认值。
 
+## 顺带修复（CI 跨月抓到）
+
+M181 推送后 CI 的 console job 在 2027-01-01 跑前端单测失败：`SettlementListView.spec.ts` 的月报
+夹具固定写 `2026-12`，而组件默认取当月；用例此前在 2026-12 内运行全绿，跨月后默认月变成
+`2027-01`，两处断言随之失败。已在该 spec 的 `beforeEach` 用 `vi.useFakeTimers({ toFake: ['Date'] })`
+把系统时间冻结到 `2026-12-15 12:00`，`afterEach` 调 `vi.useRealTimers()` 还原，并重新跑通
+前端四项检查（test / lint / format:check / build）。
+
 ## 影响
 
 - 新增第 72 个脚本 `scripts/check_contract_defaults.py`，接进 CI 的 `console` job
