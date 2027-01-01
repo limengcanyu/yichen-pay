@@ -1095,6 +1095,31 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 镜像坐标必须单一来源（ADR 0232）
+
+第 75 个脚本 `check_image_coordinates.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_image_coordinates.py
+```
+
+仓库里的容器镜像坐标是手抄的第二事实：`docker-compose.yml` 与 `scripts/smoke.sh` 各写了一份
+PostgreSQL 固定 digest；`prom/prometheus` 的镜像 tag 出现在 compose、CI 两次 promtool、运维文档
+两条本地命令与 `alerts_test.yml` 注释里；`Dockerfile` 两个基镜像与 compose 三个外部镜像承诺固定
+digest。只改一边不会让构建失败，却会让冒烟跑的数据库、CI / 文档的 promtool 与 compose 实际版本
+脱节，或让外部镜像退回浮动 tag。脚本只读仓库文件，把镜像坐标收敛为单一来源。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 PostgreSQL digest | `docker-compose.yml` / `scripts/smoke.sh` | `postgres.image` 与 `PG_IMAGE` 默认值逐字相等，且以 `postgres:` 开头并固定 64 位 sha256 digest |
+| R2 Prometheus tag | compose / CI / `operations.md` / `alerts_test.yml` | compose 的 `prom/prometheus:<tag>` 等于 CI（恰好 2 处）、运维文档（恰好 2 处）、告警测试注释（恰好 1 处）全部 tag |
+| R3 部署镜像固定 digest | `Dockerfile` / compose 外部服务 | 每个 `FROM`（≥ 2 个）与所有非 `build` 服务（当前 postgres / prometheus / grafana）均满足 `<repo>:<tag>@sha256:<64 位>` |
+| R4 自证下限（ADR 0165） | 各工件 | PostgreSQL 锚点 ≥ 2、Prometheus 引用 ≥ 6、compose 固定镜像 ≥ 3、Dockerfile 基镜像 ≥ 2、固定 digest 镜像合计 ≥ 5 |
+
+解析退化 / 缺文件 / YAML 解析失败 / 结构不支持 / 低于下限退出码 2，镜像不一致、未固定 digest、
+锚点命中 0 次或次数不对退出码 1。首跑零既有漂移（PostgreSQL 2 处同 digest；Prometheus `v3.17.0`
+6 处一致；Dockerfile 2 个基镜像 + compose 3 个外部镜像共 5 个均固定合法 digest）。
+
 ### 服务监听端口必须只有 `server.port` 一份来源（ADR 0231）
 
 第 74 个脚本 `check_server_port.py`，CI 的 docs job 里运行：
@@ -1806,7 +1831,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 74 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 75 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2317,8 +2342,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：74 个脚本，`docs` job 34 个 + `console` job 40 个；引入 ADR 点名 74/74；序号 26–74 连续、
-最大 74 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：75 个脚本，`docs` job 34 个 + `console` job 41 个；引入 ADR 点名 75/75；序号 26–75 连续、
+最大 75 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

@@ -219,6 +219,7 @@
 | M181 | 契约 schema 的默认值必须满足自身声明的约束（`docs/openapi.yaml` 48 处 `default` 对同一 schema 的 `type` / `minimum` / `maximum` / `exclusive*` / `enum` / `minLength` / `maxLength` / `pattern` / `minItems` / `maxItems`；首跑零既有漂移 48 处 / 41 query / 7 body；新增 `check_contract_defaults.py` 四段 R1–R4 + 二十一段反验） | ✅ 已完成（M181 ADR 0229） |
 | M182 | 契约请求体字段的默认值必须与后端实际兜底行为一致（5 个请求体 schema 共 7 处 `default` 对后端兜底表达式 / 同文件常量；首跑零既有漂移 7 默认值 / 5 schema / 5 文件 / 5 record / 35 请求体操作；新增 `check_request_body_defaults.py` 四段 R1–R4 + 二十段反验） | ✅ 已完成（M182 ADR 0230） |
 | M183 | 服务监听端口必须只有 `server.port` 一份来源（镜像 `EXPOSE` / compose 端口映射与 healthcheck / Prometheus target 与告警文案 / `smoke.sh` 与 `e2e.sh` 默认地址 / OpenAPI `servers` / 运维、README、SDK、安全审计文档共 13 个工件；首跑零既有漂移 1 处 / 3 项 / 3 处 / 3 处 / 13 处 / 1 处 / 3 处；新增 `check_server_port.py` 六段 R1–R6 + 四十段反验） | ✅ 已完成（M183 ADR 0231） |
+| M184 | 镜像坐标必须单一来源（PostgreSQL digest 在 compose 与 smoke 一致、Prometheus tag 在 compose / CI / 运维文档 / 告警测试注释一致、Dockerfile 与 compose 外部镜像全部固定 64 位 sha256 digest；首跑零既有漂移 2 处 / 6 处 / 5 个；新增 `check_image_coordinates.py` 四段 R1–R4 + 三十三段反验） | ✅ 已完成（M184 ADR 0232） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1386,6 +1387,24 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M184 镜像坐标必须单一来源（ADR 0232）：`docker-compose.yml` 与 `scripts/smoke.sh` 各写一份
+  PostgreSQL 固定 digest（smoke 注释明确写「升级 PostgreSQL 时两处一起改」）；`prom/prometheus:v3.17.0`
+  出现在 compose、CI 两次 `docker run`、`docs/operations.md` 两条本地命令与 `alerts_test.yml`
+  文件头注释里；`Dockerfile` 两个 `FROM` 与 compose 三个外部镜像承诺固定 digest
+  （`docs/security-audit.md` L-3）却没有守卫。只改一边时冒烟跑的数据库、CI / 文档的 promtool 与
+  compose 实际版本静默脱节，或外部镜像退回浮动 tag。修法：新增第 75 个脚本
+  `check_image_coordinates.py`——R1 compose `postgres.image` 与 smoke `PG_IMAGE` 默认值逐字相等，
+  都以 `postgres:` 开头且固定 64 位 sha256 digest；R2 compose `prom/prometheus:<tag>` 与 CI（恰好
+  2 处）、`docs/operations.md`（恰好 2 处）、`alerts_test.yml` 注释（恰好 1 处）全部相等；R3
+  Dockerfile 每个 `FROM`（≥ 2）与 compose 所有非 `build` 服务（≥ 3，当前 postgres / prometheus /
+  grafana）都必须满足 `<repo>:<tag>@sha256:<64 位>`；R4 自证下限（PostgreSQL 锚点 ≥ 2 /
+  Prometheus 引用 ≥ 6 / compose 固定镜像 ≥ 3 / Dockerfile 基镜像 ≥ 2 / 固定 digest 合计 ≥ 5；
+  解析退化 / 缺文件 / YAML 失败 / 低于下限 exit 2，不一致或未固定 / 锚点次数不对 exit 1）。
+  取舍：带 `build` 的 compose 服务（app）跳过；Prometheus 只比 tag（digest 仅 compose 一处）；
+  非 compose 引用次数写死 2 / 2 / 1；不扫 `docs/adr/`、`CHANGELOG.md`、`AGENTS.md` 历史叙述。
+  首跑零既有漂移（PostgreSQL 2 处同 digest；Prometheus 6 处一致；5 个镜像均固定合法 digest）；
+  25 段反向变异（V1–V21 exit 1、V22–V25 exit 2）+ 正对照同步升级 digest / tag 绿 + 5 段下限抬高
+  + 基线 / 复位绿（33/33）。
 - M183 服务监听端口必须只有 `server.port` 一份来源（ADR 0231）：`application.yml` 的
   `server.port: 8080` 被手抄到 `Dockerfile` `EXPOSE`、`docker-compose.yml` 端口映射与 healthcheck、
   Prometheus 静态 target 与 `alerts.yml` / `alerts_test.yml` 文案 `app:8080`、`smoke.sh` / `e2e.sh`

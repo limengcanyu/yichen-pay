@@ -7,6 +7,19 @@
 
 ### 新增
 
+- M184 镜像坐标必须单一来源（ADR 0232）：`docker-compose.yml` 与 `scripts/smoke.sh` 各写一份
+  PostgreSQL 固定 digest（smoke 注释明确写「升级 PostgreSQL 时两处一起改」）；`prom/prometheus:v3.17.0`
+  出现在 compose、CI 两次 `docker run`、`docs/operations.md` 两条本地命令与 `alerts_test.yml`
+  文件头注释里；`Dockerfile` 两个 `FROM` 与 compose 三个外部镜像承诺固定 digest 但无守卫。第 75 个
+  脚本 `check_image_coordinates.py`——R1 compose `postgres.image` 与 smoke `PG_IMAGE` 默认值逐字
+  相等且固定 64 位 sha256；R2 compose `prom/prometheus:<tag>` 与 CI（2 处）、运维文档（2 处）、
+  告警测试注释（1 处）全部相等；R3 Dockerfile 每个 `FROM`（≥ 2）与 compose 所有非 `build` 服务
+  （≥ 3）必须固定合法 digest；R4 自证下限（PostgreSQL 锚点 ≥ 2 / Prometheus 引用 ≥ 6 / compose
+  固定镜像 ≥ 3 / Dockerfile 基镜像 ≥ 2 / 固定 digest 合计 ≥ 5；解析退化 / 缺文件 / YAML 失败 /
+  低于下限 exit 2，不一致或未固定 / 锚点次数不对 exit 1）；接进 CI 的 console job 紧随
+  `check_request_body_defaults.py`。首跑零既有漂移（PostgreSQL 2 处同 digest；Prometheus 6 处一致；
+  5 个镜像均固定合法 digest）；25 段反向变异（V1–V21 exit 1、V22–V25 exit 2）+ 正对照同步升级
+  digest / tag 绿 + 5 段下限抬高 + 基线 / 复位绿（33/33）。
 - M183 服务监听端口必须只有 `server.port` 一份来源（ADR 0231）：`application.yml` 的
   `server.port: 8080` 被手抄到 `Dockerfile` `EXPOSE`、`docker-compose.yml` 端口映射与 healthcheck、
   Prometheus 抓取 target 与 `alerts.yml` / `alerts_test.yml` 文案 `app:8080`、`smoke.sh` / `e2e.sh`

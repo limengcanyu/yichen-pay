@@ -834,6 +834,15 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M184 镜像坐标必须单一来源
+  - [x] 现状：compose 与 `smoke.sh` 各写一份 PostgreSQL 固定 digest；`prom/prometheus:v3.17.0`
+    出现在 compose、CI 两次 promtool、运维文档两条命令与告警测试注释；Dockerfile 两个基镜像与
+    compose 三个外部镜像承诺固定 digest，但去掉 digest 或写浮动 tag 无人拦
+  - [x] 守卫：第 75 个脚本 `check_image_coordinates.py`——R1 PostgreSQL digest 逐字一致、R2 Prometheus
+    tag 四处一致、R3 Dockerfile `FROM` 与 compose 外部服务全部固定 64 位 sha256、R4 自证下限；
+    接进 CI console job
+  - [x] 首跑零既有漂移（PostgreSQL 2 处 / Prometheus 6 处 / 5 个固定 digest 镜像）；25 段反向变异 +
+    正对照同步升级 digest / tag + 5 段下限抬高 + 基线 / 复位（33/33）
 - [x] M183 服务监听端口必须只有 `server.port` 一份来源
   - [x] 现状：`application.yml` 的 `server.port: 8080` 被手抄到 `Dockerfile` `EXPOSE`、
     `docker-compose.yml` 端口映射与 healthcheck、Prometheus target 与告警文案 `app:8080`、
