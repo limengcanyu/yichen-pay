@@ -7,6 +7,21 @@
 
 ### 新增
 
+- M183 服务监听端口必须只有 `server.port` 一份来源（ADR 0231）：`application.yml` 的
+  `server.port: 8080` 被手抄到 `Dockerfile` `EXPOSE`、`docker-compose.yml` 端口映射与 healthcheck、
+  Prometheus 抓取 target 与 `alerts.yml` / `alerts_test.yml` 文案 `app:8080`、`smoke.sh` / `e2e.sh`
+  默认地址、OpenAPI `servers[0].url` 以及运维 / README / SDK / 安全审计文档；改端口时任何一处漏改都
+  不会让构建失败，而是流量送进无人监听的端口、healthcheck 卡住、抓取失败只表现成 `ServiceDown`、
+  文档把调用方引到旧端口。第 74 个脚本 `check_server_port.py`——R1 配置单源 `server.port`（整数或
+  `${ENV:默认端口}`）；R2 Dockerfile `EXPOSE` / compose 宿主与容器端口 / healthcheck；R3 Prometheus
+  target 与两个告警文件的 `app:端口`；R4 `smoke.sh` 默认与容器端口、`e2e.sh` 默认 `BASE_URL`；
+  R5 OpenAPI `servers`、运维 6 锚点（8 数字）+ README 4 锚点 + SDK 1 锚点各恰好命中 1 次、安全审计
+  全部 `localhost:端口`；R6 自证下限（EXPOSE ≥ 1 / compose ≥ 3 / 观测 ≥ 3 / 脚本 ≥ 3 / 文档 ≥ 13 /
+  OpenAPI ≥ 1 / 安全审计 ≥ 3；解析退化 / 缺文件 / 低于下限 exit 2，不一致或锚点 0 / ≥ 2 次
+  exit 1）；接进 CI 的 docs job 紧随 `check_readme_examples.py`。首跑零既有漂移（server.port=8080；
+  Dockerfile 1 处 / compose 3 项 / 观测 3 处 / 脚本 3 处 / 文档 13 处 / OpenAPI 1 处 / 安全审计
+  3 处均一致）；30 段反向变异（V1–V27 exit 1、V28–V30 exit 2）+ 13 个工件同步改为 8081 的正对照绿 +
+  7 段下限抬高 + 基线 / 复位绿（40/40）。
 - M182 契约请求体字段的默认值必须与后端实际兜底行为一致（ADR 0230）：`docs/openapi.yaml` 的
   5 个请求体 schema 共 7 处字段级 `default`（`UpdateWebhookConfigRequest.enabled: true`、套餐
   `periodUnit: DAY` / `trialDays: 14` 在开放 API 与控制台各两处、批量出单 `limit: 500`、价目迁移

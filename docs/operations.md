@@ -1095,6 +1095,32 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 服务监听端口必须只有 `server.port` 一份来源（ADR 0231）
+
+第 74 个脚本 `check_server_port.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_server_port.py
+```
+
+`application.yml` 的 `server.port` 是应用监听端口的唯一事实，但镜像 `EXPOSE`、compose 端口映射与
+healthcheck、Prometheus 抓取 target、告警文案 `app:8080`、`smoke.sh` / `e2e.sh` 默认地址、OpenAPI
+`servers` 与运维 / README / SDK / 安全审计文档里还各有一份手抄；改端口时任何一处漏改都不会让构建
+失败。脚本只读仓库文件，把全部部署工件与文档锚点都对齐到 `server.port`。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 配置单源 | `application.yml` `server.port` | 1..65535 整数字面量或 `${ENV:默认端口}` 默认值，作为唯一期望端口 |
+| R2 镜像与编排 | `Dockerfile` / `docker-compose.yml` | `EXPOSE` 恰好 1 个端口；app 端口映射恰好 1 条且宿主 / 容器端口都相等；healthcheck `localhost:端口` 恰好 1 处 |
+| R3 观测栈 | `prometheus.yml` / `alerts.yml` / `alerts_test.yml` | app 静态 target 恰好 1 个 `app:端口`；两个告警文件各恰好 1 处 `app:端口` |
+| R4 运行脚本 | `smoke.sh` / `e2e.sh` | `PORT` 默认值、`-p ...:${PORT}:端口` 容器端口、`BASE_URL` 默认地址各恰好 1 处 |
+| R5 契约与文档 | `openapi.yaml` / `operations.md` / `README.md` / `sdk.md` / `security-audit.md` | `servers` 的 localhost 地址、11 个文档精确锚点（共 13 个端口数字）、安全审计全部 `localhost:端口` 都相等 |
+| R6 自证下限（ADR 0165） | 各工件 | EXPOSE ≥ 1、compose 端口事实 ≥ 3、观测 app 端口 ≥ 3、脚本端口 ≥ 3、文档端口捕获 ≥ 13、OpenAPI localhost 地址 ≥ 1、安全审计端口 ≥ 3 |
+
+解析退化 / 缺文件 / 端口不是整数 / 低于下限退出码 2，任一处不一致或锚点命中 0 次或 ≥ 2 次退出码 1。
+首跑零既有漂移（server.port=8080；Dockerfile 1 处 / compose 3 项 / 观测 3 处 / 脚本 3 处 / 文档
+13 处 / OpenAPI 1 处 / 安全审计 3 处均一致）。
+
 ### 契约请求体字段的默认值必须与后端实际兜底行为一致（ADR 0230）
 
 第 73 个脚本 `check_request_body_defaults.py`，CI 的 console job 里运行：
@@ -1780,7 +1806,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 73 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 74 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2291,8 +2317,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：73 个脚本，`docs` job 33 个 + `console` job 40 个；引入 ADR 点名 73/73；序号 26–73 连续、
-最大 73 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：74 个脚本，`docs` job 34 个 + `console` job 40 个；引入 ADR 点名 74/74；序号 26–74 连续、
+最大 74 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

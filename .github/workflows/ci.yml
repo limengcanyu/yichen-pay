@@ -193,10 +193,13 @@ jobs:
       # README 的演示流程是 quickstart 的第二份拷贝，还另有自己的 curl / 端口 / ENV，两份漂了没人管（ADR 0212）
       - name: 校验 README 的示例与 quickstart 同源、命中契约
         run: python3 scripts/check_readme_examples.py
+      # 服务监听端口是单一来源：镜像 EXPOSE、compose 端口与 healthcheck、观测 target/文案、脚本默认值、契约与文档（ADR 0231）
+      - name: 校验服务端口单一来源：部署工件 / 观测栈 / 脚本 / 文档与 server.port 一致
+        run: python3 scripts/check_server_port.py
       # 文档里的环境变量名是部署时照抄的：Spring 对拼错的名字不报错、静默回落默认值（ADR 0227）
       - name: 校验用户文档里的环境变量名命中 application.yml 占位符
         run: python3 scripts/check_docs_env_names.py
-      # 73 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
+      # 74 个校验脚本自己没人登记：引入 ADR 不点名、文档说的 CI job 与实际不符、总数与序号都能静默漂移（ADR 0209）
       - name: 校验脚本登记簿：引入 ADR 点名、CI 位置、序号与总数
         run: python3 scripts/check_script_registry.py
       - name: 构建文档站

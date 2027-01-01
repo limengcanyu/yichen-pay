@@ -834,6 +834,18 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M183 服务监听端口必须只有 `server.port` 一份来源
+  - [x] 现状：`application.yml` 的 `server.port: 8080` 被手抄到 `Dockerfile` `EXPOSE`、
+    `docker-compose.yml` 端口映射与 healthcheck、Prometheus target 与告警文案 `app:8080`、
+    `smoke.sh` / `e2e.sh` 默认地址、OpenAPI `servers` 与运维 / README / SDK / 安全审计文档；
+    改端口时漏改任何一处都不会让构建失败，而是流量进错端口、healthcheck 卡住、抓取失败只表现成
+    `ServiceDown`、文档引到旧端口
+  - [x] 守卫：第 74 个脚本 `check_server_port.py`——R1 取 `server.port` 为唯一期望端口、R2 镜像与
+    compose、R3 观测栈、R4 smoke / e2e 默认值、R5 OpenAPI 与 11 个文档锚点 + 安全审计、R6 自证下限；
+    接进 CI docs job
+  - [x] 首跑零既有漂移（server.port=8080；Dockerfile 1 处 / compose 3 项 / 观测 3 处 / 脚本 3 处 /
+    文档 13 处 / OpenAPI 1 处 / 安全审计 3 处）；30 段反向变异 + 13 工件同步改 8081 正对照 + 7 段
+    下限抬高 + 基线 / 复位（40/40）
 - [x] M182 契约请求体字段的默认值必须与后端实际兜底行为一致
   - [x] 现状：`docs/openapi.yaml` 的 5 个请求体 schema 共 7 处 `default`（`enabled: true`、
     `periodUnit: DAY` / `trialDays: 14` 各两处、批量出单 `limit: 500`、价目迁移 `limit: 200`）；

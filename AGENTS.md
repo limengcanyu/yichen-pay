@@ -218,6 +218,7 @@
 | M180 | API 文档端点说明里的审计动作必须与后端实际记录一致（`docs/api.md` 端点表 `写 / 写审计` 声明集合 ↔ 控制台实际 `auditRecorder.record` 双向一致，全篇动作名溯源 `AuditAction` 枚举；首跑抓到 7 行文档端点缺动作并已补；新增 `check_api_doc_audit_actions.py` 三段 R1–R3 + 十六段反验） | ✅ 已完成（M180 ADR 0228） |
 | M181 | 契约 schema 的默认值必须满足自身声明的约束（`docs/openapi.yaml` 48 处 `default` 对同一 schema 的 `type` / `minimum` / `maximum` / `exclusive*` / `enum` / `minLength` / `maxLength` / `pattern` / `minItems` / `maxItems`；首跑零既有漂移 48 处 / 41 query / 7 body；新增 `check_contract_defaults.py` 四段 R1–R4 + 二十一段反验） | ✅ 已完成（M181 ADR 0229） |
 | M182 | 契约请求体字段的默认值必须与后端实际兜底行为一致（5 个请求体 schema 共 7 处 `default` 对后端兜底表达式 / 同文件常量；首跑零既有漂移 7 默认值 / 5 schema / 5 文件 / 5 record / 35 请求体操作；新增 `check_request_body_defaults.py` 四段 R1–R4 + 二十段反验） | ✅ 已完成（M182 ADR 0230） |
+| M183 | 服务监听端口必须只有 `server.port` 一份来源（镜像 `EXPOSE` / compose 端口映射与 healthcheck / Prometheus target 与告警文案 / `smoke.sh` 与 `e2e.sh` 默认地址 / OpenAPI `servers` / 运维、README、SDK、安全审计文档共 13 个工件；首跑零既有漂移 1 处 / 3 项 / 3 处 / 3 处 / 13 处 / 1 处 / 3 处；新增 `check_server_port.py` 六段 R1–R6 + 四十段反验） | ✅ 已完成（M183 ADR 0231） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1385,6 +1386,26 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M183 服务监听端口必须只有 `server.port` 一份来源（ADR 0231）：`application.yml` 的
+  `server.port: 8080` 被手抄到 `Dockerfile` `EXPOSE`、`docker-compose.yml` 端口映射与 healthcheck、
+  Prometheus 静态 target 与 `alerts.yml` / `alerts_test.yml` 文案 `app:8080`、`smoke.sh` / `e2e.sh`
+  默认地址、OpenAPI `servers[0].url` 以及 `docs/operations.md` / `README.md` / `docs/sdk.md` /
+  `docs/security-audit.md`；改端口时任何一处漏改都不会让构建失败，实际后果是流量送进无人监听的
+  端口、healthcheck 卡住、抓取失败只表现成 `ServiceDown`、文档把调用方引到旧端口；ADR 0211 / 0212
+  只守 quickstart 与 README 里带路径的 `localhost:PORT`。修法：新增第 74 个脚本
+  `check_server_port.py`——R1 取 `application.yml` 的 `server.port`（整数或 `${ENV:默认端口}`）为
+  唯一期望端口；R2 Dockerfile `EXPOSE` 恰好 1 个端口、compose app 恰好 1 条映射且宿主 / 容器端口
+  都相等、healthcheck `localhost:端口` 恰好 1 处；R3 `prometheus.yml` 静态 target 恰好 1 个
+  `app:端口`、两个告警文件各恰好 1 处；R4 `smoke.sh` 的 `PORT` 默认值与容器端口、`e2e.sh` 的
+  `BASE_URL` 默认值各恰好 1 处；R5 OpenAPI `servers` 本地地址、运维 6 锚点（8 个数字）+ README 4
+  锚点 + SDK 1 锚点各恰好命中 1 次、安全审计全部 `localhost:端口`；R6 自证下限（EXPOSE ≥ 1 /
+  compose 端口事实 ≥ 3 / 观测 app 端口 ≥ 3 / 脚本端口 ≥ 3 / 文档端口捕获 ≥ 13 / OpenAPI localhost
+  地址 ≥ 1 / 安全审计端口 ≥ 3；解析退化 / 缺文件 / 低于下限 exit 2，不一致或锚点命中 0 / ≥ 2 次
+  exit 1）。取舍：文档锚点精确匹配不全局扫数字（保留 `PORT=18080`、`5173` 等合法覆盖示例与历史
+  叙述）；compose 宿主与容器端口都要等；告警文案纳入。首跑零既有漂移（server.port=8080；Dockerfile
+  1 处 / compose 3 项 / 观测 3 处 / 脚本 3 处 / 文档 13 处 / OpenAPI 1 处 / 安全审计 3 处均一致）；
+  30 段反向变异（V1–V27 exit 1、V28–V30 exit 2）+ 13 个工件同步改为 8081 的正对照绿 + 7 段下限
+  抬高 + 基线 / 复位绿（40/40）。
 - M182 契约请求体字段的默认值必须与后端实际兜底行为一致（ADR 0230）：`docs/openapi.yaml` 的
   5 个请求体 schema 共 7 处字段级 `default`（`enabled: true`、`periodUnit: DAY` / `trialDays: 14`
   各两处、批量出单 `limit: 500`、价目迁移 `limit: 200`）承诺省略字段时后端按此处理，真正生效的是
