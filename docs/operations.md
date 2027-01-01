@@ -1096,6 +1096,33 @@ yml 默认值按嵌套路径解析（`lock-timeout-ms` 在 ledger / refund 两�
 锚点 0 次或 2 次退出码 1。首跑零既有漂移（9 组 / 11 个数字：结案备注 0–512、撤销 1–512、锁上限
 3000/3000ms、人工窗口 24h、账本巡检 200/1000、批量工单 200/200、重跑明细 200、逾期宽限 7 天）。
 
+### 观测栈运行参数必须单一来源（ADR 0236）
+
+第 77 个脚本 `check_observability_params.py`，CI 的 docs job 里运行：
+
+```bash
+python3 scripts/check_observability_params.py
+```
+
+ADR 0148 只校验观测栈内部的引用（uid、host:port、卷挂载、job 名）能否解析，明确不校验
+`scrape_interval` 这类**取值**。观测栈的 profile、Prometheus 抓取间隔、Grafana 匿名只读与管理员
+默认口令仍各自手抄在 `docker-compose.yml`、`deploy/observability/prometheus.yml` 与
+`docs/operations.md` 里；改任意一处漏改其余不会让构建失败，表现成观测栈起不来、面板空、告警不响，
+或文档承诺匿名只读而实际角色可写。脚本只读仓库文件，把这几项参数对齐到单一来源。
+
+| 判定 | 来源 | 必须一致的对象 |
+|---|---|---|
+| R1 profile 单源 | compose `prometheus` / `grafana` 的 `profiles` | 各恰好 1 个非空字符串且两者相等；`docs/operations.md` 三条 `--profile` 命令 / 说明锚点各恰好命中 1 次且名称相同 |
+| R2 Prometheus 抓取间隔 | `prometheus.yml` `global.scrape_interval` | `scrape_interval` / `evaluation_interval` 都是合法正时长；`docs/operations.md`「抓取间隔 N 秒」恰好命中 1 次并换算为秒等于 `scrape_interval` |
+| R3 Grafana 匿名只读 | compose `grafana.environment` | `GF_AUTH_ANONYMOUS_ENABLED` 为真、`GF_AUTH_ANONYMOUS_ORG_ROLE` 为 `Viewer`；文档 Grafana 启动表行说明为「总览面板，匿名只读」 |
+| R4 Grafana 管理员默认口令 | compose `GF_SECURITY_ADMIN_PASSWORD` | `${ENV:-默认值}` 形态；文档「管理员密码取 `ENV`，未设置时为 `默认值`，仅限本地」恰好命中 1 次且变量名 / 默认值相等 |
+| R5 自证下限（ADR 0165） | 各工件 | 服务 ≥ 2、profile 文档锚点 ≥ 3、参数事实 ≥ 7、文档锚点 ≥ 6 |
+
+解析退化 / 缺文件 / YAML 解析失败 / 时长非法 / 低于下限退出码 2；参数不一致、profiles 缺失或
+多条、锚点命中 0 / ≥ 2 次退出码 1。首跑零既有漂移（profile=`observability`，2 个服务 / 3 处文档
+命令；Prometheus 抓取与评估间隔均 15s、文档 15 秒；Grafana 匿名只读 Viewer；管理员默认口令
+`admin` 由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 处文档锚点一致）。
+
 ### 本地辅助服务端口必须单一来源（ADR 0235）
 
 第 76 个脚本 `check_local_service_ports.py`，CI 的 docs job 里运行：
@@ -1863,7 +1890,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 76 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 77 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2374,8 +2401,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：76 个脚本，`docs` job 35 个 + `console` job 41 个；引入 ADR 点名 76/76；序号 26–76 连续、
-最大 76 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：77 个脚本，`docs` job 36 个 + `console` job 41 个；引入 ADR 点名 77/77；序号 26–77 连续、
+最大 77 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

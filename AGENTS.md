@@ -223,6 +223,7 @@
 | M185 | Webhook 签名服务端与 SDK 必须用跨模块测试锁定互通（`WebhookSigner` 与 `WebhookSignatureVerifier` 各自实现签名原文，`check_sdk_protocol.py` 不比对拼接方式，两侧单测各自 `sign()` 再 `verify()`；新增 `WebhookSignatureInteropTest` 四用例并通过 `test` 作用域依赖 SDK，共享已知向量；4 段代码变异 + 基线 / 复位 6/6） | ✅ 已完成（M185 ADR 0233） |
 | M186 | 应用端口剩余手抄面必须单一来源（Vite `server.port` 5173 与 `/api` 代理 target、`load-test.js` 默认地址、README / quickstart / security-audit 的端口文案；扩展 `check_server_port.py` 加 R7，两个路径守卫的 compose 正则不再写死 8080；29 段反向验证 + 正对照） | ✅ 已完成（M186 ADR 0234） |
 | M187 | 本地辅助服务端口必须单一来源（compose postgres/prometheus/grafana 的 `127.0.0.1:宿主:容器` 1:1 映射与绑定范围、`application.yml` 默认连接串、compose/smoke `DB_URL`、Grafana 数据源、运维文档四锚点；新增 `check_local_service_ports.py` 五段 + 自证下限；34 段反向验证 + 三组同步正对照） | ✅ 已完成（M187 ADR 0235） |
+| M188 | 观测栈运行参数必须单一来源（compose `prometheus` / `grafana` profile、`prometheus.yml` 抓取与评估间隔、Grafana 匿名只读开关与 `Viewer` 角色、管理员默认口令变量与默认值；新增 `check_observability_params.py` 五段 + 自证下限；47 段反向验证 + 三组正对照） | ✅ 已完成（M188 ADR 0236） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1390,6 +1391,24 @@ M8-M19 摘要：
   带默认值的（R3 兼顾存在性）；重复 key 直接判解析退化而不是后写覆盖。已知限制：只覆盖 query 参数，
   不校验 body `default`、header / cookie 参数，也不校验 `schema.type` 与 Java 类型（M159 同口径）。
   十六段反向验证（V1–V10 红、V11–V16 exit 2）+ 基线绿 + 复位后绿（119 个参数 / 43 个操作 / 41 处默认值）。
+- M188 观测栈运行参数必须单一来源（ADR 0236）：ADR 0148 只校验观测栈拓扑引用能否解析，明确留下
+  「不校验 `scrape_interval` 这类取值」；compose `prometheus` / `grafana` 的
+  `profiles: ["observability"]`、`prometheus.yml` 的 `scrape_interval` / `evaluation_interval`、
+  Grafana 的 `GF_AUTH_ANONYMOUS_ENABLED` / `GF_AUTH_ANONYMOUS_ORG_ROLE` /
+  `GF_SECURITY_ADMIN_PASSWORD` 与 `docs/operations.md` 的命令 / 抓取间隔 / 匿名只读 / 管理员默认
+  口令句仍各自手抄；改 profile 名后 `--profile observability up` 仍成功但观测栈不启动，匿名角色改
+  `Editor` 后文档仍承诺只读，密码变量改名后运维照文档设置旧变量以为改掉默认口令。修法：新增第 77
+  个脚本 `check_observability_params.py` 五段——R1 compose 两服务 profiles 各恰好 1 个非空字符串且
+  相等，文档三条 `--profile` 锚点各命中 1 次且同名；R2 `scrape_interval` / `evaluation_interval`
+  为合法正时长（`Fraction` 精确换算秒），文档「抓取间隔 N 秒」等于 `scrape_interval`（支持 `1m`
+  ↔ `60 秒`）；R3 Grafana 匿名开关为真、角色严格 `Viewer`、文档启动表行说明「总览面板，匿名只读」；
+  R4 `GF_SECURITY_ADMIN_PASSWORD` 为 `${ENV:-默认值}` 形态且文档变量名 / 默认值与 compose 相等；
+  R5 自证下限（服务 ≥ 2 / profile 锚点 ≥ 3 / 参数事实 ≥ 7 / 文档锚点 ≥ 6；解析退化、缺文件、YAML
+  失败、时长非法、低于下限 exit 2，不一致或锚点次数不对 exit 1）。首跑零既有漂移（profile=
+  observability，2 服务 / 3 文档命令；抓取与评估 15s、文档 15 秒；匿名只读 Viewer；默认口令 admin
+  由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
+  P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
+  exit 2）+ 基线 / 复位绿（47/47）。
 - M187 本地辅助服务端口必须单一来源（ADR 0235）：ADR 0231 / 0234 只守应用监听端口与开发代理端口；
   PostgreSQL 5432、Prometheus 9090、Grafana 3000 仍分别手抄在 `docker-compose.yml` 三个服务的
   `127.0.0.1:宿主:容器` 映射、`application.yml` 默认 `spring.datasource.url`、compose `app` 的

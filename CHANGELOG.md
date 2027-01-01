@@ -7,6 +7,25 @@
 
 ### 新增
 
+- M188 观测栈运行参数必须单一来源（ADR 0236）：ADR 0148 只校验观测栈拓扑引用能否解析，明确留下
+  「不校验 `scrape_interval` 这类取值」；compose `prometheus` / `grafana` 的
+  `profiles: ["observability"]`、`prometheus.yml` 的 `scrape_interval` / `evaluation_interval`、
+  Grafana 的 `GF_AUTH_ANONYMOUS_ENABLED` / `GF_AUTH_ANONYMOUS_ORG_ROLE` /
+  `GF_SECURITY_ADMIN_PASSWORD` 与 `docs/operations.md` 的命令 / 抓取间隔 / 匿名只读 / 管理员默认
+  口令句各自手抄。改 profile 名后 `docker compose --profile observability up` 仍成功但观测栈不
+  启动，匿名角色改成 `Editor` 后文档仍承诺只读（安全边界倒退），管理员密码变量改名后运维照文档
+  设置旧变量、以为已改掉默认口令。新增第 77 个脚本 `check_observability_params.py` 五段——R1
+  compose 两服务 `profiles` 各恰好 1 个非空字符串且相等，文档三条 `--profile` 锚点各命中 1 次且
+  同名；R2 `scrape_interval` / `evaluation_interval` 为合法正时长（`Fraction` 精确换算秒），
+  文档「抓取间隔 N 秒」等于 `scrape_interval`（支持 `1m` ↔ `60 秒`）；R3 匿名开关为真、角色严格
+  `Viewer`、文档启动表行说明「总览面板，匿名只读」；R4 `GF_SECURITY_ADMIN_PASSWORD` 为
+  `${ENV:-默认值}` 且文档变量名 / 默认值与 compose 相等；R5 自证下限（服务 ≥ 2 / profile 锚点
+  ≥ 3 / 参数事实 ≥ 7 / 文档锚点 ≥ 6；解析退化、缺文件、YAML 失败、时长非法、低于下限 exit 2，
+  不一致或锚点次数不对 exit 1）。首跑零既有漂移（profile=observability，2 服务 / 3 文档命令；
+  抓取与评估 15s、文档 15 秒；匿名只读 Viewer；默认口令 `admin` 由 `GRAFANA_ADMIN_PASSWORD`
+  覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 一致性问题 exit 1 或解析退化 exit 2、
+  P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限
+  抬高 exit 2）+ 基线 / 复位绿（47/47）。
 - M187 本地辅助服务端口必须单一来源（ADR 0235）：ADR 0231 / 0234 只守应用监听端口与开发代理
   端口，PostgreSQL 5432、Prometheus 9090、Grafana 3000 仍分别手抄在 `docker-compose.yml` 三个
   服务的 `127.0.0.1:宿主:容器` 映射、`application.yml` 默认 `spring.datasource.url`、compose

@@ -834,6 +834,16 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M188 观测栈运行参数必须单一来源（ADR 0236）
+  - [x] 现状：compose `prometheus` / `grafana` 的 profile、`prometheus.yml` 抓取与评估间隔、Grafana
+    匿名只读开关 / `Viewer` 角色 / 管理员默认口令变量与默认值，与 `docs/operations.md` 的命令 /
+    抓取间隔 / 匿名只读 / 管理员默认口令句各自手抄；改任一处漏改其余不会让构建失败
+  - [x] 守卫：第 77 个脚本 `check_observability_params.py` 五段——profile 单源（2 服务 + 3 处文档
+    锚点）、Prometheus 抓取间隔按有理数秒与文档对齐、Grafana 匿名只读 `Viewer`、管理员默认口令
+    变量与默认值、自证下限（2 / 3 / 7 / 6）
+  - [x] 首跑零既有漂移（profile=observability；抓取与评估 15s、文档 15 秒；匿名只读 Viewer；默认
+    口令 admin / GRAFANA_ADMIN_PASSWORD）；47 段反向验证（V1–V38 红或解析退化、P1–P3 三组正对照绿、
+    T1–T4 下限抬高 exit 2）+ 基线 / 复位（47/47）
 - [x] M187 本地辅助服务端口必须单一来源（ADR 0235）
   - [x] 现状：PostgreSQL 5432 / Prometheus 9090 / Grafana 3000 分别手抄在 compose 三服务映射与
     `127.0.0.1` 绑定、`application.yml` 默认连接串、compose / smoke `DB_URL`、Grafana 数据源与
