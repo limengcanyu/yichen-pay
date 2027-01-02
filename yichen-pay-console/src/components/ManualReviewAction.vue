@@ -61,7 +61,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { markPaymentReviewed, markRefundReviewed, revokeManualReview } from '@/api/console'
 import { errorMessage } from '@/api/http'
-import type { ManualReviewSummary } from '@/api/types'
+import type { ManualReviewConclusion, ManualReviewSummary } from '@/api/types'
 import { formatTime, shortId } from '@/utils/format'
 
 const props = defineProps<{
@@ -79,7 +79,12 @@ const emit = defineEmits<{ changed: [] }>()
  * <p>「影响」不能省：`CHANNEL_ABSENT` / `MANUAL_SETTLED` 会让这张单退出后台重放，运营必须知道
  * 自己按下去的是「停止自动处理」，不是「让告警闭嘴」。</p>
  */
-const CONCLUSION_OPTIONS = [
+const CONCLUSION_OPTIONS: {
+  value: ManualReviewConclusion
+  label: string
+  tone: 'success' | 'info' | 'warning' | 'primary'
+  effect: string
+}[] = [
   {
     value: 'CHANNEL_CONFIRMED',
     label: '渠道已确认',
@@ -112,7 +117,7 @@ const TERMINAL_CONCLUSIONS = ['CHANNEL_ABSENT', 'MANUAL_SETTLED']
 const visible = ref(false)
 const marking = ref(false)
 const revoking = ref(false)
-const conclusion = ref('CHANNEL_CONFIRMED')
+const conclusion = ref<ManualReviewConclusion>('CHANNEL_CONFIRMED')
 const note = ref('')
 
 function labelOf(value: string): string {

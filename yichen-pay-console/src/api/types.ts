@@ -393,9 +393,13 @@ export interface ManualReviewSummary {
   createdAt: string
 }
 
+/** 人工结案结论（契约 `ManualReviewConclusion` 四值枚举）：与后端 `ManualReviewConclusions` 同源。 */
+export type ManualReviewConclusion =
+  'CHANNEL_CONFIRMED' | 'CHANNEL_ABSENT' | 'MANUAL_SETTLED' | 'OTHER'
+
 /** 人工结案与撤销的入参：结论四值枚举，撤销原因必填 1–512 字。 */
 export interface MarkManualReviewInput {
-  conclusion: string
+  conclusion: ManualReviewConclusion
   note?: string
 }
 

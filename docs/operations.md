@@ -1527,6 +1527,38 @@ M103 / ADR 0151 守住了 `types.ts` 与契约的字段名（120 对 / 849 个�
 > 本脚本为 121 对 / 859 字段（标量 749 / 字面量 28 / 对象引用 32 / 数组 50 含泛型 12）/ nullable 157。
 > 上文为 M209 交付时的历史快照。
 
+### 控制台写操作前端请求体字段类型与契约一致（ADR 0259）
+
+第 87 个脚本 `check_console_request_types.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_console_request_types.py
+```
+
+M152 / ADR 0152 的 `check_console_request_fields.py` 只守住控制台写操作请求体的字段名集合与数组
+形态，M206 / ADR 0254 只核对后端 `@RequestBody` record 的标量类型与必填，M208 / M209 只覆盖 M103
+配对的响应 interface，M210 只覆盖 `console.ts` 的响应泛型；前端输入 interface、函数形参内联对象
+与调用点对象字面量里每个字段允许什么类型、哪些必填仍是无人核对的第三处手抄：契约 `integer` 前端
+写 `string`、契约 `string enum` 前端写宽 `string` 或联合里多一个非法值、契约必填前端写成可选
+`field?: T` 或可选形参、契约不可空前端写成 `T | null`、契约数组元素换成另一类型、前端请求体多出
+契约没有的字段，TS 编译、mock 单测、lint、build、`OpenApiContractTest` 与既有守卫都不会红。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 写操作与字段来源 | 按 `^export async function` 切块，重解析 `http.post/put/patch/delete` 第二个实参；`null` / `undefined` / 缺省视为无体跳过；路径归一化 `${...}` 与契约 `{...}` 后拼 `http.ts` 的 `baseURL`，按「方法 + 归一化路径」定位契约操作。前端字段来源覆盖命名输入 interface（`CreatePlanInput` 等 9 个）、形参内联对象（`createMerchant` / `updateMerchantWebhook` / `createUser`）、调用点对象字面量（shorthand 与显式键都回溯形参类型与 `?`）与 `StatementImportInput[]` 数组元素；展开运算符 / 未知形态 / 非标识符实参 exit 2 | 只改前端输入类型不改契约、组件或调用方仍能编译通过；解析器漏咬却被当成合规 |
+| R2 契约 requestBody | 严格 `application/json` 单一媒体；schema 为 `$ref` 对象或 `type: array` + `items.$ref`；复用 M209 `check_console_type_shapes` 的 `ts_shape` / `contract_shape` / 命名类型别名展开，不复制第二套 TS 类型解析；操作/路径找不到、requestBody 缺 schema、其他形态显式报红 | 契约换了请求体 schema 或数组形态而前端输入类型仍写旧形状 |
+| R3 字段级核对 | 方向「前端可提交类型 ⊆ 契约接受」：契约 `required` 字段前端不得可选或缺失；前端允许 `null` 而契约 `nullable` 非 true 报红（契约可空而前端不接受 null 不报红）；标量族同族；契约 enum 时前端字面量联合必须为子集、写宽 `string` 报红（契约普通 string 时前端更窄字面量合法）；数组递归核对元素类型；前端多出契约没有的字段报红；契约 `requestBody` 必填而整包形参可选报红；前端更严格（契约可选而前端必填）不报红 | 枚举写成宽 string、可空方向放开、必填被写成可选、数组元素换类型全绿，真机提交时后端 400 或静默丢字段 |
+| R4 自证下限（ADR 0165） | 契约 schema ≥ 150（157）、`types.ts` interface ≥ 120（125）、命名类型别名 ≥ 2（3）、导出异步函数 ≥ 95（102）、带请求体写操作 ≥ 24（25）、字段 ≥ 55（64）、标量字段 ≥ 40（62）、数组字段 ≥ 1（2）、契约 enum 检查 ≥ 4（5）；低于下限 / YAML 或 TS 解析失败 / 请求体形态无法解析 exit 2，不一致 exit 1 | 解析器没咬住时「0 个字段全合规」 |
+
+首跑抓到 2 处同源真实漂移：`POST /api/console/payments/{orderNo}/manual-review` 与
+`POST /api/console/refunds/{refundNo}/manual-review` 共用的 `MarkManualReviewInput.conclusion` 前端
+写成宽 `string`，契约 `MarkManualReviewRequest.conclusion` 是 4 值 enum（`x-enum-source:
+domain:ManualReviewConclusion`）。修法：`types.ts` 新增 `ManualReviewConclusion` 命名类型别名（4 值
+字面量联合）并把字段收窄过去；`ManualReviewAction.vue` 的 `CONCLUSION_OPTIONS` 与 `conclusion` ref
+同步按该 union 标注。其余 24 个带请求体写操作 / 64 个字段通过。修完基线输出「带请求体写操作 25 个 /
+字段 64 个：标量 62 / 数组 2 / 契约 enum 字段 5 / 字面量联合 5」；基线 + 复位 + 10 组正对照 +
+28 组变异 + 15 组退化共 55 项反向验证全部符合预期。
+
 ### 控制台 API 客户端响应类型与契约成功响应接线（ADR 0258）
 
 第 86 个脚本 `check_console_response_types.py`，CI 的 console job 里运行：
@@ -2398,7 +2430,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 86 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 87 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2909,8 +2941,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：86 个脚本，`docs` job 39 个 + `console` job 47 个；引入 ADR 点名 86/86；序号 26–86 连续、
-最大 86 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：87 个脚本，`docs` job 39 个 + `console` job 48 个；引入 ADR 点名 87/87；序号 26–87 连续、
+最大 87 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

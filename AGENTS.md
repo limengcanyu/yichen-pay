@@ -246,6 +246,7 @@
 | M208 | 契约必填与前端可选性的守卫覆盖显式别名（扩展 `check_contract_required.py`：配对集合同名 81 ∪ M103 `ALIASES` 39 对 = 120 对；配对响应 schema 必须显式声明 `required`；逐字段核对 684 个必填字段与 16 个 required+nullable；`IFACE` 兼容同行前置注释并删除过时的 `PaymentBrief` 豁免；自证下限六项；首跑抓到 4 条真实不一致并修契约三处 / 前端一处；基线 + 19 项反向验证） | ✅ 已完成（M208 ADR 0256） |
 | M209 | 控制台前端字段类型形状必须与契约 schema 一致（新增第 85 个脚本 `check_console_type_shapes.py`：复用 M103 `ALIASES` 120 对 / 849 字段，逐字段比标量族 / 字面量集合（含命名类型别名展开）/ 对象引用 / 数组元素 / nullable；泛型 `PageResult<T>.items: T[]` 元素须为 `$ref`；首跑抓到 2 处真实漂移并修契约两处 / 前端一处；自证下限十二项；基线 + 34 项反向验证） | ✅ 已完成（M209 ADR 0257） |
 | M210 | 控制台 API 客户端调用声明的响应类型必须与契约成功响应接线（新增第 86 个脚本 `check_console_response_types.py`：`console.ts` 102 个 `http.<method>` 调用逐调用核对泛型 ↔ 契约唯一 2xx 成功响应 schema——对象 `$ref` / 数组 `items.$ref` / 分页 `PageResult<X>` / 下载 `Blob` / 无响应体；复用 M103 配对表反查（121 对）；首跑抓到 `closePayment` 泛型写 `ConsolePayment` 而契约返回 `OpenPaymentDetail`，新增 TS 接口并从 M103 豁免移除；自证下限十一项；基线 + 54 项反向验证） | ✅ 已完成（M210 ADR 0258） |
+| M211 | 控制台写操作前端请求体字段类型与必填性必须被契约接受（新增第 87 个脚本 `check_console_request_types.py`：25 个带请求体写操作 / 64 个字段，覆盖命名输入 interface、形参内联对象、调用点对象字面量与 `StatementImportInput[]`；方向「前端可提交类型 ⊆ 契约接受」——必填不得可选 / 不可空不得放 null / 标量族同族 / 契约 enum 前端只能子集且不得写宽 string / 数组元素递归 / 前端多字段或缺必填字段报红，前端更严格不报红；复用 M209 `ts_shape` / `contract_shape`；首跑抓到 `MarkManualReviewInput.conclusion` 前端宽 string 而契约 4 值 enum 的 2 处同源漂移，新增 `ManualReviewConclusion` 别名并收窄字段、组件选项与 ref 同步标注；自证下限八项；基线 + 55 项反向验证） | ✅ 已完成（M211 ADR 0259） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1431,6 +1432,27 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M211 控制台写操作前端请求体字段类型与必填性必须被契约接受（ADR 0259）：M152 / ADR 0152 只守
+  请求体字段名集合与数组形态，M206 / ADR 0254 只守后端 record 标量类型与 required，M208 / M209
+  只覆盖响应 interface，M210 只覆盖 `console.ts` 响应泛型；前端输入 interface、形参内联对象与调用点
+  对象字面量的字段类型 / 必填 / 可空 / 枚举 / 数组元素仍可与契约脱节。修法：新增第 87 个脚本
+  `check_console_request_types.py`（CI console job，总数 86→87、docs 39 不变、console 47→48）——
+  R1 解析 25 个带请求体写操作 / 64 个字段（命名输入 interface 9 个、形参内联对象、调用点对象字面量
+  回溯形参类型与 `?`、`StatementImportInput[]` 数组元素），展开 / 未知写法 / 非标识符实参 exit 2；
+  R2 按「方法 + 归一化路径」取契约 `application/json` requestBody schema（`$ref` 或数组
+  `items.$ref`），复用 M209 `ts_shape` / `contract_shape` 与命名类型别名展开；R3 方向「前端可提交
+  类型 ⊆ 契约接受」——契约必填字段不得可选或缺失、前端不得把 null 放进不可空字段（契约可空前端
+  不接受 null 不报红）、标量族一致、契约 enum 前端只能子集且不得写宽 string、数组递归核对元素、
+  前端多出契约没有的字段报红、契约 requestBody 必填而整包形参可选报红，前端更严格不报红；R4 自证
+  下限 schema ≥ 150 / interface ≥ 120 / 命名类型别名 ≥ 2 / 函数 ≥ 95 / 写操作 ≥ 24 / 字段 ≥ 55 /
+  标量 ≥ 40 / 数组 ≥ 1 / 契约 enum ≥ 4（退化 exit 2、差异 exit 1）。首跑抓到 2 处同源真实漂移：
+  `POST /api/console/payments/{orderNo}/manual-review` 与
+  `POST /api/console/refunds/{refundNo}/manual-review` 共用的
+  `MarkManualReviewInput.conclusion` 前端写成宽 `string`，契约是 4 值 enum（`ManualReviewConclusion`）；
+  `types.ts` 新增 `ManualReviewConclusion` 命名类型别名并把字段收窄过去，`ManualReviewAction.vue` 的
+  `CONCLUSION_OPTIONS` 与 `conclusion` ref 同步按 union 标注。修完基线零漂移：25 写操作 / 64 字段
+  （标量 62 / 数组 2 / 契约 enum 5 / 字面量联合 5）；基线 + 复位 + 10 正对照 + 28 变异 + 15 退化共
+  55/55 反向验证全通过。
 - M210 控制台 API 客户端调用声明的响应类型必须与契约成功响应接线（ADR 0258）：M94 / M99 只守
   `console.ts` 的「方法 + 路径」命中契约，M140 只守分页 GET 的 `PageResult<X>` 元素，M103 / M208 /
   M209 守的是 `types.ts` 类型定义形状，M205 守后端控制器 ↔ 契约、M206 守请求体；`http.<method><T>`

@@ -295,6 +295,10 @@ jobs:
       - name: 校验控制台写操作请求体三方一致
         working-directory: .
         run: python3 scripts/check_console_request_fields.py
+      # 请求体字段名对上了，前端输入类型每个字段允许什么类型、哪些必填仍脱离契约：enum 写成宽 string / 可空方向放开 / 数组元素换类型全绿（ADR 0259）
+      - name: 校验控制台写操作前端请求体字段类型与契约一致
+        working-directory: .
+        run: python3 scripts/check_console_request_types.py
       # 「只给平台管理员」分别写在路由 meta.admin、侧边菜单分组与 ConsoleSecurityConfig 里：
       # 菜单把管理员页面塞进商户可见组就是「点了被静默弹回」，页面调管理员专属接口就是「填完表单才 403」（ADR 0158）
       - name: 校验控制台菜单、路由门禁与后端角色一致

@@ -7,6 +7,27 @@
 
 ### 新增
 
+- M211 控制台写操作前端请求体字段类型与必填性必须被契约接受（ADR 0259）：M152 / ADR 0152 只守
+  请求体字段名集合与数组形态，M206 / ADR 0254 只守后端 record 标量类型与 required，M208 / M209
+  只覆盖响应 interface，M210 只覆盖 `console.ts` 响应泛型；前端输入 interface、形参内联对象与
+  调用点对象字面量里每个字段允许什么类型、哪些必填仍无人核对：契约 `integer` 前端写 `string`、
+  契约 `string enum` 前端写宽 `string` 或联合多非法值、契约必填前端写成可选、契约不可空前端写成
+  `T | null`、契约数组元素换类型、前端请求体多出契约没有的字段，TS 编译、mock 单测、lint、build、
+  `OpenApiContractTest` 与既有静态守卫全绿。修法：新增第 87 个脚本 `check_console_request_types.py`
+  （CI console job，总数 86→87、docs 39 不变、console 47→48）——R1 按 `export async function`
+  切块并重解析 `http.post/put/patch/delete` 第二个实参，覆盖 25 个带请求体写操作 / 64 个字段
+  （命名输入 interface、形参内联对象、调用点对象字面量回溯形参类型与 `?`、数组元素），展开 /
+  未知写法 / 非标识符实参 exit 2；R2 按「方法 + 归一化路径」定位契约 `application/json`
+  requestBody schema 并复用 M209 `ts_shape` / `contract_shape`；R3 方向「前端可提交类型 ⊆ 契约
+  接受」——契约必填不得可选或缺失、前端不得放 null 进不可空字段（契约可空而前端不接受 null 不
+  报红）、标量族一致、契约 enum 前端只能子集且不得写宽 string、数组递归核对元素、前端多字段 /
+  缺必填字段报红、契约 requestBody 必填而整包形参可选报红，前端更严格不报红；R4 自证下限八项
+  （退化 exit 2、差异 exit 1）。首跑抓到 2 处同源真实漂移：支付 / 退款人工结案共用的
+  `MarkManualReviewInput.conclusion` 前端写成宽 `string`，契约是 4 值 enum
+  （`ManualReviewConclusion`）；`types.ts` 新增 `ManualReviewConclusion` 命名类型别名并收窄字段，
+  `ManualReviewAction.vue` 的 `CONCLUSION_OPTIONS` 与 `conclusion` ref 同步按 union 标注。修完基线
+  零漂移：25 写操作 / 64 字段（标量 62 / 数组 2 / 契约 enum 5 / 字面量联合 5）；基线 + 复位 +
+  10 正对照 + 28 变异 + 15 退化共 55/55 反向验证全部通过。
 - M210 控制台 API 客户端调用声明的响应类型必须与契约成功响应接线（ADR 0258）：M94 / M99 只守
   `console.ts` 的「方法 + 路径」命中契约，M140 只守分页 GET 的 `PageResult<X>` 元素，M103 / M208 /
   M209 守的是 `types.ts` 类型定义形状，M205 守后端控制器 ↔ 契约、M206 守请求体；但
