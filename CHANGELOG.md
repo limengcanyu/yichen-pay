@@ -7,6 +7,27 @@
 
 ### 新增
 
+- M209 控制台前端字段类型形状必须与契约 schema 一致（ADR 0257）：M103 守字段名、M109 / M208 守
+  `required` / `nullable` ↔ `?` / `| null`、M119 只守 inline 字面量联合；字段类型形状（契约
+  `integer` 前端写 `string`、数组写成单对象或换元素类型、对象引用换另一个已有 schema、nullable
+  反向、命名类型别名 `LedgerIntegrityIssue` 展开后与契约 enum 不一致）无人核对，TS 编译、mock
+  单测、lint、build、`OpenApiContractTest` 与既有守卫全绿。修法：新增第 85 个脚本
+  `check_console_type_shapes.py`（CI console job，总数 84→85、console 45→46）——复用 M103
+  `ALIASES` 配对单一来源（120 对，别名反证失败 exit 2）；R2 标量族映射（TS `string` 允许接
+  契约 enum / 字符串枚举 `$ref`）；R3 字面量联合（含 `export type` 命名别名展开）与契约 enum
+  取值集合相等，报错列出多 / 少的字面量；R4 对象引用 ↔ `$ref` / 单 `$ref` 的 `allOf`、数组
+  `T[]` / `Array<T>` ↔ `type: array` + `items` 递归，引用按同一张 `ALIASES` 解析；R5 契约
+  `nullable` 与 TS `| null` 双向一致；R6 泛型 `PageResult<T>.items: T[]` 元素须为 `$ref` 对象
+  schema；R7 自证下限十二项（schema ≥ 100 / interface ≥ 80 / 同名 ≥ 70 / 配对 ≥ 110（120）/
+  别名 ≥ 30（39）/ 字段 ≥ 800（849）/ 标量 ≥ 700（739）/ 数组 ≥ 40（50）/ 对象引用 ≥ 25（32）/
+  字面量 ≥ 20（28）/ nullable ≥ 100（155）/ 命名类型别名 ≥ 2（2），退化 exit 2、差异 exit 1）。
+  首跑抓到 2 处真实漂移：`LedgerIntegrityFinding.merchantId` 契约漏 `nullable: true`（描述写
+  孤儿凭证为 null、TS 为 `? | null`）已补；`PlanPriceMigrationBatch.merchantId` 数据库
+  `NOT NULL` 且 Java record 非空，契约 `required` 漏写、TS 写 `? | null`，契约补 required、TS
+  改 `merchantId: string`（M208 必填字段 684→685）；`LedgerIntegrityIssue` 两个字段展开别名后
+  7 值一致。修完基线零漂移（120 对 / 849 字段：标量 739 / 字面量 28 / 对象引用 32 / 数组 50
+  含泛型 12 / nullable 155）；基线 + 17 组变异 + 11 组退化 + 4 组正对照 + 复位反向验证 34/34
+  全通过。
 - M208 契约必填与前端可选性的守卫覆盖显式别名（ADR 0256）：M103 / ADR 0186 已用 `ALIASES`
   把改名结构纳入字段名比对，但 M109 / ADR 0157 的 `check_contract_required.py` 仍只比同名结构，
   别名配对上的 `required` / `nullable` ↔ 前端 `field?` / `| null` 从未核对；整张响应 schema

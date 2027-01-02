@@ -834,6 +834,18 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M209 控制台前端字段类型形状必须与契约 schema 一致（ADR 0257）
+  - [x] 现状：M103 守字段名、M109 / M208 守 `required` / `nullable` ↔ `?` / `| null`、M119 只守
+    inline 字面量联合；字段类型形状（`integer` 写成 `string`、数组换元素类型、对象引用换 schema、
+    nullable 反向、命名类型别名展开后不一致）无人核对
+  - [x] 修法：新增第 85 个脚本 `check_console_type_shapes.py`（CI console job，总数 84→85、
+    console 45→46），复用 M103 `ALIASES` 120 对 / 849 字段，逐字段核对标量族、字面量集合（含
+    命名类型别名展开）、对象引用、数组元素与 nullable；泛型 `PageResult<T>.items: T[]` 元素须为
+    `$ref`；自证下限十二项
+  - [x] 首跑抓到 2 处真实漂移（`LedgerIntegrityFinding.merchantId` 契约漏 `nullable: true`、
+    `PlanPriceMigrationBatch.merchantId` 契约漏 required 且 TS 写成 `? | null`）并修正；基线
+    零漂移（120 对 / 849 字段：标量 739 / 字面量 28 / 对象引用 32 / 数组 50 含泛型 12 /
+    nullable 155），基线 + 17 组变异 + 11 组退化 + 4 组正对照 + 复位 34/34
 - [x] M208 契约必填与前端可选性的守卫覆盖显式别名（ADR 0256）
   - [x] 现状：M103 / ADR 0186 的 `ALIASES` 已覆盖字段名，但 M109 / ADR 0157 只比同名结构；别名结构
     上的 `required` / `nullable` ↔ 前端 `field?` / `| null` 从未核对，整张 schema 漏 `required`

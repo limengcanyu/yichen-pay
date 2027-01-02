@@ -6683,6 +6683,7 @@ components:
           description: 支付单号、退款单号、结算批次号，或人工补账 / 红冲凭证关联的单号
         merchantId:
           type: string
+          nullable: true
           description: 归属商户；退款单沿支付单继承，结算取批次商户；孤儿凭证为 null
         expectedAmountMinor:
           type: integer
@@ -8220,7 +8221,7 @@ components:
         remaining: {type: integer, format: int64, description: 迁移后仍满足条件的订阅数，为 0 表示该套餐已迁完}
     PlanPriceMigrationBatch:
       type: object
-      required: [id, planId, fromPriceId, toPriceId, fromVersion, toVersion, migratedCount, skippedCount, createdAt]
+      required: [id, planId, fromPriceId, toPriceId, fromVersion, toVersion, merchantId, migratedCount, skippedCount, createdAt]
       properties:
         id: {type: string, description: 迁移批次号}
         planId: {type: string}

@@ -668,7 +668,7 @@ export interface PlanPriceMigrationBatch {
   toPriceId: string
   fromVersion: number
   toVersion: number
-  merchantId?: string | null
+  merchantId: string
   migratedCount: number
   skippedCount: number
   createdAt: string

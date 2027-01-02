@@ -263,6 +263,10 @@ jobs:
       - name: 校验前端类型与控制台响应契约字段一致
         working-directory: .
         run: python3 scripts/check_console_types_contract.py
+      # 字段名与必填守住了，字段类型形状仍是两处手抄：integer 写成 string / 数组元素换 schema 全绿（ADR 0257）
+      - name: 校验控制台前端字段类型形状与契约一致
+        working-directory: .
+        run: python3 scripts/check_console_type_shapes.py
       # 前端类型对上了，后端返回的那个 record 还是另一处手抄：改了 record 组件，契约与页面都不知道（ADR 0185）
       - name: 校验控制台视图 record 与契约 schema 形状一致
         working-directory: .

@@ -1488,6 +1488,40 @@ API、对账、计费、套餐控制器直接返回的 20 个 service record（`
 date-time / date / 未配对 record / 别名断链 / 同名 record 冲突 / 返回类型无定义 / 下限退化 /
 可选字段缺席放行）。
 
+### 控制台前端字段类型形状与契约一致（ADR 0257）
+
+第 85 个脚本 `check_console_type_shapes.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_console_type_shapes.py
+```
+
+M103 / ADR 0151 守住了 `types.ts` 与契约的字段名（120 对 / 849 个字段），M109 / ADR 0157
+（M208 / ADR 0256 扩到别名）守住了 `required` / `nullable` ↔ `?` / `| null`，M119 / ADR 0167
+只守同名结构 inline 字面量联合的取值集合；但字段类型形状仍是两处手抄：契约 `integer` 前端写
+`string`、`array` 写成单对象或换元素类型、对象引用换另一个已有 interface、契约 `nullable` 与前端
+`| null` 反向、命名类型别名 `LedgerIntegrityIssue` 展开后与 inline `enum` 不一致，TS 编译、mock
+单测、lint、build、`OpenApiContractTest` 与既有守卫都不会红。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 配对单一来源 | 直接读取 M103 `check_console_types_contract.ALIASES`：同名 81 + 显式别名 28 组 39 对，共 120 对；别名逐项反证 interface 存在 / 目标 schema 存在 / 不与同名撞车 / 不重复；配对表失效或低于下限 exit 2 | 改名的响应结构形状变成盲区，或别名单悄悄失效 |
+| R2 标量映射 | TS `string` ↔ 契约 `string`（含 enum 字段与字符串枚举 `$ref`，允许写更宽的 `string`）；TS `number` ↔ 契约 `integer` / `number`；TS `boolean` ↔ 契约 `boolean` | 金额 / 计数 / 布尔真机比较静默失效 |
+| R3 字面量域 | TS 字面量联合（含 `export type` 命名类型别名展开）与契约字段 `enum` 取值集合相等，报错列出多 / 少的字面量；契约普通 string 不接受字面量收窄 | 枚举多一个 / 少一个字面量，分支静默走不到或拼错 |
+| R4 对象与数组 | 对象引用 ↔ 契约 `$ref`（或单 `$ref` 的 `allOf` 可空包装），别名目标按同一张 `ALIASES` 解析；TS `T[]` / `Array<T>` ↔ 契约 `type: array` 且必须有 `items`，元素递归核对对象引用 / 标量 / 字符串枚举 `$ref` | 字段指向另一个结构、数组/单对象错配、元素换成另一个 record |
+| R5 可空性 | 契约 `nullable: true` 与 TS `| null` 双向一致；字段可缺性由 M208 负责 | 前端多写 `| null` 或契约漏 `nullable`，真机 null 分支 / `TypeError` |
+| R6 泛型接口 | `PageResult<T>.items: T[]` ↔ 12 个 `XxxPage`：允许类型参数作为元素，但契约 `items` 必须是 `$ref` 对象 schema；数组形态与可空性照常核对 | 分页接口的 `items` 换成标量或其他结构 |
+| R7 自证下限（ADR 0165） | schema ≥ 100、interface ≥ 80、同名 ≥ 70、配对 ≥ 110（120）、别名 ≥ 30（39）、字段 ≥ 800（849）、标量 ≥ 700（739）、数组 ≥ 40（50）、对象引用 ≥ 25（32）、字面量 ≥ 20（28）、nullable ≥ 100（155）、命名类型别名 ≥ 2（2）；低于下限 / 解析失败 / 配对表失效 exit 2，不一致 exit 1 | 解析器没咬住时「0 个字段全合规」 |
+
+首跑抓到 2 处真实漂移：`LedgerIntegrityFinding.merchantId` 契约漏 `nullable: true`（描述写
+孤儿凭证为 null、TS 写 `merchantId?: string | null`），已给契约补 `nullable: true`；
+`PlanPriceMigrationBatch.merchantId` 在数据库迁移里是 `NOT NULL`、Java record 非空，契约
+`required` 漏写且 TS 写成 `merchantId?: string | null`，已给契约补 required、TS 改为
+`merchantId: string`（M208 必填字段数因此 684→685）。`LedgerIntegrityIssue` 两个字段使用命名
+类型别名，展开后 7 个字面量与契约 inline enum 一致。修完基线输出「120 对（81 同名 + 39 别名），
+849 个字段：标量 739 / 字面量 28 / 对象引用 32 / 数组 50（含泛型数组 12），可空字段 155」；
+基线 + 复位 + 17 组变异 + 11 组退化 + 4 组正对照共 34 项反向验证全部符合预期。
+
 ### 嵌套 record 与数组元素接线（ADR 0255）
 
 第 84 个脚本 `check_nested_record_wiring.py`，CI 的 console job 里运行：
@@ -1518,7 +1552,6 @@ record 各自仍能与自己的 schema 配对，所有既有守卫仍绿，但�
 ### 契约必填与前端可选性覆盖显式别名（ADR 0256）
 
 既有 `check_contract_required.py`（CI 的 docs job 里运行）已扩为覆盖显式别名：
-
 ```bash
 python3 scripts/check_contract_required.py
 ```
@@ -1541,7 +1574,8 @@ required / nullable 守卫一直只取同名交集：别名配对上的 `require
 `id` / `subscriptionId` / `provider` / `status` / `createdAt` / `updatedAt` 六个非空字段）、
 `Plan.merchantId` 契约必填非空而 TS 写 `merchantId?: string | null`（改为 `merchantId: string`）、
 `Refund.required` 与 `RefundDetail.required` 漏 `merchantOrderNo`（补齐，与前端 `ConsoleRefund` /
-`RefundOverview` 对齐）。修完基线输出「120 对（81 同名 + 39 别名），核对 684 个必填字段，其中
+`RefundOverview` 对齐）。修完基线输出「120 对（81 同名 + 39 别名），核对 685 个必填字段（M209
+补 `PlanPriceMigrationBatch.merchantId` 后由 684 增至 685），其中
 16 个 required+nullable 字段前端一律 `field: T | null`」；基线 + 11 组变异 + 4 组下限退化 +
 2 组正对照 + 复位反向验证全部符合预期（19/19）。
 
@@ -2330,7 +2364,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 84 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 85 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2841,8 +2875,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：84 个脚本，`docs` job 39 个 + `console` job 45 个；引入 ADR 点名 84/84；序号 26–84 连续、
-最大 84 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：85 个脚本，`docs` job 39 个 + `console` job 46 个；引入 ADR 点名 85/85；序号 26–85 连续、
+最大 85 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
