@@ -834,6 +834,16 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M206 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（ADR 0254）
+  - [x] 现状：响应侧 M203 / M204 / M205 已闭合，请求侧只有 M152 覆盖控制台字段名；开放 API
+    请求体、标量类型、基本类型 required 与 `requestBody.required` 都无人核对
+  - [x] 修法：新增第 83 个脚本 `check_request_body_shapes.py` 进 console job，按「方法 + 归一化
+    路径」双向核对 38 个请求体操作；原始报文白名单、结构化请求体 `application/json`、record /
+    `List<record>` ↔ `$ref` / 数组 items、别名与限定名消歧、字段名 / 标量类型 / 数组容器 /
+    基本类型 required / `requestBody.required` 逐项核对；自证下限覆盖七类计数
+  - [x] 首跑抓到 `ConsoleSettlementController.reverse` 契约 required=true 而控制器
+    `@RequestBody(required = false)`，已对齐；基线零漂移（38 请求体操作 / 37 结构化含 2 数组 /
+    1 原始报文 / 111 字段 / 109 标量），基线 + 29 组变异 + 5 组正对照 + 复位反向验证 36/36
 - [x] M205 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（ADR 0253）
   - [x] 现状：M203 / M204 只比 record ↔ schema 形状，`OpenApiContractTest` 只看路径与方法，
     端点 2xx 指向哪个 schema 无人核对——改 `$ref`、换数组 / 分页元素或把下载声明成 JSON 全绿

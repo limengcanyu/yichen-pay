@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M206 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（ADR 0254）：
+  响应侧 M203 / M204 / M205 已闭合，请求侧只有 M152 覆盖控制台字段名（不比类型、基本类型
+  required 与 `requestBody.required`）；开放 API 请求体无守卫。首跑抓到
+  `ConsoleSettlementController.reverse` 契约 `requestBody.required: true`（`reason` 必填）与
+  控制器 `@RequestBody(required = false)` 不一致，已去掉 `required = false` 对齐。修法：新增
+  第 83 个脚本 `check_request_body_shapes.py`（CI console job，总数 82→83、console 43→44）——
+  R1 契约带 requestBody 的操作与控制器带 `@RequestBody` 的映射按「方法 + 归一化路径」双向
+  相等；R2 原始报文白名单（通知 JSON / form，schema string），结构化请求体严格
+  `application/json`，record / `List<record>` ↔ `$ref` / 数组 items，别名复用 M203 + 2 组
+  请求体别名（冲突 exit 2），限定名与同名消歧，字段名双向、标量类型、数组容器、基本类型
+  required、`requestBody.required` ↔ `@RequestBody(required=false)`；R3 自证下限（控制器 ≥ 20 /
+  请求体操作 ≥ 35 / 结构化 ≥ 34 / 数组 ≥ 2 / 原始报文 ≥ 1 / 字段 ≥ 100 / 标量 ≥ 95，退化
+  exit 2）；修完基线零漂移（38 请求体操作 / 24 控制器 / 37 结构化含 2 数组 / 1 原始报文 /
+  111 字段 / 109 标量）；基线 + 29 组变异 + 5 组正对照 + 复位反向验证 36/36 全通过。
 - M205 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（ADR 0253）：M203 / M204
   只比对返回 record 与契约 schema 的形状，`OpenApiContractTest` 只看路径与方法，没人核对端点
   2xx 指向哪个 schema；把 200 `$ref` 改成另一个已有 schema、换掉数组 / 分页元素或把下载响应

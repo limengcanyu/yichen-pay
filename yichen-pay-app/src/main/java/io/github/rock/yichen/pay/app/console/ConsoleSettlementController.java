@@ -153,7 +153,7 @@ public class ConsoleSettlementController {
             @AuthenticationPrincipal ConsoleUser user,
             Authentication authentication,
             @PathVariable("batchId") String batchId,
-            @RequestBody(required = false) ConsoleViews.ReverseSettlementRequest request) {
+            @RequestBody ConsoleViews.ReverseSettlementRequest request) {
         SettlementBatch batch = settlements.reverse(
                 batchId, request == null ? null : request.reason(), ConsoleSupport.tenantScope(user));
         auditRecorder.record(

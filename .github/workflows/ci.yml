@@ -275,6 +275,10 @@ jobs:
       - name: 校验操作成功响应 schema 与控制器返回类型接线一致
         working-directory: .
         run: python3 scripts/check_operation_response_schemas.py
+      # 响应接线守住了，请求体只覆盖控制台字段名：开放 API 的 @RequestBody ↔ 契约 requestBody 无人核对（ADR 0254）
+      - name: 校验请求体 record 与契约 requestBody 接线一致
+        working-directory: .
+        run: python3 scripts/check_request_body_shapes.py
       # 响应字段对了不代表请求体对了：@RequestBody 对不认识的键直接忽略，写错一个键名是静默的
       - name: 校验控制台写操作请求体三方一致
         working-directory: .

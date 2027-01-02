@@ -241,6 +241,7 @@
 | M203 | 控制台视图 record 与契约 schema 全量配对（扩展 `check_console_view_shapes.py`：117 个 record 全部配对，同名自动 + 24 组 `ALIASES`；R2 字段名双向 / R3 标量类型族 / R4 基本类型必填 / R5 自证下限；首跑挖出 `Subscription` 漏 5 字段与 6 个月报 schema 漏 `required`，已修契约与前端类型；基线零漂移；基线 + 复位 + 17 组反向验证） | ✅ 已完成（M203 ADR 0251） |
 | M204 | 控制器返回的 service record 与契约 schema 全量配对（新增第 81 个脚本 `check_controller_response_shapes.py` 进 console job：以 24 个控制器 / 136 个映射方法返回类型为锚点递归展开 20 个响应 record，7 组 `ALIASES`；R2 字段名双向 / R3 标量类型族复用 / R4 基本类型必填 / R5 自证下限；首跑抓到 `ReconTicket` 多返回 `resolvedBy` / `resolvedAt` 而契约与前端类型漏写，已补可选可空字段；基线零漂移；基线 + 复位 + 18 组反向验证） | ✅ 已完成（M204 ADR 0252） |
 | M205 | 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（新增第 82 个脚本 `check_operation_response_schemas.py` 进 console job：R1 24 个控制器 / 136 个操作按「方法 + 归一化路径」双向相等、每操作唯一 2xx；R2 五类返回形态 void / byte[] 下载 / List / PageResponse / record 逐类核对成功响应 schema，别名复用 M203 / M204 两张表，未识别返回类型报红；R3 自证下限七类计数；首跑抓到结算对账单导出 CSV 漏 `format: binary`，已补契约；基线零漂移；基线 + 23 组变异 + 4 组正对照 + 复位反向验证） | ✅ 已完成（M205 ADR 0253） |
+| M206 | 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（新增第 83 个脚本 `check_request_body_shapes.py` 进 console job：R1 38 个请求体操作按「方法 + 归一化路径」与 `@RequestBody` 双向相等；R2 原始报文白名单、结构化请求体 `application/json`、record / `List<record>` ↔ `$ref` / 数组 items、别名单一来源 + 限定名消歧、字段名双向 / 标量类型 / 数组容器 / 基本类型 required / `requestBody.required` ↔ `@RequestBody(required=false)`；R3 自证下限七类计数；首跑抓到 `ConsoleSettlementController.reverse` 契约 required=true 而后端 required=false，已对齐；基线零漂移；基线 + 29 组变异 + 5 组正对照 + 复位反向验证 36/36） | ✅ 已完成（M206 ADR 0254） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1426,6 +1427,23 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M206 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（ADR 0254）：
+  响应侧 M203 / M204 / M205 已闭合，请求侧只有 M152 的 `check_console_request_fields.py`（只覆盖
+  `/api/console`、只比字段名与形态）；开放 API 请求体无守卫，标量类型、基本类型 required 与
+  `requestBody.required` 也无人核对。首跑抓到 `ConsoleSettlementController.reverse` 的契约
+  `requestBody.required: true`（`reason` 必填）与控制器 `@RequestBody(required = false)` 不一致，
+  已去掉 `required = false` 对齐并保留服务层原因校验。修法：新增第 83 个脚本
+  `check_request_body_shapes.py`（CI console job，总数 82→83、console 43→44）——R1 契约带
+  `requestBody` 的操作与 24 个控制器里带 `@RequestBody` 的映射按「方法 + 归一化路径」双向相等；
+  R2 原始报文只允许白名单端点 / 媒体（通知 JSON + form，schema string），结构化请求体严格
+  `application/json`，record / `List<record>` ↔ `$ref` / 数组 `items.$ref`，别名复用 M203
+  `ALIASES` + 2 组 `REQUEST_ALIASES`（冲突 exit 2），限定名解析 / 裸类型同名歧义 / 找不到
+  record 报红；字段名双向、标量类型复用 M203 映射、数组字段判容器、基本类型 required、
+  `requestBody.required` ↔ `@RequestBody(required=false)`；R3 自证下限 controller ≥ 20 /
+  请求体操作 ≥ 35 / 结构化 ≥ 34 / 数组 ≥ 2 / 原始报文 ≥ 1 / 字段 ≥ 100 / 标量 ≥ 95（退化
+  exit 2、差异 exit 1）；修完基线零漂移（38 请求体操作 / 24 控制器 / 37 结构化含 2 数组 /
+  1 原始报文 / 111 字段 / 109 标量）；基线 + 29 组变异 + 5 组正对照 + 复位反向验证全通过
+  （36/36）。
 - M205 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（ADR 0253）：
   M203 / M204 只比对返回 record 与契约 schema 的形状，`OpenApiContractTest` 只看路径与方法，
   端点 2xx 指向哪个 schema 无人核对；把 `$ref` 改成另一个已有 schema、换掉数组 / 分页元素或把

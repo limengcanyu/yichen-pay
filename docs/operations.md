@@ -1488,6 +1488,37 @@ API、对账、计费、套餐控制器直接返回的 20 个 service record（`
 date-time / date / 未配对 record / 别名断链 / 同名 record 冲突 / 返回类型无定义 / 下限退化 /
 可选字段缺席放行）。
 
+### 请求体 record 与契约 requestBody 逐端点接线（ADR 0254）
+
+第 83 个脚本 `check_request_body_shapes.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_request_body_shapes.py
+```
+
+M203 / M204 / M205 把响应侧守住了，请求侧只有 M152 的 `check_console_request_fields.py`：
+只看 `/api/console` 前缀、只比字段名与数组 / 对象形态，不比标量类型、基本类型 required，也不比
+`requestBody.required` 与 `@RequestBody(required = false)`；开放 API（支付、退款、订阅、套餐、
+对账流水）的请求体没有逐端点守卫。改 `$ref` 成另一个已有 schema、改坏 record 字段类型、给
+基本类型漏 required，或契约写必填而控制器收可选，构建与既有守卫都全绿。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 请求体端点双向相等 | 24 个 `*Controller.java` 的映射方法里带 `@RequestBody` 的端点与契约带 `requestBody` 的操作按「方法 + 归一化路径」一一对应（38 个）；多一个、少一个、重复映射、同方法多个 `@RequestBody` 都报红 | 控制器新增 / 漏写 `@RequestBody` 或契约漏声明请求体，没人发现 |
+| R2a 原始报文白名单 | `String` 原始报文只允许显式登记的端点与媒体类型（`POST /api/notifications/{provider}` 的 JSON 与 form 两种），每个媒体 schema 必须 `{type: string}` | 新端点收原始报文未登记，或 schema 改错类型 |
+| R2b 结构化请求体接线 | 媒体类型必须恰好 `application/json`；后端 record / `List<record>` ↔ 契约 `$ref` / 数组 `items.$ref` 的形态与 schema 一一对应（record 名不同走 M203 `ALIASES` + 2 组 `REQUEST_ALIASES`，冲突 exit 2）；限定名 / 同名歧义 / 找不到 record 直接报红 | 端点 `$ref` 接错、数组/单对象错配、record 改名后解析不到却静默略过 |
+| R2c 字段、类型与必填 | 字段名双向相等；标量字段复用 M203 类型族逐字段比类型；数组字段要求 Java 容器；基本类型（`long` / `int` / `boolean`）必须在 schema `required` 里；`requestBody.required`（缺省 true）必须等于 `@RequestBody(required = false)` 推导值 | 字段改名 / 类型漂移 / 基本类型可选 / 契约与运行时对「省略 body」承诺相反 |
+| R3 自证下限（ADR 0165） | 控制器 ≥ 20（24）、请求体操作 ≥ 35（38）、结构化 ≥ 34（37）、数组 ≥ 2（2）、原始报文 ≥ 1（1）、字段 ≥ 100（111）、标量 ≥ 95（109）；低于下限或解析失败 exit 2 | 解析器没咬住时「0 个请求体全合规」 |
+
+首跑挖出 1 处真实缺口：`ConsoleSettlementController.reverse` 的契约
+`POST /api/console/settlements/{batchId}/reverse` 声明 `requestBody.required: true`（`reason` 必填），
+控制器却写 `@RequestBody(required = false)`；已去掉 `required = false` 对齐契约（服务层原因非空
+校验保留，缺 body 由 Spring 返 400）。修完基线零漂移，输出「38 个请求体操作 / 24 个控制器
+（37 个结构化含 2 个数组、1 个原始报文）/ 111 个字段（109 个标量逐字段比类型）」；基线 + 29 组
+变异 + 5 组正对照 + 复位反向验证全部符合预期（36/36：必填标志、字段改名 / 增删、标量类型、
+数组形态、端点 `$ref`、数组 items、媒体类型、原始报文 schema / 媒体、别名冲突、同名歧义、
+不支持的请求体类型、双向多端点、下限退化、注解属性与限定名等价放行）。
+
 ### 操作成功响应 schema 与控制器返回类型逐端点接线（ADR 0253）
 
 第 82 个脚本 `check_operation_response_schemas.py`，CI 的 console job 里运行：
@@ -2242,7 +2273,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 82 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 83 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2753,8 +2784,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：82 个脚本，`docs` job 39 个 + `console` job 43 个；引入 ADR 点名 82/82；序号 26–82 连续、
-最大 82 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：83 个脚本，`docs` job 39 个 + `console` job 44 个；引入 ADR 点名 83/83；序号 26–83 连续、
+最大 83 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
