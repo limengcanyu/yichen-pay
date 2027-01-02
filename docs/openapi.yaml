@@ -4523,8 +4523,7 @@ paths:
           description: CSV 文件
           content:
             text/csv:
-              schema:
-                type: string
+              schema: {type: string, format: binary}
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':

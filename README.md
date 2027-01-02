@@ -834,6 +834,16 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M205 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（ADR 0253）
+  - [x] 现状：M203 / M204 只比 record ↔ schema 形状，`OpenApiContractTest` 只看路径与方法，
+    端点 2xx 指向哪个 schema 无人核对——改 `$ref`、换数组 / 分页元素或把下载声明成 JSON 全绿
+  - [x] 修法：新增第 82 个脚本 `check_operation_response_schemas.py` 进 console job，按
+    「方法 + 归一化路径」双向核对 24 个控制器 / 136 个操作、每操作唯一 2xx；逐类校验
+    void / `ResponseEntity<byte[]>` / `List<T>` / `PageResponse<T>` / 直接 record 的成功响应
+    接线，别名复用 M203 / M204 两张表，未识别返回类型直接报红；自证下限覆盖七类计数
+  - [x] 首跑抓到 `GET /api/console/statements/{statementId}/export.csv` 的 `text/csv` schema
+    漏 `format: binary`，已补齐；修完基线零漂移（96 record / 15 数组 / 12 分页 / 5 下载 / 8 无响应体），
+    基线 + 23 组变异 + 4 组正对照 + 复位反向验证全通过
 - [x] M204 控制器返回的 service record 与契约 schema 全量配对（ADR 0252）
   - [x] 现状：M203 只守 `ConsoleViews.java` 的 117 个视图 record，控制台包外的开放 API /
     对账 / 计费 / 套餐响应 record（20 个）无守卫；`OpenApiContractTest` 只看路径与方法、

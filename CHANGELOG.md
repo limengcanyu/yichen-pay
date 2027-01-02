@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M205 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（ADR 0253）：M203 / M204
+  只比对返回 record 与契约 schema 的形状，`OpenApiContractTest` 只看路径与方法，没人核对端点
+  2xx 指向哪个 schema；把 200 `$ref` 改成另一个已有 schema、换掉数组 / 分页元素或把下载响应
+  声明成 JSON，所有测试与静态守卫仍全绿。首跑抓到 `GET /api/console/statements/{statementId}/export.csv`
+  的 200 `text/csv` schema 漏 `format: binary`（同族 4 个下载端点均已声明），已补契约。修法：
+  新增第 82 个脚本 `check_operation_response_schemas.py`（CI console job，总数 81→82、
+  console 42→43）——R1 24 个控制器与契约 136 个操作按「方法 + 归一化路径」双向相等、每个
+  操作唯一 2xx；R2 显式识别 void / `ResponseEntity<byte[]>` / `List<T>` / `PageResponse<T>` /
+  直接 record 五类返回形态并逐类核对成功响应 schema 接线，别名复用 M203 / M204 两张表，未识别
+  返回类型直接报红；R3 自证下限（控制器 ≥ 20 / 操作 ≥ 120 / record ≥ 85 / 数组 ≥ 12 / 分页 ≥ 10 /
+  下载 ≥ 4 / 无响应体 ≥ 6，退化 exit 2）；修完基线零漂移（136 操作 / 24 控制器 / 96 record /
+  15 数组 / 12 分页 / 5 下载 / 8 无响应体）；基线 + 23 组变异 + 4 组正对照 + 复位反向验证全通过。
 - M204 控制器返回的 service record 与契约 schema 全量配对（ADR 0252）：M203 只覆盖
   `ConsoleViews.java` 的 117 个控制台视图 record，控制台包外仍有开放 API / 对账 / 计费 /
   套餐的 20 个响应 record 由控制器直接返回；`OpenApiContractTest` 只看路径与方法、前端类型

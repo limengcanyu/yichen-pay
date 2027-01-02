@@ -1488,6 +1488,34 @@ API、对账、计费、套餐控制器直接返回的 20 个 service record（`
 date-time / date / 未配对 record / 别名断链 / 同名 record 冲突 / 返回类型无定义 / 下限退化 /
 可选字段缺席放行）。
 
+### 操作成功响应 schema 与控制器返回类型逐端点接线（ADR 0253）
+
+第 82 个脚本 `check_operation_response_schemas.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_operation_response_schemas.py
+```
+
+M204 把控制器返回 record 的字段与契约 schema 比对干净了，但没人检查「这个端点」的成功响应
+指向哪个 schema：`OpenApiContractTest` 只看路径与方法、M203 / M204 只看 record ↔ schema 形状，
+把某个 200 的 `$ref` 改成另一个已有 schema、换掉数组元素 / 分页元素，或把下载响应声明成
+JSON，所有测试与静态守卫仍然全绿，而前端与 SDK 按契约拿到的形状全错。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 操作集合双向相等 | 24 个 `*Controller.java` 的映射注解与契约 `paths` 按「方法 + 归一化路径」一一对应（136 个操作）；多一个、少一个、重复映射都报红；每个操作恰好一个 2xx 成功响应 | 控制器新增 / 改路径未同步契约，或同一操作声明多个成功响应导致接线对象不唯一 |
+| R2a 直接 record / 数组 / 分页 / 下载 / 无响应体逐类接线 | `void` 不得有响应体；`ResponseEntity<byte[]>` 恰好一种非 JSON 媒体类型且 `{type: string, format: binary}`；`List<T>` 为 JSON array 且 `items.$ref` 等于 T 的 schema；`PageResponse<T>` `$ref` 分页 schema 且 `properties.items.items.$ref` 等于 T 的 schema；直接返回 record 的 `$ref` 指向对应 schema（96 record / 15 数组 / 12 分页 / 5 下载 / 8 无响应体） | 端点响应指向另一个已有 schema、数组 / 分页换元素、下载声明成 JSON 或漏 `format: binary` |
+| R2b 返回形态白名单 | 别名复用 M203 / M204 的 `ALIASES`（合并冲突直接解析失败）；不在五类形态里的返回类型（`String` / `Map` / `Optional` / `ResponseEntity<Void>` / `byte[]` 等）直接报红 | 新端点用了脚本不认识的返回形态，被静默跳过 |
+| R3 自证下限（ADR 0165） | 控制器 ≥ 20（24）、操作 ≥ 120（136）、直接 record ≥ 85（96）、数组 ≥ 12（15）、分页 ≥ 10（12）、下载 ≥ 4（5）、无响应体 ≥ 6（8）；低于下限或解析失败 exit 2 | 解析器没咬住时「0 个操作全合规」 |
+
+首跑挖出 1 处真实缺口：`GET /api/console/statements/{statementId}/export.csv` 的 200 `text/csv`
+schema 只写 `{type: string}`，漏了 `format: binary`（同族另外 4 个下载端点都写了）；已补
+`format: binary`。修完基线零漂移，输出「136 个操作 / 24 个控制器（96 个 record、15 个数组、
+12 个分页、5 个下载、8 个无响应体）」；基线 + 23 组变异 + 4 组正对照 + 复位反向验证全部符合
+预期（响应 `$ref` 错接 / 数组 items / 分页容器与元素 / 下载媒体类型与 format / void 响应体 /
+0 个或 2 个 2xx / 双向多操作 / 五种返回类型变异 / 未知 schema / 别名绕开 / 路径漂移 / 下限退化 /
+方法改名与注解属性写法正对照）。
+
 ### 控制台视图 record 与契约 schema 全量配对（ADR 0251）
 
 第 30 个脚本 `check_console_view_shapes.py`（扩展口径，脚本总数不变），CI 的 console job 里运行：
@@ -2214,7 +2242,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 81 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 82 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2725,8 +2753,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：81 个脚本，`docs` job 39 个 + `console` job 42 个；引入 ADR 点名 81/81；序号 26–81 连续、
-最大 81 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：82 个脚本，`docs` job 39 个 + `console` job 43 个；引入 ADR 点名 82/82；序号 26–82 连续、
+最大 82 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

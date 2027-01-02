@@ -240,6 +240,7 @@
 | M202 | 现行文档点名的验证测试类必须真实存在（新增第 80 个脚本 `check_doc_test_refs.py` 进 docs job：R1 反引号 `XxxTest`/`XxxIT` 必须在 `src/test/java` 有同名文件；R2 测试类 ≥ 100、R3 文档 ≥ 6 / 引用 ≥ 8 / 唯一 ≥ 8 自证下限；只扫现行文档不含 README Roadmap 与 ADR 历史；首跑零漂移；14 段反向验证 + 基线/复位） | ✅ 已完成（M202 ADR 0250） |
 | M203 | 控制台视图 record 与契约 schema 全量配对（扩展 `check_console_view_shapes.py`：117 个 record 全部配对，同名自动 + 24 组 `ALIASES`；R2 字段名双向 / R3 标量类型族 / R4 基本类型必填 / R5 自证下限；首跑挖出 `Subscription` 漏 5 字段与 6 个月报 schema 漏 `required`，已修契约与前端类型；基线零漂移；基线 + 复位 + 17 组反向验证） | ✅ 已完成（M203 ADR 0251） |
 | M204 | 控制器返回的 service record 与契约 schema 全量配对（新增第 81 个脚本 `check_controller_response_shapes.py` 进 console job：以 24 个控制器 / 136 个映射方法返回类型为锚点递归展开 20 个响应 record，7 组 `ALIASES`；R2 字段名双向 / R3 标量类型族复用 / R4 基本类型必填 / R5 自证下限；首跑抓到 `ReconTicket` 多返回 `resolvedBy` / `resolvedAt` 而契约与前端类型漏写，已补可选可空字段；基线零漂移；基线 + 复位 + 18 组反向验证） | ✅ 已完成（M204 ADR 0252） |
+| M205 | 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（新增第 82 个脚本 `check_operation_response_schemas.py` 进 console job：R1 24 个控制器 / 136 个操作按「方法 + 归一化路径」双向相等、每操作唯一 2xx；R2 五类返回形态 void / byte[] 下载 / List / PageResponse / record 逐类核对成功响应 schema，别名复用 M203 / M204 两张表，未识别返回类型报红；R3 自证下限七类计数；首跑抓到结算对账单导出 CSV 漏 `format: binary`，已补契约；基线零漂移；基线 + 23 组变异 + 4 组正对照 + 复位反向验证） | ✅ 已完成（M205 ADR 0253） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1425,6 +1426,19 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M205 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（ADR 0253）：
+  M203 / M204 只比对返回 record 与契约 schema 的形状，`OpenApiContractTest` 只看路径与方法，
+  端点 2xx 指向哪个 schema 无人核对；把 `$ref` 改成另一个已有 schema、换掉数组 / 分页元素或把
+  下载响应声明成 JSON，所有测试与静态守卫仍全绿。首跑抓到 `GET /api/console/statements/{statementId}/export.csv`
+  的 200 `text/csv` schema 漏 `format: binary`（同族 4 个下载端点均已写），已补契约。修法：新增
+  第 82 个脚本 `check_operation_response_schemas.py`（CI console job，总数 81→82、console
+  42→43）——R1 控制器映射与契约 136 个操作按「方法 + 归一化路径」双向相等、每个操作唯一 2xx；
+  R2 显式识别 void / `ResponseEntity<byte[]>` / `List<T>` / `PageResponse<T>` / 直接 record
+  五类返回形态并逐类核对成功响应 schema 接线，别名复用 M203 / M204 的 `ALIASES`，不在白名单的
+  返回类型直接报红，JSON 响应严格只允许 `application/json`；R3 自证下限 controller ≥ 20 /
+  操作 ≥ 120 / record ≥ 85 / 数组 ≥ 12 / 分页 ≥ 10 / 下载 ≥ 4 / 无响应体 ≥ 6（退化 exit 2、
+  差异 exit 1）；修完基线零漂移（136 操作 / 24 控制器 / 96 record / 15 数组 / 12 分页 / 5 下载 /
+  8 无响应体）；基线 + 23 组变异 + 4 组正对照 + 复位反向验证全通过。
 - M204 控制器返回的 service record 与契约 schema 全量配对（ADR 0252）：M203 只覆盖
   `ConsoleViews.java` 的 117 个视图 record，控制台包外仍有开放 API / 对账 / 计费 / 套餐的
   20 个响应 record 由控制器直接返回；`OpenApiContractTest` 只看路径与方法、前端类型守卫只看
