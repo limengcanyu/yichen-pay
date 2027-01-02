@@ -578,7 +578,7 @@ export interface Invoice {
 /** 套餐：商户可售的计费方案，价格在建订阅时复制为快照，改套餐不影响存量订阅。 */
 export interface Plan {
   id: string
-  merchantId?: string | null
+  merchantId: string
   code: string
   name: string
   amountMinor: number
@@ -1092,7 +1092,8 @@ export interface LedgerTrialBalanceView {
   accounts: TrialBalanceAccount[]
 }
 
-/** 退款详情里的来源支付单摘要：完整信息去支付详情看（ADR 0065）。 */ export interface PaymentBrief {
+/** 退款详情里的来源支付单摘要：完整信息去支付详情看（ADR 0065）。 */
+export interface PaymentBrief {
   id: string
   merchantOrderNo: string
   amountMinor: number

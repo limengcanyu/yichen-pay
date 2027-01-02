@@ -4737,6 +4737,7 @@ components:
           example: 2030
     SubscriptionPaymentMethod:
       type: object
+      required: [id, subscriptionId, provider, status, createdAt, updatedAt]
       properties:
         id: {type: string, example: PM-0123456789abcdef}
         subscriptionId: {type: string, example: SUB-0123456789abcdef}
@@ -7795,7 +7796,7 @@ components:
           type: boolean
     Refund:
       type: object
-      required: [id, paymentOrderId, merchantId, amountMinor, currency, status, createdAt, updatedAt]
+      required: [id, paymentOrderId, merchantId, merchantOrderNo, amountMinor, currency, status, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -7877,7 +7878,7 @@ components:
     RefundDetail:
       type: object
       required:
-        [id, paymentOrderId, merchantId, amountMinor, currency, status, createdAt, updatedAt, payment]
+        [id, paymentOrderId, merchantId, merchantOrderNo, amountMinor, currency, status, createdAt, updatedAt, payment]
       properties:
         id:
           type: string

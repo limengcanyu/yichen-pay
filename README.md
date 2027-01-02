@@ -834,6 +834,16 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M208 契约必填与前端可选性的守卫覆盖显式别名（ADR 0256）
+  - [x] 现状：M103 / ADR 0186 的 `ALIASES` 已覆盖字段名，但 M109 / ADR 0157 只比同名结构；别名结构
+    上的 `required` / `nullable` ↔ 前端 `field?` / `| null` 从未核对，整张 schema 漏 `required`
+    也被放过；`PaymentBrief` 因注释与声明同行被两个解析器漏掉
+  - [x] 修法：扩展既有 `check_contract_required.py`（不新增脚本，总数仍 84）；配对集合同名 81 ∪
+    M103 `ALIASES` 39 对共 120 对，配对响应 schema 必须显式声明 `required`，逐字段核对 684 个必填
+    字段与 16 个 required+nullable 字段；`IFACE` 兼容同行注释并删 `PaymentBrief` 过时豁免
+  - [x] 首跑抓到 4 条真实不一致（`SubscriptionPaymentMethod` 漏 required、`Plan.merchantId`
+    TS 可选可空、`Refund` / `RefundDetail` 漏 `merchantOrderNo`）并修正；基线零漂移，基线 +
+    11 组变异 + 4 组下限退化 + 2 组正对照 + 复位反向验证 19/19
 - [x] M207 record 的嵌套对象与数组元素与契约 schema 接线（ADR 0255）
   - [x] 现状：M203 / M204 / M206 只守 record 顶层字段名与标量类型；对象字段与数组元素指向哪个
     schema / record 无人核对，换一个已有 schema、改错数组元素或标量数组 items 类型都全绿

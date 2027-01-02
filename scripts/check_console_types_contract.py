@@ -40,7 +40,7 @@ TYPES = ROOT / "yichen-pay-console" / "src" / "api" / "types.ts"
 SCHEMA_KEY = re.compile(r"^    ([A-Za-z][A-Za-z0-9_.\-]*):\s*$")
 PROPS = re.compile(r"^      properties:\s*$")
 FIELD_8 = re.compile(r"^ {8}([A-Za-z_][A-Za-z0-9_]*):")
-IFACE = re.compile(r"^export interface (\w+)(?:<[^>]*>)?(?: extends (\w+))?")
+IFACE = re.compile(r"(?:^|\*/)\s*export interface (\w+)(?:<[^>]*>)?(?: extends (\w+))?")
 TS_FIELD = re.compile(r"^  ([A-Za-z_][A-Za-z0-9_]*)\??:")
 
 MIN_SCHEMAS = 100
@@ -181,8 +181,6 @@ UNPAIRED_SCHEMAS: dict[str, str] = {
     "VoidSettlementRequest": "请求体，同上",
     # --- 开放 API 的响应：控制台前端不消费
     "OpenPaymentDetail": "开放 API 的支付单详情（ADR 0184），控制台前端不调用该端点",
-    # --- 嵌套投影：只出现在别的结构的字段里，前端不单独建类型
-    "PaymentBrief": "订阅/账单详情里的来源支付单摘要，前端内联在父类型里用，不单独命名",
 }
 
 # 前端侧未配对的 interface：名字 -> 理由。新增一个没登记的 interface 立刻报红。

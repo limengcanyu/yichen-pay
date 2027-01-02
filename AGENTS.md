@@ -243,6 +243,7 @@
 | M205 | 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（新增第 82 个脚本 `check_operation_response_schemas.py` 进 console job：R1 24 个控制器 / 136 个操作按「方法 + 归一化路径」双向相等、每操作唯一 2xx；R2 五类返回形态 void / byte[] 下载 / List / PageResponse / record 逐类核对成功响应 schema，别名复用 M203 / M204 两张表，未识别返回类型报红；R3 自证下限七类计数；首跑抓到结算对账单导出 CSV 漏 `format: binary`，已补契约；基线零漂移；基线 + 23 组变异 + 4 组正对照 + 复位反向验证） | ✅ 已完成（M205 ADR 0253） |
 | M206 | 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（新增第 83 个脚本 `check_request_body_shapes.py` 进 console job：R1 38 个请求体操作按「方法 + 归一化路径」与 `@RequestBody` 双向相等；R2 原始报文白名单、结构化请求体 `application/json`、record / `List<record>` ↔ `$ref` / 数组 items、别名单一来源 + 限定名消歧、字段名双向 / 标量类型 / 数组容器 / 基本类型 required / `requestBody.required` ↔ `@RequestBody(required=false)`；R3 自证下限七类计数；首跑抓到 `ConsoleSettlementController.reverse` 契约 required=true 而后端 required=false，已对齐；基线零漂移；基线 + 29 组变异 + 5 组正对照 + 复位反向验证 36/36） | ✅ 已完成（M206 ADR 0254） |
 | M207 | record 的嵌套对象与数组元素与契约 schema 接线（新增第 84 个脚本 `check_nested_record_wiring.py` 进 console job：以 M203 / M204 / M206 已配对 record 并集为锚点递归展开嵌套 record；R1 配对闭包 + 别名三表合并冲突 exit 2；R2 对象字段 `$ref` / 单 `$ref` 的 `allOf` 指向该 record schema；R3 数组 `List<T>` / `T[]` ↔ `type: array` 且 `items` 指向 record schema 或匹配标量类型 / format；自证下限五类计数；首跑零漂移；基线 146 record / 72 非标量字段（32 对象、33 record 数组、7 标量数组）；基线 + 19 组变异 + 5 组正对照 + 复位反向验证 24/24） | ✅ 已完成（M207 ADR 0255） |
+| M208 | 契约必填与前端可选性的守卫覆盖显式别名（扩展 `check_contract_required.py`：配对集合同名 81 ∪ M103 `ALIASES` 39 对 = 120 对；配对响应 schema 必须显式声明 `required`；逐字段核对 684 个必填字段与 16 个 required+nullable；`IFACE` 兼容同行前置注释并删除过时的 `PaymentBrief` 豁免；自证下限六项；首跑抓到 4 条真实不一致并修契约三处 / 前端一处；基线 + 19 项反向验证） | ✅ 已完成（M208 ADR 0256） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1428,6 +1429,19 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M208 契约必填与前端可选性的守卫覆盖显式别名（ADR 0256）：M103 / ADR 0186 已给字段名比对加了
+  `ALIASES`（28 组 / 39 对），但 M109 / ADR 0157 的 `check_contract_required.py` 仍只比同名结构，
+  改名结构上的 `required` / `nullable` ↔ 前端 `field?` / `| null` 从未核对；整张响应 schema 漏写
+  `required` 也被当「不表态」放过；另外 `PaymentBrief` 的注释与 `export interface` 同行导致两个
+  解析器同时漏解析。首跑抓到 4 条真实不一致：`SubscriptionPaymentMethod` 整张漏 `required`（补齐
+  6 个非空字段）、`Plan.merchantId` 契约必填非空而 TS 写 `? | null`（改为 `string`）、`Refund` /
+  `RefundDetail` 的 `required` 漏 `merchantOrderNo`（补齐）。修法：不新增脚本（总数仍 84，仍在
+  docs job）——配对集合改为同名 81 ∪ M103 `ALIASES` 39 对共 120 对（别名逐项反证，配对表失效
+  exit 2）；配对响应 schema 必须显式声明 `required`；逐字段核对 684 个必填字段与 16 个
+  required+nullable 字段的可缺性；`IFACE` 正则兼容同行前置注释并删除过时的 `PaymentBrief` 豁免
+  （M103 同名 80→81 / 字段 840→849 / 未配对 schema 38→37）；自证下限 schema ≥ 100 / interface ≥ 80 /
+  同名 ≥ 70 / 配对 ≥ 110（120）/ 别名 ≥ 30（39）/ required ≥ 110（120）（退化 exit 2、差异 exit 1）。
+  基线 + 11 组变异 + 4 组下限退化 + 2 组正对照 + 复位反向验证 19/19 全通过。
 - M207 record 的嵌套对象与数组元素与契约 schema 接线（ADR 0255）：M203 / M204 / M206 只守
   record 顶层字段名与标量类型，对象字段与数组字段只检查「有没有」；`PaymentDetailView.refunds`
   从 `List<RefundRow>` 改成 `List<PaymentRow>`、`RefundDetailView.payment` 换成 `LedgerBrief`、

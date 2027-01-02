@@ -1515,6 +1515,36 @@ record 各自仍能与自己的 schema 配对，所有既有守卫仍绿，但�
 `items.$ref` / 可空包装换 schema、标量数组类型漂移、Java 形态反转、未定义 record、内联对象、
 缺 items、缺失 schema、不支持嵌套泛型、五类下限退化、注释 / 泛型空白 / 限定名 / `allOf` 等价放行）。
 
+### 契约必填与前端可选性覆盖显式别名（ADR 0256）
+
+既有 `check_contract_required.py`（CI 的 docs job 里运行）已扩为覆盖显式别名：
+
+```bash
+python3 scripts/check_contract_required.py
+```
+
+M103 从 ADR 0186 起用 `ALIASES` 把 `ConsoleRefund → Refund`、`Plan → PlanDetail`、
+`PaymentMethodDetail → SubscriptionPaymentMethod` 等改名结构纳入字段名比对，但 M109 的
+required / nullable 守卫一直只取同名交集：别名配对上的 `required` / `nullable` ↔ 前端 `field?` /
+`| null` 从未核对；整张响应 schema 没写 `required` 也被当成「不表态」放过。另外 `PaymentBrief`
+的文档注释与 `export interface` 写在同一行，两个守卫的正则同时漏解析它。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 配对单一来源 | 同名结构（81）∪ 直接读取 M103 `check_console_types_contract.ALIASES` 的显式别名（28 组 / 39 对），共 120 对；别名逐项反证 interface 存在、目标 schema 存在、不与同名撞车、不重复；配对表失效或低于下限 exit 2 | 改名的响应结构变成「没人核对可选性」的盲区，或别名单悄悄失效却没红 |
+| R2 响应 schema 必须声明 `required` | 配对到的契约响应 schema 缺少 `required` 列表直接报红，不再当不表态放过 | `SubscriptionPaymentMethod` 整张漏 `required` 却一直绿 |
+| R3 可缺性双向核对 | `required` 且非 `nullable` ⇒ 前端必须 `field: T`；`required` 且 `nullable` ⇒ 必须 `field: T | null`（不可 `?`）；非 `required` ⇒ 必须可缺（`?` 或 `| null`）；报错带 `别名（契约 Schema）.field`；差异 exit 1 | 契约必填前端标可选 / 反过来可选当必填；必填可空被写成可选 |
+| R4 解析器覆盖同行注释 | `IFACE` 正则允许 `/** ... */ export interface` 同行声明；`PaymentBrief` 注释拆行并删除 M103 里过时的 `PaymentBrief` 豁免（M103 同名 80→81、字段 840→849、未配对 schema 38→37） | 带注释的 interface 被漏解析后被错误豁免，字段无人核对 |
+| 自证下限（ADR 0165） | schema ≥ 100、interface ≥ 80、同名结构 ≥ 70、配对结构 ≥ 110（120）、显式别名配对 ≥ 30（39）、声明 required 的配对 ≥ 110（120）；低于下限或配对表失效 exit 2，差异 exit 1 | 解析器没咬住时「0 对全合规」 |
+
+首跑抓到 4 条真实不一致：`SubscriptionPaymentMethod` 整张漏 `required`（补
+`id` / `subscriptionId` / `provider` / `status` / `createdAt` / `updatedAt` 六个非空字段）、
+`Plan.merchantId` 契约必填非空而 TS 写 `merchantId?: string | null`（改为 `merchantId: string`）、
+`Refund.required` 与 `RefundDetail.required` 漏 `merchantOrderNo`（补齐，与前端 `ConsoleRefund` /
+`RefundOverview` 对齐）。修完基线输出「120 对（81 同名 + 39 别名），核对 684 个必填字段，其中
+16 个 required+nullable 字段前端一律 `field: T | null`」；基线 + 11 组变异 + 4 组下限退化 +
+2 组正对照 + 复位反向验证全部符合预期（19/19）。
+
 ### 请求体 record 与契约 requestBody 逐端点接线（ADR 0254）
 
 第 83 个脚本 `check_request_body_shapes.py`，CI 的 console job 里运行：

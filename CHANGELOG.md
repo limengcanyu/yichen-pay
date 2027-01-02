@@ -7,6 +7,20 @@
 
 ### 新增
 
+- M208 契约必填与前端可选性的守卫覆盖显式别名（ADR 0256）：M103 / ADR 0186 已用 `ALIASES`
+  把改名结构纳入字段名比对，但 M109 / ADR 0157 的 `check_contract_required.py` 仍只比同名结构，
+  别名配对上的 `required` / `nullable` ↔ 前端 `field?` / `| null` 从未核对；整张响应 schema
+  漏写 `required` 也被当成「不表态」放过；`PaymentBrief` 因注释与 `export interface` 同行被两个
+  解析器同时漏掉。首跑抓到 4 条真实不一致：`SubscriptionPaymentMethod` 整张漏 `required`（补齐
+  `id` / `subscriptionId` / `provider` / `status` / `createdAt` / `updatedAt`）、`Plan.merchantId`
+  前端写成可选可空（改为 `string`）、`Refund` / `RefundDetail` 的 `required` 漏
+  `merchantOrderNo`（补齐）。修法：不新增脚本（总数仍 84、仍在 docs job）——配对集合改为同名
+  81 ∪ M103 `ALIASES` 39 对共 120 对（别名逐项反证，配对表失效 exit 2）；配对响应 schema 必须
+  显式声明 `required`；逐字段核对 684 个必填字段与 16 个 required+nullable 字段；`IFACE` 正则
+  兼容同行前置注释并删除过时的 `PaymentBrief` 豁免（M103 同名 80→81 / 字段 840→849 / 未配对
+  schema 38→37）；自证下限六项（schema ≥ 100 / interface ≥ 80 / 同名 ≥ 70 / 配对 ≥ 110（120）/
+  别名 ≥ 30（39）/ required ≥ 110（120），退化 exit 2、差异 exit 1）；基线 + 11 组变异 + 4 组
+  下限退化 + 2 组正对照 + 复位反向验证 19/19 全通过。
 - M207 record 的嵌套对象与数组元素与契约 schema 接线（ADR 0255）：M203 / M204 / M206 只守
   record 顶层字段与标量类型，对象字段与数组元素只检查存在；被引用 record 换成另一张已配对
   schema、`allOf` 可空引用换目标、数组元素换 record、标量数组 `items` 类型漂移或
