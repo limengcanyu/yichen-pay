@@ -245,6 +245,7 @@
 | M207 | record 的嵌套对象与数组元素与契约 schema 接线（新增第 84 个脚本 `check_nested_record_wiring.py` 进 console job：以 M203 / M204 / M206 已配对 record 并集为锚点递归展开嵌套 record；R1 配对闭包 + 别名三表合并冲突 exit 2；R2 对象字段 `$ref` / 单 `$ref` 的 `allOf` 指向该 record schema；R3 数组 `List<T>` / `T[]` ↔ `type: array` 且 `items` 指向 record schema 或匹配标量类型 / format；自证下限五类计数；首跑零漂移；基线 146 record / 72 非标量字段（32 对象、33 record 数组、7 标量数组）；基线 + 19 组变异 + 5 组正对照 + 复位反向验证 24/24） | ✅ 已完成（M207 ADR 0255） |
 | M208 | 契约必填与前端可选性的守卫覆盖显式别名（扩展 `check_contract_required.py`：配对集合同名 81 ∪ M103 `ALIASES` 39 对 = 120 对；配对响应 schema 必须显式声明 `required`；逐字段核对 684 个必填字段与 16 个 required+nullable；`IFACE` 兼容同行前置注释并删除过时的 `PaymentBrief` 豁免；自证下限六项；首跑抓到 4 条真实不一致并修契约三处 / 前端一处；基线 + 19 项反向验证） | ✅ 已完成（M208 ADR 0256） |
 | M209 | 控制台前端字段类型形状必须与契约 schema 一致（新增第 85 个脚本 `check_console_type_shapes.py`：复用 M103 `ALIASES` 120 对 / 849 字段，逐字段比标量族 / 字面量集合（含命名类型别名展开）/ 对象引用 / 数组元素 / nullable；泛型 `PageResult<T>.items: T[]` 元素须为 `$ref`；首跑抓到 2 处真实漂移并修契约两处 / 前端一处；自证下限十二项；基线 + 34 项反向验证） | ✅ 已完成（M209 ADR 0257） |
+| M210 | 控制台 API 客户端调用声明的响应类型必须与契约成功响应接线（新增第 86 个脚本 `check_console_response_types.py`：`console.ts` 102 个 `http.<method>` 调用逐调用核对泛型 ↔ 契约唯一 2xx 成功响应 schema——对象 `$ref` / 数组 `items.$ref` / 分页 `PageResult<X>` / 下载 `Blob` / 无响应体；复用 M103 配对表反查（121 对）；首跑抓到 `closePayment` 泛型写 `ConsolePayment` 而契约返回 `OpenPaymentDetail`，新增 TS 接口并从 M103 豁免移除；自证下限十一项；基线 + 54 项反向验证） | ✅ 已完成（M210 ADR 0258） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1430,6 +1431,24 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M210 控制台 API 客户端调用声明的响应类型必须与契约成功响应接线（ADR 0258）：M94 / M99 只守
+  `console.ts` 的「方法 + 路径」命中契约，M140 只守分页 GET 的 `PageResult<X>` 元素，M103 / M208 /
+  M209 守的是 `types.ts` 类型定义形状，M205 守后端控制器 ↔ 契约、M206 守请求体；`http.<method><T>`
+  的泛型 `T` 无人核对。修法：新增第 86 个脚本 `check_console_response_types.py`（CI console job，
+  总数 85→86、console 46→47）——复用 M103 配对表构建 schema → TS 类型名反查（121 对：同名 82 +
+  别名 39；`PageResult` 一对多 12 个 Page），别名反证失败 / 同一 schema 配多个前端类型 exit 2；
+  按导出异步函数切块，块内超过 1 个 `http` 调用报红；逐调用核对契约唯一 2xx 成功响应：无 `content`
+  不得写泛型、二进制 `{type: string, format: binary}` 必须 `Blob`、JSON 对象 `$ref` ↔ 反查 TS 类型、
+  数组 `items.$ref` ↔ `X[]` / `Array<X>`、分页 `$ref` ↔ `PageResult<X>` 且匹配 `items.items.$ref`；
+  其他形态显式报红；自证下限 schema ≥ 150 / interface ≥ 120 / 配对 ≥ 110（121）/ 别名 ≥ 30（39）/
+  函数 ≥ 95（102）/ 调用 ≥ 95（102）/ 对象 ≥ 65（72）/ 数组 ≥ 8（10）/ 分页 ≥ 10（12）/ 下载 ≥ 4（5）/
+  无响应体 ≥ 2（3）。首跑抓到 1 处真实漂移：`POST /api/console/payments/{orderNo}/close` 契约 200
+  返回 `OpenPaymentDetail`（无 `merchantId` / `refunds`），`closePayment` 却写 `ConsolePayment`；
+  `types.ts` 新增 `OpenPaymentDetail`，`closePayment` 改用该类型，并从 M103 `UNPAIRED_SCHEMAS`
+  删除过时豁免（同名 81→82 / interface 124→125 / 字段 849→859 / 未配对 schema 37→36；M208 必填
+  685→694 / required+nullable 16→17；M209 配对 120→121 / 字段 849→859 / 标量 739→749 / nullable
+  155→157）。修完基线零漂移：102 函数 / 102 调用（对象 72 / 数组 10 / 分页 12 / 下载 5 / 无响应体 3），
+  基线 + 复位 + 6 正对照 + 26 变异 + 20 退化共 54/54 反向验证全通过。
 - M209 控制台前端字段类型形状必须与契约 schema 一致（ADR 0257）：M103 / ADR 0151 已守住字段名
   （120 对 / 849 字段），M109 / ADR 0157（M208 / ADR 0256 扩到别名）已守住 `required` / `nullable`
   ↔ 前端 `field?` / `| null`，M119 / ADR 0167 只守同名结构 inline 字面量联合；字段类型形状

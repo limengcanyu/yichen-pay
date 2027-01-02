@@ -44,6 +44,7 @@ import type {
   MerchantApiKey,
   RefundOverview,
   MerchantWebhookConfig,
+  OpenPaymentDetail,
   PageResult,
   Plan,
   PlanPrice,
@@ -139,8 +140,8 @@ export async function getPayment(id: string): Promise<PaymentDetail> {
 }
 
 /** 关闭未支付的支付单（ADR 0083）：幂等，已支付或退款中会返回 409。 */
-export async function closePayment(id: string): Promise<ConsolePayment> {
-  const { data } = await http.post<ConsolePayment>(`/payments/${encodeURIComponent(id)}/close`)
+export async function closePayment(id: string): Promise<OpenPaymentDetail> {
+  const { data } = await http.post<OpenPaymentDetail>(`/payments/${encodeURIComponent(id)}/close`)
   return data
 }
 

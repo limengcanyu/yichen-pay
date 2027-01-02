@@ -179,8 +179,6 @@ UNPAIRED_SCHEMAS: dict[str, str] = {
     "UpdateWebhookConfigRequest": "请求体，同上",
     "VoidInvoiceRequest": "请求体，同上",
     "VoidSettlementRequest": "请求体，同上",
-    # --- 开放 API 的响应：控制台前端不消费
-    "OpenPaymentDetail": "开放 API 的支付单详情（ADR 0184），控制台前端不调用该端点",
 }
 
 # 前端侧未配对的 interface：名字 -> 理由。新增一个没登记的 interface 立刻报红。

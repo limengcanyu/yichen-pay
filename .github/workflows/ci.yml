@@ -267,6 +267,10 @@ jobs:
       - name: 校验控制台前端字段类型形状与契约一致
         working-directory: .
         run: python3 scripts/check_console_type_shapes.py
+      # 字段类型对上了，console.ts 每个 http 调用的响应泛型仍脱离契约：换 T / 省略泛型 / 分页与下载写错全绿（ADR 0258）
+      - name: 校验控制台 API 客户端响应类型与契约接线一致
+        working-directory: .
+        run: python3 scripts/check_console_response_types.py
       # 前端类型对上了，后端返回的那个 record 还是另一处手抄：改了 record 组件，契约与页面都不知道（ADR 0185）
       - name: 校验控制台视图 record 与契约 schema 形状一致
         working-directory: .

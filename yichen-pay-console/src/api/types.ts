@@ -86,6 +86,21 @@ export interface PaymentDetail {
   refunds: ConsoleRefund[]
 }
 
+/** 关单返回的支付单详情（契约 `OpenPaymentDetail`）：不含商户号与退款列表。 */
+export interface OpenPaymentDetail {
+  id: string
+  merchantOrderNo: string
+  amountMinor: number
+  currency: string
+  status: string
+  /** 实际受理渠道；创建后尚未路由时为 null（契约里是 required + nullable）。 */
+  provider: string | null
+  channelTradeNo?: string | null
+  refundedMinor: number
+  createdAt: string
+  updatedAt: string
+}
+
 export interface Merchant {
   id: string
   code: string

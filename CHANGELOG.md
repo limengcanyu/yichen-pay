@@ -7,6 +7,25 @@
 
 ### 新增
 
+- M210 控制台 API 客户端调用声明的响应类型必须与契约成功响应接线（ADR 0258）：M94 / M99 只守
+  `console.ts` 的「方法 + 路径」命中契约，M140 只守分页 GET 的 `PageResult<X>` 元素，M103 / M208 /
+  M209 守的是 `types.ts` 类型定义形状，M205 守后端控制器 ↔ 契约、M206 守请求体；但
+  `http.<method><T>` 的泛型 `T` 仍脱离契约：契约 2xx 换 schema 前端不改、换错已有 interface /
+  数组元素 / 分页元素、省略泛型让 axios 返回 `any`、204 误写泛型、CSV/ZIP 下载写错 `Blob`，
+  TS 编译、mock 单测、lint、build、`OpenApiContractTest` 与既有守卫全绿。修法：新增第 86 个脚本
+  `check_console_response_types.py`（CI console job，总数 85→86、console 46→47）——复用 M103
+  配对表构建 schema → TS 类型名反查（121 对：同名 82 + 别名 39；`PageResult` 一对多 12 个 Page），
+  别名反证失败 / 同一 schema 配多个前端类型 exit 2；按导出异步函数切块（块内 >1 个 http 调用报红），
+  逐调用核对契约唯一 2xx 成功响应：无 `content` 不得写泛型、二进制下载必须 `Blob`、JSON 对象
+  `$ref` ↔ 反查 TS 类型、数组 `items.$ref` ↔ `X[]` / `Array<X>`、分页 `$ref` ↔ `PageResult<X>`
+  且匹配 `items.items.$ref`，其他形态显式报红；自证下限十一项（退化 exit 2、差异 exit 1）。
+  首跑抓到 1 处真实漂移：`POST /api/console/payments/{orderNo}/close` 契约 200 指向
+  `OpenPaymentDetail`（不含 `merchantId` / `refunds`），`closePayment` 却写 `ConsolePayment`；
+  `types.ts` 新增 `OpenPaymentDetail`、`closePayment` 改用该类型，并从 M103 `UNPAIRED_SCHEMAS`
+  删除过时豁免（同名 81→82 / interface 124→125 / 字段 849→859 / 未配对 schema 37→36；M208 必填
+  685→694 / required+nullable 16→17；M209 配对 120→121 / 字段 849→859 / 标量 739→749 / nullable
+  155→157）。修完基线零漂移（102 函数 / 102 调用：对象 72 / 数组 10 / 分页 12 / 下载 5 /
+  无响应体 3），基线 + 复位 + 6 组正对照 + 26 组变异 + 20 组退化共 54/54 反向验证全部通过。
 - M209 控制台前端字段类型形状必须与契约 schema 一致（ADR 0257）：M103 守字段名、M109 / M208 守
   `required` / `nullable` ↔ `?` / `| null`、M119 只守 inline 字面量联合；字段类型形状（契约
   `integer` 前端写 `string`、数组写成单对象或换元素类型、对象引用换另一个已有 schema、nullable

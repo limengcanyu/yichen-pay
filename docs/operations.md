@@ -1522,7 +1522,41 @@ M103 / ADR 0151 守住了 `types.ts` 与契约的字段名（120 对 / 849 个�
 849 个字段：标量 739 / 字面量 28 / 对象引用 32 / 数组 50（含泛型数组 12），可空字段 155」；
 基线 + 复位 + 17 组变异 + 11 组退化 + 4 组正对照共 34 项反向验证全部符合预期。
 
-### 嵌套 record 与数组元素接线（ADR 0255）
+> M210（ADR 0258）补齐 `OpenPaymentDetail` 后，M103 / M208 / 本脚本的当前实测数字随之为：同名 82 /
+> interface 125 / 字段 859 / 未配对 schema 36；M208 为 121 对 / 694 必填字段 / 17 个 required+nullable；
+> 本脚本为 121 对 / 859 字段（标量 749 / 字面量 28 / 对象引用 32 / 数组 50 含泛型 12）/ nullable 157。
+> 上文为 M209 交付时的历史快照。
+
+### 控制台 API 客户端响应类型与契约成功响应接线（ADR 0258）
+
+第 86 个脚本 `check_console_response_types.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_console_response_types.py
+```
+
+M94 / ADR 0142 与 M99 / ADR 0147 只守 `console.ts` 调用的「方法 + 路径」命中契约，M140 / ADR 0188
+只守分页 GET 的 `PageResult<X>` 元素，M103 / ADR 0151（M208 / M209 扩展）守的是 `types.ts` 里的
+**类型定义**形状，M205 守后端控制器 ↔ 契约、M206 守请求体；但 `console.ts` 每个
+`http.<method><T>` 的泛型 `T` 仍是脱离契约的第三处手抄：契约 200 换了一个 schema 前端泛型不改、
+前端换错已有 interface、数组写成单对象或换元素、分页 `PageResult<X>` 装错 `X`、省略泛型让 axios
+返回 `any`、204 误写泛型、CSV/ZIP 下载写错 `Blob`、契约 `$ref` 指到 M103 未配对 schema，TS 编译、
+mock 单测、lint、build、`OpenApiContractTest` 与既有守卫都不会红。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 配对单一来源 | 读取 M103 `check_console_types_contract` 的同名 82 + 显式别名 28 组 39 对，共 121 对，构建 schema → TS 类型名反查表（`PageResult` 一对多对应 12 个 `*Page`）；别名逐项反证 interface / schema 存在、不与同名撞车、不重复登记、同一 schema 不得配多个前端类型；配对表失效或低于下限 exit 2 | 前端调用泛型到契约 schema 的反查表悄悄缺项或一对多别名失效 |
+| R2 函数与调用归属 | 按 `^export async function` 切块，块内 0 个 `http` 调用允许、超过 1 个报红；解析方法、可选泛型（允许嵌套泛型与空白换行）、模板路径（`${...}` 归一化 `{}`）并拼 `http.ts` 的 `baseURL`，按「方法 + 归一化路径」查契约；不命中报红 | 一个函数里两个请求响应类型无法归属；路径 / 方法错配 |
+| R3 成功响应分类 | 无 `content`（204）↔ 前端不得写泛型；单一非 JSON 媒体且 `{type: string, format: binary}` ↔ 泛型必须 `Blob`；JSON 对象 `$ref` ↔ 泛型必须是该 schema 反查到的 TS 类型（别名自动认出）；JSON 数组 `type: array` + `items.$ref` ↔ `X[]` / `Array<X>` 元素匹配；JSON 分页 `$ref` 到 `PageResult` Page 列表 ↔ `PageResult<X>`，`X` 匹配 `items.items.$ref` 元素；其他形态（inline object、多个 2xx、混合媒体、items 缺 `$ref` 等）显式报红 | 换 `$ref` / 换泛型 / 省略泛型 / 分页元素或下载类型写错全绿，页面拿到缺字段对象或 `any` |
+| R4 自证下限（ADR 0165） | schema ≥ 150（157）、interface ≥ 120（125）、配对 ≥ 110（121）、显式别名 ≥ 30（39）、导出函数 ≥ 95（102）、http 调用 ≥ 95（102）、对象 ≥ 65（72）、数组 ≥ 8（10）、分页 ≥ 10（12）、下载 ≥ 4（5）、无响应体 ≥ 2（3）；低于下限 / 解析失败 / 配对表失效 exit 2，不一致 exit 1 | 解析器没咬住时「0 个调用全合规」 |
+
+首跑抓到 1 处真实漂移：`POST /api/console/payments/{orderNo}/close` 契约 200 指向
+`OpenPaymentDetail`（后端 `PaymentApplicationService.PaymentDetail`，不含 `merchantId` 与 `refunds`），
+但 `console.ts` 的 `closePayment` 写的是 `http.post<ConsolePayment>`；`types.ts` 新增与契约同名字段
+的 `OpenPaymentDetail`，`closePayment` 返回类型与调用泛型改为它，并从 M103 `UNPAIRED_SCHEMAS` 删除
+超出预期的「控制台前端不消费」豁免。修完基线零漂移：102 个导出异步函数 / 102 个 http 调用（对象 72 /
+数组 10 / 分页 12 / 下载 5 / 无响应体 3），响应类型按 M103 121 对反查（同名 82 + 别名 39）；
+基线 + 复位 + 6 组正对照 + 26 组变异 + 20 组退化共 54 项反向验证全部符合预期。
 
 第 84 个脚本 `check_nested_record_wiring.py`，CI 的 console job 里运行：
 
@@ -2364,7 +2398,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 85 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 86 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2875,8 +2909,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：85 个脚本，`docs` job 39 个 + `console` job 46 个；引入 ADR 点名 85/85；序号 26–85 连续、
-最大 85 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：86 个脚本，`docs` job 39 个 + `console` job 47 个；引入 ADR 点名 86/86；序号 26–86 连续、
+最大 86 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
