@@ -834,6 +834,15 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M204 控制器返回的 service record 与契约 schema 全量配对（ADR 0252）
+  - [x] 现状：M203 只守 `ConsoleViews.java` 的 117 个视图 record，控制台包外的开放 API /
+    对账 / 计费 / 套餐响应 record（20 个）无守卫；`OpenApiContractTest` 只看路径与方法、
+    前端类型守卫只看 TS ↔ 契约，后端多字段 / 改名全绿
+  - [x] 修法：新增第 81 个脚本 `check_controller_response_shapes.py` 进 console job，从
+    24 个控制器 / 136 个映射方法的返回类型递归展开响应 record 闭包，闭包内全部配对契约
+    schema（同名自动 + 7 组 `ALIASES`），字段名双向 / 标量类型族 / 基本类型 required /
+    自证下限；首跑抓到 `ReconTicket` 多返回 `resolvedBy` / `resolvedAt` 而契约与前端类型
+    漏写，已补可选可空字段；基线零漂移，基线 + 复位 + 18 组反向验证全通过
 - [x] M203 控制台视图 record 与契约 schema 全量配对（ADR 0251）
   - [x] 现状：`check_console_view_shapes.py` 只登记退款一组，`ConsoleViews.java` 117 个 record 里
     116 个没人看；`OpenApiContractTest` 只看路径与方法、前端守卫只看 TS ↔ 契约，后端改名全绿

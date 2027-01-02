@@ -5259,6 +5259,15 @@ components:
         updatedAt:
           type: string
           format: date-time
+        resolvedBy:
+          type: string
+          nullable: true
+          description: 处理人；OPEN 工单尚无处理记录时为 null
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 处理时间；OPEN 工单尚无处理记录时为 null
     AuditLogRow:
       type: object
       required: [id, actor, action, targetType, targetId, merchantId, detail, createdAt]

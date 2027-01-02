@@ -267,6 +267,10 @@ jobs:
       - name: 校验控制台视图 record 与契约 schema 形状一致
         working-directory: .
         run: python3 scripts/check_console_view_shapes.py
+      # ConsoleViews 之外的控制器响应 record（开放 API / 对账 / 计费 / 套餐）还没有人比对字段（ADR 0252）
+      - name: 校验控制器响应 record 与契约 schema 形状一致
+        working-directory: .
+        run: python3 scripts/check_controller_response_shapes.py
       # 响应字段对了不代表请求体对了：@RequestBody 对不认识的键直接忽略，写错一个键名是静默的
       - name: 校验控制台写操作请求体三方一致
         working-directory: .

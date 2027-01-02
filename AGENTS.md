@@ -239,6 +239,7 @@
 | M201 | 会话 Cookie 加固声明必须与 yml 和 CSRF 装配一致（扩展 `check_config_defaults.py` 加 R8：审计 HttpOnly / SameSite / CSRF 复用配置 ↔ yml `http-only` / `same-site`、`@Value` 默认值、`withHttpOnlyFalse()` 与 CookieCustomizer 装配；SameSite 支持 Lax / Strict / None；6 处自证下限；首跑零漂移；19 段反向验证 + 基线/复位） | ✅ 已完成（M201 ADR 0249） |
 | M202 | 现行文档点名的验证测试类必须真实存在（新增第 80 个脚本 `check_doc_test_refs.py` 进 docs job：R1 反引号 `XxxTest`/`XxxIT` 必须在 `src/test/java` 有同名文件；R2 测试类 ≥ 100、R3 文档 ≥ 6 / 引用 ≥ 8 / 唯一 ≥ 8 自证下限；只扫现行文档不含 README Roadmap 与 ADR 历史；首跑零漂移；14 段反向验证 + 基线/复位） | ✅ 已完成（M202 ADR 0250） |
 | M203 | 控制台视图 record 与契约 schema 全量配对（扩展 `check_console_view_shapes.py`：117 个 record 全部配对，同名自动 + 24 组 `ALIASES`；R2 字段名双向 / R3 标量类型族 / R4 基本类型必填 / R5 自证下限；首跑挖出 `Subscription` 漏 5 字段与 6 个月报 schema 漏 `required`，已修契约与前端类型；基线零漂移；基线 + 复位 + 17 组反向验证） | ✅ 已完成（M203 ADR 0251） |
+| M204 | 控制器返回的 service record 与契约 schema 全量配对（新增第 81 个脚本 `check_controller_response_shapes.py` 进 console job：以 24 个控制器 / 136 个映射方法返回类型为锚点递归展开 20 个响应 record，7 组 `ALIASES`；R2 字段名双向 / R3 标量类型族复用 / R4 基本类型必填 / R5 自证下限；首跑抓到 `ReconTicket` 多返回 `resolvedBy` / `resolvedAt` 而契约与前端类型漏写，已补可选可空字段；基线零漂移；基线 + 复位 + 18 组反向验证） | ✅ 已完成（M204 ADR 0252） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1424,6 +1425,20 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M204 控制器返回的 service record 与契约 schema 全量配对（ADR 0252）：M203 只覆盖
+  `ConsoleViews.java` 的 117 个视图 record，控制台包外仍有开放 API / 对账 / 计费 / 套餐的
+  20 个响应 record 由控制器直接返回；`OpenApiContractTest` 只看路径与方法、前端类型守卫只看
+  TS ↔ 契约，后端多字段 / 改名时全绿。首跑抓到 `ReconciliationService.ReconTicket` 后端一直
+  返回 `resolvedBy` / `resolvedAt`，契约与前端 `types.ts` 都漏写。修法：新增第 81 个脚本
+  `check_controller_response_shapes.py`（CI console job，总数 80→81、console 41→42）——从
+  `*Controller.java` 映射方法返回类型取叶类型并递归展开响应 record 闭包（24 个控制器 /
+  136 个映射方法 / 20 个 record），R1 闭包内 record 必须配对契约 schema（同名自动 + 7 组
+  `ALIASES` 可反证，返回叶类型找不到 app record 也报红），R2 字段名双向（契约可选字段允许
+  投影缺席），R3 复用 M203 标量类型族映射，R4 `long` / `int` / `boolean` 必须在 required，
+  R5 自证下限 controller ≥ 20 / 方法 ≥ 120 / record ≥ 18 / 字段 ≥ 150 / 标量 ≥ 140（退化
+  exit 2、差异 exit 1），同名 record 不同定义冲突报红；契约 `ReconTicket` 与前端 `ReconTicket`
+  同步补两个可选可空字段；修完基线零漂移（20 组 / 169 字段 / 158 标量）；基线 + 复位 +
+  18 组变异 / 正对照反向验证全通过。
 - M203 控制台视图 record 与契约 schema 全量配对（ADR 0251）：ADR 0185 只登记退款一组
   `RefundRow → Refund`，`ConsoleViews.java` 117 个 record 里 116 个没有任何守卫；`OpenApiContractTest`
   只反射路径与方法、前端类型守卫只看 TS ↔ 契约，后端 record 改名 / 改类型时全绿。首跑 26 处缺口：

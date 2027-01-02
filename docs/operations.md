@@ -1459,6 +1459,35 @@ python3 scripts/check_config_defaults.py
 Actuator 密钥行为也不做布尔映射。首跑零既有漂移（11 处）；23 段反向验证（基线 + V1–V20 变异 +
 P1–P2 等价正对照 + 复位）全通过。
 
+### 控制器响应 record 与契约 schema 全量配对（ADR 0252）
+
+第 81 个脚本 `check_controller_response_shapes.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_controller_response_shapes.py
+```
+
+M203 只把 `ConsoleViews.java` 的 117 个控制台视图 record 与契约配对了；控制台包之外还有开放
+API、对账、计费、套餐控制器直接返回的 20 个 service record（`PaymentApplicationService.PaymentDetail`、
+`ReconciliationService.BatchDetail` / `RerunResult` / `BatchResolveResult`、`PlanDetail` /
+`PaymentMethodDetail` / `ImportResult` / `MigrationResult` 等）。它们不在 `ConsoleViews.java`
+里，`OpenApiContractTest` 只看路径与方法、前端类型守卫只看 TS ↔ 契约，后端多字段 / 改名时全绿。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 登记完备 | 从 24 个 `*Controller.java` 的 136 个映射方法返回类型出发，递归展开响应 record 闭包（20 个 record）；闭包内全部配对契约 schema（同名自动 + 7 组 `ALIASES` 逐条写理由）；返回叶类型找不到 `app` record 也报红 | 新增 controller 返回一个未配对 record、或返回类型改名后守卫静默略过 |
+| R2 字段名双向 | record 不得多出 schema 没有的字段；schema 的 required 字段不得缺席；契约可选字段允许列表投影缺席 | 后端多返回字段（如 `ReconTicket.resolvedBy` / `resolvedAt`）而契约查不到 |
+| R3 标量类型映射 | 复用 `check_console_view_shapes.py` 的 `is_scalar` / `expected_java`：string / date-time / date / integer（int32、int64、无 format）/ boolean / 字符串枚举 `$ref` 逐字段对 Java 类型族 | record 类型与契约不一致，反序列化静默变 0 / 空 |
+| R4 基本类型必填 | `long` / `int` / `boolean` 字段必须在 required；`Long` / `Integer` / `Boolean` 可空可不进 | 契约把必返字段写成可选、或漏写 required |
+| R5 自证下限（ADR 0165） | 控制器 ≥ 20（24）、映射方法 ≥ 120（136）、record ≥ 18（20）、字段 ≥ 150（169）、标量 ≥ 140（158）；低于下限或解析失败 exit 2 | 解析器没咬住时「0 个响应全合规」 |
+
+首跑挖出 2 处真实缺口：`ReconciliationService.ReconTicket` 后端一直返回 `resolvedBy` /
+`resolvedAt`（OPEN 工单为 null），`docs/openapi.yaml` 与前端 `types.ts` 的 `ReconTicket` 都没写；
+已补成可选可空字段。修完基线零漂移，输出「20 组 / 169 个字段（158 个标量逐字段比类型）」；
+基线 + 复位 + 18 组变异 / 正对照反向验证全部符合预期（字段改名 / required 缺失 / 整数族 /
+date-time / date / 未配对 record / 别名断链 / 同名 record 冲突 / 返回类型无定义 / 下限退化 /
+可选字段缺席放行）。
+
 ### 控制台视图 record 与契约 schema 全量配对（ADR 0251）
 
 第 30 个脚本 `check_console_view_shapes.py`（扩展口径，脚本总数不变），CI 的 console job 里运行：
@@ -2185,7 +2214,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 80 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 81 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2696,8 +2725,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：80 个脚本，`docs` job 39 个 + `console` job 41 个；引入 ADR 点名 80/80；序号 26–80 连续、
-最大 80 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：81 个脚本，`docs` job 39 个 + `console` job 42 个；引入 ADR 点名 81/81；序号 26–81 连续、
+最大 81 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|

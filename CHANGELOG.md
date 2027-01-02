@@ -7,6 +7,19 @@
 
 ### 新增
 
+- M204 控制器返回的 service record 与契约 schema 全量配对（ADR 0252）：M203 只覆盖
+  `ConsoleViews.java` 的 117 个控制台视图 record，控制台包外仍有开放 API / 对账 / 计费 /
+  套餐的 20 个响应 record 由控制器直接返回；`OpenApiContractTest` 只看路径与方法、前端类型
+  守卫只看 TS ↔ 契约，后端多字段 / 改名时全绿。首跑抓到 `ReconTicket` 后端一直返回
+  `resolvedBy` / `resolvedAt`（OPEN 工单为 null），契约与前端 `types.ts` 都漏写。修法：新增
+  第 81 个脚本 `check_controller_response_shapes.py`（CI console job，总数 80→81、
+  console 41→42）——以 24 个控制器 / 136 个映射方法的返回类型为锚点递归展开 20 个响应
+  record 闭包，R1 闭包内全部配对契约 schema（同名自动 + 7 组 `ALIASES` 可反证，返回叶类型
+  找不到 app record 也报红）；R2 字段名双向（契约可选字段允许投影缺席）；R3 复用 M203 标量
+  类型族映射；R4 `long` / `int` / `boolean` 必须在 required；R5 自证下限（控制器 ≥ 20 /
+  方法 ≥ 120 / record ≥ 18 / 字段 ≥ 150 / 标量 ≥ 140，退化 exit 2）；同名 record 不同定义
+  冲突报红。同步补契约 `ReconTicket` 与前端 `ReconTicket` 两个可选可空字段；修完基线零漂移
+  （20 组 / 169 字段 / 158 标量）；基线 + 复位 + 18 组变异 / 正对照反向验证全通过。
 - M203 控制台视图 record 与契约 schema 全量配对（ADR 0251）：ADR 0185 只登记退款一组，
   `ConsoleViews.java` 117 个 record 里 116 个没有守卫；`OpenApiContractTest` 只反射路径与方法，
   前端类型守卫只看 TS ↔ 契约，后端 record 改名 / 改类型时全绿而契约与响应脱节。首跑挖出 26 处

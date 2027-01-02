@@ -238,6 +238,8 @@ export interface ReconTicket {
   remark?: string | null
   createdAt: string
   updatedAt: string
+  resolvedBy?: string | null
+  resolvedAt?: string | null
 }
 
 /** 差异工单列表行（ADR 0072）：跨批次带出业务日、渠道与两侧金额/状态，前端不必再取明细。 */
