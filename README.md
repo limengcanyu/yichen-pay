@@ -834,6 +834,14 @@ Stripe 真实联调需提供测试密钥；当前不对外暴露 `client_secret`
   - [x] 九段反向验证全红（删对账的计数、把计数挪进辅助方法、两个任务同名、指标名改成单数、删规则、
     删语义断言、新增任务不计数、`MIN_METHODS` 抬到 99、注释掉全部 `@Scheduled`）+ 基线绿 + 恢复后绿
     （14 个方法 / 9 个文件 / 14 个任务名）
+- [x] M207 record 的嵌套对象与数组元素与契约 schema 接线（ADR 0255）
+  - [x] 现状：M203 / M204 / M206 只守 record 顶层字段名与标量类型；对象字段与数组元素指向哪个
+    schema / record 无人核对，换一个已有 schema、改错数组元素或标量数组 items 类型都全绿
+  - [x] 修法：新增第 84 个脚本 `check_nested_record_wiring.py` 进 console job；以已配对 record
+    并集递归展开嵌套 record，核对对象字段 `$ref` / 单 `$ref` 的 `allOf`、数组 `List<T>` / `T[]`
+    的 `items.$ref` 与标量数组类型 / format，别名三表合并冲突 exit 2；五类自证下限
+  - [x] 首跑零漂移：146 个 record / 72 个非标量字段（32 对象、33 record 数组、7 标量数组），
+    基线 + 19 组变异 + 5 组正对照 + 复位反向验证 24/24
 - [x] M206 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（ADR 0254）
   - [x] 现状：响应侧 M203 / M204 / M205 已闭合，请求侧只有 M152 覆盖控制台字段名；开放 API
     请求体、标量类型、基本类型 required 与 `requestBody.required` 都无人核对

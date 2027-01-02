@@ -7,6 +7,18 @@
 
 ### 新增
 
+- M207 record 的嵌套对象与数组元素与契约 schema 接线（ADR 0255）：M203 / M204 / M206 只守
+  record 顶层字段与标量类型，对象字段与数组元素只检查存在；被引用 record 换成另一张已配对
+  schema、`allOf` 可空引用换目标、数组元素换 record、标量数组 `items` 类型漂移或
+  `List<Map<...>>` 等不支持形态，既有守卫仍全绿。修法：新增第 84 个脚本
+  `check_nested_record_wiring.py`（CI console job，总数 83→84、console 44→45）——以 M203
+  `ConsoleViews` 117 + M204 响应闭包 20 + M206 请求体根 33 并集递归展开嵌套 record；R1 配对
+  闭包（定义可唯一定位 + schema 配对，别名三表合并冲突 exit 2）；R2 对象字段 `$ref` / 单
+  `$ref` 的 `allOf` 指向该 record 对应 schema；R3 数组 `List<T>` / `T[]` ↔ `type: array`，
+  `items` 指向 record schema 或匹配的标量类型 / format，反方向形态与不支持类型报红；自证下限
+  record ≥ 140 / 非标量字段 ≥ 65 / 对象 ≥ 28 / record 数组 ≥ 30 / 标量数组 ≥ 6（退化 exit 2、
+  差异 exit 1）；首跑零漂移：146 个 record / 72 个非标量字段（32 对象、33 record 数组、
+  7 标量数组）；基线 + 19 组变异 + 5 组正对照 + 复位反向验证 24/24 全通过。
 - M206 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（ADR 0254）：
   响应侧 M203 / M204 / M205 已闭合，请求侧只有 M152 覆盖控制台字段名（不比类型、基本类型
   required 与 `requestBody.required`）；开放 API 请求体无守卫。首跑抓到

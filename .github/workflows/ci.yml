@@ -279,6 +279,10 @@ jobs:
       - name: 校验请求体 record 与契约 requestBody 接线一致
         working-directory: .
         run: python3 scripts/check_request_body_shapes.py
+      # 顶层字段守住了，对象字段与数组元素指向谁没人核对：换一个已有 schema / record 仍全绿（ADR 0255）
+      - name: 校验嵌套 record 与数组元素接线一致
+        working-directory: .
+        run: python3 scripts/check_nested_record_wiring.py
       # 响应字段对了不代表请求体对了：@RequestBody 对不认识的键直接忽略，写错一个键名是静默的
       - name: 校验控制台写操作请求体三方一致
         working-directory: .

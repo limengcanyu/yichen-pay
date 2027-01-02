@@ -242,6 +242,7 @@
 | M204 | 控制器返回的 service record 与契约 schema 全量配对（新增第 81 个脚本 `check_controller_response_shapes.py` 进 console job：以 24 个控制器 / 136 个映射方法返回类型为锚点递归展开 20 个响应 record，7 组 `ALIASES`；R2 字段名双向 / R3 标量类型族复用 / R4 基本类型必填 / R5 自证下限；首跑抓到 `ReconTicket` 多返回 `resolvedBy` / `resolvedAt` 而契约与前端类型漏写，已补可选可空字段；基线零漂移；基线 + 复位 + 18 组反向验证） | ✅ 已完成（M204 ADR 0252） |
 | M205 | 每个 OpenAPI 操作的成功响应 schema 与控制器返回类型逐端点接线（新增第 82 个脚本 `check_operation_response_schemas.py` 进 console job：R1 24 个控制器 / 136 个操作按「方法 + 归一化路径」双向相等、每操作唯一 2xx；R2 五类返回形态 void / byte[] 下载 / List / PageResponse / record 逐类核对成功响应 schema，别名复用 M203 / M204 两张表，未识别返回类型报红；R3 自证下限七类计数；首跑抓到结算对账单导出 CSV 漏 `format: binary`，已补契约；基线零漂移；基线 + 23 组变异 + 4 组正对照 + 复位反向验证） | ✅ 已完成（M205 ADR 0253） |
 | M206 | 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（新增第 83 个脚本 `check_request_body_shapes.py` 进 console job：R1 38 个请求体操作按「方法 + 归一化路径」与 `@RequestBody` 双向相等；R2 原始报文白名单、结构化请求体 `application/json`、record / `List<record>` ↔ `$ref` / 数组 items、别名单一来源 + 限定名消歧、字段名双向 / 标量类型 / 数组容器 / 基本类型 required / `requestBody.required` ↔ `@RequestBody(required=false)`；R3 自证下限七类计数；首跑抓到 `ConsoleSettlementController.reverse` 契约 required=true 而后端 required=false，已对齐；基线零漂移；基线 + 29 组变异 + 5 组正对照 + 复位反向验证 36/36） | ✅ 已完成（M206 ADR 0254） |
+| M207 | record 的嵌套对象与数组元素与契约 schema 接线（新增第 84 个脚本 `check_nested_record_wiring.py` 进 console job：以 M203 / M204 / M206 已配对 record 并集为锚点递归展开嵌套 record；R1 配对闭包 + 别名三表合并冲突 exit 2；R2 对象字段 `$ref` / 单 `$ref` 的 `allOf` 指向该 record schema；R3 数组 `List<T>` / `T[]` ↔ `type: array` 且 `items` 指向 record schema 或匹配标量类型 / format；自证下限五类计数；首跑零漂移；基线 146 record / 72 非标量字段（32 对象、33 record 数组、7 标量数组）；基线 + 19 组变异 + 5 组正对照 + 复位反向验证 24/24） | ✅ 已完成（M207 ADR 0255） |
 
 > README 中的 Roadmap 与本表保持一致；有冲突时以本表为准，并同步修正 README。
 
@@ -1427,6 +1428,19 @@ M8-M19 摘要：
   由 `GRAFANA_ADMIN_PASSWORD` 覆盖；7 项参数事实 / 6 锚点）；47 段反向验证（V1–V38 红或解析退化、
   P1 抓取间隔 `1m`↔`60 秒` 等价绿、P2 profile 同步 `obs` 绿、P3 管理员口令同步绿、T1–T4 下限抬高
   exit 2）+ 基线 / 复位绿（47/47）。
+- M207 record 的嵌套对象与数组元素与契约 schema 接线（ADR 0255）：M203 / M204 / M206 只守
+  record 顶层字段名与标量类型，对象字段与数组字段只检查「有没有」；`PaymentDetailView.refunds`
+  从 `List<RefundRow>` 改成 `List<PaymentRow>`、`RefundDetailView.payment` 换成 `LedgerBrief`、
+  `allOf` 可空引用换 schema、`List<String>` 改成 `List<Long>` 或 `items` 类型漂移，被引用的
+  record 各自仍能配对，所有既有守卫仍绿。修法：新增第 84 个脚本 `check_nested_record_wiring.py`
+  （CI console job，总数 83→84、console 44→45）——根 record 取 M203 `ConsoleViews` 117 + M204
+  响应闭包 20 + M206 请求体根 33 并集并递归展开嵌套 record，R1 定义可唯一定位 + 配对 schema
+  （别名三表合并冲突 exit 2）；R2 对象字段 `$ref` / 单 `$ref` 的 `allOf` 必须指向该 record
+  schema；R3 数组 `List<T>` / `T[]` ↔ `type: array` 且 `items` 必须指向 record schema 或匹配
+  标量类型 / format，反方向形态与不支持类型报红；自证下限 record ≥ 140 / 非标量字段 ≥ 65 /
+  对象 ≥ 28 / record 数组 ≥ 30 / 标量数组 ≥ 6（退化 exit 2、差异 exit 1）。首跑零漂移：
+  146 个 record / 72 个非标量字段（32 对象、33 record 数组、7 标量数组）；基线 + 19 组变异 +
+  5 组正对照 + 复位反向验证 24/24 全通过。
 - M206 每个 OpenAPI 操作的请求体 record 与契约 requestBody schema 逐端点接线（ADR 0254）：
   响应侧 M203 / M204 / M205 已闭合，请求侧只有 M152 的 `check_console_request_fields.py`（只覆盖
   `/api/console`、只比字段名与形态）；开放 API 请求体无守卫，标量类型、基本类型 required 与

@@ -1488,6 +1488,33 @@ API、对账、计费、套餐控制器直接返回的 20 个 service record（`
 date-time / date / 未配对 record / 别名断链 / 同名 record 冲突 / 返回类型无定义 / 下限退化 /
 可选字段缺席放行）。
 
+### 嵌套 record 与数组元素接线（ADR 0255）
+
+第 84 个脚本 `check_nested_record_wiring.py`，CI 的 console job 里运行：
+
+```bash
+python3 scripts/check_nested_record_wiring.py
+```
+
+M203 / M204 / M206 守住了 record 的顶层字段名、标量类型、基本类型必填与请求体形状，但对象字段与
+数组字段只检查了「有没有」：`PaymentDetailView.refunds` 的 `List<RefundRow>` 换成
+`List<PaymentRow>`、`RefundDetailView.payment` 的 `PaymentBrief` 换成 `LedgerBrief`、`allOf` 可空
+包装的 `$ref` 换 schema、`List<String>` 改成 `List<Long>` 或契约 `items` 类型漂移，被引用的
+record 各自仍能与自己的 schema 配对，所有既有守卫仍绿，但字段引用已经断线。
+
+| 判定 | 判据 | 静默失效的形状 |
+|---|---|---|
+| R1 配对闭包 | 根 record 取 M203 `ConsoleViews` 全量（117）+ M204 控制器响应闭包（20）+ M206 请求体根 record（33）并集，递归展开对象字段 / 数组元素引用到的 record；定义必须可唯一解析、且配对契约 schema；别名合并 M203 / M204 / M206 三张表，冲突 exit 2；基线 146 个 record | 嵌套 record 找不到定义、同名异种定义未限定、或没配对 schema 被静默跳过 |
+| R2 对象字段 | Java record 字段 ↔ 契约字段 `$ref`（或单 `$ref` 的 `allOf` 可空包装）必须指向该 record 的 schema；Java 数组 / 标量对应契约对象、Java record 对应契约数组、契约用内联 object 或组合结构、引用目标不存在，都报红 | `payment` 换 `LedgerBrief`、`batch` 的 `$ref` 换另一张已有 schema、可空包装换引用 |
+| R3 数组字段 | Java `List<T>` / `Set<T>` / `Collection<T>` / `T[]` ↔ 契约 `type: array` 且必须有 `items`；T 是 record 时 `items.$ref` 必须指向该 record schema；T 是标量时 `items` 类型 / format 必须匹配（String 允许字符串枚举 `$ref`）；Java 标量对应契约数组、嵌套泛型 / `Map` 等不支持元素、数组缺 items，都报红 | 数组元素换 record、`items.$ref` 换目标、`List<String>` 改 `List<Long>`、`items.type` 字符串改整数 |
+| 自证下限（ADR 0165） | 配对 record ≥ 140（146）、非标量字段 ≥ 65（72）、对象字段 ≥ 28（32）、record 数组字段 ≥ 30（33）、标量数组字段 ≥ 6（7）；低于下限或解析失败 exit 2，差异 exit 1 | 解析器没咬住时「0 个非标量字段全合规」 |
+
+首跑零既有漂移，基线输出「146 个 record / 72 个非标量字段（32 个对象、33 个 record 数组、
+7 个标量数组）」，其中对象字段含 24 个直接 `$ref` 与 8 个 `allOf` 单 `$ref` 可空包装；基线 + 19 组
+变异 + 5 组正对照 + 复位反向验证全部符合预期（24/24：对象 / 数组元素换 record、契约 `$ref` /
+`items.$ref` / 可空包装换 schema、标量数组类型漂移、Java 形态反转、未定义 record、内联对象、
+缺 items、缺失 schema、不支持嵌套泛型、五类下限退化、注释 / 泛型空白 / 限定名 / `allOf` 等价放行）。
+
 ### 请求体 record 与契约 requestBody 逐端点接线（ADR 0254）
 
 第 83 个脚本 `check_request_body_shapes.py`，CI 的 console job 里运行：
@@ -2273,7 +2300,7 @@ YICHEN_WEBHOOK_ENABLED=true                # Outbox 投递与死信重试
 
 ## 校验脚本自检（ADR 0165）
 
-`scripts/check_*.py` 这 83 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
+`scripts/check_*.py` 这 84 个脚本是「两处事实必须一致」的守卫。它们自己也会失效：每个脚本比的都是
 两个集合，**集合为空时「A 的每个元素都在 B 里」永远成立**——解析器一旦退化，脚本不报错，而是报一个
 漂亮的 OK。这叫空真（vacuous truth）。
 
@@ -2784,8 +2811,8 @@ python3 scripts/check_timing_config.py
    不改序号都会红）；退役脚本走 `RETIRED` 显式登记，键必须是真实历史名、值必须是现役接管者；
 7. **自证计数**：脚本 ≥ 45、CI 引用数等于脚本数、ADR 点名 ≥ 45、序号声明 ≥ 20、job 声明 ≥ 10。
 
-当前实测：83 个脚本，`docs` job 39 个 + `console` job 44 个；引入 ADR 点名 83/83；序号 26–83 连续、
-最大 83 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
+当前实测：84 个脚本，`docs` job 39 个 + `console` job 45 个；引入 ADR 点名 84/84；序号 26–84 连续、
+最大 84 = 总数；1 条退役登记（`check_status_literals` → `check_column_domains`，ADR 0175）。
 
 | 现象 | 结论 |
 |---|---|
